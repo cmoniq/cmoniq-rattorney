@@ -1,4 +1,5 @@
 import { verifiedRevision } from "./task-revision.js"
+import { appendNote } from "./task-notes.js"
 import { checkFence } from "./work-outcome.js"
 import { isTerminalStatus, type Task, type TaskNote } from "./work-model.js"
 
@@ -40,5 +41,10 @@ export function confirmDelivery(task: Task, reason: string, sessionId: string, a
     text: `The post-landing steps of ${delivery.landedSha} were repaired and confirmed by hand in the session ` +
       `${sessionId}: ${reason.trim()}`,
   }
-  return { ...task, delivery: { ...delivery, next: "close" }, notes: [...task.notes, note], updatedAt: at }
+  return {
+    ...task,
+    delivery: { ...delivery, next: "close" },
+    notes: appendNote(task.notes, note),
+    updatedAt: at,
+  }
 }

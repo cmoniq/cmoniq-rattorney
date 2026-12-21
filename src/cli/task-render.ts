@@ -160,7 +160,10 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
     lines.push("", "## Notes", "")
     for (const note of task.notes) {
       const kind = note.kind ? ` (${note.kind})` : ""
-      lines.push(`- ${note.at}${kind}: ${note.text}`)
+      const repeat = note.count && note.count > 1
+        ? ` (${note.count} times, last repeat ${note.lastRepeatAt ?? note.at})`
+        : ""
+      lines.push(`- ${note.at}${kind}${repeat}: ${note.text}`)
     }
   }
 

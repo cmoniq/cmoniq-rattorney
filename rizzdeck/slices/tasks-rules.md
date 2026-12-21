@@ -13,3 +13,6 @@
 - **The status** (`open`, `ongoing`, `blocked`) is set with `task update`; a task is closed only with
   `task close`, which checks the checklist.
 - **The history** keeps every earlier state; a note changes no state and adds no version.
+- **A note that repeats the last note** of the task - the same kind and the same text - counts on
+  that note instead of joining it: the note carries the count of the writings and the moment of
+  the latest one. Write the handoff once and change it when it changes.

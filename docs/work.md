@@ -27,7 +27,7 @@ predecessors), and the session that holds it right now.
 | `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
 | `verification` | the checklist: `check`, `status` (`pending`, `passed`, `failed`, `skipped`), optional `comment` |
-| `notes` | the append-only notes: `at`, `kind` (`handoff`, `problem`, `info`), `text` |
+| `notes` | the notes: `at`, `kind` (`handoff`, `problem`, `info`), `text`, and the optional `count` and `lastRepeatAt` of a note that was written more than once |
 | `versions` | the earlier versions of the task, in the order of the changes |
 | `commits`, `requestIds` | the commits and the requests that belong to the task |
 
@@ -141,6 +141,16 @@ repaired>"` moves the delivery to `close` and keeps the reason as a note. It nee
 is refused for a task that has not landed, without a reason, while another session holds a live
 lease, or when the landed commit is not on the local `main`. The close then checks the landed commit
 and the checks as usual.
+
+### The notes of a task
+
+A note is what a session leaves behind: a `handoff` of the context, a `problem` that was hit,
+or plain `info`. A note that repeats the last note of the task - the same kind and the same
+text - counts on that note instead of joining it: the note keeps the moment of its first
+writing and gains the `count` of the writings and the `lastRepeatAt` of the latest one. A
+run that writes the same handoff a hundred times therefore leaves one note behind. The count
+is shown wherever the task is shown: `rattorney task show <id>` and `get_task` carry the
+`count` of the note, and the Markdown of the task names it.
 
 ### The history
 

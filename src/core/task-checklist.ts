@@ -1,5 +1,6 @@
 import { verifiedRevision } from "./task-revision.js"
 import { landingBlocker } from "./task-landing.js"
+import { appendNote } from "./task-notes.js"
 import type { Store } from "../store/types.js"
 import type { ShareLeftReader } from "./quotapus-limits.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
@@ -150,7 +151,12 @@ export class TaskChecklist {
     return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
   }
 
-  /** Append a note to a task - the notes of a task are never rewritten. */
+  /**
+   * Append a note to a task - the notes of a task are never rewritten.
+   *
+   * A note that repeats the last note of the task counts on that note instead of joining it
+   * (SRQ-RAT-189).
+   */
   async addNote(params: AddTaskNoteParams): Promise<WorkOutcome<Task>> {
     const stored = await this.store.getTask(params.taskId)
     if (!stored) {
@@ -164,7 +170,7 @@ export class TaskChecklist {
     }
     const next: Task = {
       ...task,
-      notes: [...task.notes, note],
+      notes: appendNote(task.notes, note),
       updatedAt: nowIso(params.now),
     }
     return await writeTask(this.store, next, stored.rev, { before: task })

@@ -126,11 +126,21 @@ export interface TaskVerificationItem {
   updatedAt?: string
 }
 
-/** A free-form note appended to a task (handoff context, a problem hit, plain information). */
+/**
+ * A free-form note appended to a task (handoff context, a problem hit, plain information).
+ *
+ * A note that repeats the last note of the task counts on it instead of joining it: `count`
+ * says how often the note was written and `lastRepeatAt` says when it was written the last
+ * time. Both stay absent while the note was written once, so the stored tasks stay readable.
+ */
 export interface TaskNote {
   at: string
   kind?: TaskNoteKind
   text: string
+  /** How often the note was written - absent while the note was written once. */
+  count?: number
+  /** The moment of the latest repeat of the note - absent while the note was written once. */
+  lastRepeatAt?: string
 }
 
 /**
