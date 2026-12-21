@@ -6,7 +6,7 @@
  */
 
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { type TestContext } from "node:test"
@@ -74,23 +74,25 @@ function sandbox(t: TestContext): string {
  * the installed registry names.
  */
 async function registryRoute(t: TestContext, session: string): Promise<Route> {
-  sandbox(t)
+  const home = sandbox(t)
+  const work = join(home, "work")
+  mkdirSync(work, { recursive: true })
   const sessionMessages: Record<string, unknown[]> = {}
   const contract = createDefaultSessionContractTool()
   contract.attach?.(
     createOpenCodeToolHost(
       { session: { context: async ({ sessionID }) => sessionMessages[sessionID] ?? [] } },
-      process.cwd(),
+      work,
     ),
   )
   const budget = createDefaultReadBudgetTool()
   const adapter = createOpenCodeAdapter(
     { session: { synthetic: async () => {} }, permission: { assert: async () => {} } },
-    { cwd: process.cwd() },
+    { cwd: work },
   )
   const store = resolveDefaultStore()
   const engine = new RequestContractEngine(store, new WorkEngine(store))
-  const file = join(process.cwd(), "notes.txt")
+  const file = join(work, "notes.txt")
 
   /** A refusal stops the tool call: the route answers with an error. */
   const refused = async (tool: string): Promise<boolean> => {
