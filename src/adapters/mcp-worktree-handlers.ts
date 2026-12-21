@@ -1,5 +1,6 @@
 import { readWorktreeFacts } from "../hooks/git.js"
 import { createSessionWorktree } from "../worktree/create-session-worktree.js"
+import { withMcpSessionCheckout } from "./mcp-request-handlers.js"
 import { jsonResult, textResult } from "./mcp-results.js"
 import { resolveSession } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
@@ -17,25 +18,29 @@ async function runCreateSessionWorktree(
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const session = await resolveSession(args, deps)
-  const facts = readWorktreeFacts(process.cwd())
-  if (!facts) {
-    return textResult(
-      `The directory ${process.cwd()} is not a repository - no worktree of the session ${session} can be created there.`,
-    )
-  }
-  const from = typeof args.from === "string" && args.from.trim() !== "" ? args.from.trim() : undefined
-  const worktree = createSessionWorktree({
-    repoRoot: facts.repoRoot,
-    sessionId: session,
-    ...(from === undefined ? {} : { from }),
-  })
-  return jsonResult({
-    session: worktree.session,
-    path: worktree.path,
-    branch: worktree.branch,
-    created: worktree.created,
-    declared: worktree.declared,
-    ...(worktree.reason === undefined ? {} : { reason: worktree.reason }),
+  return withMcpSessionCheckout(deps, session, undefined, async (scopedDeps) => {
+    const explicitCwd = typeof args.cwd === "string" && args.cwd.trim() !== "" ? args.cwd.trim() : undefined
+    const targetDir = explicitCwd ?? scopedDeps.repoRoot ?? process.cwd()
+    const facts = readWorktreeFacts(targetDir)
+    if (!facts) {
+      return textResult(
+        `The directory ${targetDir} is not a repository - no worktree of the session ${session} can be created there.`,
+      )
+    }
+    const from = typeof args.from === "string" && args.from.trim() !== "" ? args.from.trim() : undefined
+    const worktree = createSessionWorktree({
+      repoRoot: facts.repoRoot,
+      sessionId: session,
+      ...(from === undefined ? {} : { from }),
+    })
+    return jsonResult({
+      session: worktree.session,
+      path: worktree.path,
+      branch: worktree.branch,
+      created: worktree.created,
+      declared: worktree.declared,
+      ...(worktree.reason === undefined ? {} : { reason: worktree.reason }),
+    })
   })
 }
 

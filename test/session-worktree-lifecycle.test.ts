@@ -62,8 +62,9 @@ function branchOf(path: string): string {
   }).trim()
 }
 
-test("the worktree of a session is created on a branch of its own, next to the checkout", () => {
+test("the worktree of a session is created on a branch of its own, inside .worktrees/", () => {
   const repo = makeRepo(true)
+  const expectedPath = join(repo, ".worktrees", "abc123")
   try {
     const worktree = createSessionWorktree({ repoRoot: repo, sessionId: "ses_abc123" })
 
@@ -73,8 +74,8 @@ test("the worktree of a session is created on a branch of its own, next to the c
     assert.equal(worktree.branch, "session/abc123")
     assert.equal(
       worktree.path,
-      join(dirname(repo), `${basename(repo)}.abc123`),
-      "the worktree lives next to the checkout",
+      expectedPath,
+      "the worktree lives inside .worktrees/ under the checkout",
     )
     assert.ok(existsSync(worktree.path), "the worktree is there")
     assert.equal(branchOf(worktree.path), "session/abc123", "the worktree sits on the branch")
@@ -83,8 +84,10 @@ test("the worktree of a session is created on a branch of its own, next to the c
       "ses_abc123",
       "the worktree carries the session that owns it",
     )
+    const status = execFileSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }).trim()
+    assert.equal(status, "", ".worktrees is excluded via .git/info/exclude so primary status stays clean")
   } finally {
-    execFileSync("git", ["-C", repo, "worktree", "remove", "--force", join(dirname(repo), `${basename(repo)}.abc123`)], {
+    execFileSync("git", ["-C", repo, "worktree", "remove", "--force", expectedPath], {
       encoding: "utf8",
     })
   }
@@ -123,6 +126,7 @@ test("the call is idempotent: a worktree that exists already is the worktree of 
 
 test("the lifecycle call of the command line names the worktree of the session", async () => {
   const repo = makeRepo(true)
+  const expectedPath = join(repo, ".worktrees", "abc123")
   const before = process.cwd()
   const capture = captureStreams()
   try {
@@ -132,13 +136,13 @@ test("the lifecycle call of the command line names the worktree of the session",
 
     assert.equal(code, 0, `the command succeeds, got: ${capture.stderr.join("")}`)
     const answer = JSON.parse(capture.stdout.join("")) as { path?: string; branch?: string }
-    assert.equal(answer.path, join(dirname(repo), `${basename(repo)}.abc123`), "the path is named")
+    assert.equal(answer.path, expectedPath, "the path is named")
     assert.equal(answer.branch, "session/abc123", "the branch is named")
     assert.ok(existsSync(answer.path ?? ""), "the worktree is there")
   } finally {
     capture.restore()
     process.chdir(before)
-    execFileSync("git", ["-C", repo, "worktree", "remove", "--force", join(dirname(repo), `${basename(repo)}.abc123`)], {
+    execFileSync("git", ["-C", repo, "worktree", "remove", "--force", expectedPath], {
       encoding: "utf8",
     })
   }

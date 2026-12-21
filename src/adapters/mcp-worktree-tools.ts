@@ -18,6 +18,12 @@ export const CREATE_SESSION_WORKTREE_TOOL = {
     type: "object",
     properties: {
       session: SESSION_PROPERTY,
+      cwd: {
+        type: "string",
+        description:
+          "Optional directory inside the repository to create the worktree for. " +
+          "Defaults to the session's recorded checkout, then the MCP server's working directory.",
+      },
       from: {
         type: "string",
         description: "The revision the branch of the worktree starts at. The default is the head of the checkout.",

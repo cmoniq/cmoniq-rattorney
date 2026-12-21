@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { REPO_WORKTREE_FILE } from "../charter/repo-config.js"
 import { git } from "../hooks/git-commands.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { bootstrapWorktree } from "./bootstrap-worktree.js"
-import { createWorktree } from "./create-worktree.js"
+import { createWorktree, excludeWorktreesDir, WORKTREES_DIR } from "./create-worktree.js"
 import { listWorktrees } from "./list-worktrees.js"
 import { recordWorktreeSession } from "./worktree-session.js"
 
@@ -65,13 +65,13 @@ export function sessionBranch(sessionId: string): string {
 }
 
 /**
- * The directory of the worktree of a session: a sibling of the primary checkout.
+ * The directory of the worktree of a session: inside `.worktrees/` under the primary checkout.
  *
- * The name carries the name of the repository and the slug of the session
- * (`<repository>.<slug>`), the convention of the worktrees of this machine.
+ * Placing session worktrees inside `<repository>/.worktrees/<slug>` (excluded via
+ * `.git/info/exclude`) keeps them inside every sandboxed IDE's workspace boundary.
  */
 export function sessionWorktreePath(primaryRoot: string, sessionId: string): string {
-  return join(dirname(primaryRoot), `${basename(primaryRoot)}.${sessionSlug(sessionId)}`)
+  return join(primaryRoot, WORKTREES_DIR, sessionSlug(sessionId))
 }
 
 /** Whether the repository declares the discipline of the worktree. */
@@ -140,6 +140,7 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
     }
   }
 
+  excludeWorktreesDir(primary)
   const worktree = branchExists(primary, branch)
     ? (git(primary, ["worktree", "add", path, branch]), { path, branch })
     : createWorktree({ repoRoot: primary, branch, path, from: options.from })

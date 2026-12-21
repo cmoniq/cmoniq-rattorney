@@ -142,3 +142,25 @@ test("the tool names no worktree in a repository without the discipline of the w
   assert.equal(answer.declared, false)
   assert.match(String(answer.reason), /does not declare the discipline of the worktree/)
 })
+
+test("create_session_worktree resolves repo from explicit cwd or deps.repoRoot when process.cwd() is not a repo", async (t) => {
+  const repo = makeRepo(true)
+  const nonRepo = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-mcp-downloads-")))
+  const before = process.cwd()
+  process.chdir(nonRepo)
+  t.after(() => process.chdir(before))
+
+  const fromRepoRoot = await callCreateSessionWorktree(makeMcpDeps(repo), "ses_from_deps")
+  assert.equal(fromRepoRoot.created, true)
+  assert.equal(fromRepoRoot.path, join(repo, ".worktrees", "from_deps"))
+
+  const depsWithoutRepo: RattorneyMcpDeps = { ...makeMcpDeps(repo), repoRoot: undefined }
+  const res = await callTool(depsWithoutRepo, "tools/call", {
+    name: "create_session_worktree",
+    arguments: { session: "ses_from_cwd", cwd: repo },
+  })
+  const result = res.result as { content?: Array<{ type: string; text?: string }> }
+  const fromExplicitCwd = JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>
+  assert.equal(fromExplicitCwd.created, true)
+  assert.equal(fromExplicitCwd.path, join(repo, ".worktrees", "from_cwd"))
+})

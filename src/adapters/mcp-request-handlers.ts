@@ -8,12 +8,22 @@ import { runInCheckoutKey } from "../store/offline/checkout-context.js"
 import type { LocatedCheckout } from "../store/offline/session-locator.js"
 import { textResult } from "./mcp-results.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
-import { runRequestTool, type RequestToolHost, type RequestToolName } from "./request-tool-core.js"
+import {
+  runRequestTool,
+  sessionWorktreeNoteFor,
+  type RequestToolHost,
+  type RequestToolName,
+} from "./request-tool-core.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 
 function scopeDepsToRepo(deps: RattorneyMcpDeps, repo: string | undefined): RattorneyMcpDeps {
   if (!repo || repo === deps.repoRoot) return deps
-  return { ...deps, engine: engineOf(deps, repo), repoRoot: repo }
+  return {
+    ...deps,
+    engine: engineOf(deps, repo),
+    repoRoot: repo,
+    ...(deps.ensureSessionWorktree ? { ensureSessionWorktree: sessionWorktreeNoteFor(repo) } : {}),
+  }
 }
 
 /**
