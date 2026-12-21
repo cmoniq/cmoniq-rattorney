@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="rattorney by Cmoniq — Request contracts, tasks, memories, and isolated worktrees with verified landing for coding agents">
+  <defs>
+    <pattern id="og-dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.4" fill="rgba(244, 238, 225, 0.06)" />
+    </pattern>
+    <linearGradient id="og-stripe" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="50%" stop-color="#0EB39C" />
+      <stop offset="100%" stop-color="#22D399" />
+    </linearGradient>
+    <linearGradient id="og-cmoniq-grad" gradientUnits="userSpaceOnUse" x1="-16" y1="-36" x2="420" y2="-20">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="50%" stop-color="#0EB39C" />
+      <stop offset="100%" stop-color="#22D399" />
+    </linearGradient>
+    <mask id="og-cmoniq-mask">
+      <rect x="-66" y="-144.5" width="556" height="241.5" fill="#FFFFFF" />
+      <g transform="translate(52.0 -36) scale(1.22) translate(-33.5 35.5)">
+        <path d="M30 1Q23 1 18 -2Q12 -5 8 -12Q4 -19 4 -29Q4 -37 7 -45Q10 -53 14 -59Q19 -65 26 -69Q33 -72 42 -72Q47 -72 52 -71Q57 -69 63 -67L59 -48H50L48 -59L51 -56Q49 -58 46 -58Q44 -59 42 -59Q37 -59 33 -56Q29 -54 27 -49Q25 -45 23 -40Q22 -35 22 -30Q22 -24 24 -20Q26 -16 28 -14Q31 -13 35 -13Q38 -13 42 -14Q46 -16 50 -19L56 -8Q50 -4 43 -1Q37 1 30 1Z" fill="#000000" />
+      </g>
+    </mask>
+  </defs>
+
+  <rect width="1280" height="640" fill="#1C1A18" />
+  <rect width="1280" height="640" fill="url(#og-dots)" />
+
+  <rect x="56" y="48" width="1176" height="552" rx="22" fill="#0B0A09" />
+  <rect x="48" y="40" width="1176" height="552" rx="22" fill="#26231F" stroke="#0B0A09" stroke-width="4" />
+  <rect x="54" y="46" width="1164" height="540" rx="18" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="2" />
+
+  <path d="M 70 42 H 1202 Q 1222 42 1222 62 V 56 H 50 V 62 Q 50 42 70 42 Z" fill="url(#og-stripe)" />
+  <line x1="50" y1="56" x2="1222" y2="56" stroke="#0B0A09" stroke-width="3" />
+
+  <g transform="translate(109.0 124) scale(0.44)">
+    <g transform="translate(0 -36) skewX(-6) translate(0 36)">
+      <g mask="url(#og-cmoniq-mask)">
+        <polygon points="0,-90.5 78,-90.5 100,-68.5 100,18.5 0,18.5" transform="translate(50 -36) skewX(-12) translate(-50 36)" fill="url(#og-cmoniq-grad)" />
+      </g>
+      <g transform="translate(116 0)">
+        <path d="M62 0 67 -32Q68 -35 68 -37Q68 -39 67 -41Q66 -42 64 -42Q63 -42 61 -41Q59 -40 58 -37Q56 -35 55 -32Q54 -28 53 -24L49 0H33L38 -32Q38 -35 38 -37Q38 -39 38 -41Q37 -42 35 -42Q34 -42 32 -41Q30 -40 29 -37Q27 -35 26 -32Q24 -28 24 -24L20 0H4L11 -45L17 -40L4 -45L5 -53L28 -54L24 -38L19 -29Q21 -38 25 -44Q29 -50 34 -52Q38 -55 43 -55Q47 -55 50 -53Q53 -51 54 -47Q56 -43 55 -38L54 -35L48 -29Q50 -38 54 -44Q58 -50 63 -52Q68 -55 72 -55Q77 -55 80 -53Q83 -50 84 -46Q85 -42 84 -36L80 -9L73 -14L87 -9L86 0ZM113 1Q106 1 102 -1Q97 -3 94 -8Q91 -13 91 -21Q91 -28 93 -34Q95 -40 99 -44Q102 -49 108 -52Q114 -55 122 -55Q128 -55 133 -53Q138 -50 141 -46Q144 -41 144 -33Q144 -26 142 -20Q140 -14 136 -9Q132 -4 127 -2Q121 1 113 1ZM115 -11Q118 -11 120 -13Q123 -16 124 -19Q126 -23 126 -27Q127 -30 127 -33Q127 -38 125 -40Q124 -43 120 -43Q116 -43 114 -41Q112 -38 111 -35Q109 -31 109 -27Q108 -23 108 -20Q108 -16 110 -13Q111 -11 115 -11ZM178 0 184 -32Q184 -35 184 -37Q184 -39 183 -41Q182 -42 180 -42Q179 -42 177 -41Q175 -40 173 -37Q172 -35 170 -32Q169 -28 168 -24L164 0H148L156 -50L162 -40L148 -45L150 -53L172 -54L168 -38L163 -29Q165 -38 169 -44Q173 -50 178 -52Q183 -55 188 -55Q193 -55 196 -53Q199 -50 200 -46Q202 -42 201 -36L196 -9L189 -14L203 -9L202 0ZM209 0 217 -50 223 -40 210 -45 211 -53 234 -54 226 -3 220 -14 234 -9 232 0ZM227 -60Q223 -60 221 -63Q219 -65 219 -69Q219 -74 222 -77Q225 -80 229 -80Q233 -80 235 -77Q238 -75 238 -71Q238 -66 235 -63Q232 -60 227 -60ZM256 23 258 14 273 10 264 20 268 0 271 -16 277 -25Q276 -16 272 -11Q268 -5 263 -2Q258 1 253 1Q249 1 246 -1Q242 -3 240 -7Q238 -12 238 -19Q238 -26 241 -33Q243 -40 247 -44Q252 -49 257 -52Q263 -55 269 -55Q274 -55 279 -54Q283 -52 288 -49L281 -50L284 -54L292 -54L281 20L275 9L288 14L287 23ZM260 -12Q262 -12 264 -13Q266 -14 267 -17Q269 -19 270 -23Q272 -26 272 -31L275 -44L277 -39Q275 -41 273 -42Q271 -43 269 -43Q266 -43 263 -41Q261 -39 259 -36Q257 -33 256 -29Q255 -25 255 -21Q255 -16 256 -14Q258 -12 260 -12Z" fill="url(#og-cmoniq-grad)" />
+      </g>
+    </g>
+  </g>
+
+  <g transform="translate(872 86)">
+    <rect x="3" y="4" width="304" height="40" rx="9" fill="#0B0A09" />
+    <rect x="0" y="0" width="304" height="40" rx="9" fill="#2F2B26" stroke="#0B0A09" stroke-width="2.5" />
+    <text x="152" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" letter-spacing="1.0" fill="#B7AFA0">FSL-1.1-ALv2 · FAIR SOURCE</text>
+  </g>
+
+  <g transform="translate(96 190)">
+    <rect x="7" y="9" width="224" height="224" rx="46" fill="#0B0A09" />
+    <rect x="0" y="0" width="224" height="224" rx="46" fill="#ECE3D0" stroke="#2A221B" stroke-width="5" />
+    <rect x="9" y="9" width="206" height="206" rx="38" fill="none" stroke="#FAF5E8" stroke-width="2.5" />
+    <g transform="translate(18 18) scale(5.9)">
+      <polygon fill="#8F887E" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="2.6,11.5 3.0,5.4 7.8,2.6 13.5,3.8 14.5,10 8.5,14" />
+      <polygon fill="#8F887E" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="29.4,11.5 29.0,5.4 24.2,2.6 18.5,3.8 17.5,10 23.5,14" />
+      <polygon fill="#E29B91" points="4.8,10.5 5.2,6.4 8.2,4.6 11.6,5.8 11.6,9.5 8.2,11.6" />
+      <polygon fill="#E29B91" points="27.2,10.5 26.8,6.4 23.8,4.6 20.4,5.8 20.4,9.5 23.8,11.6" />
+      <polygon fill="#262422" stroke="#12110E" stroke-width="1.8" stroke-linejoin="round" points="8.5,23 16,25 23.5,23 22,29.0 16,29.5 10,29.0" />
+      <polygon fill="#6AA9DC" stroke="#12110E" stroke-width="1.3" stroke-linejoin="round" points="14.2,25.2 17.8,25.2 17.2,28.8 16,29.5 14.8,28.8" />
+      <polygon fill="#D8D2C7" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="6.5,12.5 11,9 21,9 25.5,12.5 23.5,20 16,26.5 8.5,20" />
+      <polygon fill="#B8B0A4" stroke="#12110E" stroke-width="1.2" stroke-linejoin="round" points="11.5,9.5 16,12.5 20.5,9.5" />
+      <circle fill="#1F1D1A" cx="11.5" cy="15.5" r="1.8" />
+      <circle fill="#F4F0E8" cx="10.9" cy="14.9" r="0.65" />
+      <circle fill="#BFE4F2" fill-opacity="0.35" stroke="#E6B84C" stroke-width="1.6" cx="20.2" cy="15.5" r="3.2" />
+      <circle fill="#1F1D1A" cx="20.2" cy="15.5" r="1.7" />
+      <circle fill="#F4F0E8" cx="19.6" cy="14.9" r="0.65" />
+      <path fill="none" stroke="#E6B84C" stroke-width="1.2" stroke-linecap="round" d="M 23.1 17.2 Q 24.5 21 21.8 25.2" />
+      <line stroke="#12110E" stroke-width="1.3" stroke-linecap="round" x1="5" y1="19.2" x2="9.2" y2="19.8" />
+      <line stroke="#12110E" stroke-width="1.3" stroke-linecap="round" x1="6" y1="22" x2="9.8" y2="21.6" />
+      <line stroke="#12110E" stroke-width="1.3" stroke-linecap="round" x1="27" y1="19.2" x2="22.8" y2="19.8" />
+      <line stroke="#12110E" stroke-width="1.3" stroke-linecap="round" x1="26" y1="22" x2="22.2" y2="21.6" />
+      <polygon fill="#E29B91" stroke="#12110E" stroke-width="1.4" stroke-linejoin="round" points="13.8,22.2 18.2,22.2 16,25.6" />
+    </g>
+  </g>
+
+  <g transform="translate(372 118.98) scale(5.7843)">
+    <path d="M1.35 26.8V12.52H7.55Q8.89 12.52 9.89 12.99Q10.89 13.46 11.44 14.32Q12 15.17 12 16.33V16.58Q12 17.86 11.38 18.66Q10.77 19.46 9.87 19.82V20.19Q10.69 20.23 11.14 20.75Q11.59 21.27 11.59 22.13V26.8H8.89V22.52Q8.89 22.03 8.64 21.72Q8.38 21.41 7.79 21.41H4.04V26.8ZM4.04 18.97H7.26Q8.22 18.97 8.76 18.45Q9.3 17.93 9.3 17.07V16.87Q9.3 16.01 8.77 15.49Q8.24 14.97 7.26 14.97H4.04ZM17.11 27.09Q16.03 27.09 15.17 26.71Q14.32 26.33 13.82 25.61Q13.32 24.88 13.32 23.84Q13.32 22.8 13.82 22.1Q14.32 21.39 15.2 21.04Q16.09 20.68 17.23 20.68H20.01V20.11Q20.01 19.39 19.56 18.94Q19.11 18.48 18.13 18.48Q17.17 18.48 16.7 18.92Q16.24 19.35 16.09 20.05L13.73 19.25Q13.97 18.48 14.51 17.83Q15.05 17.19 15.96 16.79Q16.87 16.4 18.17 16.4Q20.17 16.4 21.34 17.4Q22.5 18.4 22.5 20.29V24.07Q22.5 24.68 23.07 24.68H23.89V26.8H22.17Q21.42 26.8 20.93 26.43Q20.44 26.07 20.44 25.45V25.43H20.05Q19.97 25.68 19.68 26.08Q19.4 26.47 18.79 26.78Q18.17 27.09 17.11 27.09ZM17.56 25Q18.64 25 19.33 24.4Q20.01 23.8 20.01 22.8V22.6H17.42Q16.7 22.6 16.3 22.9Q15.89 23.21 15.89 23.76Q15.89 24.31 16.32 24.66Q16.75 25 17.56 25ZM28.55 26.8Q27.55 26.8 26.93 26.18Q26.31 25.56 26.31 24.52V18.8H23.78V16.68H26.31V13.54H28.88V16.68H31.65V18.8H28.88V24.07Q28.88 24.68 29.45 24.68H31.41V26.8ZM34.85 26.8Q33.85 26.8 33.23 26.18Q32.61 25.56 32.61 24.52V18.8H30.08V16.68H32.61V13.54H35.18V16.68H37.95V18.8H35.18V24.07Q35.18 24.68 35.75 24.68H37.71V26.8Z" data-fill="text" fill="#F4EEE1"/>
+    <path d="M 48.70,23.31 C 50.20,24.51 49.20,26.41 50.60,27.81" fill="none" data-stroke="ink" stroke="#12110E" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M 48.70,23.31 C 50.20,24.51 49.20,26.41 50.60,27.81" fill="none" stroke="#E6B84C" stroke-width="0.9" stroke-linecap="round"/>
+    <circle cx="44.30" cy="21.21" r="5.00" data-fill="surface" fill="#28363D"/>
+    <line x1="41.90" y1="20.96" x2="44.55" y2="18.47" stroke="#FFFFFF" stroke-width="1.25" stroke-linecap="round"/>
+    <circle cx="45.90" cy="22.51" r="0.55" fill="#FFFFFF"/>
+    <circle cx="44.30" cy="21.21" r="5.00" fill="none" data-stroke="ink" stroke="#12110E" stroke-width="2.6"/>
+    <circle cx="44.30" cy="21.21" r="5.00" fill="none" stroke="#E6B84C" stroke-width="1.45"/>
+    <circle cx="48.70" cy="23.31" r="1.0" fill="#E6B84C" data-stroke="ink" stroke="#12110E" stroke-width="0.7"/>
+    <path d="M52.43 26.8V16.68H54.96V17.82H55.32Q55.55 17.21 56.07 16.93Q56.59 16.64 57.28 16.64H58.51V18.93H57.24Q56.26 18.93 55.63 19.45Q55 19.97 55 21.05V26.8ZM60.16 26.8V16.68H62.69V18.01H63.05Q63.3 17.48 63.97 17Q64.64 16.52 66.01 16.52Q67.19 16.52 68.08 17.06Q68.97 17.6 69.46 18.55Q69.95 19.5 69.95 20.76V26.8H67.38V20.97Q67.38 19.82 66.82 19.25Q66.26 18.68 65.22 18.68Q64.03 18.68 63.38 19.47Q62.73 20.25 62.73 21.66V26.8ZM76.98 27.09Q75.47 27.09 74.32 26.44Q73.17 25.8 72.53 24.63Q71.88 23.45 71.88 21.86V21.62Q71.88 20.03 72.52 18.85Q73.15 17.68 74.29 17.04Q75.43 16.4 76.94 16.4Q78.43 16.4 79.53 17.06Q80.63 17.72 81.25 18.9Q81.86 20.07 81.86 21.62V22.5H74.49Q74.54 23.54 75.27 24.19Q76 24.84 77.06 24.84Q78.15 24.84 78.66 24.37Q79.17 23.9 79.43 23.33L81.53 24.43Q81.25 24.96 80.71 25.59Q80.17 26.21 79.27 26.65Q78.37 27.09 76.98 27.09ZM74.51 20.58H79.25Q79.17 19.7 78.54 19.17Q77.92 18.64 76.92 18.64Q75.88 18.64 75.27 19.17Q74.66 19.7 74.51 20.58ZM84.9 30.88V28.64H90.4Q90.97 28.64 90.97 28.02V25.47H90.61Q90.44 25.82 90.1 26.17Q89.75 26.51 89.16 26.74Q88.57 26.96 87.65 26.96Q86.47 26.96 85.58 26.42Q84.69 25.88 84.2 24.92Q83.71 23.96 83.71 22.72V16.68H86.28V22.52Q86.28 23.66 86.84 24.23Q87.4 24.8 88.44 24.8Q89.63 24.8 90.28 24.02Q90.93 23.23 90.93 21.82V16.68H93.5V28.6Q93.5 29.64 92.89 30.26Q92.28 30.88 91.26 30.88Z" data-fill="text" fill="#F4EEE1"/>
+  </g>
+
+  <g transform="translate(372 274)">
+    <text x="0" y="64" font-family="system-ui, -apple-system, sans-serif" font-size="27" font-weight="500" fill="#B7AFA0">Request contracts, tasks, memories, and isolated</text>
+    <text x="0" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="27" font-weight="500" fill="#B7AFA0">worktrees with verified landing for coding agents.</text>
+
+    <g transform="translate(0 132)">
+      <rect x="3" y="4" width="236" height="44" rx="10" fill="#0B0A09" />
+      <rect x="0" y="0" width="236" height="44" rx="10" fill="#2F2B26" stroke="#0B0A09" stroke-width="2.5" />
+      <circle cx="22" cy="22" r="5.5" fill="#2563EB" stroke="#0B0A09" stroke-width="1.6" />
+      <text x="38" y="27" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.5" font-weight="700" letter-spacing="0.6" fill="#F4EEE1">REQUEST CONTRACTS</text>
+
+      <g transform="translate(256 0)">
+        <rect x="3" y="4" width="228" height="44" rx="10" fill="#0B0A09" />
+        <rect x="0" y="0" width="228" height="44" rx="10" fill="#2F2B26" stroke="#0B0A09" stroke-width="2.5" />
+        <circle cx="22" cy="22" r="5.5" fill="#0EB39C" stroke="#0B0A09" stroke-width="1.6" />
+        <text x="38" y="27" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.5" font-weight="700" letter-spacing="0.6" fill="#F4EEE1">WORKTREE LANDING</text>
+      </g>
+
+      <g transform="translate(504 0)">
+        <rect x="3" y="4" width="182" height="44" rx="10" fill="#0B0A09" />
+        <rect x="0" y="0" width="182" height="44" rx="10" fill="#2F2B26" stroke="#0B0A09" stroke-width="2.5" />
+        <circle cx="22" cy="22" r="5.5" fill="#22D399" stroke="#0B0A09" stroke-width="1.6" />
+        <text x="38" y="27" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.5" font-weight="700" letter-spacing="0.6" fill="#F4EEE1">LOCAL SQLITE</text>
+      </g>
+    </g>
+  </g>
+
+  <line x1="96" y1="504" x2="1176" y2="504" stroke="#B7AFA0" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="6 8" />
+  <text x="96" y="550" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#B7AFA0">@cmoniq/cmoniq-rattorney</text>
+  <text x="1176" y="550" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600" fill="#B7AFA0">github.com/cmoniq/cmoniq-rattorney</text>
+</svg>

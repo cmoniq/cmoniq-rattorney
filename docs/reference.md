@@ -1,0 +1,224 @@
+<!-- generated: public-kit.docs-breadcrumb -->
+<p align="left">
+  <img src="../assets/icon.svg" alt="rattorney" width="28" height="28" align="absmiddle" />
+  &nbsp;&nbsp;
+  <a href="../README.md">README</a> &nbsp;/&nbsp; <a href="quickstart.md">Quickstart</a> &nbsp;/&nbsp; <strong>Technical Reference</strong> &nbsp;/&nbsp; <a href="../llms.txt"><code>llms.txt</code></a>
+</p>
+<!-- /generated -->
+
+# rattorney Technical Reference
+
+Authoritative specification of `@cmoniq/cmoniq-rattorney` — CLI command groups, exit codes, JSON configuration and 11 feature toggles, storage backends, 25 stdio MCP tools, git hooks and commit approval ledger, worktree landing, and source build/test commands.
+
+<!-- generated: public-kit.reference-jump -->
+> **Jump to:** [Command-Line Interface](#command-line-interface) · [Configuration File](#configuration-file) · [MCP Server (25 Tools)](#mcp-server-25-tools) · [Git Hooks & Commit Approval Ledger](#git-hooks--commit-approval-ledger) · [Context Landmarks & Compaction Markers](#context-landmarks--compaction-markers) · [Build & Test (From Source)](#build--test-from-source)
+<!-- /generated -->
+
+---
+
+## Command-Line Interface
+
+```text
+# Lifecycle
+rattorney init [--yes] [--json]
+rattorney update [--repo <dir>] [--json]
+rattorney doctor [--repo <dir>] [--json]
+rattorney uninstall [--repo <dir>] [--purge] [--json]
+
+# Request contract
+rattorney request prompt     --session <id> --text "<prompt>" [--repo <dir>]
+rattorney request reading    --session <id> (--json '<json>' | --stdin | --chat "<line>")
+rattorney request clarify    --session <id> [--request <id>] (--question "<text>" | --json '<json>')
+rattorney request validation --session <id> [--request <id>] --verdict completed|judgement-needed [--expected-result "..."] [--evidence "..."] [--paths "<a,b>"] [--repo <dir>]
+rattorney request response   --session <id> --text "<response>"
+rattorney request status     [--session <id>]
+rattorney request session    [--session <id>] [--fields] [--sources] [--reading] [--history] [--all-origins] [--full]
+rattorney request thread     --request <id>
+rattorney request open       [--session <id>]
+rattorney request close      --kind accepted|superseded --ids "<id1,id2>" [--reason "..."]
+
+# Tasks, incidents, and memories
+rattorney task create        --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by "<id1,id2>"] [--requirements "<id1,id2>"] [--verify "<check>"]
+rattorney task list          [--project <id>] [--status "<s1,s2>"] [--chain <name>]
+rattorney task ready         [--project <id>] [--chain <name>]
+rattorney task show          <id> [--md] [--diff --since <time>]
+rattorney task history       <id> [--md]
+rattorney task claim         <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task release       <id> [--session <id>] [--force]
+rattorney task update        <id> [--status backlog|open|ongoing|blocked] [--requirements "<id1,id2>"]
+rattorney task verify        <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+rattorney task note          <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task close         <id> [--resolution completed|dropped|declined|superseded] [--force]
+rattorney incident open      --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."]
+rattorney incident list      [--project <id>] [--status "<s1,s2>"]
+rattorney incident show      <id>
+rattorney incident update    <id> [--status open|investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]
+rattorney memory add         --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date <YYYY-MM-DD>] [--tags "<a,b>"]
+rattorney memory list        [--tags "<a,b>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]
+rattorney memory show        <id> [--as-json]
+rattorney memory search      [--tags "<a,b>"] [--limit <n>] [--as-json]
+
+# Commit gate, hooks, worktrees, and landing
+rattorney commit show        [--request <id>] [--repo <dir>]
+rattorney commit approve     [--request <id>] [--session <id>] [--from <tip-sha>] [--all] [--allow-unvalidated] [--repo <dir>]
+rattorney commit attest      --sha <sha> [--request <id>] [--session <id>] [--repo <dir>]
+rattorney commit check-ledger [--sha <sha>] [--repo <dir>]
+rattorney hook install       [--repo <dir>] [--local] [--no-seed] [--commit-msg | --no-commit-msg]
+rattorney hook commit-msg    (<message-file> | --commit <sha>) [--repo <dir>] [--config <path>] [--force]
+rattorney worktree bootstrap [path] [--json]
+rattorney worktree create    <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
+rattorney worktree session   <session-id> [--from <ref>] [--json]
+rattorney worktree list      [--base <branch>] [--json]
+rattorney worktree clean     [--apply] [--json]
+rattorney land               [--base <branch>] [--remote <name>] [--local] [--request <id>] [--session <id>] [--dry-run] [--finish] [--keep-worktree] [--json]
+rattorney primary realign    [--apply] [--json]
+
+# Configuration, charter, store, skills, MCP, and HTTP service
+rattorney config show        [--json]
+rattorney config set         [--requests true|false] [--tasks true|false] [--incidents true|false] [--memories true|false] [--reqcoon-lookup true|false] [--commit-gate true|false] [--commit-format true|false] [--worktrees true|false] [--pipeline-wait true|false] [--documentation-warning true|false] [--prompt-provenance true|false] [--json]
+rattorney config feature     <name> <true|false> [--json]
+rattorney config migrate     [--apply] [--repo <dir>] [--json]
+rattorney charter init       [--force]
+rattorney charter show
+rattorney charter render     [--short] [--section <clause>]
+rattorney charter validate
+rattorney charter audit
+rattorney store init
+rattorney store health
+rattorney skills sync        [--ide auto|none|opencode|claude-code|antigravity|codex] [--dry-run] [--json]
+rattorney skills check       [--ide <ides>] [--json]
+rattorney skills render      [--ide <ide>] [--skill <id>] [--json]
+rattorney mcp                [--repo <dir>] [--session <id>] [--require-session]
+rattorney serve              [--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>]
+rattorney sync               [--dry-run] [--as-json]
+rattorney conflict list      [--as-json]
+rattorney conflict resolve   --id <id> [--keep]
+rattorney help
+```
+
+### CLI Contract & Exit Codes
+
+- Every command level answers `--help` / `-h` with its own usage and exits `0`.
+- Unknown commands, unknown flags, or flags belonging to another level are refused on `stderr` with nearest match and usage.
+- Lifecycle commands (`init`, `update`, `doctor`, `uninstall`), `config`, `skills`, `worktree`, `land`, and `primary realign` accept `--json` for machine-readable `stdout`.
+
+| Exit Code | Meaning |
+| :--- | :--- |
+| `0` | Command succeeded |
+| `1` | Command or gate refused (missing reading, stale requirement context, unapproved commit tree, failing doctor check, or store error) |
+| `2` | Unknown command, unknown flag, or invalid CLI usage |
+
+---
+
+## Configuration File
+
+> [!NOTE]
+> **CLI-managed JSON:** Configuration lives at `~/.config/rattorney/config.json` (override directory with `RATTORNEY_CONFIG_DIR`) and user charter rules at `~/.config/rattorney/charter.json`. Legacy TOML files without a JSON replacement are refused loudly; run `rattorney config migrate --apply` to convert them.
+
+### Storage Backends (`store`)
+
+| Backend | Configuration | Behavior |
+| :--- | :--- | :--- |
+| `local` *(default)* | `store.local_path` or `RATTORNEY_SQLITE_PATH` | Embedded SQLite database at `~/.local/state/rattorney/rattorney.db`; needs no external server or credentials |
+| `remote` | `store.remote_url` (`RATTORNEY_REMOTE_URL`), `store.api_token` (`RATTORNEY_API_TOKEN`), optional `store.offline_cache` | Authenticated HTTP+JSON client talking to `rattorney serve`; `store.api_token` resolves `@cmoniq/cmoniq-lockodile` URIs (`op://`, `sops://`, `env://`, `file://`) on demand |
+| `couchdb` | `store.url`, `store.username`, `store.password` | Direct Apache CouchDB backend with MVCC conflict retries and Mango indexes |
+
+### Feature Toggles (`features`)
+
+| Feature | Default | Purpose |
+| :--- | :---: | :--- |
+| `requests` | `true` | Request contract lifecycle, read budget, and structured reading fields |
+| `tasks` | `true` | Task queue, leases/claims, dependencies, verification checklists, and focus steps |
+| `incidents` | `true` | Incident tracking, root-cause records, and repair-task links |
+| `memories` | `true` | Searchable persistent memories with supersession links |
+| `reqcoonLookup` | `true` | Requirement-search gate and freshness checks when workspace registers reqcoon projects |
+| `commitGate` | `true` | Tree-bound `pre-commit` approval tokens and repository commit ledger |
+| `commitFormat` | `false` | Optional declarative `commit-msg` header syntax and area-prefix gate (requires `commitGate`) |
+| `worktrees` | `false` | Linked session worktrees (`rattorney worktree`) and safe landing (`rattorney land`) |
+| `pipelineWait` | `false` | Wait for remote pipeline status on a landed commit |
+| `documentationWarning` | `false` | Warn after landing behaviour-changing commits without documentation (requires `commitFormat`) |
+| `promptProvenance` | `true` | Record prompt origin (`user`, `program`, `unknown`) and source payload fields |
+
+<details>
+<summary><strong>Minimal example <code>~/.config/rattorney/config.json</code></strong></summary>
+
+```json
+{
+  "store": {
+    "backend": "local"
+  },
+  "features": {
+    "requests": true,
+    "tasks": true,
+    "incidents": true,
+    "memories": true,
+    "reqcoonLookup": true,
+    "commitGate": true,
+    "commitFormat": false,
+    "worktrees": true,
+    "pipelineWait": false,
+    "documentationWarning": false,
+    "promptProvenance": true
+  }
+}
+```
+
+</details>
+
+---
+
+## MCP Server (25 Tools)
+
+`rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools to match active `features` toggles and automatically enforces a required `session` parameter when started with `--require-session`.
+
+<details>
+<summary><strong>All 25 MCP tools by domain</strong></summary>
+
+| Domain | Tools |
+| :--- | :--- |
+| Request contract (7) | `read_request`, `clarify_request`, `validate_request`, `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
+| Worktree &amp; focus (2) | `create_session_worktree`, `focus_work` |
+| Tasks (9) | `create_task`, `list_tasks`, `list_ready_tasks`, `get_task`, `get_task_history`, `claim_task`, `release_task`, `update_task`, `close_task` |
+| Incidents (3) | `report_incident`, `list_incidents`, `update_incident` |
+| Memories (4) | `add_memory`, `list_memories`, `get_memory`, `search_memories` |
+
+</details>
+
+---
+
+## Git Hooks & Commit Approval Ledger
+
+`rattorney hook install --local` installs `pre-commit`, `pre-merge-commit`, `post-commit`, `pre-push`, and (when `--commit-msg` or `commitFormat` is enabled) `commit-msg`:
+
+- **Tree-bound approvals:** `rattorney commit approve` binds an approval token to the exact staged git tree SHA inside the worktree's gitdir. Modifying a staged file invalidates the token until re-approved.
+- **Repository ledger:** `post-commit` and `rattorney commit attest` record each approved commit SHA and tree SHA in the ledger; `pre-push` and `rattorney land` verify that every commit being pushed or landed is present in the ledger.
+- **Fail semantics:** Commit, merge, and push gates fail closed when the store is unreachable (owner manual commits can still proceed with a warning); live cross-session scope warnings fail open.
+
+---
+
+## Context Landmarks & Compaction Markers
+
+rattorney emits structured context landmarks for six events (`rattorney.message`, `rattorney.decision`, `rattorney.request`, `rattorney.question`, `rattorney.validation`, `rattorney.commit`) and wraps single-task snapshots in `rattorney.task` section anchors so context-pruning proxies such as `squirrelevant` can drop superseded task reads without losing history.
+
+---
+
+## Build & Test (From Source)
+
+Requires **Node.js >= 22**.
+
+```bash
+npm install
+npm run build      # compile TypeScript and stamp build identity
+npm run typecheck  # tsc --noEmit
+npm test           # full unit, store, hook, CLI, MCP, and E2E suite
+```
+
+<!-- generated: public-kit.docs-footer -->
+---
+
+<p align="center">
+  <a href="quickstart.md">&larr; Back to Quickstart</a> &nbsp;&middot;&nbsp; <a href="../README.md">README</a>
+  <br /><br />
+  <img src="../assets/cmoniq-wordmark.svg" alt="Cmoniq" height="20" />
+</p>
+<!-- /generated -->

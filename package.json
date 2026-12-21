@@ -1,7 +1,7 @@
 {
   "name": "@cmoniq/cmoniq-rattorney",
   "version": "0.1.1",
-  "description": "Request contract process, commit approval gate, and user charter management backed by CouchDB",
+  "description": "Request contracts, tasks, memories, and worktree landing",
   "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
@@ -21,6 +21,9 @@
   "files": [
     "dist/src",
     "README.md",
+    "llms.txt",
+    "docs",
+    "assets",
     "hooks",
     "rizzdeck"
   ],

@@ -1,0 +1,24 @@
+# rattorney (@cmoniq/cmoniq-rattorney)
+
+> Your agent captures your intent before editing, remembers your work within and across sessions, proves every result, and lands only verified commits.
+
+Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-bound commit landing backed by local SQLite (with optional remote HTTP or CouchDB store).
+
+## Entry points
+- [README](README.md): Overview, the claim, request-to-landing lifecycle, interfaces, and companion tools.
+- [Quickstart guide](docs/quickstart.md): 5-minute install, copy-paste agent setup prompt, MCP setup, feature toggles, worktrees, and clean uninstall.
+- [Technical reference](docs/reference.md): Complete CLI commands, exit codes, JSON config and 11 feature toggles, 25 MCP tools, git hooks, and storage backends.
+
+## Agent CLI commands
+- `rattorney init --yes --json`: Write user config, local SQLite store, charter, registry entry, and IDE skills.
+- `rattorney doctor --json`: Verify config, store health, charter, skills, registry, and commit-msg hook with exact remediation commands.
+- `rattorney update --json`: Migrate legacy configs and resync IDE skills via rizzler.
+- `rattorney config show --json`: Inspect resolved storage backend and active feature toggles.
+- `rattorney worktree list --json`: List linked session worktrees and their branch state.
+- `rattorney land --dry-run --json`: Preview rebase and landing onto the base branch without changing git refs.
+- `rattorney uninstall --json`: Remove IDE skills, hooks, and registry entry while keeping config and store (add `--purge` to delete data).
+
+## Works with
+- [squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant): Re-read task snapshots drop out: only the latest view of each task stays in context.
+- [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Task focus steps automatically lock and unload active agent abilities in your IDE.
+- [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Readings bind to live workspace requirements — stale requirement text or skipped searches are caught before editing begins.

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="squirrelevant">
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.5" fill="#ECE3D0" stroke="#2A221B" stroke-width="1.3" />
+  <g transform="translate(2.2 2.2) scale(0.86)">
+    <polygon fill="#C86832" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="14,27 5,25 2.5,17 4.5,8 10.5,4.5 14.5,7.5 11.5,12.5 10.5,19 14.5,22" />
+    <polygon fill="#E69862" stroke="#12110E" stroke-width="1.3" stroke-linejoin="round" points="6.2,11 9.8,7.5 11.5,9.5 8.5,15.5 5.8,15.5" />
+    <polygon fill="#D17440" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="12.5,16 18.5,15 22,20 21,28 12.5,28 11,22" />
+    <polygon fill="#F0E6D4" stroke="#12110E" stroke-width="1.4" stroke-linejoin="round" points="17.5,17.5 21.8,20.5 21,27.2 16.8,27.2" />
+    <polygon fill="#A95026" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="14.5,10 15,3.5 20.5,7.5" />
+    <polygon fill="#D17440" stroke="#12110E" stroke-width="2" stroke-linejoin="round" points="13,11.5 17.5,7.5 23.5,8.5 26.5,12.5 24,16.5 15.5,17" />
+    <circle fill="#1F1D1A" cx="21" cy="11.5" r="1.8" />
+    <circle fill="#F4F0E8" cx="21.5" cy="10.9" r="0.7" />
+    <circle fill="#12110E" cx="26" cy="12.6" r="1.2" />
+    <polygon fill="#2563EB" stroke="#12110E" stroke-width="1.6" stroke-linejoin="round" points="22.5,18.5 28.5,18.5 29.2,21.5 21.8,21.5" />
+    <polygon fill="#E8BE4A" stroke="#12110E" stroke-width="1.7" stroke-linejoin="round" points="22.4,21.5 28.6,21.5 27.6,26 25.5,28 23.4,26" />
+    <polygon fill="#D17440" stroke="#12110E" stroke-width="1.5" stroke-linejoin="round" points="19,20 23.5,20.5 23,23.5 19,23" />
+  </g>
+</svg>
