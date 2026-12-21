@@ -143,6 +143,9 @@ function countOfAnswer(value: unknown): number | undefined {
   if (Array.isArray(value)) return value.length
   if (!value || typeof value !== "object") return undefined
   const answer = value as Record<string, unknown>
+  // The total counts every match; the list holds only the matches the limit returned. The
+  // command line counts the total too.
+  if (typeof answer.total === "number") return answer.total
   for (const key of ["results", "items", "matches"]) {
     const hits = answer[key]
     if (Array.isArray(hits)) return hits.length

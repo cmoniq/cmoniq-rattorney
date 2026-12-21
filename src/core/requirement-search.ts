@@ -174,11 +174,31 @@ function queryOfCommand(value: string): string | undefined {
         position += SEARCH_VALUE_OPTIONS.has(option) ? 2 : 1
         continue
       }
-      const query = rest.slice(position).join(" ").trim()
+      const query = withoutRedirects(rest.slice(position)).join(" ").trim()
       return query || undefined
     }
   }
   return undefined
+}
+
+/** A redirect of the shell: `2>&1`, `>out.txt`, `2>/dev/null`, `&>log`, `<in.txt`. */
+const REDIRECT_WORD = /^(\d*|&)(>>?|<)/
+
+/** A redirect whose target is the next word: `>` `out.txt`. */
+const REDIRECT_WITHOUT_TARGET = /^(\d*|&)(>>?|<)&?$/
+
+/** The words of a command without its redirects - the shell takes them, the command never sees them. */
+function withoutRedirects(words: readonly string[]): string[] {
+  const kept: string[] = []
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]
+    if (!REDIRECT_WORD.test(word)) {
+      kept.push(word)
+      continue
+    }
+    if (REDIRECT_WITHOUT_TARGET.test(word)) index++
+  }
+  return kept
 }
 
 function safeParse(text: string): unknown {

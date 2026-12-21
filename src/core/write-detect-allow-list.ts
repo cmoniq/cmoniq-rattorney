@@ -11,7 +11,7 @@ export const READ_ONLY_COMMANDS = new Set([
   "file", "du", "df", "tree", "pwd", "which", "whereis", "echo", "date", "whoami", "id",
   "basename", "dirname", "realpath", "readlink", "jq", "sort", "uniq", "cut", "tr", "diff",
   "cmp", "md5sum", "sha256sum", "ps", "uptime", "uname", "hostname", "ip", "ss", "ping",
-  "dig", "host", "nslookup", "getent", "true", "false",
+  "dig", "host", "nslookup", "getent", "true", "false", "paste",
 ])
 
 export const READ_ONLY_REQCOON = new Set(["search", "show", "ontology", "list", "report", "help", "version"])
@@ -34,7 +34,7 @@ export const HELP_FLAGS = new Set(["--help", "-h", "--version"])
 export const KNOWN_WRITE_COMMANDS = new Set([
   "rm", "rmdir", "cp", "mv", "install", "mkdir", "touch", "tee", "chmod", "chown",
   "dd", "truncate", "shred", "ln", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv",
-  "apt", "apt-get", "brew", "docker", "podman", "systemctl", "service", "ssh", "scp",
+  "apt", "apt-get", "brew", "docker", "podman", "service", "ssh", "scp",
   "rsync", "sftp", "curl", "wget", "python", "python3", "node", "nodejs", "bun", "deno",
   "kill", "pkill", "killall", "tar", "unzip", "zip", "gzip", "gunzip", "make", "cmake",
   "tsc", "pytest", "cargo", "go", "mvn", "gradle",
@@ -99,6 +99,38 @@ export const GIT_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
   diff: (args) => args.some((arg) => arg === "--output" || arg.startsWith("--output=")),
 }
 
+/** The flags of journalctl that change the journal; every other flag only reads it. */
+const JOURNALCTL_WRITE_FLAGS = new Set([
+  "--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate", "--flush", "--sync",
+  "--relinquish-var", "--smart-relinquish-var", "--setup-keys", "--update-catalog",
+])
+
+/** The subcommands of systemctl that only inspect units; every other subcommand acts on them. */
+const SYSTEMCTL_READ_SUBCOMMANDS = new Set([
+  "status", "show", "cat", "help", "list-units", "list-unit-files", "list-timers", "list-sockets",
+  "list-dependencies", "list-jobs", "list-machines", "is-active", "is-enabled", "is-failed",
+  "is-system-running", "show-environment", "get-default",
+])
+
+/** The flags of systemctl that carry a value as the next word. */
+const SYSTEMCTL_VALUE_FLAGS = new Set([
+  "-n", "--lines", "-p", "--property", "-t", "--type", "--state", "-o", "--output", "-H", "--host",
+  "-M", "--machine",
+])
+
+/** The subcommand of a systemctl call: the first word that is neither a flag nor its value. */
+function systemctlSubcommand(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (SYSTEMCTL_VALUE_FLAGS.has(arg)) {
+      i += 1
+      continue
+    }
+    if (!arg.startsWith("-")) return arg
+  }
+  return undefined
+}
+
 const MUTATING_FIND_FLAGS = new Set([
   "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprint0", "-fprintf",
 ])
@@ -106,6 +138,12 @@ const MUTATING_FIND_FLAGS = new Set([
 export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
   find: (args) => args.some((arg) => MUTATING_FIND_FLAGS.has(arg)),
   date: (args) => args.some((arg) => arg === "-s" || arg === "--set"),
+  journalctl: (args) => args.some((arg) => JOURNALCTL_WRITE_FLAGS.has(arg.split("=")[0])),
+  // A bare call lists the units; a subcommand the check does not know as a read acts on them.
+  systemctl: (args) => {
+    const sub = systemctlSubcommand(args)
+    return sub !== undefined && !SYSTEMCTL_READ_SUBCOMMANDS.has(sub)
+  },
   ip: (args) =>
     args.some((arg) => ["add", "append", "change", "del", "delete", "flush", "replace", "set"].includes(arg)),
   // A package query reads; a package change writes.

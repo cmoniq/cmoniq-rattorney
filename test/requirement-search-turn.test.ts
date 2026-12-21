@@ -6,6 +6,7 @@ import { join } from "node:path"
 import {
   createAntigravityAdapter,
   createClaudeCodeAdapter,
+  createCodexAdapter,
   createOpenCodeAdapter,
   runHook,
 } from "@cmoniq/cmoniq-ide-adapter"
@@ -187,12 +188,12 @@ test("a requirement search over MCP in Antigravity lets the reading through", as
 })
 
 /**
- * The deadlock of 2026-12-21: Claude Code names an MCP call by its tool name and carries
- * the query in `tool_input`. The searches of the turn hold the query of each search, and the
+ * The deadlock of 2026-12-21: Claude Code and Codex name an MCP call mcp__<server>__<tool> and
+ * carry the query in `tool_input`. The searches of the turn hold the query of each search, and the
  * event of the call carried no arguments - the search over MCP went unseen, and a session that
  * had searched could not record its reading.
  */
-const CLAUDE_CODE_SEARCHES: ReadonlyArray<{ readonly name: string; readonly call: Record<string, unknown> }> = [
+const HOOK_SEARCHES: ReadonlyArray<{ readonly name: string; readonly call: Record<string, unknown> }> = [
   {
     name: "over MCP",
     call: { tool_name: "mcp__reqcoon__reqcoon_search", tool_input: { project: "rattorney", query: "batch task" } },
@@ -203,63 +204,71 @@ const CLAUDE_CODE_SEARCHES: ReadonlyArray<{ readonly name: string; readonly call
   },
 ]
 
-for (const search of CLAUDE_CODE_SEARCHES) {
-  test(`a requirement search ${search.name} in Claude Code lets the reading through`, async (t) => {
-    const tmp = mkdtempSync(join(tmpdir(), "rattorney-requirement-search-cc-"))
-    t.after(() => rmSync(tmp, { recursive: true, force: true }))
+/** The IDEs whose hooks name a call by its tool name and carry its arguments in `tool_input`. */
+const HOOK_IDES = [
+  { name: "Claude Code", adapter: () => createClaudeCodeAdapter() },
+  { name: "Codex", adapter: () => createCodexAdapter({}) },
+]
 
-    const workspace = join(tmp, "workspace")
-    mkdirSync(join(workspace, ".reqcoon", "projects"), { recursive: true })
-    writeFileSync(join(workspace, ".reqcoon", "projects", "rattorney.json"), "{}\n", "utf8")
-    const previous = process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
-    process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = join(tmp, "requirement-search")
-    t.after(() => {
-      if (previous === undefined) delete process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
-      else process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = previous
-    })
+for (const ide of HOOK_IDES) {
+  for (const search of HOOK_SEARCHES) {
+    test(`a requirement search ${search.name} in ${ide.name} lets the reading through`, async (t) => {
+      const tmp = mkdtempSync(join(tmpdir(), "rattorney-requirement-search-cc-"))
+      t.after(() => rmSync(tmp, { recursive: true, force: true }))
 
-    const session = "cc-requirements"
-    const store = new MemoryStore()
-    const engine = new RequestContractEngine(store)
-    const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, publishContract: async () => {} })
-    const adapter = createClaudeCodeAdapter()
+      const workspace = join(tmp, "workspace")
+      mkdirSync(join(workspace, ".reqcoon", "projects"), { recursive: true })
+      writeFileSync(join(workspace, ".reqcoon", "projects", "rattorney.json"), "{}\n", "utf8")
+      const previous = process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
+      process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = join(tmp, "requirement-search")
+      t.after(() => {
+        if (previous === undefined) delete process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
+        else process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = previous
+      })
 
-    await runHook({
-      adapter,
-      tools: [hook],
-      payload: { session_id: session, cwd: workspace, hook_event_name: "UserPromptSubmit", prompt: "Simon wants the next batch." },
-    })
-    await runHook({
-      adapter,
-      tools: [hook],
-      payload: { session_id: session, cwd: workspace, hook_event_name: "PreToolUse", ...search.call },
-    })
+      const session = "cc-requirements"
+      const store = new MemoryStore()
+      const engine = new RequestContractEngine(store)
+      const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, publishContract: async () => {} })
+      const adapter = ide.adapter()
 
-    const deps: RattorneyMcpDeps = {
-      engine,
-      store,
-      work: new WorkEngine(store),
-      defaultSession: session,
-      repoRoot: workspace,
-      warn: () => {},
-    }
-    const res = (await handleRattorneyMcpRequest(
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "read_request",
-          arguments: {
-            session,
-            facts: "Simon wants the next batch.",
-            requests: [{ title: "Batch", "requested-action": "launch the batch", "expected-result": "the batch runs" }],
+      await runHook({
+        adapter,
+        tools: [hook],
+        payload: { session_id: session, cwd: workspace, hook_event_name: "UserPromptSubmit", prompt: "Simon wants the next batch." },
+      })
+      await runHook({
+        adapter,
+        tools: [hook],
+        payload: { session_id: session, cwd: workspace, hook_event_name: "PreToolUse", ...search.call },
+      })
+
+      const deps: RattorneyMcpDeps = {
+        engine,
+        store,
+        work: new WorkEngine(store),
+        defaultSession: session,
+        repoRoot: workspace,
+        warn: () => {},
+      }
+      const res = (await handleRattorneyMcpRequest(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "read_request",
+            arguments: {
+              session,
+              facts: "Simon wants the next batch.",
+              requests: [{ title: "Batch", "requested-action": "launch the batch", "expected-result": "the batch runs" }],
+            },
           },
         },
-      },
-      deps,
-    )) as JsonRpcResponse
-    const text = (res.result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? ""
-    assert.match(text, /reading is on record/)
-  })
+        deps,
+      )) as JsonRpcResponse
+      const text = (res.result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? ""
+      assert.match(text, /reading is on record/)
+    })
+  }
 }

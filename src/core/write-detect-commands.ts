@@ -7,6 +7,7 @@
  */
 
 import { shellWords } from "./command-scope.js"
+import { splitCommandSubstitutions } from "./split-command-substitutions.js"
 import {
   ASSIGNMENT,
   COMMAND_WRITE_FORMS,
@@ -384,6 +385,12 @@ export function commandWrites(command: string): boolean {
 
 export function commandChangesSomething(command: string): boolean {
   if (isRattorneySelfCommand(command)) return false
-  if (hasCommandSubstitution(command)) return true
+  if (hasCommandSubstitution(command)) {
+    // A substitution runs its commands: they are judged like the command around them.
+    const substitutions = splitCommandSubstitutions(command)
+    // A substitution that does not close runs what the check cannot see.
+    if (!substitutions) return true
+    return substitutions.inner.some(commandChangesSomething) || commandChangesSomething(substitutions.outer)
+  }
   return commandsOf(command).some((part) => commandWrites(part))
 }
