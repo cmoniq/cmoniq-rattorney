@@ -41,7 +41,7 @@ export const SESSION_PROPERTY = {
 /** The descriptions of the request tools - one text per tool, for every face. */
 export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   read_request:
-    "Record your structured four-ears reading of the current message (facts, optional self-disclosure/mood, plus 1..n requests with required requested-action and expected-result — or chat shortcut for non-tasks) and decisions on earlier open requests.",
+    "Record a strictly non-overlapping four-ears reading of the current message (each piece of information belongs in at most one ear — never copy requests into facts, self-disclosure, or mood) and decisions on earlier open requests.",
   clarify_request:
     "Record one or more blocking clarification questions awaiting the user's answer on a request.",
   validate_request:
@@ -73,17 +73,19 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
     "requested-action": {
       type: "string",
       minLength: 1,
-      description: "Appeal ear (required): concrete action the user is asking you to take for this deliverable.",
+      description:
+        "Appeal ear (required): the concrete work step to execute for this deliverable (WHAT to do — never copy into facts or self-disclosure).",
     },
     "expected-result": {
       type: "string",
       minLength: 1,
-      description: "Appeal ear (required): verifiable outcome or state that holds when this deliverable is done.",
+      description:
+        "Appeal ear (required): the observable, verifiable end state or proof that holds when done (HOW TO VERIFY — distinct from requested-action).",
     },
     "higher-goal": {
       type: "string",
       description:
-        "Broader purpose or intent behind this deliverable beyond the immediate step (optional; omit when unclear).",
+        "Broader WHY: the system or product outcome this deliverable serves beyond expected-result (optional; omit if it would only reword expected-result).",
     },
     continues: {
       type: "string",
@@ -128,9 +130,9 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
     ambiguity: {
       type: "object",
       description:
-        'Optional ambiguity spotted in this request. Use verdict "blocking" only when you must ask the user before acting; otherwise "unimportant".',
+        'Optional underspecification, conflicting constraint, or factual misconception spotted in the prompt (e.g. user calls TypeScript files Markdown). Use verdict "blocking" only when you must ask before acting; otherwise "unimportant".',
       properties: {
-        text: { type: "string", description: "What is ambiguous or underspecified." },
+        text: { type: "string", description: "What is ambiguous, underspecified, or factually mistaken." },
         verdict: {
           type: "string",
           enum: ["blocking", "unimportant"],
@@ -147,10 +149,11 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
 const MOOD_ITEM_SCHEMA = {
   type: "object",
   properties: {
-    target: { type: "string", description: "What or who the sentiment is directed at." },
+    target: { type: "string", description: "Non-empty target that the attitude or emotion is directed at." },
     sentiment: {
       type: "string",
-      description: 'Specific observed sentiment (e.g. "frustrated", "urgent", "pleased"); omit generic "neutral" filler.',
+      description:
+        'Short observed attitude/feeling label (e.g. "frustrated", "emphatic", "appreciative", "skeptical"). Never write "neutral"/"none" filler and never write action desires like "wants it retired" (refused).',
     },
   },
   required: ["target", "sentiment"],
@@ -188,17 +191,17 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           facts: {
             type: "string",
             description:
-              'Factual ear: one string of prose stating what the message says, not a list or an object. Example: "Simon approves Q1 to Q3 and asks for notes on the tasks."',
+              'Factual ear (optional): ONLY objective facts, workspace/system state, decisions, or constraints stated or presupposed — NEVER summarize what the user is asking you to do (that belongs in requests[].requested-action). Omit if the prompt adds no factual state beyond a bare command. Example: "Options 1A and 2A are approved; /health returns 502 after deploy."',
           },
           "self-disclosure": {
             type: "string",
             description:
-              'Self-disclosure ear (optional, human prompts only — refused on origin "program"): what the message reveals about the user\'s state, priorities, or constraints. Omit when nothing is revealed — do not write filler like "None."',
+              'Self-disclosure ear (optional, human prompts only — refused on origin "program"): ONLY what the wording reveals about the speaker (values, standards, priorities, mental model, or workflow style) — NEVER re-list requested features as "User wants X". Omit when nothing personal is revealed (filler like "None." is refused).',
           },
           mood: {
             type: "array",
             description:
-              'Relationship/mood ear (optional, human prompts only — refused on origin "program"): observed non-neutral sentiments as {"target", "sentiment"} pairs. Omit when tone is matter-of-fact — do not record "neutral" filler.',
+              'Relationship/mood ear (optional, human prompts only — refused on origin "program"): observed non-neutral emotional tone/attitude as {"target", "sentiment"} pairs using short attitude labels (e.g. "frustrated", "emphatic", "appreciative"). Omit when matter-of-fact — "neutral" filler and desire phrases ("wants ...") are refused.',
             items: MOOD_ITEM_SCHEMA,
           },
           chat: {

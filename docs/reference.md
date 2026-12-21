@@ -213,6 +213,17 @@ npm run typecheck  # tsc --noEmit
 npm test           # full unit, store, hook, CLI, MCP, and E2E suite
 ```
 
+### Four-Ears Quality Evaluation
+
+`scripts/evaluate_four_ears.mjs` scores recorded readings from the configured rattorney store on anti-duplication uniqueness (cross-ear token overlap, appeal-in-`facts`, desire/filler `mood.sentiment`, missed tone/disclosure cues, program-origin leaks) and optionally runs a 5-dimension LLM-as-a-judge rubric over a stratified sample:
+
+```bash
+node scripts/evaluate_four_ears.mjs --since 2026-12-21 --output baseline.json
+node scripts/evaluate_four_ears.mjs --since 2026-12-22 --compare baseline.json --judge claude --sample 10
+```
+
+Pass `--judge claude` (invokes headless `claude -p` with hooks and tools disabled), `--judge opencode`, or `--judge cmd --judge-cmd "<command>"`, plus `--ide`, `--limit`, or `--json` for machine-readable output.
+
 <!-- generated: public-kit.docs-footer -->
 ---
 

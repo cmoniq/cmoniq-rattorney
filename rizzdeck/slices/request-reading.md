@@ -17,11 +17,22 @@ rattorney request reading --session "$RATTORNEY_SESSION_ID" --json '{
 }'
 ```
 
-Here `--json` takes the reading as input. Every `requests[]` entry requires non-empty
-`requested-action` and `expected-result`. Omit optional fields (`self-disclosure`, `mood`,
-`higher-goal`, `ambiguity`) when not clearly observed - never write `"neutral"` or `"None."` filler.
-On prompts with origin `program`, `self-disclosure` and `mood` are human-only and refused (`facts`
-and `higher-goal` stay allowed).
+Here `--json` takes the reading as input. Keep each four-ears field strictly distinct — never copy
+or paraphrase the same content into multiple fields:
+
+- `facts` (optional): ONLY objective situation, decisions, or constraints — never summarize what
+  the user asks for (omit `facts` on bare commands).
+- `self-disclosure` (optional, human prompts only — refused on origin `program`): ONLY what the
+  wording reveals about the speaker's values, priorities, or mental model — never a restated task
+  list.
+- `mood` (optional, human prompts only — refused on origin `program`): short observed attitude
+  labels (e.g. `frustrated`, `emphatic`, `appreciative`) — never `"neutral"` filler and never
+  desire phrases like `"wants ..."` (both are refused).
+- `requests[]`: every entry requires concrete `requested-action` and distinct, verifiable
+  `expected-result`; use `higher-goal` only for broader purpose beyond `expected-result`, and
+  `ambiguity` for genuine underspecification or factual misconceptions.
+
+Omit optional fields when not clearly observed (filler like `"None."` or `"neutral"` is refused).
 
 A message that asks for no change - a question, a read-only look - takes the chat shortcut, which
 needs no validation:

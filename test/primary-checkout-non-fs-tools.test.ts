@@ -53,7 +53,7 @@ test("allows non-filesystem mutating MCP and UI tools in the primary checkout wh
   })
   await engine.recordReading({
     session: "s_nonfs",
-    facts: "update task",
+    facts: "Landing finished and task metadata is still open.",
     requests: [{ "requested-action": "update task", "expected-result": "task updated" }],
   })
 

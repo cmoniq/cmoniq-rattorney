@@ -144,7 +144,10 @@ test("a request command answers with the ids and the states of the message and o
     "--session",
     "ses_ack",
     "--json",
-    JSON.stringify({ facts: secretText, requests: [{ "requested-action": secretText, "expected-result": "done" }] }),
+    JSON.stringify({
+      facts: `observed context: ${secretText}`,
+      requests: [{ "requested-action": `handle ${secretText}`, "expected-result": "done" }],
+    }),
   )
   const requestId = parseMarkedJson(reading.out).raisedIds[0] as string
   const question = await cli("clarify", "--session", "ses_ack", "--request", requestId, "--question", "which resolver?")
@@ -191,7 +194,13 @@ test("tool acknowledgements include the current states without the prompt or rea
   const secretText = "private prompt content"
   await engine.recordPrompt({ session: SESSION, prompt: secretText, origin: "unknown" })
   const steps = [
-    ["read_request", { facts: secretText, requests: [{ "requested-action": secretText, "expected-result": "done" }] }],
+    [
+      "read_request",
+      {
+        facts: `observed context: ${secretText}`,
+        requests: [{ "requested-action": `handle ${secretText}`, "expected-result": "done" }],
+      },
+    ],
     ["clarify_request", { question: "which resolver?" }],
     ["validate_request", { verdict: "completed", "expected-result": "done", evidence: "verified" }],
   ] as const

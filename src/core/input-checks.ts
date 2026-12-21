@@ -1,13 +1,17 @@
 import {
   ALLOWED_READING_REQUEST_KEYS,
   ALLOWED_READING_TOP_KEYS,
+  CROSS_EAR_DUPLICATION_RULE,
   EXPECTED_RESULT_RULE,
   PROGRAM_ORIGIN_MOOD_RULE,
   PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE,
   READING_REQUEST_KEYS_RULE,
   READING_TOP_KEYS_RULE,
   REQUESTED_ACTION_RULE,
+  checkMoodEntryValues,
+  checkSelfDisclosureValue,
   checkTitle,
+  normalizeEarComparisonText,
   trimAround,
   violationOf,
   type InputRule,
@@ -182,8 +186,18 @@ export function checkReadingInputs(
         field,
         value: JSON.stringify(value),
         rule: "must be one string of prose, not a list or object",
-        example: field === "chat" ? "no task - read-only" : "Simon asks to fix the timeout.",
+        example: field === "chat" ? "no task - read-only" : "The login endpoint times out after 5s on cold start.",
       })
+    }
+  }
+
+  if (origin !== "program") {
+    if (typeof raw["self-disclosure"] === "string") {
+      const filler = checkSelfDisclosureValue(raw["self-disclosure"])
+      if (filler) violations.push(filler)
+    }
+    if (raw.mood !== undefined) {
+      violations.push(...checkMoodEntryValues(raw.mood))
     }
   }
 
@@ -208,6 +222,86 @@ export function checkReadingInputs(
   if (Array.isArray(input.requests)) {
     for (const [index, request] of input.requests.entries()) {
       violations.push(...checkRequestInputs(request, index, projects))
+    }
+  }
+
+  violations.push(...checkCrossEarDuplication(input))
+  return violations
+}
+
+/** Reject exact normalized duplication copied across distinct four-ears fields. */
+function checkCrossEarDuplication(input: RecordReadingInput): InputViolation[] {
+  const violations: InputViolation[] = []
+  const facts = typeof input.facts === "string" ? normalizeEarComparisonText(input.facts) : ""
+  const sd = typeof input["self-disclosure"] === "string" ? normalizeEarComparisonText(input["self-disclosure"]) : ""
+
+  if (facts && sd && facts === sd) {
+    violations.push({
+      ...violationOf(CROSS_EAR_DUPLICATION_RULE, trimAround(input["self-disclosure"]!), "self-disclosure duplicates facts"),
+      field: "self-disclosure",
+    })
+  }
+
+  const reqs = Array.isArray(input.requests) ? input.requests : []
+  for (const [index, req] of reqs.entries()) {
+    if (!isPlainObject(req)) continue
+    const action = typeof req["requested-action"] === "string" ? normalizeEarComparisonText(req["requested-action"]) : ""
+    const expected = typeof req["expected-result"] === "string" ? normalizeEarComparisonText(req["expected-result"]) : ""
+    const goal = typeof req["higher-goal"] === "string" ? normalizeEarComparisonText(req["higher-goal"]) : ""
+
+    if (action && expected && action === expected) {
+      violations.push({
+        ...violationOf(
+          CROSS_EAR_DUPLICATION_RULE,
+          trimAround(req["expected-result"] as string),
+          `requests[${index}].expected-result duplicates requested-action`,
+        ),
+        field: `requests[${index}].expected-result`,
+      })
+    }
+    if (goal && action && goal === action) {
+      violations.push({
+        ...violationOf(
+          CROSS_EAR_DUPLICATION_RULE,
+          trimAround(req["higher-goal"] as string),
+          `requests[${index}].higher-goal duplicates requested-action`,
+        ),
+        field: `requests[${index}].higher-goal`,
+      })
+    } else if (goal && expected && goal === expected) {
+      violations.push({
+        ...violationOf(
+          CROSS_EAR_DUPLICATION_RULE,
+          trimAround(req["higher-goal"] as string),
+          `requests[${index}].higher-goal duplicates expected-result`,
+        ),
+        field: `requests[${index}].higher-goal`,
+      })
+    }
+  }
+
+  if (reqs.length === 1 && isPlainObject(reqs[0])) {
+    const onlyAction =
+      typeof reqs[0]["requested-action"] === "string" ? normalizeEarComparisonText(reqs[0]["requested-action"]) : ""
+    if (facts && onlyAction && facts === onlyAction) {
+      violations.push({
+        ...violationOf(
+          CROSS_EAR_DUPLICATION_RULE,
+          trimAround(input.facts!),
+          "facts duplicates requests[0].requested-action (omit facts when the prompt adds no factual state beyond the request)",
+        ),
+        field: "facts",
+      })
+    }
+    if (sd && onlyAction && sd === onlyAction) {
+      violations.push({
+        ...violationOf(
+          CROSS_EAR_DUPLICATION_RULE,
+          trimAround(input["self-disclosure"]!),
+          "self-disclosure duplicates requests[0].requested-action",
+        ),
+        field: "self-disclosure",
+      })
     }
   }
   return violations

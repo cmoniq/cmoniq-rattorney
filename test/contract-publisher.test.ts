@@ -246,14 +246,11 @@ test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/se
   const engine = new RequestContractEngine(store)
 
   await engine.recordPrompt({ session: "ses_four_ears", prompt: "Fix the flaky gate now!" })
-  await engine.recordReading({
+  const savedFourEars = await engine.recordReading({
     session: "ses_four_ears",
     facts: "The gate flaked again.",
     "self-disclosure": "Simon is frustrated by repeated false blocks.",
-    mood: [
-      { target: "session", sentiment: "neutral" },
-      { target: "gate", sentiment: "frustrated" },
-    ],
+    mood: [{ target: "gate", sentiment: "frustrated" }],
     requests: [
       {
         "requested-action": "fix the flaky gate",
@@ -262,6 +259,19 @@ test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/se
         ambiguity: { text: "keep retry count at 3 or remove retries", verdict: "unimportant" },
       },
     ],
+  })
+  assert.equal(savedFourEars.ok, true)
+  // Simulate a legacy stored record that also carried a neutral filler mood entry.
+  const storedFourEars = await store.getMessage(savedFourEars.record!.id)
+  await store.putMessage({
+    ...storedFourEars!.value,
+    message: {
+      ...storedFourEars!.value.message,
+      mood: [
+        { target: "session", sentiment: "neutral" },
+        { target: "gate", sentiment: "frustrated" },
+      ],
+    },
   })
 
   const records = await engine.viewSession("ses_four_ears")
@@ -281,14 +291,21 @@ test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/se
     verdict: "unimportant",
   })
 
-  // Neutral-only filler is suppressed from snap.message.
-  await engine.recordPrompt({ session: "ses_filler", prompt: "List files." })
-  await engine.recordReading({
+  // Legacy neutral-only filler stored before input refusal is suppressed from snap.message.
+  const fillerPrompt = await engine.recordPrompt({ session: "ses_filler", prompt: "List files." })
+  const fillerRead = await engine.recordReading({
     session: "ses_filler",
-    facts: "User asks for a list of files.",
-    "self-disclosure": "None.",
-    mood: [{ target: "request", sentiment: "neutral" }],
     requests: [{ "requested-action": "list files", "expected-result": "files listed" }],
+  })
+  assert.equal(fillerRead.ok, true)
+  const storedFiller = await store.getMessage(fillerPrompt.id)
+  await store.putMessage({
+    ...storedFiller!.value,
+    message: {
+      facts: "Working directory holds project sources.",
+      "self-disclosure": "None.",
+      mood: [{ target: "request", sentiment: "neutral" }],
+    },
   })
   const fillerRecords = await engine.viewSession("ses_filler")
   const fillerSnap = await buildContractState({ engine, records: fillerRecords, current: fillerRecords[0]! })

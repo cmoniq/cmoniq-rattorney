@@ -113,6 +113,51 @@ export const PROGRAM_ORIGIN_MOOD_RULE: InputRule = {
   example: '{"facts": "Taskybara dispatched task t-123.", "requests": [{"title": "...", "requested-action": "...", "expected-result": "..."}]}',
 }
 
+/** Pure filler values that carry no genuine attitude in `mood[].sentiment`. */
+export const MOOD_SENTIMENT_FILLER_RE =
+  /^(neutral|none|n\/a|none observed|nothing|matter-of-fact|objective|normal)\.?$/i
+
+/** Desire or action phrases that belong in `requests[]`, never in `mood[].sentiment`. */
+export const MOOD_SENTIMENT_DESIRE_RE =
+  /^(wants?|needs?|asks?|asking|requests?|requesting|would like|prefers? to|should|must)\b/i
+
+/** Pure filler values that carry no genuine speaker insight in `self-disclosure`. */
+export const SELF_DISCLOSURE_FILLER_RE =
+  /^(none|n\/a|nothing|nothing revealed|not applicable|no self-disclosure)\.?$/i
+
+/** Leading speaker-appeal wrapper stripped when detecting verbatim cross-ear copy-paste. */
+const SPEAKER_APPEAL_PREFIX_RE =
+  /^(simon|the user|user|the developer|developer)\s+(asks?|asked|wants?|wanted|requests?|requested|needs?)\s+(?:(?:me|us)\s+)?(?:(?:to|for)\s+)?/i
+
+/** The rule of `mood[].target` (SRQ-RAT-143). */
+export const MOOD_TARGET_RULE: InputRule = {
+  field: "mood[].target",
+  rule: "must be a non-empty string naming what or who the sentiment is directed at",
+  example: "repeated hook blocks",
+}
+
+/** The rule of `mood[].sentiment` (SRQ-RAT-143). */
+export const MOOD_SENTIMENT_RULE: InputRule = {
+  field: "mood[].sentiment",
+  rule: 'must be a non-empty observed attitude/feeling label — never filler ("neutral", "none") and never a desire/action phrase ("wants ...", "needs ...")',
+  example: "frustrated but constructive",
+}
+
+/** The rule against filler in `self-disclosure` (SRQ-RAT-143). */
+export const SELF_DISCLOSURE_FILLER_RULE: InputRule = {
+  field: "self-disclosure",
+  rule: 'must reveal something concrete about the speaker — omit instead of writing filler ("None.", "N/A", "Nothing revealed")',
+  example: "Simon prioritizes strict isolation around parallel live sessions.",
+}
+
+/** The rule against copying the same normalized text across distinct four-ears fields (SRQ-RAT-143). */
+export const CROSS_EAR_DUPLICATION_RULE: InputRule = {
+  field: "reading",
+  rule: "each four-ears field must hold distinct information — never copy identical normalized text across facts, self-disclosure, requested-action, expected-result, or higher-goal",
+  example:
+    '{"facts": "CI fails after the hook change.", "requests": [{"requested-action": "Reorder the hooks", "expected-result": "CI passes with 0 failures"}]}',
+}
+
 /** Every rule of the specification, in the order of the table of the specification. */
 export const INPUT_RULES: readonly InputRule[] = [
   REQUIREMENT_ID_RULE,
@@ -124,6 +169,10 @@ export const INPUT_RULES: readonly InputRule[] = [
   EXPECTED_RESULT_RULE,
   PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE,
   PROGRAM_ORIGIN_MOOD_RULE,
+  MOOD_TARGET_RULE,
+  MOOD_SENTIMENT_RULE,
+  SELF_DISCLOSURE_FILLER_RULE,
+  CROSS_EAR_DUPLICATION_RULE,
 ]
 
 /** Every regular expression the rules define - the schemas may use no other one. */
@@ -204,6 +253,65 @@ export function checkRequirementId(value: string, prefixes: readonly string[]): 
       ? `the prefix "${prefix}" is not one of the prefixes reqcoon registers (${prefixes.join(", ")})`
       : `the prefix "${prefix}" belongs to no project - this workspace registers no Reqcoon project`,
   )
+}
+
+/** Check `self-disclosure` for empty-meaning filler strings. */
+export function checkSelfDisclosureValue(value: string): InputViolation | undefined {
+  const trimmed = trimAround(value)
+  if (trimmed.length === 0) return undefined
+  if (SELF_DISCLOSURE_FILLER_RE.test(trimmed)) {
+    return violationOf(SELF_DISCLOSURE_FILLER_RULE, trimmed, "omit self-disclosure when nothing personal is revealed")
+  }
+  return undefined
+}
+
+/** Check `mood[]` entries for missing targets, neutral filler, or desire/action phrases in sentiment. */
+export function checkMoodEntryValues(raw: unknown): InputViolation[] {
+  if (!Array.isArray(raw)) return []
+  const violations: InputViolation[] = []
+  for (const [index, item] of raw.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue
+    const obj = item as Record<string, unknown>
+    if (typeof obj.target === "string" && trimAround(obj.target).length === 0) {
+      violations.push({
+        ...violationOf(MOOD_TARGET_RULE, obj.target, "target is empty"),
+        field: `mood[${index}].target`,
+      })
+    }
+    if (typeof obj.sentiment === "string") {
+      const sentiment = trimAround(obj.sentiment)
+      if (sentiment.length === 0) {
+        violations.push({
+          ...violationOf(MOOD_SENTIMENT_RULE, obj.sentiment, "sentiment is empty"),
+          field: `mood[${index}].sentiment`,
+        })
+      } else if (MOOD_SENTIMENT_FILLER_RE.test(sentiment)) {
+        violations.push({
+          ...violationOf(MOOD_SENTIMENT_RULE, sentiment, "omit mood when tone is neutral or matter-of-fact"),
+          field: `mood[${index}].sentiment`,
+        })
+      } else if (MOOD_SENTIMENT_DESIRE_RE.test(sentiment)) {
+        violations.push({
+          ...violationOf(
+            MOOD_SENTIMENT_RULE,
+            sentiment,
+            "desires and requested changes belong in requests[], not mood[].sentiment",
+          ),
+          field: `mood[${index}].sentiment`,
+        })
+      }
+    }
+  }
+  return violations
+}
+
+/** Normalize ear text for exact-duplication comparison (ignoring case, punctuation, and "User asks to" wrappers). */
+export function normalizeEarComparisonText(value: string): string {
+  const stripped = trimAround(value).replace(SPEAKER_APPEAL_PREFIX_RE, "")
+  return stripped
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
 }
 
 /** One violation as a line of a refusal: the value, its rule and the example of the rule. */
