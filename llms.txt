@@ -7,7 +7,7 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 ## Entry points
 - [README](README.md): Overview, the claim, request-to-landing lifecycle, interfaces, and companion tools.
 - [Quickstart guide](docs/quickstart.md): 5-minute install, copy-paste agent setup prompt, MCP setup, feature toggles, worktrees, and clean uninstall.
-- [Technical reference](docs/reference.md): Complete CLI commands, exit codes, JSON config and 11 feature toggles, 25 MCP tools, git hooks, and storage backends.
+- [Technical reference](docs/reference.md): Complete CLI commands, exit codes, JSON config and 11 feature toggles, 26 MCP tools, git hooks, and storage backends.
 
 ## Agent CLI commands
 - `rattorney init --yes --json`: Write user config, local SQLite store, charter, registry entry, and IDE skills.

@@ -33,6 +33,7 @@ const TASK_TOOLS = new Set([
 
 const INCIDENT_TOOLS = new Set([
   "list_incidents",
+  "get_incident",
   "report_incident",
   "update_incident",
 ])

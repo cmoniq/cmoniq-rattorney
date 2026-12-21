@@ -5,6 +5,7 @@ import type { IncidentSeverity, IncidentStatus, TaskResolution } from "../core/w
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
 import { coerceJsonArray } from "./json-array.js"
+import { nearestId } from "../logging/refusal-message.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
 import { withBatchWarning } from "./context-output.js"
 import { jsonResult, markedJsonResult, textResult } from "./mcp-results.js"
@@ -28,7 +29,7 @@ import {
 /**
  * The work tools of the MCP server.
  *
- * The read tools answer with the compact summary; only `get_task` carries the whole record.
+ * The read tools answer with the compact summary; only `get_task`, `get_incident` and `get_memory` carry the whole record.
  */
 
 /**
@@ -89,6 +90,26 @@ async function runListIncidents(
       ? incidents.filter((incident) => incident.status === args.status)
       : incidents
   return jsonResult(filtered.map(summarizeIncident))
+}
+
+async function runGetIncident(
+  args: Record<string, unknown>,
+  deps: RattorneyMcpDeps,
+): Promise<JsonRpcResponse["result"]> {
+  const work = deps.work ?? new WorkEngine(deps.store)
+  const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return textResult("An incident id is required.")
+  const incident = await work.getIncident(id)
+  if (!incident) {
+    const known = await work.listIncidents()
+    const nearest = nearestId(id, known.map((entry) => entry.id))
+    return textResult(
+      nearest === undefined
+        ? `Incident ${id} does not exist.`
+        : `Incident ${id} does not exist. Did you mean ${nearest}?`,
+    )
+  }
+  return jsonResult(incident)
 }
 
 async function runCreateTask(
@@ -327,6 +348,7 @@ export const WORK_TOOL_HANDLERS: Record<
   get_task: runGetTask,
   get_task_history: runGetTaskHistory,
   list_incidents: runListIncidents,
+  get_incident: runGetIncident,
   create_task: runCreateTask,
   claim_task: runClaimTask,
   release_task: runReleaseTask,

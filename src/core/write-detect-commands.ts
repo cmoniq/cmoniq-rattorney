@@ -6,8 +6,10 @@
  * interpreters, the tools that reach out, the commands it does not know - stays a write.
  */
 
+import { awkWrites } from "./awk-write-detect.js"
 import { shellWords } from "./command-scope.js"
 import { splitCommandSubstitutions } from "./split-command-substitutions.js"
+import { hasCommandSubstitution, stripClosedHeredocs } from "./strip-heredocs.js"
 import {
   ASSIGNMENT,
   COMMAND_WRITE_FORMS,
@@ -26,11 +28,7 @@ import {
   WRAPPER_VALUE_FLAGS,
 } from "./write-detect-allow-list.js"
 
-/** Whether a shell command contains command substitution (`...` or `$(...)`) outside single quotes. */
-export function hasCommandSubstitution(command: string): boolean {
-  const withoutSingleQuotes = command.replace(/'[^']*'/g, "''")
-  return withoutSingleQuotes.includes("`") || withoutSingleQuotes.includes("$(")
-}
+export { hasCommandSubstitution, stripClosedHeredocs } from "./strip-heredocs.js"
 
 export function stripQuotes(command: string): string {
   return command.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""')
@@ -48,82 +46,6 @@ export function redirectsToFile(command: string): boolean {
   return /(^|\s)\d?>>?/.test(bare)
 }
 
-interface PendingHeredoc {
-  readonly delimiter: string
-  readonly stripTabs: boolean
-  readonly quoted: boolean
-}
-
-/** Extract heredoc openers on one shell command line outside single/double quotes. */
-function extractLineHeredocs(line: string): { ok: true; specs: PendingHeredoc[] } | { ok: false } {
-  const specs: PendingHeredoc[] = []
-  let quote = ""
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-    if (quote) {
-      if (ch === "\\" && quote === '"' && i + 1 < line.length) {
-        i++
-        continue
-      }
-      if (ch === quote) quote = ""
-      continue
-    }
-    if (ch === "\\" && i + 1 < line.length) {
-      i++
-      continue
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch
-      continue
-    }
-    if (ch === "<" && line[i + 1] === "<" && line[i + 2] !== "<") {
-      const rest = line.slice(i + 2)
-      const match = rest.match(/^(-?)\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))/)
-      if (!match) return { ok: false }
-      specs.push({
-        stripTabs: Boolean(match[1]),
-        delimiter: match[2] ?? match[3] ?? match[4],
-        quoted: Boolean(match[2] ?? match[3]),
-      })
-      i += 1 + match[0].length
-    }
-  }
-  return { ok: true, specs }
-}
-
-/**
- * Strip closed heredoc bodies so multiline `--stdin <<'EOF'` payloads can be checked by their
- * command lines alone. Unclosed heredocs or command substitutions inside unquoted heredocs fail closed.
- */
-function stripHeredocsForSelfCommand(command: string): { ok: true; headerOnly: string } | { ok: false } {
-  if (!command.includes("<<")) return { ok: true, headerOnly: command }
-  const lines = command.split(/\r?\n/)
-  const kept: string[] = []
-  let i = 0
-  while (i < lines.length) {
-    const line = lines[i]
-    const extracted = extractLineHeredocs(line)
-    if (!extracted.ok) return { ok: false }
-    kept.push(line)
-    i++
-    for (const hd of extracted.specs) {
-      let closed = false
-      while (i < lines.length) {
-        const bodyLine = lines[i]
-        i++
-        const candidate = hd.stripTabs ? bodyLine.replace(/^\t+/, "") : bodyLine
-        if (candidate === hd.delimiter) {
-          closed = true
-          break
-        }
-        if (!hd.quoted && hasCommandSubstitution(bodyLine)) return { ok: false }
-      }
-      if (!closed) return { ok: false }
-    }
-  }
-  return { ok: true, headerOnly: kept.join("\n") }
-}
-
 /**
  * Whether a shell command is purely a `rattorney` request-contract command.
  *
@@ -131,7 +53,7 @@ function stripHeredocsForSelfCommand(command: string): { ok: true; headerOnly: s
  * and `rattorney charter ...` commands are never blocked by the request-contract gate.
  */
 export function isRattorneySelfCommand(command: string): boolean {
-  const stripped = stripHeredocsForSelfCommand(command)
+  const stripped = stripClosedHeredocs(command, { failOnUnquotedSubst: true })
   if (!stripped.ok) return false
   if (hasCommandSubstitution(stripped.headerOnly) || redirectsToFile(stripped.headerOnly)) return false
   const parts = splitCommands(stripped.headerOnly)
@@ -252,20 +174,19 @@ function reqcoonWrites(args: string[]): boolean {
 /**
  * Whether a sed command writes.
  *
- * `sed -i` edits the file it reads; without it the file only travels to the output.
+ * `sed -i` edits the file it reads; `-f` / `--file` runs a script the check cannot inspect.
  */
 function sedWrites(args: string[]): boolean {
-  return args.some((a) => a === "-i" || a.startsWith("-i.") || a.startsWith("--in-place"))
-}
-
-/**
- * Whether an awk command writes.
- *
- * An awk program writes a file when it redirects its output into one; the redirection hides in
- * the text of the program, so it is looked for there.
- */
-function awkWrites(args: string[]): boolean {
-  return args.some((a) => a.includes(">") || a.includes("system("))
+  return args.some(
+    (a) =>
+      a === "-i" ||
+      a.startsWith("-i.") ||
+      a.startsWith("--in-place") ||
+      a === "-f" ||
+      (a.startsWith("-f") && a.length > 2) ||
+      a === "--file" ||
+      a.startsWith("--file="),
+  )
 }
 
 /**
@@ -385,12 +306,15 @@ export function commandWrites(command: string): boolean {
 
 export function commandChangesSomething(command: string): boolean {
   if (isRattorneySelfCommand(command)) return false
-  if (hasCommandSubstitution(command)) {
+  const stripped = stripClosedHeredocs(command, { failOnUnquotedSubst: true })
+  if (!stripped.ok) return true
+  const target = stripped.headerOnly
+  if (hasCommandSubstitution(target)) {
     // A substitution runs its commands: they are judged like the command around them.
-    const substitutions = splitCommandSubstitutions(command)
+    const substitutions = splitCommandSubstitutions(target)
     // A substitution that does not close runs what the check cannot see.
     if (!substitutions) return true
     return substitutions.inner.some(commandChangesSomething) || commandChangesSomething(substitutions.outer)
   }
-  return commandsOf(command).some((part) => commandWrites(part))
+  return commandsOf(target).some((part) => commandWrites(part))
 }

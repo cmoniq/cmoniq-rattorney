@@ -238,7 +238,7 @@ test("the MCP endpoint answers the tool calls of a remote client", async (t) => 
 
   const list = await call("tools/list")
   const tools = (list.result as { tools: Array<{ name: string }> }).tools
-  assert.equal(tools.length, 25)
+  assert.equal(tools.length, 26)
 
   const created = await call("tools/call", {
     name: "create_task",

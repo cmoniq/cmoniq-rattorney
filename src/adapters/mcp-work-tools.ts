@@ -16,7 +16,7 @@ import {
  * The work tools of the MCP server: tasks, incidents and memories.
  *
  * Two tiers on purpose: a listing carries the compact summary only, so that thirty tasks
- * never fill the context window of the agent; the full record waits for `get_task`.
+ * never fill the context window of the agent; the full record waits for `get_task`, `get_incident`, or `get_memory`.
  */
 export const WORK_TOOL_DEFINITIONS = [
   FOCUS_WORK_TOOL,
@@ -54,7 +54,7 @@ export const WORK_TOOL_DEFINITIONS = [
   {
     name: "list_incidents",
     description:
-      "List incidents as compact summaries (id, title, severity, status, project, remediation tasks). Never carries the evidence or the root cause.",
+      "List incidents as compact summaries (id, title, severity, status, project, remediation tasks). Never carries the evidence or the root cause - call get_incident for the full record.",
     inputSchema: {
       type: "object",
       properties: {
@@ -62,6 +62,20 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string", description: "Reqcoon project id the incidents belong to." },
         status: { type: "string", description: "One incident status: open, investigating, mitigated, resolved." },
       },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "get_incident",
+    description:
+      "Read one incident in full: the title, severity, status, project, evidence, root cause, remediation tasks, linked requests and commits.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        session: SESSION_PROPERTY,
+        id: { type: "string", description: "The incident id, e.g. inc:2026-12-21-example." },
+      },
+      required: ["id"],
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   },

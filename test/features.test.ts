@@ -245,6 +245,7 @@ test("TST-RAT-148: MCP server filters tools/list, adjusts read_request schema, a
   assert.ok(names.includes("read_request"))
   assert.equal(names.includes("list_tasks"), false)
   assert.equal(names.includes("list_incidents"), false)
+  assert.equal(names.includes("get_incident"), false)
   assert.equal(names.includes("add_memory"), false)
 
   // read_request keeps 4-ears fields while omitting disabled requirements/taskId/incidentId.
@@ -266,6 +267,13 @@ test("TST-RAT-148: MCP server filters tools/list, adjusts read_request schema, a
   )
   assert.equal(denied?.error?.code, -32002)
   assert.match(denied?.error?.message ?? "", /--tasks true/)
+
+  const deniedIncident = await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_incident", arguments: { id: "inc:1" } } },
+    deps,
+  )
+  assert.equal(deniedIncident?.error?.code, -32002)
+  assert.match(deniedIncident?.error?.message ?? "", /--incidents true/)
 })
 
 test("TST-RAT-148: session-contract-tool and OpenCode adapter respect feature toggles", async () => {

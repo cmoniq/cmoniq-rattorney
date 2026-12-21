@@ -20,6 +20,7 @@ import {
   hasCommandSubstitution,
   isRattorneySelfCommand,
   redirectsToFile,
+  stripClosedHeredocs,
 } from "./write-detect-commands.js"
 
 /** The modes of the checkout guard; they are the modes of the main guard. */
@@ -178,8 +179,10 @@ export function targetsPrimaryCheckout(params: PrimaryCheckoutTargetInput): bool
 
   const normalized = tool.trim().toLowerCase()
   if (SHELL_TOOLS.has(normalized)) {
-    const command = shellCommandOf(input)
-    if (!command.trim()) return false
+    const rawCommand = shellCommandOf(input)
+    if (!rawCommand.trim()) return false
+    const stripped = stripClosedHeredocs(rawCommand, { failOnUnquotedSubst: true })
+    const command = stripped.ok ? stripped.headerOnly : rawCommand
     for (const part of partsWithDirectory(command, cwd)) {
       if (isCheckoutSafePart(part.text, safeCommands) || !commandWrites(part.text)) continue
       const partPaths = extractWrittenPaths("shell", { command: part.text }, part.dir)

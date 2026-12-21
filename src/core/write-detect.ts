@@ -7,7 +7,7 @@
 
 import { homedir } from "node:os"
 import { commandScope, partsWithDirectory, resolveInDirectory, shellWords } from "./command-scope.js"
-import { commandChangesSomething, gitSubCommand } from "./write-detect-commands.js"
+import { commandChangesSomething, gitSubCommand, stripClosedHeredocs } from "./write-detect-commands.js"
 
 export {
   commandChangesSomething,
@@ -154,7 +154,9 @@ export function extractWrittenPaths(
   const normalized = tool.trim().toLowerCase()
   if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized)) return []
   if (SHELL_TOOLS.has(normalized)) {
-    const command = shellCommandOf(input)
+    const rawCommand = shellCommandOf(input)
+    const stripped = stripClosedHeredocs(rawCommand, { failOnUnquotedSubst: false })
+    const command = stripped.ok ? stripped.headerOnly : rawCommand
     const vars = assignmentsOf(command)
     const out: string[] = []
     for (const part of partsWithDirectory(command, cwd)) {

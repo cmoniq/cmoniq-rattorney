@@ -8,10 +8,10 @@
 
 # rattorney Technical Reference
 
-Authoritative specification of `@cmoniq/cmoniq-rattorney` — CLI command groups, exit codes, JSON configuration and 11 feature toggles, storage backends, 25 stdio MCP tools, git hooks and commit approval ledger, worktree landing, and source build/test commands.
+Authoritative specification of `@cmoniq/cmoniq-rattorney` — CLI command groups, exit codes, JSON configuration and 11 feature toggles, storage backends, 26 stdio MCP tools, git hooks and commit approval ledger, worktree landing, and source build/test commands.
 
 <!-- generated: public-kit.reference-jump -->
-> **Jump to:** [Command-Line Interface](#command-line-interface) · [Configuration File](#configuration-file) · [MCP Server (25 Tools)](#mcp-server-25-tools) · [Git Hooks & Commit Approval Ledger](#git-hooks--commit-approval-ledger) · [Context Landmarks & Compaction Markers](#context-landmarks--compaction-markers) · [Build & Test (From Source)](#build--test-from-source)
+> **Jump to:** [Command-Line Interface](#command-line-interface) · [Configuration File](#configuration-file) · [MCP Server (26 Tools)](#mcp-server-26-tools) · [Git Hooks & Commit Approval Ledger](#git-hooks--commit-approval-ledger) · [Context Landmarks & Compaction Markers](#context-landmarks--compaction-markers) · [Build & Test (From Source)](#build--test-from-source)
 <!-- /generated -->
 
 ---
@@ -167,19 +167,19 @@ rattorney help
 
 ---
 
-## MCP Server (25 Tools)
+## MCP Server (26 Tools)
 
 `rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools to match active `features` toggles and automatically enforces a required `session` parameter when started with `--require-session`.
 
 <details>
-<summary><strong>All 25 MCP tools by domain</strong></summary>
+<summary><strong>All 26 MCP tools by domain</strong></summary>
 
 | Domain | Tools |
 | :--- | :--- |
 | Request contract (7) | `read_request`, `clarify_request`, `validate_request`, `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
 | Worktree &amp; focus (2) | `create_session_worktree`, `focus_work` |
 | Tasks (9) | `create_task`, `list_tasks`, `list_ready_tasks`, `get_task`, `get_task_history`, `claim_task`, `release_task`, `update_task`, `close_task` |
-| Incidents (3) | `report_incident`, `list_incidents`, `update_incident` |
+| Incidents (4) | `report_incident`, `list_incidents`, `get_incident`, `update_incident` |
 | Memories (4) | `add_memory`, `list_memories`, `get_memory`, `search_memories` |
 
 </details>

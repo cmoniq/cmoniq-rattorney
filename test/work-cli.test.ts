@@ -242,6 +242,7 @@ test("the two-tier tools keep the body and the notes out of the listings", async
 		"get_task",
 		"get_task_history",
 		"list_incidents",
+		"get_incident",
 		"create_task",
 		"claim_task",
 		"release_task",

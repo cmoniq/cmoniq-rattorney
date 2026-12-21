@@ -139,3 +139,120 @@ test("allows true/false fallbacks and closed heredocs in rattorney self-commands
   assert.equal(isRattorneySelfCommand(unclosed), false)
   assert.equal(commandChangesSomething(unclosed), true)
 })
+
+test("closed heredocs ignore body comparison operators in extractWrittenPaths while keeping header redirects", () => {
+  const pyReadOnly = [
+    "python3 - <<'EOF'",
+    "for n in [1, 2, 5]:",
+    "    if n > 0 and n >= 4:",
+    "        if n > dist_m:",
+    "            print(n)",
+    "EOF",
+  ].join("\n")
+  // python3 stays classified as a write, but its heredoc body must not emit ghost paths like 0, =, or dist_m.
+  assert.equal(commandChangesSomething(pyReadOnly), true)
+  assert.deepEqual(written(pyReadOnly), [])
+
+  const catWithRedirect = [
+    "cd sub && cat <<'EOF' > out.txt",
+    "if x > 0:",
+    "EOF",
+  ].join("\n")
+  assert.equal(commandChangesSomething(catWithRedirect), true)
+  assert.deepEqual(written(catWithRedirect), ["/home/dev/work/sub/out.txt"])
+
+  const readOnlyHeredocPipe = [
+    "cat <<'EOF' | grep foo",
+    "foo > bar",
+    "EOF",
+  ].join("\n")
+  assert.equal(commandChangesSomething(readOnlyHeredocPipe), false)
+  assert.deepEqual(written(readOnlyHeredocPipe), [])
+
+  const unquotedHeredocSubst = [
+    "cat <<EOF | grep foo",
+    "$(rm -rf /tmp/x)",
+    "EOF",
+  ].join("\n")
+  assert.equal(commandChangesSomething(unquotedHeredocSubst), true)
+})
+
+test("awk allows relational comparisons and regex alternation while blocking redirections, pipes, system(), and opaque flags", () => {
+  const reads = [
+    "awk 'NF > 2 { print $1 }' data.txt",
+    "awk '$1 >= 10 && NR > 1 { print $2 }' data.txt",
+    "awk '{ if ($3 > 0) print $1; else if ($3 > -5) print $2 }' data.txt",
+    'awk \'{ print ($1 > 0 ? "pos" : "neg") }\' data.txt',
+    'awk \'{ printf("%d\\n", $1 > 5) }\' data.txt',
+    "awk '/foo|bar/ { print $0 }' data.txt",
+    "awk '$1 ~ /a>b|c/ { print $1 }' data.txt",
+    "awk '($1 / 2) > 5 { print $1 }' data.txt",
+    "awk 'NR == 1 || NR > 10 { print }' data.txt",
+    'awk \'{ print "a > b" }\' data.txt',
+    "awk -F: -v sep='>' '$3 > 1000 { print $1 }' /etc/passwd",
+  ]
+  for (const cmd of reads) {
+    assert.equal(commandChangesSomething(cmd), false, `expected read: ${cmd}`)
+  }
+
+  const writes = [
+    'awk \'{ print $1 > "out.txt" }\' data.txt',
+    'awk \'{ printf("%s\\n", $1) > "out.txt" }\' data.txt',
+    'awk \'{ print ($1 > 0) > "out.txt" }\' data.txt',
+    'awk \'{ print $1 >> "out.txt" }\' data.txt',
+    'awk \'{ print $1 | "sh" }\' data.txt',
+    'awk \'BEGIN { "rm -rf /" | getline; print }\'',
+    'awk \'{ print $1 |& "cat" }\' data.txt',
+    'awk \'BEGIN { system("touch x") }\'',
+    "awk -i inplace '{ print }' data.txt",
+    "awk -f script.awk data.txt",
+    "awk -f - <<'EOF'\nBEGIN { system(\"touch x\") }\nEOF",
+    'awk -e \'{ print $1 > "out.txt" }\' data.txt',
+    'awk \'{ print "unclosed }\' data.txt',
+  ]
+  for (const cmd of writes) {
+    assert.equal(commandChangesSomething(cmd), true, `expected write: ${cmd}`)
+  }
+})
+
+test("read-only inspection forms of base64, ssh-keygen, openssl, git, sort, and sed are distinguished from writes", () => {
+  const reads = [
+    "base64 -d encoded.txt",
+    "printf '%s\\n' hello",
+    "test -f README.md",
+    "[ -d src ]",
+    "git for-each-ref --format='%(refname:short)' refs/heads/",
+    "git show-ref --heads",
+    "git ls-tree HEAD src/",
+    "git range-diff origin/main...HEAD",
+    "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+    "ssh-keygen -l -E sha256 -f key.pub",
+    "ssh-keygen -y -f id_ed25519",
+    "ssh-keygen -F github.com",
+    "openssl x509 -in cert.pem -noout -dates -subject",
+    "openssl dgst -sha256 file.bin",
+    "openssl version",
+    "sort -u names.txt",
+  ]
+  for (const cmd of reads) {
+    assert.equal(commandChangesSomething(cmd), false, `expected read: ${cmd}`)
+  }
+
+  const writes = [
+    "ssh-keygen",
+    "ssh-keygen -t ed25519 -f /tmp/new_key",
+    "ssh-keygen -R example.com",
+    "ssh-keygen -H",
+    "ssh-keygen -p -f id_ed25519",
+    "ssh-keygen -l -R example.com",
+    "openssl genrsa 2048",
+    "openssl x509 -in cert.pem -out copy.pem",
+    "openssl dgst -sha256 -out sig.bin file.bin",
+    "sort -o sorted.txt names.txt",
+    "sort --output=sorted.txt names.txt",
+    "sed -f script.sed input.txt",
+  ]
+  for (const cmd of writes) {
+    assert.equal(commandChangesSomething(cmd), true, `expected write: ${cmd}`)
+  }
+})

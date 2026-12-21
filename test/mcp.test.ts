@@ -90,6 +90,7 @@ test("initialize and tools/list expose the request-contract tools and the work t
       "create_session_worktree",
       "create_task",
       "focus_work",
+      "get_incident",
       "get_memory",
       "get_request_thread",
       "get_task",
@@ -109,7 +110,7 @@ test("initialize and tools/list expose the request-contract tools and the work t
       "validate_request",
     ],
   )
-  assert.equal(tools.length, 25)
+  assert.equal(tools.length, 26)
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} carries an object schema`)
   }
@@ -134,7 +135,7 @@ test("the tool list keeps the read-only hint on the read-only tool", () => {
   assert.equal(readRequest.annotations.readOnlyHint, false)
 
   // The work tools keep the same split: the listings read, the writes do not.
-  for (const name of ["list_tasks", "list_ready_tasks", "get_task", "get_task_history", "list_incidents"]) {
+  for (const name of ["list_tasks", "list_ready_tasks", "get_task", "get_task_history", "list_incidents", "get_incident"]) {
     const tool = RATTORNEY_MCP_TOOLS.find((entry) => entry.name === name)
     assert.ok(tool, `${name} is registered`)
     assert.equal(tool.annotations.readOnlyHint, true, `${name} is a read tool`)
@@ -293,5 +294,5 @@ test("the stdio server answers a tools/list frame with a single JSON-RPC respons
   const frame = parseMarkedJson(chunks[0])
   assert.equal(frame.jsonrpc, "2.0")
   assert.equal(frame.id, 1)
-  assert.equal(frame.result.tools.length, 25)
+  assert.equal(frame.result.tools.length, 26)
 })

@@ -64,17 +64,17 @@ export function defaultReadBudgetStateDir(env: NodeJS.ProcessEnv = process.env):
   return join(xdgStateHome(env), "rattorney", "read-budget")
 }
 
-const LAZY_RATTORNEY_SCHEMA_PATH =
-  /(?:^|[\\/])\.gemini[\\/][^\\/]+[\\/]mcp[\\/]rattorney[\\/][^\\/]+\.(?:json|md)$/i
+const LAZY_CONTRACT_MCP_SCHEMA_PATH =
+  /(?:^|[\\/])\.gemini[\\/][^\\/]+[\\/]mcp[\\/](?:rattorney|reqcoon)[\\/][^\\/]+\.(?:json|md)$/i
 
-/** Whether a file-read input targets Antigravity's lazy MCP schema directory for rattorney. */
-function isRattorneyMcpSchemaPath(input: Record<string, unknown>): boolean {
+/** Whether a file-read input targets Antigravity's lazy MCP schema directory for rattorney or reqcoon. */
+function isContractMcpSchemaPath(input: Record<string, unknown>): boolean {
   for (const key of ["path", "filePath", "file_path", "Path", "TargetFile"]) {
     const val = input[key]
     if (typeof val !== "string") continue
     const trimmed = val.trim()
     if (!trimmed || trimmed.includes("..")) continue
-    if (LAZY_RATTORNEY_SCHEMA_PATH.test(trimmed)) return true
+    if (LAZY_CONTRACT_MCP_SCHEMA_PATH.test(trimmed)) return true
   }
   return false
 }
@@ -107,7 +107,7 @@ function isRead(event: Extract<Event, { kind: "tool.before" }>): boolean {
     const chain = splitRequestChain(cmd)
     if (chain) return !recordsReading(chain) && hasFurtherCommand(chain) && !commandChangesSomething(chain.rest)
   }
-  if (FILE_READ_TOOLS.has(normalized) && isRattorneyMcpSchemaPath(input)) return false
+  if (FILE_READ_TOOLS.has(normalized) && isContractMcpSchemaPath(input)) return false
   return !toolChangesSomething(tool, input)
 }
 

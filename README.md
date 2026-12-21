@@ -122,7 +122,7 @@ rattorney exposes the same contract engine across three interfaces:
 
 | Interface | Purpose |
 | :--- | :--- |
-| `rattorney mcp` | JSON-RPC 2.0 stdio MCP server exposing 25 tools for requests, tasks, incidents, memories, worktrees, and focus |
+| `rattorney mcp` | JSON-RPC 2.0 stdio MCP server exposing 26 tools for requests, tasks, incidents, memories, worktrees, and focus |
 | `rattorney <command>` | Full CLI for lifecycle (`init`, `update`, `doctor`, `uninstall`), requests, tasks, memories, worktrees, commits, and landing |
 | `rattorney hook install` | Git hooks (`pre-commit`, `pre-merge-commit`, `post-commit`, `pre-push`, optional `commit-msg`) backed by a commit ledger |
 
@@ -141,7 +141,7 @@ rattorney exposes the same contract engine across three interfaces:
 | Document | What's Inside |
 | :--- | :--- |
 | **[Quickstart Guide](docs/quickstart.md)** | 5-minute install, copy-paste agent setup prompt, core workflow recipes, worktrees, and clean uninstall |
-| **[Technical Reference](docs/reference.md)** | Complete CLI commands and flags, exit codes, JSON config and feature toggles, 25 MCP tools, git hooks, and storage backends |
+| **[Technical Reference](docs/reference.md)** | Complete CLI commands and flags, exit codes, JSON config and feature toggles, 26 MCP tools, git hooks, and storage backends |
 | **[`llms.txt`](llms.txt)** | Compact machine-friendly entry point for coding agents |
 
 ## License

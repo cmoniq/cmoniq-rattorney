@@ -292,9 +292,9 @@ them:
 
 - **The command line** - `rattorney task ...`, `rattorney incident ...`,
   `rattorney memory ...`.
-- **The MCP server** - `rattorney mcp` offers 21 tools over JSON-RPC 2.0 on stdio: the
-  seven of the request contract, the twelve of the work (`list_tasks`, `list_ready_tasks`,
-  `get_task`, `get_task_history`, `list_incidents`, `create_task`, `claim_task`,
+- **The MCP server** - `rattorney mcp` offers 26 tools over JSON-RPC 2.0 on stdio: the
+  seven of the request contract, `create_session_worktree`, `focus_work`, the thirteen of the work (`list_tasks`, `list_ready_tasks`,
+  `get_task`, `get_task_history`, `list_incidents`, `get_incident`, `create_task`, `claim_task`,
   `release_task`, `update_task`, `close_task`, `report_incident`, `update_incident`) and
   the four of the memories (`add_memory`, `list_memories`, `get_memory`,
   `search_memories`).

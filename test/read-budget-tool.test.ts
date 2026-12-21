@@ -257,10 +257,12 @@ test("exhausted Antigravity read budget still allows rattorney call_mcp_tool, la
     assert.equal(allowed.answer, undefined, `call_mcp_tool(rattorney, ${toolName}) must not be blocked`)
   }
 
-  // Lazy MCP schema reads for rattorney stay allowed; path traversal stays refused.
+  // Lazy MCP schema reads for rattorney and reqcoon stay allowed; traversal and other servers stay refused.
   for (const schemaPath of [
     "/home/dev/.gemini/antigravity/mcp/rattorney/read_request.json",
     "/home/dev/.gemini/antigravity-cli/mcp/rattorney/instructions.md",
+    "/home/dev/.gemini/antigravity-cli/mcp/reqcoon/reqcoon_search.json",
+    "/home/dev/.gemini/antigravity/mcp/reqcoon/instructions.md",
   ]) {
     const allowed = await runHook({
       adapter: agAdapter,
@@ -274,21 +276,27 @@ test("exhausted Antigravity read budget still allows rattorney call_mcp_tool, la
     })
     assert.equal(allowed.answer, undefined, `${schemaPath} must remain readable`)
   }
-  const traversalRefused = await runHook({
-    adapter: agAdapter,
-    tools: [createReadBudgetTool({ engine, limit: 1, stateDir })],
-    payload: {
-      hookEventName: "PreToolUse",
-      conversationId: "ag-deadlock-1",
-      cwd: "/workspace/repo",
-      toolCall: {
-        id: "traversal",
-        name: "read_file",
-        args: { Path: "/home/dev/.gemini/antigravity/mcp/rattorney/../../config/config.json" },
+  for (const blockedPath of [
+    "/home/dev/.gemini/antigravity/mcp/rattorney/../../config/config.json",
+    "/home/dev/.gemini/antigravity-cli/mcp/reqcoon/../../config/config.json",
+    "/home/dev/.gemini/antigravity-cli/mcp/github/get_file_contents.json",
+  ]) {
+    const refused = await runHook({
+      adapter: agAdapter,
+      tools: [createReadBudgetTool({ engine, limit: 1, stateDir })],
+      payload: {
+        hookEventName: "PreToolUse",
+        conversationId: "ag-deadlock-1",
+        cwd: "/workspace/repo",
+        toolCall: {
+          id: "blocked-schema",
+          name: "read_file",
+          args: { Path: blockedPath },
+        },
       },
-    },
-  })
-  assert.match(JSON.stringify(traversalRefused.answer), /"decision":"deny"/)
+    })
+    assert.match(JSON.stringify(refused.answer), /"decision":"deny"/, `${blockedPath} must stay blocked`)
+  }
 
   // rattorney CLI self-commands stay allowed even after the read budget is spent.
   const cliAllowed = await runHook({

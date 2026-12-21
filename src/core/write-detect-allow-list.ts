@@ -8,17 +8,20 @@
 
 export const READ_ONLY_COMMANDS = new Set([
   "cd", "ls", "cat", "head", "tail", "grep", "rg", "egrep", "fgrep", "fd", "wc", "stat",
-  "file", "du", "df", "tree", "pwd", "which", "whereis", "echo", "date", "whoami", "id",
-  "basename", "dirname", "realpath", "readlink", "jq", "sort", "uniq", "cut", "tr", "diff",
-  "cmp", "md5sum", "sha256sum", "ps", "uptime", "uname", "hostname", "ip", "ss", "ping",
-  "dig", "host", "nslookup", "getent", "true", "false", "paste",
+  "file", "du", "df", "tree", "pwd", "which", "whereis", "echo", "printf", "date", "whoami", "id",
+  "basename", "dirname", "realpath", "readlink", "jq", "uniq", "cut", "tr", "diff",
+  "cmp", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "base64", "ps", "uptime",
+  "uname", "hostname", "ip", "ss", "ping", "dig", "host", "nslookup", "getent", "true", "false",
+  "paste", "test", "[", "seq", "comm", "nl", "tac", "rev", "printenv", "free", "nproc",
 ])
 
 export const READ_ONLY_REQCOON = new Set(["search", "show", "ontology", "list", "report", "help", "version"])
 
 export const READ_ONLY_GIT = new Set([
-  "status", "log", "show", "ls-files", "blame", "rev-parse", "describe", "shortlog",
-  "cat-file", "grep", "whatchanged", "merge-base", "rev-list",
+  "status", "log", "show", "ls-files", "ls-tree", "ls-remote", "blame", "rev-parse", "describe",
+  "shortlog", "cat-file", "grep", "whatchanged", "merge-base", "rev-list", "for-each-ref",
+  "show-ref", "diff-tree", "diff-files", "diff-index", "name-rev", "check-ignore", "check-attr",
+  "var", "count-objects", "cherry", "range-diff",
 ])
 
 /** The flags that ask a command to talk instead of to act. */
@@ -135,8 +138,67 @@ const MUTATING_FIND_FLAGS = new Set([
   "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprint0", "-fprintf",
 ])
 
+/** Read-only `ssh-keygen` mode flags: fingerprint (`-l`), print public key (`-y`), search known_hosts (`-F`). */
+const SSH_KEYGEN_READ_MODES = new Set(["l", "y", "F"])
+/** All short flags permitted alongside a read-only `ssh-keygen` mode (`f`, `E`, `v`, `B`, `m`). */
+const SSH_KEYGEN_READ_FLAGS = new Set(["l", "y", "F", "f", "E", "v", "B", "m"])
+/** Short flags of `ssh-keygen` that consume the next argument when standing at the end of a flag cluster. */
+const SSH_KEYGEN_VALUE_FLAGS = new Set(["f", "E", "F", "m"])
+
+/** Whether an `ssh-keygen` invocation writes keys or known_hosts instead of only inspecting them. */
+function sshKeygenWrites(args: string[]): boolean {
+  let hasReadMode = false
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg === "--") break
+    if (!arg.startsWith("-") || arg === "-") continue
+    if (arg.startsWith("--")) return true
+    const chars = arg.slice(1)
+    if (chars.length === 0) return true
+    for (let c = 0; c < chars.length; c += 1) {
+      const flag = chars[c]
+      if (!SSH_KEYGEN_READ_FLAGS.has(flag)) return true
+      if (SSH_KEYGEN_READ_MODES.has(flag)) hasReadMode = true
+      if (SSH_KEYGEN_VALUE_FLAGS.has(flag)) {
+        if (c === chars.length - 1) i += 1
+        break
+      }
+    }
+  }
+  return !hasReadMode
+}
+
+/** Inspection subcommands of `openssl` that only read unless given an output/signing flag. */
+const OPENSSL_READ_SUBCOMMANDS = new Set([
+  "x509", "dgst", "md5", "sha1", "sha256", "sha512", "verify", "version", "list", "ciphers",
+  "asn1parse", "s_client",
+])
+
+const OPENSSL_WRITE_FLAGS = new Set([
+  "-out", "-keyout", "-sign", "-signkey", "-CA", "-CAkey", "-CAcreateserial", "-CAserial",
+])
+
+/** Whether an `openssl` invocation writes files or acts outside read-only inspection subcommands. */
+function opensslWrites(args: string[]): boolean {
+  const sub = args[0]
+  if (sub === undefined) return true
+  if (HELP_FLAGS.has(sub)) return false
+  if (!OPENSSL_READ_SUBCOMMANDS.has(sub)) return true
+  return args.slice(1).some(
+    (arg) =>
+      OPENSSL_WRITE_FLAGS.has(arg) ||
+      arg.startsWith("-out=") ||
+      arg.startsWith("-keyout=") ||
+      arg.startsWith("-signkey="),
+  )
+}
+
 export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
   find: (args) => args.some((arg) => MUTATING_FIND_FLAGS.has(arg)),
+  sort: (args) =>
+    args.some((arg) => arg === "--output" || arg.startsWith("--output=") || /^-[^-]*o/.test(arg)),
+  "ssh-keygen": sshKeygenWrites,
+  openssl: opensslWrites,
   date: (args) => args.some((arg) => arg === "-s" || arg === "--set"),
   journalctl: (args) => args.some((arg) => JOURNALCTL_WRITE_FLAGS.has(arg.split("=")[0])),
   // A bare call lists the units; a subcommand the check does not know as a read acts on them.
