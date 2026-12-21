@@ -1,19 +1,36 @@
-import { git } from "../hooks/git-commands.js"
+import { existsSync } from "node:fs"
+import { resolve } from "node:path"
+import { git, gitInCheckout } from "../hooks/git-commands.js"
 import { listWorktrees, type WorktreeEntry } from "./list-worktrees.js"
+import {
+  canVerifyParentDir,
+  DEFAULT_UNTOUCHED_AGE_MS,
+  deleteMatchingLandedMarks,
+  findLandedMark,
+  hasOperationInProgress,
+  inspectHeadReflog,
+  isHeadInBase,
+  isSessionBranch,
+  isTaskybaraBranch,
+  LANDED_LOCAL_REF,
+  LANDED_OFFLINE_REF,
+  LANDED_REF,
+  processInsideWorktree,
+} from "./worktree-safety.js"
 import { isWorktreeDirty } from "./worktree-state.js"
 
 /**
- * The clean of the linked worktrees of a repository.
+ * Unified cleanup of linked worktrees for a repository (SRQ-RAT-152, SRQ-HRN-040, SRQ-HRN-059).
  *
- * A worktree is removed when a landing has marked it as landed, when it carries no change,
- * and when no task claims it. The command is a dry run until it is told to apply the change.
+ * Reclaims three safe categories — landed-marked worktrees, untouched `session/*` worktrees,
+ * and clean zero-commit failed `taskybara` attempt worktrees — while protecting dirty trees,
+ * unlanded commits, active task claims, live processes, git operations, and sandbox-hidden paths.
  */
 
-/** The ref namespace of a landing that reached a remote. */
-export const LANDED_REF = "refs/landed"
+export { DEFAULT_UNTOUCHED_AGE_MS, LANDED_LOCAL_REF, LANDED_OFFLINE_REF, LANDED_REF } from "./worktree-safety.js"
 
-/** The ref namespace of a landing that stayed on this machine. */
-export const LANDED_LOCAL_REF = "refs/landed-local"
+/** Why a linked worktree qualifies for removal. */
+export type CleanWorktreeCategory = "landed" | "untouched" | "empty-taskybara"
 
 /** What the clean of the worktrees needs to know. */
 export interface CleanWorktreesOptions {
@@ -23,6 +40,18 @@ export interface CleanWorktreesOptions {
   readonly apply: boolean
   /** Whether a task claims the worktree at that path. */
   readonly isClaimed: (path: string) => boolean
+  /** Minimum inactivity age (ms) for untouched/empty session worktrees (default 1 hour). */
+  readonly untouchedMinAgeMs?: number
+  /** Current wall-clock time in ms (defaults to `Date.now()`). */
+  readonly nowMs?: number
+  /** Worktree path the cleanup command itself runs in (never removed). */
+  readonly currentWorktree?: string
+  /** Optional filter restricting cleanup to specific resolved worktree paths. */
+  readonly targetPaths?: ReadonlySet<string>
+  /** Injectable process detector (defaults to Linux `/proc` inspection). */
+  readonly findProcessInside?: (path: string) => string | undefined
+  /** Injectable parent-visibility check for prunable worktrees (defaults to host write check). */
+  readonly canVerifyParent?: (path: string) => boolean
 }
 
 /** One worktree that the clean looked at. */
@@ -31,9 +60,11 @@ export interface CleanWorktreeEntry {
   readonly path: string
   /** The branch of the worktree. */
   readonly branch: string
+  /** Safe removal category when eligible; omitted when kept. */
+  readonly category?: CleanWorktreeCategory
   /** Whether the worktree was removed. */
   readonly removed: boolean
-  /** Why the worktree was kept, empty when it was removed. */
+  /** Why the worktree was kept, empty when it may be or was removed. */
   readonly reason: string
 }
 
@@ -45,26 +76,105 @@ export interface CleanWorktreesResult {
   readonly removed: readonly string[]
 }
 
-/**
- * The ref of a landing that marked a branch as landed.
- *
- * The answer is empty when no landing marked the branch.
- */
+/** The first landed ref naming `branch`, or empty string when none exists. */
 export function landedRefOf(repoRoot: string, branch: string): string {
-  for (const namespace of [LANDED_REF, LANDED_LOCAL_REF]) {
-    const refs = git(repoRoot, ["for-each-ref", "--format=%(refname)", `${namespace}/${branch}`])
-    const first = refs.split("\n").map((line) => line.trim()).find((line) => line !== "")
-    if (first) return first
+  for (const namespace of [LANDED_REF, LANDED_LOCAL_REF, LANDED_OFFLINE_REF]) {
+    try {
+      const refs = git(repoRoot, ["for-each-ref", "--format=%(refname)", `${namespace}/${branch}`])
+      const first = refs.split("\n").map((line) => line.trim()).find((line) => line !== "")
+      if (first) return first
+    } catch {
+      continue
+    }
   }
   return ""
 }
 
-/** The reason why a worktree is kept, or the empty string when it may go. */
-function keepReason(repoRoot: string, entry: WorktreeEntry, isClaimed: (path: string) => boolean): string {
-  if (landedRefOf(repoRoot, entry.branch) === "") return "no landing has marked it as landed"
-  if (isWorktreeDirty(entry.path)) return "the working tree carries a change"
-  if (isClaimed(entry.path)) return "a task claims it"
-  return ""
+interface Assessment {
+  readonly category?: CleanWorktreeCategory
+  readonly headSha: string
+  readonly reason: string
+}
+
+function headShaOf(entry: WorktreeEntry): string {
+  if (entry.head) return entry.head
+  try {
+    return gitInCheckout(entry.path, ["rev-parse", "HEAD"]).trim()
+  } catch {
+    return ""
+  }
+}
+
+function assessEntry(
+  repoRoot: string,
+  entry: WorktreeEntry,
+  options: {
+    readonly isClaimed: (path: string) => boolean
+    readonly untouchedMinAgeMs: number
+    readonly nowMs: number
+    readonly currentWorktree?: string
+    readonly findProcessInside: (path: string) => string | undefined
+    readonly canVerifyParent: (path: string) => boolean
+  },
+): Assessment {
+  if (options.currentWorktree && resolve(entry.path) === resolve(options.currentWorktree)) {
+    return { headSha: "", reason: "it is the worktree the command runs in" }
+  }
+  if (entry.branch === "") return { headSha: "", reason: "it is a detached worktree" }
+  if (entry.branch === "main") return { headSha: "", reason: "it is the branch main" }
+  if (entry.locked) return { headSha: "", reason: "it is locked" }
+  if (entry.prunable || !existsSync(entry.path)) {
+    return {
+      headSha: "",
+      reason: options.canVerifyParent(entry.path)
+        ? "it is prunable (directory missing on disk; inspect its branch before pruning)"
+        : "reported prunable, but parent directory is not writable/visible (likely hidden by an IDE sandbox)",
+    }
+  }
+
+  const headSha = headShaOf(entry)
+  if (!headSha) return { headSha: "", reason: "its HEAD commit could not be read" }
+
+  if (isWorktreeDirty(entry.path)) return { headSha, reason: "the working tree carries a change" }
+  if (hasOperationInProgress(entry.path)) return { headSha, reason: "a git operation is in progress" }
+  const pid = options.findProcessInside(entry.path)
+  if (pid !== undefined) return { headSha, reason: `process ${pid} works inside it` }
+  if (options.isClaimed(entry.path)) return { headSha, reason: "a task claims it" }
+
+  let category: CleanWorktreeCategory | undefined
+  if (findLandedMark(repoRoot, entry.branch, headSha, options.nowMs)) {
+    category = "landed"
+  } else if (isSessionBranch(entry.branch) && isHeadInBase(repoRoot, headSha)) {
+    const reflog = inspectHeadReflog(entry.path)
+    if (!reflog.ok) {
+      return { headSha, reason: "no landing has marked it as landed (reflog missing or unreadable)" }
+    }
+    if (reflog.latestMs > options.nowMs) {
+      return { headSha, reason: "its reflog timestamp lies in the future" }
+    }
+    const ageMs = options.nowMs - reflog.latestMs
+    if (isTaskybaraBranch(entry.branch)) {
+      if (ageMs < options.untouchedMinAgeMs) {
+        return { headSha, reason: `empty taskybara worktree is younger than ${Math.ceil(options.untouchedMinAgeMs / 60_000)} minute(s)` }
+      }
+      category = "empty-taskybara"
+    } else if (reflog.onlyCreation) {
+      if (ageMs < options.untouchedMinAgeMs) {
+        return { headSha, reason: `untouched session worktree is younger than ${Math.ceil(options.untouchedMinAgeMs / 60_000)} minute(s)` }
+      }
+      category = "untouched"
+    } else {
+      return { headSha, reason: "no landing has marked it as landed" }
+    }
+  } else {
+    return { headSha, reason: "no landing has marked it as landed" }
+  }
+
+  return { category, headSha, reason: "" }
+}
+
+function branchInUse(repoRoot: string, branch: string): boolean {
+  return listWorktrees(repoRoot).some((wt) => wt.branch === branch)
 }
 
 /**
@@ -75,18 +185,47 @@ function keepReason(repoRoot: string, entry: WorktreeEntry, isClaimed: (path: st
 export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesResult {
   const entries: CleanWorktreeEntry[] = []
   const removed: string[] = []
+  const untouchedMinAgeMs = options.untouchedMinAgeMs ?? DEFAULT_UNTOUCHED_AGE_MS
+  const nowMs = options.nowMs ?? Date.now()
+  const findProcessInside = options.findProcessInside ?? processInsideWorktree
+  const canVerifyParent = options.canVerifyParent ?? canVerifyParentDir
+  const targetPaths = options.targetPaths
+    ? new Set([...options.targetPaths].map((p) => resolve(p)))
+    : undefined
+
   for (const entry of listWorktrees(options.repoRoot)) {
     if (entry.primary) continue
-    const reason = keepReason(options.repoRoot, entry, options.isClaimed)
-    if (reason !== "") {
-      entries.push({ path: entry.path, branch: entry.branch, removed: false, reason })
+    if (targetPaths && !targetPaths.has(resolve(entry.path))) continue
+    const assessed = assessEntry(options.repoRoot, entry, {
+      isClaimed: options.isClaimed,
+      untouchedMinAgeMs,
+      nowMs,
+      currentWorktree: options.currentWorktree,
+      findProcessInside,
+      canVerifyParent,
+    })
+    if (assessed.reason !== "" || !assessed.category) {
+      entries.push({ path: entry.path, branch: entry.branch, removed: false, reason: assessed.reason })
       continue
     }
     if (options.apply) {
       git(options.repoRoot, ["worktree", "remove", entry.path])
-      if (entry.branch !== "") git(options.repoRoot, ["branch", "-D", entry.branch])
+      if (entry.branch !== "" && !branchInUse(options.repoRoot, entry.branch)) {
+        try {
+          git(options.repoRoot, ["update-ref", "-d", `refs/heads/${entry.branch}`, assessed.headSha])
+        } catch {
+          // Leave branch alone if it moved concurrently.
+        }
+      }
+      deleteMatchingLandedMarks(options.repoRoot, entry.branch, assessed.headSha)
     }
-    entries.push({ path: entry.path, branch: entry.branch, removed: options.apply, reason: "" })
+    entries.push({
+      path: entry.path,
+      branch: entry.branch,
+      category: assessed.category,
+      removed: options.apply,
+      reason: "",
+    })
     if (options.apply) removed.push(entry.path)
   }
   return { entries, removed }

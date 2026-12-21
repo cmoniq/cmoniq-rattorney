@@ -1,0 +1,148 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { runCli } from "../src/cli/main.js"
+import { gitEnvironment } from "../src/core/git-environment.js"
+import { MemoryStore } from "../src/store/memory.js"
+import { cleanWorktrees } from "../src/worktree/clean-worktrees.js"
+
+/** Proves t-60ea69 / TST-RAT-152 / TST-HRN-040: unified safe worktree cleanup and sandbox prune guard. */
+
+function initRepo(t: test.TestContext): { root: string; repo: string; git: (args: string[], cwd?: string) => string } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-clean-")))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const repo = join(root, "repo")
+  mkdirSync(repo, { recursive: true })
+  const env = gitEnvironment()
+  const git = (args: string[], cwd = repo): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+  git(["init", "-q", "-b", "main"])
+  git(["config", "user.email", "clean@test"])
+  git(["config", "user.name", "Clean Test"])
+  git(["config", "core.hooksPath", "/dev/null"])
+  writeFileSync(join(repo, "README.md"), "init\n")
+  git(["add", "-A"])
+  git(["commit", "-q", "-m", "init"])
+  return { root, repo, git }
+}
+
+test("cleanWorktrees reclaims untouched session/* and empty taskybara-* worktrees once past age threshold", (t) => {
+  const { repo, git } = initRepo(t)
+  const untouched = join(repo, ".worktrees", "s-untouched")
+  const taskybara = join(repo, ".worktrees", "taskybara-t-abc123-1")
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  git(["worktree", "add", "-q", "-b", "session/s-untouched", untouched])
+  git(["worktree", "add", "-q", "-b", "session/taskybara-t-abc123-1", taskybara])
+
+  // Younger than 1 hour: both are kept.
+  const tooYoung = cleanWorktrees({
+    repoRoot: repo,
+    apply: false,
+    isClaimed: () => false,
+    untouchedMinAgeMs: 3_600_000,
+    findProcessInside: () => undefined,
+  })
+  assert.equal(tooYoung.entries.length, 2)
+  assert.ok(tooYoung.entries.every((e) => e.reason.includes("younger than")))
+
+  // Past age threshold: dry run classifies without removing; apply removes both and their branches.
+  const futureNow = Date.now() + 7_200_000
+  const dry = cleanWorktrees({
+    repoRoot: repo,
+    apply: false,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: () => undefined,
+  })
+  assert.equal(dry.entries.find((e) => e.path === untouched)?.category, "untouched")
+  assert.equal(dry.entries.find((e) => e.path === taskybara)?.category, "empty-taskybara")
+  assert.equal(existsSync(untouched), true)
+
+  const applied = cleanWorktrees({
+    repoRoot: repo,
+    apply: true,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: () => undefined,
+  })
+  assert.deepEqual([...applied.removed].sort(), [untouched, taskybara].sort())
+  assert.equal(existsSync(untouched), false)
+  assert.equal(existsSync(taskybara), false)
+  assert.equal(git(["branch", "--list", "session/s-untouched"]).trim(), "")
+  assert.equal(git(["branch", "--list", "session/taskybara-t-abc123-1"]).trim(), "")
+})
+
+test("cleanWorktrees protects dirty, ahead, locked, active-process, current, and sandbox-hidden worktrees", (t) => {
+  const { repo, root, git } = initRepo(t)
+  const dirty = join(repo, ".worktrees", "dirty")
+  const ahead = join(repo, ".worktrees", "ahead")
+  const locked = join(repo, ".worktrees", "locked")
+  const busy = join(repo, ".worktrees", "busy")
+  const current = join(repo, ".worktrees", "current")
+  const hidden = join(root, "repo.hidden")
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  for (const [path, branch] of [
+    [dirty, "session/dirty"],
+    [ahead, "session/ahead"],
+    [locked, "session/locked"],
+    [busy, "session/busy"],
+    [current, "session/current"],
+    [hidden, "session/hidden"],
+  ] as const) {
+    git(["worktree", "add", "-q", "-b", branch, path])
+  }
+  writeFileSync(join(dirty, "wip.txt"), "uncommitted\n")
+  writeFileSync(join(ahead, "committed.txt"), "ahead\n")
+  git(["add", "committed.txt"], ahead)
+  git(["commit", "-q", "-m", "unlanded"], ahead)
+  git(["worktree", "lock", locked])
+  rmSync(hidden, { recursive: true, force: true })
+
+  const result = cleanWorktrees({
+    repoRoot: repo,
+    apply: true,
+    isClaimed: () => false,
+    untouchedMinAgeMs: 0,
+    currentWorktree: current,
+    findProcessInside: (path) => (path === busy ? "4242" : undefined),
+    canVerifyParent: (path) => (path === hidden ? false : true),
+  })
+
+  assert.deepEqual(result.removed, [])
+  const byPath = new Map(result.entries.map((e) => [e.path, e.reason]))
+  assert.match(byPath.get(dirty) ?? "", /carries a change/)
+  assert.match(byPath.get(ahead) ?? "", /no landing/)
+  assert.match(byPath.get(locked) ?? "", /locked/)
+  assert.match(byPath.get(busy) ?? "", /process 4242/)
+  assert.match(byPath.get(current) ?? "", /command runs in/)
+  assert.match(byPath.get(hidden) ?? "", /sandbox/)
+  // Sandbox-hidden worktree's git metadata stays completely intact.
+  assert.equal(existsSync(join(repo, ".git", "worktrees", "repo.hidden")), true)
+})
+
+test("CLI worktree clean supports --untouched-age, --path scoping, and rejects invalid age values", async (t) => {
+  const { repo, git } = initRepo(t)
+  const targetA = join(repo, ".worktrees", "target-a")
+  const targetB = join(repo, ".worktrees", "target-b")
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  git(["worktree", "add", "-q", "-b", "session/target-a", targetA])
+  git(["worktree", "add", "-q", "-b", "session/target-b", targetB])
+
+  const store = new MemoryStore()
+  const before = process.cwd()
+  process.chdir(repo)
+  try {
+    assert.equal(await runCli(["worktree", "clean", "--untouched-age", "nope"], store), 2)
+    assert.equal(
+      await runCli(["worktree", "clean", "--apply", "--untouched-age", "0", "--path", targetA, "--json"], store),
+      0,
+    )
+  } finally {
+    process.chdir(before)
+  }
+  assert.equal(existsSync(targetA), false, "--path targetA was removed")
+  assert.equal(existsSync(targetB), true, "non-targeted targetB stays intact")
+})

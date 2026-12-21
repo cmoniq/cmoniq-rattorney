@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process"
+import { resolve } from "node:path"
 import { landBranch } from "../land/land-branch.js"
+import { checkLedgerViaBin, findLedgerViaBin, recordLedgerViaBin } from "./land-ledger-bin.js"
+import { sessionWorktreePath } from "../worktree/create-session-worktree.js"
 import type { LedgerAttribution } from "../land/land-attribution.js"
 import { approvalEntryOf, queuedApprovalOf, queuedApprovals } from "../land/land-approval.js"
 import { isDocumentationWarningEnabled } from "../land/land-documentation.js"
@@ -184,7 +186,7 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
       dryRun: flags["dry-run"] === true,
       // Keep interactive session worktrees open on the new base SHA unless `--finish` is passed.
       keepWorktree: flags["finish"] !== true && (flags["keep-worktree"] === true ||
-        (primary !== undefined && branch.startsWith("session/") && repoRoot === primary + "." + branch.slice("session/".length))),
+        isInteractiveSessionWorktree(primary, repoRoot, branch)),
       isPrimaryCheckout,
       commitFormatEnabled: ledgerBin !== "" ? false : isCommitFormatEnabled(repoRoot),
       documentationWarningEnabled: isDocumentationWarningEnabled(repoRoot),
@@ -272,6 +274,22 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
   return 0
 }
 
+/** Whether `repoRoot` is an interactive session worktree (`.worktrees/<slug>` or legacy `<primary>.<slug>`). */
+function isInteractiveSessionWorktree(
+  primary: string | undefined,
+  repoRoot: string,
+  branch: string,
+): boolean {
+  if (primary === undefined || !branch.startsWith("session/")) return false
+  const slug = branch.slice("session/".length)
+  if (!slug) return false
+  const current = resolve(repoRoot)
+  return (
+    current === resolve(sessionWorktreePath(primary, slug)) ||
+    current === resolve(`${primary}.${slug}`)
+  )
+}
+
 /** The problems of the commit-msg header check of a commit. */
 function problemsOfTheHeaderCheck(repoRoot: string, sha: string): string[] {
   const outcome = runCommitMsgHook(repoRoot, { commitSha: sha })
@@ -357,43 +375,4 @@ async function sendQueuedWrites(
   } catch (err) {
     return { sent: 0, problem: err instanceof Error ? err.message : String(err) }
   }
-}
-
-/** Delegate ledger check to an external binary when `RATTORNEY_LEDGER_BIN` is set (test harness). */
-function checkLedgerViaBin(bin: string, repoRoot: string, sha: string): string[] {
-  try {
-    execFileSync(bin, ["commit", "check-ledger", "--sha", sha], { cwd: repoRoot, encoding: "utf8", stdio: "pipe" })
-    return []
-  } catch (cause) {
-    const err = cause as { stderr?: string; message?: string }
-    return [(err.stderr ?? err.message ?? "not in ledger").trim()]
-  }
-}
-
-/** Delegate ledger entry lookup to `RATTORNEY_LEDGER_BIN`. */
-function findLedgerViaBin(bin: string, repoRoot: string, sha: string): LedgerAttribution | undefined {
-  try {
-    const out = execFileSync(bin, ["commit", "ledger-entry", "--sha", sha], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      stdio: "pipe",
-    })
-    let requestId: string | undefined
-    let sessionId: string | undefined
-    for (const line of out.split("\n")) {
-      if (line.startsWith("request ")) requestId = line.slice("request ".length).trim()
-      if (line.startsWith("session ")) sessionId = line.slice("session ".length).trim()
-    }
-    return requestId || sessionId ? { requestId, sessionId } : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** Delegate ledger recording to `RATTORNEY_LEDGER_BIN`. */
-function recordLedgerViaBin(bin: string, repoRoot: string, sha: string, attribution: LedgerAttribution): void {
-  const args = ["commit", "attest", "--sha", sha]
-  if (attribution.requestId) args.push("--request", attribution.requestId)
-  if (attribution.sessionId) args.push("--session", attribution.sessionId)
-  execFileSync(bin, args, { cwd: repoRoot, encoding: "utf8", stdio: "pipe" })
 }

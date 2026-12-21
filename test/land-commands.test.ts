@@ -348,3 +348,31 @@ test("land --finish removes a session worktree and its branch immediately", asyn
     process.chdir(before)
   }
 })
+
+test("local landing recognizes .worktrees/<slug> session worktrees and removes them on --finish", async () => {
+  const { repo, worktree } = makeFixture()
+  const env = gitEnvironment()
+  const sessionDir = join(repo, ".worktrees", "inrepo")
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  execFileSync("git", ["branch", "-m", "session/inrepo"], { cwd: worktree, env })
+  execFileSync("git", ["worktree", "move", worktree, sessionDir], { cwd: repo, env })
+  const before = process.cwd()
+  process.chdir(sessionDir)
+  try {
+    const store = new MemoryStore()
+    await gitRecordApprovedCommit(store, sessionDir)
+    assert.equal(await runCli(["land", "--local", "--json"], store), 0)
+    assert.ok(existsIn(sessionDir, "feature.txt"), ".worktrees/<slug> stays open without --finish")
+    assert.ok(existsIn(repo, "feature.txt"))
+    // A second commit landed with --finish removes .worktrees/<slug> immediately.
+    writeFileSync(join(sessionDir, "second.txt"), "two\n")
+    execFileSync("git", ["add", "second.txt"], { cwd: sessionDir, env })
+    execFileSync("git", ["commit", "-q", "-m", "second"], { cwd: sessionDir, env })
+    await gitRecordApprovedCommit(store, sessionDir)
+    assert.equal(await runCli(["land", "--local", "--finish", "--json"], store), 0)
+    assert.equal(existsIn(sessionDir, "second.txt"), false)
+    assert.ok(existsIn(repo, "second.txt"))
+  } finally {
+    process.chdir(before)
+  }
+})

@@ -69,6 +69,7 @@ export interface SessionContractToolDeps {
   readonly onPromptRecorded?: (sessionId: string, saved: MessageRecord, hadPriorRecords: boolean) => Promise<void> | void
   readonly onFailOpen?: (where: string, err: unknown) => void
   readonly log?: (line: string) => void
+  readonly findProcessInside?: (path: string) => string | undefined
 }
 
 /**
@@ -372,15 +373,14 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             await handleSessionEnd({
               ide: event.ide,
               sessionId: event.sessionId,
+              checkoutDir: checkout.dir,
               engine: deps.engine,
+              store: deps.store,
               host,
               repairedRecords,
-              publish: async () => {
-                await deps.publishContract?.(event.ide, event.sessionId, {
-                  requirements: await requirementFacts(event.sessionId, checkout),
-                })
-              },
+              publish: async () => { await deps.publishContract?.(event.ide, event.sessionId, { requirements: await requirementFacts(event.sessionId, checkout) }) },
               log: deps.log,
+              findProcessInside: deps.findProcessInside,
             })
           })
         } catch (err) {

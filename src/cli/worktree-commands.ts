@@ -1,5 +1,4 @@
 import { resolve } from "node:path"
-import { isClaimActive } from "../core/work-model.js"
 import { git } from "../hooks/git-commands.js"
 import { gitRepoRoot } from "../hooks/git-checkout.js"
 import { CLI_REFUSED } from "../logging/events.js"
@@ -8,7 +7,6 @@ import { refusalMessage, usageRefusal } from "../logging/refusal-message.js"
 import { primaryCheckoutOf as primaryCheckoutPath } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
 import { bootstrapWorktree } from "../worktree/bootstrap-worktree.js"
-import { cleanWorktrees } from "../worktree/clean-worktrees.js"
 import {
   createSessionWorktree,
   SESSION_WORKTREE_MARKER,
@@ -18,6 +16,7 @@ import { listLinkedWorktreeStates, type WorktreeState } from "../worktree/list-l
 import { recordWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
+import { runWorktreeCleanCommand } from "./worktree-clean-command.js"
 
 /**
  * The `rattorney worktree` command group (SRQ-RAT-151, SRQ-RAT-152, SRQ-RAT-169).
@@ -103,7 +102,7 @@ export async function runWorktreeCommand(
   if (sub === "create") return createCommand(repoRoot, argv)
   if (sub === "session") return sessionCommand(repoRoot, argv)
   if (sub === "list") return listCommand(repoRoot, argv)
-  if (sub === "clean") return await cleanCommand(repoRoot, argv, store)
+  if (sub === "clean") return await runWorktreeCleanCommand(repoRoot, argv, store)
   reportRefusal(
     refusalMessage({
       verdict: `REFUSED: "worktree ${sub}" is not a command of the worktree group.`,
@@ -333,60 +332,4 @@ function textOfWorktreeStates(states: readonly WorktreeState[], base: string): s
     ].join(" — "),
   )
   return [`The linked worktrees of ${base}:`, ...lines].join("\n")
-}
-
-/**
- * Remove the linked worktrees that a landing has marked.
- *
- * The command is a dry run until it is told to apply the change. A worktree that carries a
- * change or that a task claims stays.
- */
-async function cleanCommand(repoRoot: string, argv: readonly string[], store?: Store): Promise<number> {
-  const { json, argv: rest } = splitJsonFlag(argv)
-  const { flags } = parseArgs(rest)
-  const apply = flags["apply"] === true
-  if (store === undefined) {
-    reportRefusal(
-      refusalMessage({
-        verdict: "REFUSED: the clean of the worktrees needs the task records.",
-        cause: "Without the records of the tasks the command cannot tell whether a task claims a worktree.",
-        wayOut: "  rattorney worktree clean --apply",
-      }),
-      CLI_REFUSED,
-    )
-    return 1
-  }
-  const claimed = await claimedWorktreePaths(store)
-  const result = cleanWorktrees({
-    repoRoot,
-    apply,
-    isClaimed: (path) => claimed.has(path),
-  })
-  if (json) {
-    printResult(JSON.stringify({ apply, ...result }, null, 2))
-    return 0
-  }
-  const lines = result.entries.map((entry) =>
-    entry.removed
-      ? `Removed: ${entry.path} (branch ${entry.branch})`
-      : `Kept: ${entry.path} (branch ${entry.branch}) - ${entry.reason}`,
-  )
-  printResult(
-    lines.length > 0
-      ? `${apply ? "Removed" : "Would remove"} the linked worktrees:\n${lines.join("\n")}`
-      : "There is no linked worktree to remove.",
-  )
-  return 0
-}
-
-/** The paths of the worktrees that a task claims. */
-async function claimedWorktreePaths(store: Store): Promise<Set<string>> {
-  const docs = await store.listTasks()
-  const paths = new Set<string>()
-  for (const doc of docs) {
-    const claim = doc.value.claim
-    if (!isClaimActive(claim, Date.now())) continue
-    if (claim?.worktree) paths.add(claim.worktree)
-  }
-  return paths
 }

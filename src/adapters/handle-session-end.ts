@@ -9,6 +9,8 @@
 import type { AgenticIde, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { hasAwaitingQuestions, isRequestInProgress } from "../core/model.js"
+import type { Store } from "../store/types.js"
+import { reclaimUnneededSessionWorktree } from "../worktree/reclaim-session-worktree.js"
 import { extractFinalAssistantText } from "./opencode-message-text.js"
 
 /** Pattern matching raw internal request IDs that must not leak into user-facing replies. */
@@ -36,18 +38,33 @@ export async function capturePriorAssistantReply(
 export interface SessionEndContext {
   readonly ide: AgenticIde
   readonly sessionId: string
+  readonly checkoutDir?: string
   readonly engine: RequestContractEngine
+  readonly store?: Store
   readonly host: ToolHost | undefined
   readonly repairedRecords: Set<string>
   readonly publish: () => Promise<void>
   readonly log?: (line: string) => void
+  readonly findProcessInside?: (path: string) => string | undefined
 }
 
-/** Handle `session.end`: record final reply, run 1-shot compliance repair, or mark unconfirmed. */
+/** Handle `session.end`: record final reply, run 1-shot compliance repair, mark unconfirmed, and reclaim unneeded worktrees. */
 export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
   const { engine, host, sessionId, repairedRecords, publish, log } = ctx
   const current = await engine.currentRecord(sessionId)
-  if (!current) return
+  if (!current) {
+    if (ctx.store && ctx.checkoutDir) {
+      await reclaimUnneededSessionWorktree({
+        ide: ctx.ide,
+        sessionId,
+        checkoutDir: ctx.checkoutDir,
+        store: ctx.store,
+        log,
+        findProcessInside: ctx.findProcessInside,
+      })
+    }
+    return
+  }
 
   let finalText: string | undefined
   const awaiting = current.requests.some((r) => hasAwaitingQuestions(r))
@@ -100,4 +117,14 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
 
   await engine.markUnconfirmed(sessionId)
   await publish()
+  if (ctx.store && ctx.checkoutDir) {
+    await reclaimUnneededSessionWorktree({
+      ide: ctx.ide,
+      sessionId,
+      checkoutDir: ctx.checkoutDir,
+      store: ctx.store,
+      log,
+      findProcessInside: ctx.findProcessInside,
+    })
+  }
 }

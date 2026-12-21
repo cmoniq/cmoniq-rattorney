@@ -69,7 +69,7 @@ rattorney worktree bootstrap [path] [--json]
 rattorney worktree create    <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
 rattorney worktree session   <session-id> [--from <ref>] [--json]
 rattorney worktree list      [--base <branch>] [--json]
-rattorney worktree clean     [--apply] [--json]
+rattorney worktree clean     [--apply] [--untouched-age <seconds>] [--path <dir>] [--json]
 rattorney land               [--base <branch>] [--remote <name>] [--local] [--request <id>] [--session <id>] [--dry-run] [--finish] [--keep-worktree] [--json]
 rattorney primary realign    [--apply] [--json]
 
