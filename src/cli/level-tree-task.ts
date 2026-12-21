@@ -90,6 +90,12 @@ export const TASK_LEVEL: LevelNode = levelOf(
       [...TASK_GROUP_FLAGS, "--attempt", "--record"],
     ),
     levelOf(
+      "confirm-delivery",
+      "confirm by hand that the post-landing steps of a landed task were repaired",
+      "<id> --reason <text> --session <id>",
+      [...TASK_GROUP_FLAGS, "--reason"],
+    ),
+    levelOf(
       "claim",
       "take a task for a session",
       "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]",

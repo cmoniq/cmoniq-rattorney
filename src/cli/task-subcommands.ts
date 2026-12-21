@@ -1,5 +1,4 @@
-import { supersedeAttempt } from "./task-supersede-attempt.js"
-import { runTaskDelivery } from "./task-delivery.js"
+import { runDeliverySubcommand } from "./task-delivery.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -82,7 +81,7 @@ export async function runTaskSubcommand(
   const engine = deps.engine
   const session = strFlag(flags, "session") || deps.session
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
 
@@ -222,8 +221,8 @@ export async function runTaskSubcommand(
     return 0
   }
 
-  if (sub === "supersede-attempt") return supersedeAttempt(deps.store, positional[0], flags, session)
-  if (sub === "delivery") return runTaskDelivery(engine, positional[0], flags, session)
+  const delivered = await runDeliverySubcommand(sub, deps.store, engine, positional[0], flags, session)
+  if (delivered !== undefined) return delivered
 
   if (sub === "claim") {
     const id = positional[0]

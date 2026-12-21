@@ -50,6 +50,7 @@ Usage:
   rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
   rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
   rattorney task delivery <id> --session <id> --attempt <n> --record <json>
+  rattorney task confirm-delivery <id> --reason <text> --session <id>   (the post-landing steps of a landed task were repaired by hand)
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
   rattorney task update  <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]

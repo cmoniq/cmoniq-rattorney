@@ -127,7 +127,7 @@ const POSITIONAL_ARGUMENTS: Record<string, Record<string, readonly string[]>> = 
   task: {
     ...Object.fromEntries(["create", "list", "ready", "export"].map((sub) => [sub, []])),
     ...Object.fromEntries(
-      ["show", "history", "supersede-attempt", "delivery", "claim", "release", "update", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
+      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "claim", "release", "update", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
         .map((sub) => [sub, ["<id>"]]),
     ),
   },

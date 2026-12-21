@@ -1,4 +1,7 @@
 import type { WorkEngine } from "../core/work-engine.js"
+import type { Store } from "../store/types.js"
+import { supersedeAttempt } from "./task-supersede-attempt.js"
+import { confirmTaskDelivery } from "./task-confirm-delivery.js"
 import { strFlag } from "./args.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal } from "../logging/refusal-message.js"
@@ -26,4 +29,14 @@ export async function runTaskDelivery(
   }
   printResult(JSON.stringify(result.value?.delivery))
   return 0
+}
+
+/** The subcommands of `rattorney task` that review or move the delivery of a task; undefined for any other. */
+export async function runDeliverySubcommand(
+  sub: string, store: Store, engine: WorkEngine, id: string | undefined, flags: Record<string, string | boolean>, session: string,
+): Promise<number | undefined> {
+  if (sub === "supersede-attempt") return supersedeAttempt(store, id, flags, session)
+  if (sub === "delivery") return runTaskDelivery(engine, id, flags, session)
+  if (sub === "confirm-delivery") return confirmTaskDelivery(store, id, flags, session)
+  return undefined
 }

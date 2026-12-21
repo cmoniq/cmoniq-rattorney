@@ -49,6 +49,7 @@ rattorney task release  <id> [--session <id>] [--force]
 rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]  (the post-landing steps of a landed task were repaired by hand)
 rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)
 rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
 rattorney task export   [--dir <out-dir>] [--status <...>]
@@ -132,6 +133,14 @@ rattorney task verify <id> --index 1 --status passed --comment "the log line"
 check is still `pending` or `failed`; `--force` closes it anyway, and the record keeps the
 truth of what was left open. The resolution is one of `completed` (sets `resolved`),
 `dropped`, `declined` or `superseded`.
+
+A task that a runner landed but whose post-landing steps failed waits at the delivery step
+`activate`, and `--force` does not close it: the close needs the delivery at `close`. After the
+failed steps are repaired by hand, `rattorney task confirm-delivery <id> --reason "<what was
+repaired>"` moves the delivery to `close` and keeps the reason as a note. It needs no lease, and it
+is refused for a task that has not landed, without a reason, while another session holds a live
+lease, or when the landed commit is not on the local `main`. The close then checks the landed commit
+and the checks as usual.
 
 ### The history
 

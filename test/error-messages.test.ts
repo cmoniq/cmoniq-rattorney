@@ -148,7 +148,7 @@ test("an empty prompt is refused with the value that was received and the way ou
 
 /** The refusal of a command that was called without the values it takes: the verdict and the way out. */
 const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> = [
-  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]" },
+  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]" },
   { argv: ["request"], command: "request", usage: "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close> [options]" },
   { argv: ["request", "prompt", "--text", " "], command: "request prompt", usage: 'rattorney request prompt --session <id> --text "<prompt>"' },
   { argv: ["request", "clarify"], command: "request clarify", usage: 'rattorney request clarify --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]' },
