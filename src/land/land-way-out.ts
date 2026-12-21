@@ -62,8 +62,8 @@ export function wayOutOfFailedHeader(sha: string): string {
 /** The way out of a landing whose commit the ledger does not hold. */
 export function wayOutOfUnapprovedCommit(sha: string): string {
   return [
-    "The way out: approve the commit and land again.",
-    `  rattorney commit approve --from ${sha} --request <request-id>`,
+    "The way out: attest the commit in the ledger and land again.",
+    `  rattorney commit attest --sha ${sha} --request <request-id>`,
     "  rattorney land",
   ].join("\n")
 }

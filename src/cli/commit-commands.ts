@@ -83,7 +83,8 @@ async function runCommitSubcommand(
     const res = await gitRecordApprovedCommit(deps.store, cwd, {
       sha: strFlag(flags, "sha"),
       requestId: strFlag(flags, "request"),
-      sessionId: strFlag(flags, "session"),
+      sessionId:
+        strFlag(flags, "session") || process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID,
     })
     printResult(`Recorded commit ${res.sha.slice(0, 8)} (tree ${res.tree.slice(0, 8)}) in ledger for ${res.repo}`)
     return 0

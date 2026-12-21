@@ -4,10 +4,12 @@ import { execFileSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { landBranch } from "../src/land/land-branch.js"
+import { MemoryStore } from "../src/store/memory.js"
 import {
   assertNamesCommand,
   commitInWorktree,
   fixtureEnv,
+  landCli,
   makeFixture,
   optionsOf,
   removeFixture,
@@ -79,7 +81,7 @@ test("the landing of an unknown base branch names the fetch", async (t) => {
   assert.match(result.problems.join("\n"), /git fetch/)
 })
 
-test("the landing of a commit without approval names the approval", async (t) => {
+test("the landing of a commit without approval names the attest command", async (t) => {
   const fixture = makeFixture()
   t.after(() => removeFixture(fixture))
   commitInWorktree(fixture, "work.txt")
@@ -88,7 +90,42 @@ test("the landing of a commit without approval names the approval", async (t) =>
   )
   assert.equal(result.ok, false)
   assertNamesCommand(result.problems.join("\n"))
-  assert.match(result.problems.join("\n"), /rattorney commit approve/)
+  assert.match(result.problems.join("\n"), /rattorney commit attest --sha /)
+})
+
+test("running the unapproved-commit way-out command records the commit in the ledger and lets land succeed", async (t) => {
+  const fixture = makeFixture()
+  t.after(() => removeFixture(fixture))
+  const env = fixtureEnv()
+  execFileSync("git", ["config", "rattorney.commitGate", "true"], { cwd: fixture.repo, env })
+  execFileSync("git", ["config", "rattorney.commitFormat", "false"], { cwd: fixture.repo, env })
+  commitInWorktree(fixture, "rebased.txt")
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: fixture.worktree, env, encoding: "utf8" }).trim()
+
+  const store = new MemoryStore()
+  const refused = await landCli(fixture, ["land", "--local"], store)
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, new RegExp(`rattorney commit attest --sha ${sha} --request <request-id>`))
+
+  const previousSession = process.env.RATTORNEY_SESSION_ID
+  process.env.RATTORNEY_SESSION_ID = "ses-recovery"
+  t.after(() => {
+    if (previousSession === undefined) delete process.env.RATTORNEY_SESSION_ID
+    else process.env.RATTORNEY_SESSION_ID = previousSession
+  })
+
+  const attested = await landCli(fixture, ["commit", "attest", "--sha", sha, "--request", "req-recovery"], store)
+  assert.equal(attested.code, 0, attested.stderr)
+
+  const entry = await landCli(fixture, ["commit", "ledger-entry", "--sha", sha], store)
+  assert.equal(entry.code, 0, entry.stderr)
+  assert.match(entry.stdout, /request req-recovery/)
+  assert.match(entry.stdout, /session ses-recovery/)
+
+  const landed = await landCli(fixture, ["land", "--local"], store)
+  assert.equal(landed.code, 0, landed.stderr)
+  const mainSha = execFileSync("git", ["rev-parse", "main"], { cwd: fixture.repo, env, encoding: "utf8" }).trim()
+  assert.equal(mainSha, sha)
 })
 
 test("the landing of a commit without the declared header names the amend", async (t) => {
