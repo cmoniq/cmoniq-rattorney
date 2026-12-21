@@ -136,7 +136,7 @@ test("the compiled clarification example resolves the question and links the suc
   await engine.recordPrompt({ session, prompt: "Raise the timeout." })
   const reading = await engine.recordReading({
     session,
-    requests: [{ title: "Raise the timeout", ambiguity: { text: "Which timeout?", verdict: "blocking" } }],
+    requests: [{ title: "Raise the timeout", "requested-action": "Raise the timeout", "expected-result": "Timeout raised", ambiguity: { text: "Which timeout?", verdict: "blocking" } }],
   })
   const requestId = reading.raisedIds![0]
   await engine.recordQuestion({ session, requestId, question: "Which timeout?" })

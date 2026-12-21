@@ -18,7 +18,7 @@ import { describeArgumentShape, describeReadingParts } from "./opencode-format.j
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { validateAndApproveRequest } from "../hooks/validate-and-approve.js"
 import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
-import type { RequestContractEngine, DecisionInput, ReadingRequestInput } from "../core/engine.js"
+import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordReadingInput } from "../core/engine.js"
 import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
 import type { ContractStateSettledItem } from "./contract-state.js"
@@ -145,10 +145,13 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   if (!opened.ok) return opened.message
 
   // The transport does not always deliver a list as a list: the coercion keeps a
-  // JSON-encoded array from being dropped on the way in.
+  // JSON-encoded array from being dropped on the way in. Unrecognized keys and malformed
+  // values stay on the payload so the engine refuses them loudly instead of dropping them.
   const mood = coerceJsonArray(args.mood) ?? args.mood
-  const requests = coerceJsonArray<ReadingRequestInput>(args.requests)
-  const decisions = coerceJsonArray<DecisionInput>(args.decisions)
+  const coercedRequests = coerceJsonArray<ReadingRequestInput>(args.requests)
+  const requests = coercedRequests ?? (args.requests as ReadingRequestInput[] | undefined)
+  const coercedDecisions = coerceJsonArray<DecisionInput>(args.decisions)
+  const decisions = coercedDecisions ?? (args.decisions as DecisionInput[] | undefined)
 
   // The shape of the arrival goes into the log: a reading that is lost leaves no other
   // trace, and the keys and the types say where it was lost without ever repeating a value.
@@ -159,14 +162,12 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   // it belongs to and not only with a search of the turn (SRQ-RAT-188).
 
   const res = await host.engine.recordReading({
+    ...args,
     session,
-    facts: typeof args.facts === "string" ? args.facts : undefined,
-    "self-disclosure": typeof args["self-disclosure"] === "string" ? args["self-disclosure"] : undefined,
     mood,
-    chat: typeof args.chat === "string" ? args.chat : undefined,
     requests,
     decisions,
-  })
+  } as RecordReadingInput)
   host.log?.(`rattorney: reading session_id=${session} ok=${res.ok}${res.ok ? "" : ` reason=${res.message}`}`)
   if (res.violations?.length) reportInputRefusals(res.violations)
   if (!res.ok) {

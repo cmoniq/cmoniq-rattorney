@@ -41,13 +41,13 @@ export const SESSION_PROPERTY = {
 /** The descriptions of the request tools - one text per tool, for every face. */
 export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   read_request:
-    "Record your structured reading of the current message (message fields + 1..n requests, or chat shortcut for non-tasks) and decisions on earlier open requests.",
+    "Record your structured four-ears reading of the current message (facts, optional self-disclosure/mood, plus 1..n requests with required requested-action and expected-result — or chat shortcut for non-tasks) and decisions on earlier open requests.",
   clarify_request:
     "Record one or more blocking clarification questions awaiting the user's answer on a request.",
   validate_request:
     'Record your validation of a request against its expected-result before answering, including observed evidence. Example: {"request": "<id>", "verdict": "completed", "expected-result": "…", "evidence": "<what you observed>"}',
   list_session_requests:
-    "Read the messages of a session: the full text of the governing message. Each option adds a part - fields (index, origin, IDE, fields), sources (the fields with their sources), history (the earlier messages of origin user or unknown), all-origins (the program messages from the first message shown on), full (every part).",
+    "Read the messages of a session: the full text of the governing message. Each option adds a part - fields (index, origin, IDE, fields), sources (the fields with their sources), reading (message reading and requests), history (the earlier messages of origin user or unknown), all-origins (the program messages from the first message shown on), full (every part).",
   get_request_thread: "Read a request and its full continuation chain across messages/sessions.",
   list_open_requests: "List all in-progress requests across sessions (or for one session).",
   close_requests: "Bulk-conclude open requests across sessions as accepted or superseded.",
@@ -70,10 +70,25 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
       description:
         "Short explicit headline (<= 65 chars) for the status strip, e.g. 'Add native JSON elements to Reqcoon'",
     },
-    "requested-action": { type: "string" },
-    "expected-result": { type: "string" },
-    "higher-goal": { type: "string" },
-    continues: { type: "string" },
+    "requested-action": {
+      type: "string",
+      minLength: 1,
+      description: "Appeal ear (required): concrete action the user is asking you to take for this deliverable.",
+    },
+    "expected-result": {
+      type: "string",
+      minLength: 1,
+      description: "Appeal ear (required): verifiable outcome or state that holds when this deliverable is done.",
+    },
+    "higher-goal": {
+      type: "string",
+      description:
+        "Broader purpose or intent behind this deliverable beyond the immediate step (optional; omit when unclear).",
+    },
+    continues: {
+      type: "string",
+      description: "Request id of an earlier open request this entry continues or refines after clarification.",
+    },
     ...(features?.tasks !== false
       ? {
           taskId: {
@@ -112,11 +127,18 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
       : {}),
     ambiguity: {
       type: "object",
+      description:
+        'Optional ambiguity spotted in this request. Use verdict "blocking" only when you must ask the user before acting; otherwise "unimportant".',
       properties: {
-        text: { type: "string" },
-        verdict: { type: "string", enum: ["blocking", "unimportant"] },
+        text: { type: "string", description: "What is ambiguous or underspecified." },
+        verdict: {
+          type: "string",
+          enum: ["blocking", "unimportant"],
+          description: '"blocking" halts work until clarified via clarify_request; "unimportant" lets work proceed.',
+        },
       },
       required: ["text", "verdict"],
+      additionalProperties: false,
     },
   }
 }
@@ -124,18 +146,26 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
 /** The item of a mood: a target and a sentiment. */
 const MOOD_ITEM_SCHEMA = {
   type: "object",
-  properties: { target: { type: "string" }, sentiment: { type: "string" } },
+  properties: {
+    target: { type: "string", description: "What or who the sentiment is directed at." },
+    sentiment: {
+      type: "string",
+      description: 'Specific observed sentiment (e.g. "frustrated", "urgent", "pleased"); omit generic "neutral" filler.',
+    },
+  },
   required: ["target", "sentiment"],
+  additionalProperties: false,
 } as const
 
 /** The item of a decision: the request and the kind of its end. */
 const DECISION_ITEM_SCHEMA = {
   type: "object",
   properties: {
-    request: { type: "string" },
-    kind: { type: "string", enum: ["accepted", "superseded"] },
+    request: { type: "string", description: "Request id of the earlier open request being settled." },
+    kind: { type: "string", enum: ["accepted", "superseded"], description: "How the earlier request ends." },
   },
   required: ["request", "kind"],
+  additionalProperties: false,
 } as const
 
 /**
@@ -158,28 +188,42 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           facts: {
             type: "string",
             description:
-              'One string of prose that states what the message says, not a list or an object. Example: "Simon approves Q1 to Q3 and asks for notes on the tasks."',
+              'Factual ear: one string of prose stating what the message says, not a list or an object. Example: "Simon approves Q1 to Q3 and asks for notes on the tasks."',
           },
-          "self-disclosure": { type: "string" },
+          "self-disclosure": {
+            type: "string",
+            description:
+              'Self-disclosure ear (optional): what the message reveals about the user\'s state, priorities, or constraints. Omit when nothing is revealed — do not write filler like "None."',
+          },
           mood: {
             type: "array",
+            description:
+              'Relationship/mood ear (optional): observed non-neutral sentiments as {"target", "sentiment"} pairs. Omit when tone is matter-of-fact — do not record "neutral" filler.',
             items: MOOD_ITEM_SCHEMA,
           },
-          chat: { type: "string" },
+          chat: {
+            type: "string",
+            description:
+              'One-line note when the message raises no work at all (pure question, read-only lookup, or chat), e.g. "no task - read-only". Omit when raising requests.',
+          },
           requests: {
             type: "array",
             description:
-              "One entry per distinct task or deliverable — never merge two tasks with 'then' or 'and also' into a single entry.",
+              "One entry per distinct task or deliverable — never merge two tasks with 'then' or 'and also' into a single entry. Each entry requires non-empty requested-action and expected-result.",
             items: {
               type: "object",
               properties: requestItemProperties(features),
+              required: ["requested-action", "expected-result"],
+              additionalProperties: false,
             },
           },
           decisions: {
             type: "array",
+            description: "Explicit decisions concluding earlier open requests in this session.",
             items: DECISION_ITEM_SCHEMA,
           },
         },
+        additionalProperties: false,
       }
     case "clarify_request":
       return {

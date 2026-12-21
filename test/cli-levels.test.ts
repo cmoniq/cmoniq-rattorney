@@ -110,3 +110,16 @@ test("TST-HRN-094: the pilot of reqflect refuses the words it does not know too"
   assert.ok(unknownCommand.err.includes("unknown command: bogus"))
   assert.ok(unknownCommand.err.includes("at the level: rattorney reqflect"))
 })
+
+test("rattorney request reading --help prints concrete four-ears JSON and chat examples", async () => {
+  const answer = await runCliCapture(["request", "reading", "--help"], new MemoryStore())
+  assert.equal(answer.code, 0)
+  assert.equal(answer.err, "")
+  assert.match(answer.out, /Examples:/)
+  assert.match(answer.out, /--json '/)
+  assert.match(answer.out, /"self-disclosure"/)
+  assert.match(answer.out, /"requested-action"/)
+  assert.match(answer.out, /"expected-result"/)
+  assert.match(answer.out, /"higher-goal"/)
+  assert.match(answer.out, /--chat "no task - read-only"/)
+})

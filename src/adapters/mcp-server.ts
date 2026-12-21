@@ -79,7 +79,10 @@ function filterMcpTools(features: FeaturesConfig, requireSession = false): reado
     }
     const reqProps = cloned.inputSchema?.properties?.requests?.items?.properties
     if (reqProps) {
-      if (!features.reqcoonLookup) delete reqProps.requirements
+      if (!features.reqcoonLookup) {
+        delete reqProps.requirements
+        delete reqProps.concepts
+      }
       if (!features.tasks) delete reqProps.taskId
       if (!features.incidents) delete reqProps.incidentId
     }

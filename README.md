@@ -134,9 +134,9 @@ npm test
 
 `rattorney request session` and `list_session_requests` return the governing prompt as plain text.
 With options they return a JSON payload containing `session` and ordered `messages`.
-Use `--fields` for prompt metadata, `--sources` to include its provenance, and `--history`
-for earlier user and unknown prompts. Add `--all-origins` to include program prompts
-from the first displayed message onward. `--full` combines all four. MCP and OpenCode
+Use `--fields` for prompt metadata, `--sources` for its provenance, `--reading` for the recorded
+message reading and requests, `--history` for earlier user and unknown prompts, and `--all-origins`
+for program prompts from the first displayed message onward. `--full` combines all five. MCP and OpenCode
 use the same names as boolean parameters without the leading dashes.
 
 Request writes acknowledge the message and request IDs and states. Use `request status`
@@ -150,7 +150,7 @@ rattorney request clarify    --session <id> [--request <id>] (--question "<text>
 rattorney request validation --session <id> [--request <id>] --verdict completed|judgement-needed [--expected-result "..."] [--evidence "..."] [--paths <a,b>]
 rattorney request response   --session <id> --text "<response>"
 rattorney request status|open ...
-rattorney request session --session <id> [--fields] [--sources] [--history] [--all-origins] [--full]
+rattorney request session --session <id> [--fields] [--sources] [--reading] [--history] [--all-origins] [--full]
 rattorney request thread     --request <id>
 rattorney request close      --kind accepted|superseded --ids <id1,id2> [--reason "..."]
 

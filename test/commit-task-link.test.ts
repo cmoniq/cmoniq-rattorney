@@ -113,7 +113,14 @@ test("the post-commit hook links the commit to the task of the request", async (
   await engine.recordPrompt({ session: "ses_1", prompt: "Add feature.txt for the task.", repo })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Add feature.txt", "requested-action": "add feature.txt", taskId: "task:a" }],
+    requests: [
+      {
+        title: "Add feature.txt",
+        "requested-action": "add feature.txt",
+        "expected-result": "feature.txt exists",
+        taskId: "task:a",
+      },
+    ],
   })
   assert.equal(read.ok, true)
   const requestId = read.raisedIds![0]

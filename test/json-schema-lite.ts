@@ -36,6 +36,7 @@ function accepts(schema: unknown, value: unknown): boolean {
   }
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return false
   if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return false
     if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return false
     if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) return false
   }
@@ -45,7 +46,11 @@ function accepts(schema: unknown, value: unknown): boolean {
   if (isPlainObject(value)) {
     const properties = isPlainObject(schema.properties) ? schema.properties : {}
     for (const key of Object.keys(value)) {
-      if (key in properties && !accepts(properties[key], value[key])) return false
+      if (!(key in properties)) {
+        if (schema.additionalProperties === false) return false
+        continue
+      }
+      if (!accepts(properties[key], value[key])) return false
     }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required as string[]) {

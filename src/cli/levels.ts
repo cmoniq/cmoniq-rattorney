@@ -18,6 +18,8 @@ export interface LevelNode {
   readonly flags: readonly string[]
   /** The levels below this one. */
   readonly children: readonly LevelNode[]
+  /** Optional usage examples printed under `Examples:`. */
+  readonly examples?: readonly string[]
 }
 
 /**
@@ -32,8 +34,9 @@ export function levelOf(
   usage: string,
   flags: readonly string[] = [],
   children: readonly LevelNode[] = [],
+  examples?: readonly string[],
 ): LevelNode {
-  return { name, summary, usage, flags, children }
+  return { name, summary, usage, flags, children, ...(examples?.length ? { examples } : {}) }
 }
 
 /** One word of the command line. */
@@ -147,6 +150,12 @@ export function levelUsage(tool: string, path: readonly string[], level: LevelNo
     lines.push("", "Flags:")
     for (const flag of level.flags) {
       lines.push(`  ${flag}`)
+    }
+  }
+  if (level.examples && level.examples.length > 0) {
+    lines.push("", "Examples:")
+    for (const example of level.examples) {
+      lines.push(`  ${example}`)
     }
   }
   return lines.join("\n")

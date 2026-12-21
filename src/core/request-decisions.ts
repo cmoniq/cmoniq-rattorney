@@ -1,6 +1,7 @@
 import {
   hasAwaitingQuestions,
   isJudgementNeeded,
+  verdictOfRequest,
   type Decision,
   type MessageRecord,
   type RequestEntry,
@@ -19,10 +20,11 @@ import { governingOf } from "./target-record.js"
 /**
  * Accept the requests of an earlier message that the reading of a later message decides.
  *
- * A request without a decision and without an open blocking question is accepted. A request
- * that waits for the judgement of Simon is accepted by such a reading (SRQ-RAT-126), every
- * other request is accepted as unmentioned. A request with an open blocking question waits:
- * it needs the answer of Simon, never a reading (D30).
+ * A request without a decision and without an open blocking question or unclarified blocking
+ * ambiguity is accepted. A request that waits for the judgement of Simon is carried, never
+ * accepted automatically (SRQ-RAT-126); every other eligible request is accepted as
+ * unmentioned. A request with an open blocking question or unasked blocking ambiguity waits:
+ * it needs the answer or explicit decision of Simon, never silent auto-acceptance (D30).
  *
  * The requests that the reading mentions itself are left alone - the caller knows them. The
  * ids of the requests it accepts are returned, so that the reading can mark each decision.
@@ -37,6 +39,8 @@ export function acceptLaterReadings(
     if (applied.includes(request.id)) continue
     if (request.decision) continue
     if (hasAwaitingQuestions(request)) continue
+    // An unasked blocking ambiguity waits for clarification or explicit decision, never silent auto-acceptance.
+    if (verdictOfRequest(request) === "blocking") continue
     // A request that waits for the judgement of Simon is carried, never accepted (SRQ-RAT-126).
     if (isJudgementNeeded(request)) continue
     recordDecision(request, { request: request.id, kind: REQUEST_ACCEPTED, at, reason: "unmentioned" })

@@ -24,6 +24,11 @@ export const REQUEST_LEVEL: LevelNode = levelOf(
       "record the reading of a message",
       "--session <id> [--json '<json>' | --stdin | --chat \"<line>\"] [--facts \"<facts>\"] [--self-disclosure \"<text>\"]",
       ["--session", "--json", "--stdin", "--chat", "--facts", "--self-disclosure"],
+      [],
+      [
+        `rattorney request reading --session <id> --json '{"facts":"...","self-disclosure":"...","mood":[{"target":"...","sentiment":"..."}],"requests":[{"title":"<= 65 chars","requested-action":"...","expected-result":"...","higher-goal":"...","ambiguity":{"text":"...","verdict":"unimportant"}}]}'`,
+        `rattorney request reading --session <id> --chat "no task - read-only" --facts "..."`,
+      ],
     ),
     levelOf(
       "clarify",

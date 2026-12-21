@@ -19,10 +19,13 @@ import {
   handleRattorneyMcpRequest,
 } from "../src/index.js"
 import {
+  ALLOWED_READING_REQUEST_KEYS,
+  ALLOWED_READING_TOP_KEYS,
   INPUT_MAX_LENGTHS,
   INPUT_PATTERN_SOURCES,
   TITLE_RULE,
 } from "../src/core/input-patterns.js"
+import { runCliCapture } from "./work-cli-helpers.js"
 import { closeLogger, createRattorneyLogger, setLogger } from "../src/logging/logger.js"
 import { constraintsOf, schemaRefuses } from "./json-schema-lite.js"
 import { TEST_PROJECTS } from "./projects.js"
@@ -96,6 +99,7 @@ test("the schema and the service refuse the same broken requirement id and title
       {
         title: BAD_TITLE,
         "requested-action": "refuse the broken values",
+        "expected-result": "broken values are refused",
         requirements: [BAD_REQUIREMENT_ID],
       },
     ],
@@ -142,11 +146,13 @@ test("a call with broken values is refused whole: nothing is recorded", async ()
       {
         title: BAD_TITLE,
         "requested-action": "the first deliverable",
+        "expected-result": "the first deliverable is done",
         requirements: [BAD_REQUIREMENT_ID],
       },
       {
         title: "A good title",
         "requested-action": "the second deliverable",
+        "expected-result": "the second deliverable is done",
         requirements: ["SRQ-RAT-140"],
       },
     ],
@@ -181,6 +187,7 @@ test("each refused value is one event in the archive", async (t) => {
             {
               title: BAD_TITLE,
               "requested-action": "refuse the broken values",
+              "expected-result": "broken values are refused",
               requirements: [BAD_REQUIREMENT_ID],
             },
           ],
@@ -209,4 +216,98 @@ test("each refused value is one event in the archive", async (t) => {
     events.some((line) => line.includes("requirements") && line.includes("SRQ")),
     "the archive names the field and the rule of the requirement id",
   )
+})
+
+test("read_request schema keys stay aligned with ALLOWED_READING_TOP_KEYS and ALLOWED_READING_REQUEST_KEYS", () => {
+  const schema = mcpSchema("read_request")
+  const topProps = schema.properties as Record<string, unknown>
+  assert.deepEqual(Object.keys(topProps).sort(), [...ALLOWED_READING_TOP_KEYS].sort())
+  assert.equal(schema.additionalProperties, false)
+
+  const items = (topProps.requests as { items: Record<string, unknown> }).items
+  const reqProps = items.properties as Record<string, unknown>
+  assert.deepEqual(Object.keys(reqProps).sort(), [...ALLOWED_READING_REQUEST_KEYS].sort())
+  assert.equal(items.additionalProperties, false)
+  assert.deepEqual(items.required, ["requested-action", "expected-result"])
+})
+
+test("schema and service refuse unknown, quote-wrapped, and snake_case reading keys with helpful hints", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+  await engine.recordPrompt({ session: "ses_keys", prompt: "Fix the timeout." })
+
+  const badKeys = {
+    facts: "User wants the timeout fixed.",
+    summary: "invented top key",
+    '"self-disclosure"': "wrapped quote key",
+    requests: [
+      {
+        title: "Fix timeout",
+        "requested-action": "raise timeout",
+        "expected-result": "timeout is 30s",
+        '"expected-result"': "wrapped request key",
+        expected_result: "snake_case key",
+      },
+    ],
+  }
+
+  assert.equal(schemaRefuses(mcpSchema("read_request"), badKeys), true)
+
+  const res = await engine.recordReading({ session: "ses_keys", ...badKeys } as never)
+  assert.equal(res.ok, false)
+  assert.equal(res.violations?.length, 4)
+  assert.match(res.message, /summary/)
+  assert.match(res.message, /did you mean "self-disclosure"\?/)
+  assert.match(res.message, /wrapped in literal quotes/)
+  assert.match(res.message, /did you mean "expected-result"\?/)
+
+  // MCP tool path also refuses unknown top-level keys instead of dropping them silently.
+  const mcpReply = await handleRattorneyMcpRequest(
+    {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: {
+        name: "read_request",
+        arguments: { session: "ses_keys", ...badKeys },
+      },
+    },
+    { engine, store, work: new WorkEngine(store), defaultSession: "ses_keys", warn: () => {} },
+  )
+  const text = (mcpReply?.result as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? ""
+  assert.match(text, /Reading rejected/)
+  assert.match(text, /summary/)
+})
+
+test("schema, service, and CLI refuse empty request objects or missing requested-action / expected-result", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+  await engine.recordPrompt({ session: "ses_req_fields", prompt: "Do the thing." })
+
+  const emptyReq = { requests: [{}] }
+  assert.equal(schemaRefuses(mcpSchema("read_request"), emptyReq), true)
+
+  const engineRes = await engine.recordReading({ session: "ses_req_fields", ...emptyReq } as never)
+  assert.equal(engineRes.ok, false)
+  assert.equal(engineRes.violations?.length, 2)
+  assert.match(engineRes.message, /requests\[0\]\.requested-action/)
+  assert.match(engineRes.message, /requests\[0\]\.expected-result/)
+
+  const blankRes = await engine.recordReading({
+    session: "ses_req_fields",
+    requests: [{ "requested-action": "   ", "expected-result": "" }],
+  })
+  assert.equal(blankRes.ok, false)
+  assert.equal(blankRes.violations?.length, 2)
+
+  // CLI --json refuses unknown keys and missing required fields with exit code 1.
+  const cliOut = await runCliCapture(
+    ["request", "reading", "--session", "ses_req_fields", "--json", JSON.stringify({ requests: [{ text: "wrong" }] })],
+    store,
+  )
+  assert.equal(cliOut.code, 1)
+  assert.match(cliOut.out, /Reading rejected/)
+  assert.match(cliOut.out, /"text"/)
+  assert.match(cliOut.out, /requested-action/)
+  assert.match(cliOut.out, /expected-result/)
 })

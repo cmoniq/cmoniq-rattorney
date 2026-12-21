@@ -66,6 +66,12 @@ The proof: `test/mcp-session-resolution.test.ts` records the message of Simon th
 hook of an OpenCode session and then reads with the MCP server - without naming a session -
 and the reading lands in the record of that session.
 
+When a global MCP server starts outside the session's workspace (for example, a desktop IDE
+spawning `rattorney mcp` from a non-repo directory), `withMcpSessionCheckout` resolves the
+workspace checkout from the offline outbox locker or, when online, from the `repo` stamped on
+the session's governing message in the store so reqcoon prefix validation and the `SRQ-RAT-187`/
+`SRQ-RAT-188` requirement gate stay aligned with the real workspace (`test/mcp-cross-checkout.test.ts`).
+
 ## What stays in `src/adapters/opencode.ts`
 
 Nothing of it runs in OpenCode after the switch: the harness plugin loads the program of the

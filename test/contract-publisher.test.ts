@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  buildContractState,
   createContractPublisher,
   handleRattorneyMcpRequest,
   MemoryStore,
@@ -238,4 +239,58 @@ test("the switch keeps the publication silent", async (t) => {
   await publisher.publish(SESSION)
 
   assert.equal(service.publications.length, 0, "the publisher stays silent")
+})
+
+test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/selfDisclosure while omitting filler", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  await engine.recordPrompt({ session: "ses_four_ears", prompt: "Fix the flaky gate now!" })
+  await engine.recordReading({
+    session: "ses_four_ears",
+    facts: "The gate flaked again.",
+    "self-disclosure": "Simon is frustrated by repeated false blocks.",
+    mood: [
+      { target: "session", sentiment: "neutral" },
+      { target: "gate", sentiment: "frustrated" },
+    ],
+    requests: [
+      {
+        "requested-action": "fix the flaky gate",
+        "expected-result": "gate passes deterministically",
+        "higher-goal": "restore trust in pre-commit automation",
+        ambiguity: { text: "keep retry count at 3 or remove retries", verdict: "unimportant" },
+      },
+    ],
+  })
+
+  const records = await engine.viewSession("ses_four_ears")
+  const snap = await buildContractState({ engine, records, current: records[0]! })
+  assert.deepEqual(snap.message, {
+    selfDisclosure: "Simon is frustrated by repeated false blocks.",
+    mood: [{ target: "gate", sentiment: "frustrated" }],
+  })
+  assert.equal(snap.requests[0]!.higherGoal, "restore trust in pre-commit automation")
+  assert.deepEqual(snap.requests[0]!.ambiguity, {
+    text: "keep retry count at 3 or remove retries",
+    verdict: "unimportant",
+  })
+  assert.equal(snap.activeRequests[0]!.higherGoal, "restore trust in pre-commit automation")
+  assert.deepEqual(snap.activeRequests[0]!.ambiguity, {
+    text: "keep retry count at 3 or remove retries",
+    verdict: "unimportant",
+  })
+
+  // Neutral-only filler is suppressed from snap.message.
+  await engine.recordPrompt({ session: "ses_filler", prompt: "List files." })
+  await engine.recordReading({
+    session: "ses_filler",
+    facts: "User asks for a list of files.",
+    "self-disclosure": "None.",
+    mood: [{ target: "request", sentiment: "neutral" }],
+    requests: [{ "requested-action": "list files", "expected-result": "files listed" }],
+  })
+  const fillerRecords = await engine.viewSession("ses_filler")
+  const fillerSnap = await buildContractState({ engine, records: fillerRecords, current: fillerRecords[0]! })
+  assert.equal(fillerSnap.message, undefined)
 })

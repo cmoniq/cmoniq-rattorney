@@ -8,9 +8,29 @@ import {
   phaseOfRequest,
   questionsOfRequest,
   type MessageRecord,
+  type MoodEntry,
   type RequestEntry,
   type RequirementContextSource,
 } from "../core/model.js"
+
+/** Generic neutral sentiments suppressed from the contract state so only genuine tone cues surface. */
+const NEUTRAL_SENTIMENTS: ReadonlySet<string> = new Set([
+  "neutral",
+  "none",
+  "matter-of-fact",
+  "calm",
+  "normal",
+  "n/a",
+])
+
+/** Generic empty self-disclosure filler values suppressed from the contract state. */
+const NEUTRAL_DISCLOSURES: ReadonlySet<string> = new Set([
+  "none",
+  "none.",
+  "neutral",
+  "n/a",
+  "-",
+])
 
 /**
  * The contract state of a session, in the shape the rizzstructions service reads.
@@ -20,6 +40,22 @@ import {
  * next to the builder that fills it, and not in the adapter of a host - the CLI, the MCP
  * server and the OpenCode adapter publish the same state.
  */
+
+/** Ambiguity recorded on a request reading. */
+export interface ContractStateAmbiguity {
+  /** What is ambiguous or underspecified. */
+  readonly text: string
+  /** Whether the ambiguity halts work until clarified. */
+  readonly verdict: "blocking" | "unimportant"
+}
+
+/** Non-filler message-level four-ears context published alongside the contract state. */
+export interface ContractStateMessageContext {
+  /** What the message revealed about the user's state, priorities, or constraints. */
+  readonly selfDisclosure?: string
+  /** Observed non-neutral mood entries from the message reading. */
+  readonly mood?: readonly MoodEntry[]
+}
 
 /** One request of the message that is open. */
 export interface ContractStateRequestItem {
@@ -31,6 +67,10 @@ export interface ContractStateRequestItem {
   readonly thread: readonly string[]
   /** The result the request expects. */
   readonly expectedResult?: string
+  /** The broader purpose behind this request. */
+  readonly higherGoal?: string
+  /** Ambiguity recorded on the request reading, if any. */
+  readonly ambiguity?: ContractStateAmbiguity
   /** The evidence the validation of the request carries. */
   readonly evidence?: string
   /** The questions that wait for the answer of the user. */
@@ -53,6 +93,10 @@ export interface ContractStateActiveRequest {
   readonly meaning: string
   /** The result the request expects. */
   readonly expectedResult?: string
+  /** The broader purpose behind this request. */
+  readonly higherGoal?: string
+  /** Ambiguity recorded on the request reading, if any. */
+  readonly ambiguity?: ContractStateAmbiguity
   /** The phase the request stands in. */
   readonly phase: string
 }
@@ -113,6 +157,8 @@ export interface ContractStateSnapshot {
   readonly phase: string
   /** The message raises no work at all. */
   readonly isChatOnly: boolean
+  /** Non-filler message-level four-ears context (self-disclosure and non-neutral mood). */
+  readonly message?: ContractStateMessageContext
   /** The requests of the message that is open. */
   readonly requests: readonly ContractStateRequestItem[]
   /** Every request of the session that is still in flight. */
@@ -158,11 +204,15 @@ export async function buildContractState(input: ContractStateInput): Promise<Con
   for (const record of input.records) {
     for (const request of record.requests) {
       if (!isRequestInProgress(request)) continue
+      const higherGoal = request.reading?.["higher-goal"]?.trim()
+      const ambiguity = ambiguityOf(request)
       activeRequests.push({
         meaning: meaningOfRequest(request),
         ...(request.reading?.["expected-result"]
           ? { expectedResult: request.reading["expected-result"] }
           : {}),
+        ...(higherGoal ? { higherGoal } : {}),
+        ...(ambiguity ? { ambiguity } : {}),
         phase: phaseOfRequest(request, record),
       })
     }
@@ -173,15 +223,39 @@ export async function buildContractState(input: ContractStateInput): Promise<Con
     for (const path of record.paths ?? []) paths.add(path)
   }
 
+  const message = buildMessageContext(input.current)
+
   return {
     phase: evidenceState(input.current),
     isChatOnly: isChatOnlyRecord(input.current),
+    ...(message ? { message } : {}),
     requests,
     activeRequests,
     paths: [...paths].sort(),
     settled: mergeSettled(settledItemsOfSession(input.records, input.current), input.settled),
     ...(input.requirements ? { requirements: input.requirements } : {}),
   }
+}
+
+/** Extract non-filler message-level self-disclosure and non-neutral mood entries. */
+function buildMessageContext(record: MessageRecord): ContractStateMessageContext | undefined {
+  const rawDisclosure = record.message?.["self-disclosure"]?.trim()
+  const selfDisclosure =
+    rawDisclosure && !NEUTRAL_DISCLOSURES.has(rawDisclosure.toLowerCase()) ? rawDisclosure : undefined
+  const mood = (record.message?.mood ?? []).filter(
+    (entry) => !NEUTRAL_SENTIMENTS.has(entry.sentiment.trim().toLowerCase()),
+  )
+  if (!selfDisclosure && mood.length === 0) return undefined
+  return {
+    ...(selfDisclosure ? { selfDisclosure } : {}),
+    ...(mood.length > 0 ? { mood } : {}),
+  }
+}
+
+function ambiguityOf(request: RequestEntry): ContractStateAmbiguity | undefined {
+  const amb = request.reading?.ambiguity
+  if (!amb?.text?.trim()) return undefined
+  return { text: amb.text.trim(), verdict: amb.verdict }
 }
 
 /**
@@ -269,6 +343,8 @@ async function buildRequestItem(
   }
 
   const questions = questionsOfRequest(request)
+  const higherGoal = request.reading?.["higher-goal"]?.trim()
+  const ambiguity = ambiguityOf(request)
   return {
     meaning: meaningOfRequest(request),
     outcome,
@@ -276,6 +352,8 @@ async function buildRequestItem(
     ...(request.reading?.["expected-result"]
       ? { expectedResult: request.reading["expected-result"] }
       : {}),
+    ...(higherGoal ? { higherGoal } : {}),
+    ...(ambiguity ? { ambiguity } : {}),
     ...(request.validation?.evidence ? { evidence: request.validation.evidence } : {}),
     ...(questions.length > 0 ? { questions } : {}),
   }

@@ -6,7 +6,7 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   MemoryStore,
@@ -260,4 +260,74 @@ test("offline global MCP server routes to the checkout holding the newest record
   assert.equal(wtAfter?.state, "working")
   assert.equal(primaryAfter?.id, wtPrompt.id)
   assert.equal(primaryAfter?.state, "working")
+})
+
+test("online global MCP server resolves the session record repo for Reqcoon prefix validation and requirement gate", async (t) => {
+  const repo = scratchRepo(t)
+  const unrelatedDir = scratchDir(t)
+  const projectsDir = join(repo, ".reqcoon", "projects")
+  mkdirSync(projectsDir, { recursive: true })
+  writeFileSync(
+    join(projectsDir, "demo.json"),
+    JSON.stringify({ system: { id: "demo", prefix: "DEM" } }),
+    "utf8",
+  )
+
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const sessionId = "ag-online-reqcoon"
+
+  // Hook records the prompt with the real workspace repo.
+  await engine.recordPrompt({ session: sessionId, prompt: "Implement demo feature", repo })
+
+  // Global MCP server was launched from an unrelated non-repo directory (e.g. ~/Downloads).
+  const mcpDeps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    defaultSession: "antigravity",
+    repoRoot: unrelatedDir,
+    warn: () => {},
+  }
+
+  // 1. Without a requirement search in the turn, the SRQ-RAT-187/188 gate must fire (not be bypassed).
+  const gatedRes = await callMcp(mcpDeps, "read_request", {
+    session: sessionId,
+    facts: "User wants the demo feature implemented.",
+    requests: [
+      {
+        title: "Implement demo feature",
+        "requested-action": "implement demo feature",
+        "expected-result": "demo feature works",
+        requirements: ["SRQ-DEM-001"],
+      },
+    ],
+  })
+  const gatedText = toolText(gatedRes)
+  assert.doesNotMatch(
+    gatedText,
+    /belongs to no project/,
+    `valid workspace prefix DEM must not be refused when MCP starts from unrelatedDir: ${gatedText}`,
+  )
+  assert.match(
+    gatedText,
+    /reqcoon search/,
+    `requirement gate must enforce reqcoon search against session record repo: ${gatedText}`,
+  )
+
+  // 2. An invalid prefix for the workspace is refused with the workspace's registered prefix (DEM).
+  const badPrefixRes = await callMcp(mcpDeps, "read_request", {
+    session: sessionId,
+    facts: "User wants the demo feature implemented.",
+    requests: [
+      {
+        title: "Implement demo feature",
+        "requested-action": "implement demo feature",
+        "expected-result": "demo feature works",
+        requirements: ["SRQ-ZZZ-001"],
+      },
+    ],
+  })
+  const badPrefixText = toolText(badPrefixRes)
+  assert.match(badPrefixText, /DEM/, `refusal names the workspace prefix DEM: ${badPrefixText}`)
 })

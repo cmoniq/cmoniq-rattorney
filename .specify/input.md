@@ -25,5 +25,9 @@ Simon approved and reviewed this specification on 2026-12-07 (SRQ-RAT-143). It i
 |---|---|---|---|---|
 | `requests[].requirements[]` | `read_request`, `request reading` | matches `^(PRQ|UC|SRQ)-[A-Z]{2,3}-[0-9]{3}$`, and its middle part is the prefix of a project that reqcoon registers | `SRQ-RAT-140` | implemented |
 | `requests[].title` | `read_request`, `request reading` | at most 65 characters | `Add native JSON elements to Reqcoon` | implemented |
+| `requests[].requested-action` | `read_request`, `request reading` | required non-empty string naming the concrete action requested for this deliverable | `Add GET /health endpoint` | implemented |
+| `requests[].expected-result` | `read_request`, `request reading` | required non-empty string naming the verifiable outcome that holds when done | `GET /health returns 200 OK` | implemented |
+| `reading` (top-level keys) | `read_request`, `request reading` | only recognized reading keys are allowed (`session`, `prompt`, `facts`, `self-disclosure`, `mood`, `chat`, `requests`, `decisions`); unknown or quote-wrapped keys are refused | `{"facts": "...", "requests": [...]}` | implemented |
+| `requests[]` (entry keys) | `read_request`, `request reading` | only recognized request keys are allowed (`title`, `requested-action`, `expected-result`, `higher-goal`, `continues`, `taskId`, `incidentId`, `requirements`, `concepts`, `ambiguity`); unknown or quote-wrapped keys are refused | `{"title": "Add health endpoint", "requested-action": "Add GET /health", "expected-result": "GET /health returns 200"}` | implemented |
 | `chain` | `create_task`, `update_task`, `task create`, `task update` | matches `^[a-z0-9]+([.-][a-z0-9]+)*$` | `rattorney-cli` | implemented |
 | `body` | `create_task`, `update_task`, `task create`, `task update` | holds no Markdown checkbox (`- [ ]` or `- [x]` at the start of a line); a check is given with `--verify` | `Read the archive of one successful run.` | implemented |

@@ -25,7 +25,7 @@ const PROMPTS: Array<{ text: string; origin: MessageOrigin }> = [
   { text: "second: and the tests\nwith a second line", origin: "user" },
   { text: "wakeup: the build is done", origin: "program" },
 ]
-const OPTIONS = ["fields", "sources", "history", "all-origins", "full"] as const
+const OPTIONS = ["fields", "sources", "reading", "history", "all-origins", "full"] as const
 
 async function setup() {
   const store = new MemoryStore()
@@ -85,7 +85,36 @@ test("each option adds exactly the part it names", async () => {
 
   const full = await view("full")
   assert.deepEqual(full.map((m) => m.text), PROMPTS.map((p) => p.text))
-  assert.ok(full.every((m) => m.sources && m.fields && m.origin && m.index))
+  assert.ok(full.every((m) => m.sources && m.fields && m.origin && m.index && m.state && Array.isArray(m.requests)))
+})
+
+test("the reading option adds message reading and requests on both CLI and tool", async () => {
+  const { cli, tool, engine } = await setup()
+  await engine.recordReading({
+    session: SESSION,
+    facts: "User wants the tests fixed too.",
+    "self-disclosure": "User wants thorough coverage.",
+    requests: [
+      {
+        title: "Fix tests",
+        "requested-action": "fix the failing tests",
+        "expected-result": "all tests pass",
+        "higher-goal": "keep CI green",
+      },
+    ],
+  })
+
+  const cliOut = parseMarkedJson((await cli("session", "--session", SESSION, "--reading")).out)
+  const toolOut = parseMarkedJson(await tool({ reading: true }))
+  assert.deepEqual(toolOut, cliOut)
+  assert.equal(cliOut.messages.length, 1)
+  const msg = cliOut.messages[0]
+  assert.deepEqual(Object.keys(msg).sort(), ["id", "message", "requests", "state", "text"])
+  assert.equal(msg.state, "working")
+  assert.equal(msg.message.facts, "User wants the tests fixed too.")
+  assert.equal(msg.message["self-disclosure"], "User wants thorough coverage.")
+  assert.equal(msg.requests.length, 1)
+  assert.equal(msg.requests[0].reading["higher-goal"], "keep CI green")
 })
 
 test("the tools carry the options under the names of the command line and answer the same", async () => {

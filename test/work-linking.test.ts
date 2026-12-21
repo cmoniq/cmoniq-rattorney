@@ -150,7 +150,15 @@ test("an explicit task and incident are stored on the reading and back-linked", 
   await engine.recordPrompt({ session: "ses_1", prompt: "Wire the request to the task." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Wire it", "requested-action": "link the request", taskId: "task:a", incidentId: "inc:a" }],
+    requests: [
+      {
+        title: "Wire it",
+        "requested-action": "link the request",
+        "expected-result": "request is linked",
+        taskId: "task:a",
+        incidentId: "inc:a",
+      },
+    ],
   })
   assert.equal(read.ok, true)
 
@@ -175,7 +183,7 @@ test("a single active claim is inherited together with the omitted requirements"
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work of the claimed task." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on the task" }],
+    requests: [{ title: "Do it", "requested-action": "work on the task", "expected-result": "task work done" }],
   })
   assert.equal(read.ok, true)
 
@@ -201,6 +209,7 @@ test("explicit requirements survive, and only the task id is flagged as inherite
       {
         title: "Do it",
         "requested-action": "work on the task",
+        "expected-result": "task work done",
         requirements: ["UC-BRD-003"],
       },
     ],
@@ -223,7 +232,7 @@ test("taskId null opts out of the inheritance even with one active claim", async
   await engine.recordPrompt({ session: "ses_1", prompt: "A quick detour." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Detour", "requested-action": "answer off-task", taskId: null }],
+    requests: [{ title: "Detour", "requested-action": "answer off-task", "expected-result": "detour answered", taskId: null }],
   })
   assert.equal(read.ok, true)
 
@@ -244,7 +253,7 @@ test("two active claims are never guessed - the request stays without a task", a
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on a task" }],
+    requests: [{ title: "Do it", "requested-action": "work on a task", "expected-result": "task work done" }],
   })
   assert.equal(read.ok, true)
 
@@ -262,7 +271,7 @@ test("reading and validating a request keep the lease of the claimed task alive"
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work of the claimed task." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on the task" }],
+    requests: [{ title: "Do it", "requested-action": "work on the task", "expected-result": "task work done" }],
   })
   assert.equal(read.ok, true)
 
@@ -299,7 +308,7 @@ test("a commit is appended to the task without closing it", async () => {
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work of the claimed task." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on the task", taskId: "task:a" }],
+    requests: [{ title: "Do it", "requested-action": "work on the task", "expected-result": "task work done", taskId: "task:a" }],
   })
   assert.equal(read.ok, true)
   const requestId = read.raisedIds![0]
@@ -331,7 +340,7 @@ test("the commit of a request that waits for judgement lands on the task and dec
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work of the claimed task." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on the task", taskId: "task:a" }],
+    requests: [{ title: "Do it", "requested-action": "work on the task", "expected-result": "task work done", taskId: "task:a" }],
   })
   const requestId = read.raisedIds![0]
 
@@ -360,7 +369,7 @@ test("an unknown task does not break the reading", async () => {
   await engine.recordPrompt({ session: "ses_1", prompt: "Do the work." })
   const read = await engine.recordReading({
     session: "ses_1",
-    requests: [{ title: "Do it", "requested-action": "work on a task", taskId: "task:ghost" }],
+    requests: [{ title: "Do it", "requested-action": "work on a task", "expected-result": "task work done", taskId: "task:ghost" }],
   })
   assert.equal(read.ok, true)
   assert.equal(read.record!.requests[0].reading?.taskId, "task:ghost")

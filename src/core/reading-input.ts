@@ -8,6 +8,9 @@ import type { Ambiguity, MoodEntry } from "./model.js"
  * store, and they say what was wrong when they cannot.
  */
 
+const ALLOWED_MOOD_KEYS: ReadonlySet<string> = new Set(["target", "sentiment"])
+const ALLOWED_AMBIGUITY_KEYS: ReadonlySet<string> = new Set(["text", "verdict"])
+
 /**
  * The mood entries of a reading, and the entries that are no mood entries.
  *
@@ -23,6 +26,8 @@ export function parseMood(raw: unknown): { valid: MoodEntry[]; invalid: string[]
     if (
       item &&
       typeof item === "object" &&
+      !Array.isArray(item) &&
+      Object.keys(item).every((key) => ALLOWED_MOOD_KEYS.has(key)) &&
       typeof (item as Record<string, unknown>).target === "string" &&
       typeof (item as Record<string, unknown>).sentiment === "string" &&
       (item as Record<string, string>).sentiment.trim().length > 0
@@ -50,6 +55,12 @@ export function validateAmbiguity(raw: unknown): { ambiguity?: Ambiguity; error?
     return { error: 'Ambiguity must be an object {"text": "...", "verdict": "blocking" | "unimportant"}.' }
   }
   const obj = raw as Record<string, unknown>
+  const unknownKeys = Object.keys(obj).filter((key) => obj[key] !== undefined && !ALLOWED_AMBIGUITY_KEYS.has(key))
+  if (unknownKeys.length > 0) {
+    return {
+      error: `Ambiguity object has unrecognized key(s): ${unknownKeys.join(", ")}. Allowed keys: text, verdict.`,
+    }
+  }
   const text = typeof obj.text === "string" ? obj.text.trim() : ""
   const verdict = typeof obj.verdict === "string" ? obj.verdict.trim().toLowerCase() : ""
   if (!text) return { error: 'Ambiguity object requires non-empty "text".' }

@@ -114,7 +114,13 @@ test("blocking ambiguity enforces blocked -> question -> next-message decision f
   // Ambiguity without verdict is refused.
   const bad = await engine.recordReading({
     session: "ses_b",
-    requests: [{ "requested-action": "raise timeout", ambiguity: { text: "which timeout" } as never }],
+    requests: [
+      {
+        "requested-action": "raise timeout",
+        "expected-result": "timeout is 30s",
+        ambiguity: { text: "which timeout" } as never,
+      },
+    ],
   })
   assert.equal(bad.ok, false)
 

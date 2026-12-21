@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs"
 import { mergeFeatures } from "../charter/features.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
+import { governingOf } from "../core/target-record.js"
 import { CachedStoreBase } from "../store/offline/cached-base.js"
 import { readWorktreeFacts } from "../hooks/git-context.js"
 import { findSessionWorktree } from "../worktree/find-session-worktree.js"
@@ -17,12 +19,46 @@ import {
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 
 function scopeDepsToRepo(deps: RattorneyMcpDeps, repo: string | undefined): RattorneyMcpDeps {
-  if (!repo || repo === deps.repoRoot) return deps
+  if (!repo || !existsSync(repo) || repo === deps.repoRoot) return deps
   return {
     ...deps,
     engine: engineOf(deps, repo),
     repoRoot: repo,
     ...(deps.ensureSessionWorktree ? { ensureSessionWorktree: sessionWorktreeNoteFor(repo) } : {}),
+  }
+}
+
+/**
+ * Resolve the workspace checkout recorded on the session's governing (or latest) message.
+ *
+ * When a global stdio MCP server starts from an unrelated directory (such as a desktop IDE
+ * launching `rattorney mcp` from `~/Downloads`) and the store is online, the offline outbox
+ * has no pending entry to locate the checkout. Falling back to the `repo` stamped by the IDE
+ * hook on the session's stored message keeps requirement prefix validation, the SRQ-RAT-187/188
+ * requirement gate, and worktree resolution aligned with the actual workspace.
+ */
+async function sessionRepoFromStore(
+  deps: RattorneyMcpDeps,
+  session: string,
+  requestId: string | undefined,
+): Promise<string | undefined> {
+  try {
+    if (requestId) {
+      const byRequest = await deps.store.findMessageByRequestId(requestId)
+      if (byRequest?.repo && existsSync(byRequest.repo)) return byRequest.repo
+    }
+    if (!session) return undefined
+    const records = await deps.store.listMessagesBySession(session)
+    const governing = governingOf(records)
+    if (governing?.repo && existsSync(governing.repo)) return governing.repo
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const candidate = records[i]?.repo
+      if (candidate && existsSync(candidate)) return candidate
+    }
+    return undefined
+  } catch {
+    // Store unreachable: let the tool call handle fail-open behavior with the existing deps.
+    return undefined
   }
 }
 
@@ -45,12 +81,33 @@ function engineOf(deps: RattorneyMcpDeps, root: string | undefined): RequestCont
 }
 
 /**
- * Bind an MCP request call to the offline checkout locker that owns the session or request.
+ * Whether `recordRepo` from the store should replace `currentRepoRoot` for an MCP call.
+ *
+ * - Without `currentRepoRoot` (e.g. an in-memory unit test), never adopt a filesystem repo.
+ * - When `currentRepoRoot` is not a git checkout (e.g. `~/Downloads`), always adopt `recordRepo`.
+ * - When both are git checkouts of the SAME repository (e.g. a session migrated from primary to
+ *   a linked worktree while the MCP server already runs in the worktree), keep `currentRepoRoot`.
+ * - When they belong to DIFFERENT repositories, adopt `recordRepo` so cross-repo MCP calls use
+ *   the workspace of the session.
+ */
+function shouldAdoptSessionRepo(currentRepoRoot: string | undefined, recordRepo: string): boolean {
+  if (!currentRepoRoot) return false
+  if (currentRepoRoot === recordRepo) return false
+  const currentFacts = readWorktreeFacts(currentRepoRoot)
+  if (!currentFacts) return true
+  const recordFacts = readWorktreeFacts(recordRepo)
+  if (!recordFacts) return false
+  return currentFacts.repoCommon !== recordFacts.repoCommon
+}
+
+/**
+ * Bind an MCP request call to the checkout that owns the session or request.
  *
  * When a global MCP server starts outside the session's workspace (e.g. a desktop IDE
  * launching `rattorney mcp` from a non-repo directory), IDE hooks write into the workspace's
- * checkout locker. Routing the call to that locker keeps readings, validations, requirement
- * lookups, and contract publication aligned with the hooks.
+ * checkout locker (offline) or stamp `record.repo` in the store (online). Routing the call
+ * to that checkout keeps readings, validations, requirement lookups, and contract publication
+ * aligned with the hooks in both modes.
  */
 export async function withMcpSessionCheckout<T>(
   deps: RattorneyMcpDeps,
@@ -58,13 +115,25 @@ export async function withMcpSessionCheckout<T>(
   requestId: string | undefined,
   fn: (scopedDeps: RattorneyMcpDeps) => Promise<T>,
 ): Promise<T> {
-  if (!(deps.store instanceof CachedStoreBase)) return fn(deps)
-  const located: LocatedCheckout | undefined =
-    (requestId ? deps.store.findRequestCheckout(requestId) : undefined) ??
-    deps.store.findSessionCheckout(session)
-  if (!located) return fn(deps)
-  const scopedDeps = scopeDepsToRepo(deps, located.repo)
-  return runInCheckoutKey(located.checkoutKey, () => fn(scopedDeps))
+  if (deps.store instanceof CachedStoreBase) {
+    const located: LocatedCheckout | undefined =
+      (requestId ? deps.store.findRequestCheckout(requestId) : undefined) ??
+      deps.store.findSessionCheckout(session)
+    if (located) {
+      const storeRepo = located.repo
+        ? undefined
+        : await sessionRepoFromStore(deps, session, requestId)
+      const repo =
+        located.repo ??
+        (storeRepo && shouldAdoptSessionRepo(deps.repoRoot, storeRepo) ? storeRepo : undefined)
+      const scopedDeps = scopeDepsToRepo(deps, repo)
+      return runInCheckoutKey(located.checkoutKey, () => fn(scopedDeps))
+    }
+  }
+  const storeRepo = await sessionRepoFromStore(deps, session, requestId)
+  const repo =
+    storeRepo && shouldAdoptSessionRepo(deps.repoRoot, storeRepo) ? storeRepo : undefined
+  return fn(scopeDepsToRepo(deps, repo))
 }
 
 /**

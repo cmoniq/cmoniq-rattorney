@@ -8,10 +8,10 @@
  * agent learns one vocabulary.
  */
 import { canGovern, governingOf } from "./target-record.js"
-import type { MessageRecord } from "./model.js"
+import type { MessageReading, MessageRecord, RequestEntry } from "./model.js"
 
 /** The parts a request for the messages of a session can name. */
-export const MESSAGE_VIEW_PARTS = ["fields", "sources", "history", "all-origins"] as const
+export const MESSAGE_VIEW_PARTS = ["fields", "sources", "reading", "history", "all-origins"] as const
 /** The option that names every part. */
 export const FULL_VIEW_OPTION = "full"
 /** Every option of the view: the names on the command line and in the tools. */
@@ -25,11 +25,14 @@ export type MessageViewPart = (typeof MESSAGE_VIEW_PARTS)[number]
 export interface MessageView {
   id: string
   text: string
+  state?: string
   index?: number
   origin?: string
   ide?: string
   fields?: Record<string, unknown>
   sources?: Record<string, unknown>
+  message?: MessageReading
+  requests?: RequestEntry[]
 }
 
 /** The parts the named options ask for; `full` names every part. */
@@ -71,11 +74,17 @@ export function renderMessageView(
   )
   const withSources = parts.has("sources")
   const withFields = withSources || parts.has("fields")
-  const messages = shown.map((record) => viewOf(record, withFields, withSources))
+  const withReading = parts.has("reading")
+  const messages = shown.map((record) => viewOf(record, withFields, withSources, withReading))
   return JSON.stringify({ session, messages }, null, 2)
 }
 
-function viewOf(record: MessageRecord, withFields: boolean, withSources: boolean): MessageView {
+function viewOf(
+  record: MessageRecord,
+  withFields: boolean,
+  withSources: boolean,
+  withReading: boolean,
+): MessageView {
   const view: MessageView = { id: record.id, text: record.prompt }
   if (withFields) {
     if (record.index !== undefined) view.index = record.index
@@ -84,6 +93,11 @@ function viewOf(record: MessageRecord, withFields: boolean, withSources: boolean
     view.fields = record.fields ?? {}
   }
   if (withSources) view.sources = record.sources ?? {}
+  if (withReading) {
+    view.state = record.state
+    if (record.message) view.message = record.message
+    view.requests = record.requests
+  }
   return view
 }
 

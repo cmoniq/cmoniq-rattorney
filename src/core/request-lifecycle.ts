@@ -103,7 +103,7 @@ export class RequestLifecycle {
     // Every value of the call is checked before anything is written: a call with one value
     // that breaks a rule of the specification is refused whole, and the refusal names every
     // broken value of the call at once.
-    const violations = checkReadingInputs(input.requests ?? [], this.projects)
+    const violations = checkReadingInputs(input, this.projects)
     if (violations.length > 0) {
       return {
         ok: false,

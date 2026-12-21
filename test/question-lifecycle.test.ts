@@ -140,3 +140,24 @@ test("the questions of a request stay in the order they were asked", async () =>
   // The open questions are the ones that wait for an answer, in the same order.
   assert.deepEqual(records[0].requests[0].awaiting, ["Which timeout?", "And which retries?"])
 })
+
+test("a request with an unasked blocking ambiguity is not auto-accepted as unmentioned by a later reading", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_unasked_block", prompt: "Raise the timeout." })
+  const first = await engine.recordReading({ session: "ses_unasked_block", requests: [blockingRequest] })
+  assert.equal(first.ok, true)
+  const firstId = first.raisedIds![0]
+
+  // Note: clarify_request was NOT called; a later message arrives and does not mention firstId.
+  await engine.recordPrompt({ session: "ses_unasked_block", prompt: "Check logs too." })
+  const second = await engine.recordReading({
+    session: "ses_unasked_block",
+    requests: [{ "requested-action": "check logs", "expected-result": "logs checked" }],
+  })
+  assert.equal(second.ok, true)
+
+  const records = await engine.viewSession("ses_unasked_block")
+  assert.equal(records[0].requests[0].id, firstId)
+  assert.equal(records[0].requests[0].decision, undefined)
+  assert.equal(records[0].requests[0].state, "open")
+})

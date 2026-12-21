@@ -45,8 +45,70 @@ export const CHAIN_RULE: InputRule = {
   example: "rattorney-cli",
 }
 
+/** Recognized top-level keys of a reading payload (CLI, MCP, and engine). */
+export const ALLOWED_READING_TOP_KEYS = [
+  "session",
+  "prompt",
+  "facts",
+  "self-disclosure",
+  "mood",
+  "chat",
+  "requests",
+  "decisions",
+] as const
+
+/** Recognized keys of one item in `requests[]`. */
+export const ALLOWED_READING_REQUEST_KEYS = [
+  "title",
+  "requested-action",
+  "expected-result",
+  "higher-goal",
+  "continues",
+  "taskId",
+  "incidentId",
+  "requirements",
+  "concepts",
+  "ambiguity",
+] as const
+
+/** The rule of unknown top-level keys on a reading call. */
+export const READING_TOP_KEYS_RULE: InputRule = {
+  field: "reading",
+  rule: `only recognized reading keys are allowed: ${ALLOWED_READING_TOP_KEYS.join(", ")}`,
+  example: '{"facts": "...", "requests": [{"title": "...", "requested-action": "...", "expected-result": "..."}]}',
+}
+
+/** The rule of unknown keys on a `requests[]` item. */
+export const READING_REQUEST_KEYS_RULE: InputRule = {
+  field: "requests[]",
+  rule: `only recognized request keys are allowed: ${ALLOWED_READING_REQUEST_KEYS.join(", ")}`,
+  example: '{"title": "Add health endpoint", "requested-action": "Add GET /health", "expected-result": "GET /health returns 200"}',
+}
+
+/** The rule of `requests[].requested-action`. */
+export const REQUESTED_ACTION_RULE: InputRule = {
+  field: "requests[].requested-action",
+  rule: "required non-empty string naming the concrete action requested for this deliverable",
+  example: "Add GET /health endpoint",
+}
+
+/** The rule of `requests[].expected-result`. */
+export const EXPECTED_RESULT_RULE: InputRule = {
+  field: "requests[].expected-result",
+  rule: "required non-empty string naming the verifiable outcome that holds when done",
+  example: "GET /health returns 200 OK",
+}
+
 /** Every rule of the specification, in the order of the table of the specification. */
-export const INPUT_RULES: readonly InputRule[] = [REQUIREMENT_ID_RULE, TITLE_RULE, CHAIN_RULE]
+export const INPUT_RULES: readonly InputRule[] = [
+  REQUIREMENT_ID_RULE,
+  TITLE_RULE,
+  CHAIN_RULE,
+  READING_TOP_KEYS_RULE,
+  READING_REQUEST_KEYS_RULE,
+  REQUESTED_ACTION_RULE,
+  EXPECTED_RESULT_RULE,
+]
 
 /** Every regular expression the rules define - the schemas may use no other one. */
 export const INPUT_PATTERN_SOURCES: readonly string[] = INPUT_RULES.flatMap((rule) =>
