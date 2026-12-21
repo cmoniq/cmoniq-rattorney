@@ -4,6 +4,25 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.2.0 - 2026-12-21
+
+### added
+
+- stdio MCP server self-reload via `process.execve` when the local build changes
+- public documentation kit (`README.md`, quickstart, technical reference, `llms.txt`, and visual assets)
+
+### changed
+
+- enforce strict four-ears request readings with schema checks, blocking-ambiguity guards, `--reading` session views, and online MCP repository scoping
+- reject `self-disclosure` and `mood` fields on program-origin readings
+- update bundled rizzdeck guidance for `--reading`, unasked blocking ambiguities, and `rattorney task confirm-delivery` / `close` after failed post-landing steps
+
+### fixed
+
+- read CLI and MCP server versions from `package.json` instead of hardcoding `0.1.0`
+- watch `dist/build-identity.json` ahead of nested entry stamps for reliable MCP self-reload
+- clear the offline latch once the remote service answers again so queued writes resume automatically
+
 ## 0.1.1 - 2026-12-21
 
 ### added

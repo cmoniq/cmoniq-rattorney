@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { Readable } from "node:stream"
 import { parseMarkedJson } from "./work-cli-helpers.js"
 import {
@@ -64,10 +65,16 @@ test("initialize and tools/list expose the request-contract tools and the work t
   const init = await request(deps, "initialize")
   assert.ok(init)
   assert.equal(init.jsonrpc, "2.0")
-  const initResult = init.result as { protocolVersion: string; capabilities: { tools: object }; serverInfo: { name: string } }
+  const initResult = init.result as {
+    protocolVersion: string
+    capabilities: { tools: object }
+    serverInfo: { name: string; version: string }
+  }
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
   assert.equal(initResult.protocolVersion, "2024-11-05")
   assert.ok(initResult.capabilities.tools)
   assert.equal(initResult.serverInfo.name, "rattorney")
+  assert.equal(initResult.serverInfo.version, pkg.version)
 
   const list = await request(deps, "tools/list")
   assert.ok(list)

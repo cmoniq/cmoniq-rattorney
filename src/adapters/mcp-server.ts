@@ -1,3 +1,4 @@
+import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
@@ -27,7 +28,7 @@ export type { JsonRpcRequest, JsonRpcResponse, RattorneyMcpDeps } from "./mcp-ty
 const PROTOCOL_VERSION = "2024-11-05"
 const SERVER_INFO = {
   name: "rattorney",
-  version: "0.1.0",
+  version: VERSION,
 }
 
 const TOOL_NAMES = new Set<string>(RATTORNEY_MCP_TOOLS.map((tool) => tool.name))

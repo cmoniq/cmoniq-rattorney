@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { MemoryStore } from "../src/index.js"
 import { RATTORNEY_LEVELS } from "../src/cli/level-tree.js"
 import type { LevelNode } from "../src/cli/levels.js"
@@ -122,4 +123,21 @@ test("rattorney request reading --help prints concrete four-ears JSON and chat e
   assert.match(answer.out, /"expected-result"/)
   assert.match(answer.out, /"higher-goal"/)
   assert.match(answer.out, /--chat "no task - read-only"/)
+})
+
+test("rattorney --version, -v, and help report the version from package.json", async () => {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
+  const store = new MemoryStore()
+
+  for (const flag of ["--version", "-v"]) {
+    const answer = await runCliCapture([flag], store)
+    assert.equal(answer.code, 0)
+    assert.equal(answer.err, "")
+    assert.equal(answer.out.trim(), pkg.version)
+  }
+
+  const help = await runCliCapture(["help"], store)
+  assert.equal(help.code, 0)
+  assert.equal(help.err, "")
+  assert.ok(help.out.startsWith(`rattorney ${pkg.version} `))
 })
