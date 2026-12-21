@@ -226,3 +226,82 @@ test("a message of schema 1 without an origin governs the session (SRQ-RAT-177)"
   assert.equal(program.index, 2)
   assert.equal((await engine.governingRecord(SESSION))?.id, legacy.id)
 })
+
+test("a reading on a governing prompt of origin program refuses self-disclosure and mood but allows facts and higher-goal (SRQ-RAT-177)", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: "ses_prog_only", prompt: "Implement task t-123.", origin: "program" })
+
+  const refusedBoth = await engine.recordReading({
+    session: "ses_prog_only",
+    facts: "Taskybara dispatched task t-123.",
+    "self-disclosure": "Program appears busy.",
+    mood: [{ target: "task", sentiment: "urgent" }],
+    requests: [{ ...REQUEST, "higher-goal": "keep queue moving" }],
+  })
+  assert.equal(refusedBoth.ok, false)
+  assert.equal(refusedBoth.violations?.length, 2)
+  assert.deepEqual(
+    refusedBoth.violations?.map((v) => v.field).sort(),
+    ["mood", "self-disclosure"],
+  )
+  assert.match(refusedBoth.message, /origin "program"/)
+  // Nothing was stored when refused.
+  assert.equal((await engine.governingRecord("ses_prog_only"))?.requests.length, 0)
+
+  // Facts and higher-goal remain allowed on origin=program (empty self-disclosure/mood also harmless).
+  const accepted = await engine.recordReading({
+    session: "ses_prog_only",
+    facts: "Taskybara dispatched task t-123.",
+    requests: [{ ...REQUEST, "higher-goal": "keep queue moving" }],
+  })
+  assert.equal(accepted.ok, true)
+  const stored = await engine.governingRecord("ses_prog_only")
+  assert.equal(stored?.message?.facts, "Taskybara dispatched task t-123.")
+  assert.equal(stored?.requests[0]?.reading?.["higher-goal"], "keep queue moving")
+})
+
+test("self-disclosure and mood stay allowed on origins user, unknown, and origin-less legacy messages (SRQ-RAT-177)", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  await engine.recordPrompt({ session: "ses_user_4ears", prompt: "Fix it now!", origin: "user" })
+  const userRes = await engine.recordReading({
+    session: "ses_user_4ears",
+    facts: "User wants an urgent fix.",
+    "self-disclosure": "User is blocked by this failure.",
+    mood: [{ target: "failure", sentiment: "urgent" }],
+    requests: [REQUEST],
+  })
+  assert.equal(userRes.ok, true)
+
+  await engine.recordPrompt({ session: "ses_unknown_4ears", prompt: "Please check this.", origin: "unknown" })
+  const unknownRes = await engine.recordReading({
+    session: "ses_unknown_4ears",
+    "self-disclosure": "Speaker prefers verification.",
+    mood: [{ target: "check", sentiment: "cautious" }],
+    requests: [REQUEST],
+  })
+  assert.equal(unknownRes.ok, true)
+
+  const legacy: MessageRecord = {
+    id: "msg:2026-12-01T00-00-00-000Z:ses_legacy_4ears",
+    schemaVersion: 1,
+    type: "message",
+    session: "ses_legacy_4ears",
+    received: "2026-12-01T00:00:00.000Z",
+    stamp: "2026-12-01T00:00:00.000Z",
+    state: "reading",
+    prompt: "Fix legacy bug.",
+    requests: [],
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  }
+  await store.putMessage(legacy)
+  const legacyRes = await engine.recordReading({
+    session: "ses_legacy_4ears",
+    "self-disclosure": "User spotted a regression.",
+    mood: [{ target: "regression", sentiment: "concerned" }],
+    requests: [REQUEST],
+  })
+  assert.equal(legacyRes.ok, true)
+})

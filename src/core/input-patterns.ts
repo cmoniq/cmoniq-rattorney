@@ -99,6 +99,20 @@ export const EXPECTED_RESULT_RULE: InputRule = {
   example: "GET /health returns 200 OK",
 }
 
+/** The rule of `self-disclosure` on program-origin prompts (SRQ-RAT-177, SRQ-RAT-143). */
+export const PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE: InputRule = {
+  field: "self-disclosure",
+  rule: 'refused when the governing message has origin "program"; allowed on origins "user", "unknown", and origin-less messages',
+  example: '{"facts": "Taskybara dispatched task t-123.", "requests": [{"title": "...", "requested-action": "...", "expected-result": "..."}]}',
+}
+
+/** The rule of `mood` on program-origin prompts (SRQ-RAT-177, SRQ-RAT-143). */
+export const PROGRAM_ORIGIN_MOOD_RULE: InputRule = {
+  field: "mood",
+  rule: 'refused when the governing message has origin "program"; allowed on origins "user", "unknown", and origin-less messages',
+  example: '{"facts": "Taskybara dispatched task t-123.", "requests": [{"title": "...", "requested-action": "...", "expected-result": "..."}]}',
+}
+
 /** Every rule of the specification, in the order of the table of the specification. */
 export const INPUT_RULES: readonly InputRule[] = [
   REQUIREMENT_ID_RULE,
@@ -108,6 +122,8 @@ export const INPUT_RULES: readonly InputRule[] = [
   READING_REQUEST_KEYS_RULE,
   REQUESTED_ACTION_RULE,
   EXPECTED_RESULT_RULE,
+  PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE,
+  PROGRAM_ORIGIN_MOOD_RULE,
 ]
 
 /** Every regular expression the rules define - the schemas may use no other one. */

@@ -20,6 +20,8 @@ rattorney request reading --session "$RATTORNEY_SESSION_ID" --json '{
 Here `--json` takes the reading as input. Every `requests[]` entry requires non-empty
 `requested-action` and `expected-result`. Omit optional fields (`self-disclosure`, `mood`,
 `higher-goal`, `ambiguity`) when not clearly observed - never write `"neutral"` or `"None."` filler.
+On prompts with origin `program`, `self-disclosure` and `mood` are human-only and refused (`facts`
+and `higher-goal` stay allowed).
 
 A message that asks for no change - a question, a read-only look - takes the chat shortcut, which
 needs no validation:

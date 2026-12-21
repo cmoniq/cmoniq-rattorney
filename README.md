@@ -133,13 +133,15 @@ npm test
 ## CLI Overview
 
 `rattorney request session` and `list_session_requests` return the governing prompt as plain text.
-With options they return a JSON payload containing `session` and ordered `messages`.
+With CLI flags they return a JSON payload containing `session` and ordered `messages`.
 Use `--fields` for prompt metadata, `--sources` for its provenance, `--reading` for the recorded
 message reading and requests, `--history` for earlier user and unknown prompts, and `--all-origins`
 for program prompts from the first displayed message onward. `--full` combines all five. MCP and OpenCode
 use the same names as boolean parameters without the leading dashes.
 
-Request writes acknowledge the message and request IDs and states. Use `request status`
+Request writes acknowledge the message and request IDs and states. Readings refuse unknown keys,
+missing `requested-action`/`expected-result`, and human-only `self-disclosure` or `mood` fields on
+governing prompts with origin `program` (`facts` and `higher-goal` remain allowed). Use `request status`
 to inspect the governing record or `request thread` for a request’s decisions.
 
 ```bash

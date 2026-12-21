@@ -311,3 +311,82 @@ test("schema, service, and CLI refuse empty request objects or missing requested
   assert.match(cliOut.out, /requested-action/)
   assert.match(cliOut.out, /expected-result/)
 })
+
+test("CLI and MCP refuse self-disclosure and mood on governing messages of origin program (SRQ-RAT-177, SRQ-RAT-143)", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+  await engine.recordPrompt({ session: "ses_prog_ifaces", prompt: "Run scheduled task t-999.", origin: "program" })
+
+  const payload = {
+    facts: "Scheduled runner dispatched task t-999.",
+    "self-disclosure": "Runner wants speed.",
+    mood: [{ target: "queue", sentiment: "impatient" }],
+    requests: [
+      {
+        title: "Run task t-999",
+        "requested-action": "execute task t-999",
+        "expected-result": "task t-999 completes",
+        "higher-goal": "keep nightly queue green",
+      },
+    ],
+  }
+
+  // CLI refuses both fields with structured rule and example.
+  const cliOut = await runCliCapture(
+    ["request", "reading", "--session", "ses_prog_ifaces", "--json", JSON.stringify(payload)],
+    store,
+  )
+  assert.equal(cliOut.code, 1)
+  const cliJson = JSON.parse(cliOut.out) as {
+    ok: boolean
+    message: string
+    violations: Array<{ field: string; rule: string; example: string }>
+  }
+  assert.equal(cliJson.ok, false)
+  assert.deepEqual(cliJson.violations.map((v) => v.field).sort(), ["mood", "self-disclosure"])
+  assert.match(cliJson.message, /Reading rejected/)
+  assert.match(cliJson.message, /self-disclosure/)
+  assert.match(cliJson.message, /mood/)
+  assert.match(cliJson.message, /origin "program"/)
+  assert.match(cliJson.message, /the example:/)
+
+  // Even a malformed mood on origin=program gets the origin refusal directly (not a format hint).
+  const badMoodRes = await engine.recordReading({
+    session: "ses_prog_ifaces",
+    mood: "impatient" as never,
+    requests: payload.requests,
+  })
+  assert.equal(badMoodRes.ok, false)
+  assert.deepEqual(badMoodRes.violations?.map((v) => v.field), ["mood"])
+  assert.match(badMoodRes.message, /origin "program"/)
+
+  // MCP refuses the same call across its interface as well.
+  const mcpReply = await handleRattorneyMcpRequest(
+    {
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: {
+        name: "read_request",
+        arguments: { session: "ses_prog_ifaces", ...payload },
+      },
+    },
+    { engine, store, work: new WorkEngine(store), defaultSession: "ses_prog_ifaces", warn: () => {} },
+  )
+  const mcpText = (mcpReply?.result as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? ""
+  assert.match(mcpText, /Reading rejected/)
+  assert.match(mcpText, /self-disclosure/)
+  assert.match(mcpText, /mood/)
+  assert.match(mcpText, /origin "program"/)
+
+  // Omitting self-disclosure and mood succeeds over CLI while keeping facts and higher-goal.
+  const cleanPayload = {
+    facts: payload.facts,
+    requests: payload.requests,
+  }
+  const okCli = await runCliCapture(
+    ["request", "reading", "--session", "ses_prog_ifaces", "--json", JSON.stringify(cleanPayload)],
+    store,
+  )
+  assert.equal(okCli.code, 0)
+})

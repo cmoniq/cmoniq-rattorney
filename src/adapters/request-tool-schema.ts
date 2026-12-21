@@ -47,7 +47,7 @@ export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   validate_request:
     'Record your validation of a request against its expected-result before answering, including observed evidence. Example: {"request": "<id>", "verdict": "completed", "expected-result": "…", "evidence": "<what you observed>"}',
   list_session_requests:
-    "Read the messages of a session: the full text of the governing message. Each option adds a part - fields (index, origin, IDE, fields), sources (the fields with their sources), reading (message reading and requests), history (the earlier messages of origin user or unknown), all-origins (the program messages from the first message shown on), full (every part).",
+    "Read the messages of a session: the full text of the governing message. Each CLI flag adds a part - fields (index, origin, IDE, fields), sources (the fields with their sources), reading (message reading and requests), history (the earlier messages of origin user or unknown), all-origins (the program messages from the first message shown on), full (every part).",
   get_request_thread: "Read a request and its full continuation chain across messages/sessions.",
   list_open_requests: "List all in-progress requests across sessions (or for one session).",
   close_requests: "Bulk-conclude open requests across sessions as accepted or superseded.",
@@ -193,12 +193,12 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           "self-disclosure": {
             type: "string",
             description:
-              'Self-disclosure ear (optional): what the message reveals about the user\'s state, priorities, or constraints. Omit when nothing is revealed — do not write filler like "None."',
+              'Self-disclosure ear (optional, human prompts only — refused on origin "program"): what the message reveals about the user\'s state, priorities, or constraints. Omit when nothing is revealed — do not write filler like "None."',
           },
           mood: {
             type: "array",
             description:
-              'Relationship/mood ear (optional): observed non-neutral sentiments as {"target", "sentiment"} pairs. Omit when tone is matter-of-fact — do not record "neutral" filler.',
+              'Relationship/mood ear (optional, human prompts only — refused on origin "program"): observed non-neutral sentiments as {"target", "sentiment"} pairs. Omit when tone is matter-of-fact — do not record "neutral" filler.',
             items: MOOD_ITEM_SCHEMA,
           },
           chat: {

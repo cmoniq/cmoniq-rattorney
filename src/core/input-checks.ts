@@ -2,6 +2,8 @@ import {
   ALLOWED_READING_REQUEST_KEYS,
   ALLOWED_READING_TOP_KEYS,
   EXPECTED_RESULT_RULE,
+  PROGRAM_ORIGIN_MOOD_RULE,
+  PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE,
   READING_REQUEST_KEYS_RULE,
   READING_TOP_KEYS_RULE,
   REQUESTED_ACTION_RULE,
@@ -11,6 +13,7 @@ import {
   type InputRule,
   type InputViolation,
 } from "./input-patterns.js"
+import type { MessageOrigin } from "./model.js"
 import type { RequirementProjects } from "./requirement-projects.js"
 import { normalizeRequirementRefs } from "./requirement-refs.js"
 import type { ReadingRequestInput, RecordReadingInput } from "./engine-inputs.js"
@@ -123,6 +126,18 @@ export function checkRequestInputs(
   return violations
 }
 
+function hasFilledSelfDisclosure(value: unknown): boolean {
+  if (value === undefined) return false
+  if (typeof value === "string") return trimAround(value).length > 0
+  return true
+}
+
+function hasFilledMood(value: unknown): boolean {
+  if (value === undefined) return false
+  if (Array.isArray(value)) return value.length > 0
+  return true
+}
+
 /**
  * The check of the values of a whole reading.
  *
@@ -132,6 +147,7 @@ export function checkRequestInputs(
 export function checkReadingInputs(
   input: RecordReadingInput,
   projects?: RequirementProjects,
+  origin?: MessageOrigin,
 ): InputViolation[] {
   const violations: InputViolation[] = []
   const raw = input as unknown as Record<string, unknown>
@@ -145,7 +161,21 @@ export function checkReadingInputs(
     }
   }
 
+  const programDisallowedSelfDisclosure =
+    origin === "program" && hasFilledSelfDisclosure(raw["self-disclosure"])
+  if (programDisallowedSelfDisclosure) {
+    const shown =
+      typeof raw["self-disclosure"] === "string"
+        ? trimAround(raw["self-disclosure"])
+        : JSON.stringify(raw["self-disclosure"])
+    violations.push(violationOf(PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE, shown))
+  }
+  if (origin === "program" && hasFilledMood(raw.mood)) {
+    violations.push(violationOf(PROGRAM_ORIGIN_MOOD_RULE, JSON.stringify(raw.mood)))
+  }
+
   for (const field of STRING_TOP_FIELDS) {
+    if (field === "self-disclosure" && programDisallowedSelfDisclosure) continue
     const value = raw[field]
     if (value !== undefined && typeof value !== "string") {
       violations.push({

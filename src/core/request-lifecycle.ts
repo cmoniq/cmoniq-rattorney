@@ -92,23 +92,24 @@ export class RequestLifecycle {
       return { ok: false, message: `The reading of this message is on record already (${record.id}).` }
     }
 
-    const mood = parseMood(input.mood)
-    if (mood.invalid.length > 0) {
-      return {
-        ok: false,
-        message: `Invalid mood entries (${mood.invalid.join(", ")}). Each mood entry must be {"target": "...", "sentiment": "..."}.`,
-      }
-    }
-
     // Every value of the call is checked before anything is written: a call with one value
     // that breaks a rule of the specification is refused whole, and the refusal names every
-    // broken value of the call at once.
-    const violations = checkReadingInputs(input, this.projects)
+    // broken value of the call at once. Checking before `parseMood` also ensures a malformed
+    // `mood` on a `program` prompt receives the origin refusal directly instead of format advice.
+    const violations = checkReadingInputs(input, this.projects, record.origin)
     if (violations.length > 0) {
       return {
         ok: false,
         message: `Reading rejected: ${violations.length} value(s) break the input specification.\n${describeViolations(violations)}`,
         violations,
+      }
+    }
+
+    const mood = parseMood(input.mood)
+    if (mood.invalid.length > 0) {
+      return {
+        ok: false,
+        message: `Invalid mood entries (${mood.invalid.join(", ")}). Each mood entry must be {"target": "...", "sentiment": "..."}.`,
       }
     }
 
