@@ -1,0 +1,1435 @@
+{
+  "schemaVersion": 1,
+  "tool": "rattorney",
+  "version": "0.1.0",
+  "configDefaults": {
+    "features": {
+      "requests": true,
+      "tasks": true,
+      "incidents": true,
+      "memories": true,
+      "reqcoonLookup": true,
+      "commitGate": true,
+      "commitFormat": false,
+      "worktrees": false,
+      "pipelineWait": false,
+      "documentationWarning": false,
+      "promptProvenance": true
+    },
+    "store": {
+      "backend": "local",
+      "offline_cache": false
+    }
+  },
+  "conditions": {
+    "requests": {
+      "eq": {
+        "path": "config.features.requests",
+        "value": true
+      }
+    },
+    "tasks": {
+      "eq": {
+        "path": "config.features.tasks",
+        "value": true
+      }
+    },
+    "incidents": {
+      "eq": {
+        "path": "config.features.incidents",
+        "value": true
+      }
+    },
+    "memories": {
+      "eq": {
+        "path": "config.features.memories",
+        "value": true
+      }
+    },
+    "reqcoonLookup": {
+      "eq": {
+        "path": "config.features.reqcoonLookup",
+        "value": true
+      }
+    },
+    "commitGate": {
+      "eq": {
+        "path": "config.features.commitGate",
+        "value": true
+      }
+    },
+    "commitFormat": {
+      "eq": {
+        "path": "config.features.commitFormat",
+        "value": true
+      }
+    },
+    "worktrees": {
+      "eq": {
+        "path": "config.features.worktrees",
+        "value": true
+      }
+    },
+    "pipelineWait": {
+      "eq": {
+        "path": "config.features.pipelineWait",
+        "value": true
+      }
+    },
+    "storeLocal": {
+      "eq": {
+        "path": "config.store.backend",
+        "value": "local"
+      }
+    },
+    "storeRemote": {
+      "eq": {
+        "path": "config.store.backend",
+        "value": "remote"
+      }
+    },
+    "storeCouchdb": {
+      "eq": {
+        "path": "config.store.backend",
+        "value": "couchdb"
+      }
+    },
+    "offlineCache": {
+      "all": [
+        {
+          "condition": {
+            "name": "storeRemote"
+          }
+        },
+        {
+          "eq": {
+            "path": "config.store.offline_cache",
+            "value": true
+          }
+        }
+      ]
+    },
+    "remoteFailsClosed": {
+      "all": [
+        {
+          "condition": {
+            "name": "storeRemote"
+          }
+        },
+        {
+          "not": {
+            "condition": {
+              "name": "offlineCache"
+            }
+          }
+        }
+      ]
+    },
+    "agentTools": {
+      "eq": {
+        "path": "target.surface",
+        "value": "tools+cli"
+      }
+    },
+    "antigravityTools": {
+      "all": [
+        {
+          "condition": {
+            "name": "agentTools"
+          }
+        },
+        {
+          "eq": {
+            "path": "target.ide",
+            "value": "antigravity"
+          }
+        }
+      ]
+    },
+    "reqcoonTool": {
+      "eq": {
+        "path": "tools.reqcoon.enabled",
+        "value": true
+      }
+    },
+    "quotapusTool": {
+      "eq": {
+        "path": "tools.quotapus.enabled",
+        "value": true
+      }
+    },
+    "requirementLookup": {
+      "all": [
+        {
+          "condition": {
+            "name": "reqcoonLookup"
+          }
+        },
+        {
+          "condition": {
+            "name": "reqcoonTool"
+          }
+        }
+      ]
+    },
+    "selfGoverned": {
+      "eq": {
+        "path": "tools.rattorney.governedBy",
+        "value": "self"
+      }
+    },
+    "commitHeader": {
+      "all": [
+        {
+          "condition": {
+            "name": "commitGate"
+          }
+        },
+        {
+          "condition": {
+            "name": "commitFormat"
+          }
+        }
+      ]
+    },
+    "documentationWarning": {
+      "eq": {
+        "path": "config.features.documentationWarning",
+        "value": true
+      }
+    },
+    "missingDocumentation": {
+      "all": [
+        {
+          "condition": {
+            "name": "documentationWarning"
+          }
+        },
+        {
+          "condition": {
+            "name": "commitFormat"
+          }
+        }
+      ]
+    }
+  },
+  "skills": [
+    {
+      "id": "use-rattorney",
+      "license": "FSL-1.1-ALv2",
+      "title": "Using `rattorney`",
+      "description": {
+        "base": "Use rattorney - the request-contract attorney - for its configuration, its charter, its store and the index of its skills.",
+        "activeParts": [
+          {
+            "when": {
+              "condition": {
+                "name": "offlineCache"
+              }
+            },
+            "text": "While the board is unreachable, rattorney queues the writes and replays them with rattorney sync."
+          }
+        ]
+      },
+      "rizzplay": {
+        "triggers": [
+          { "promptMatches": "rattorney (config|charter|store|setup|diagnos|help)|configure rattorney" },
+          { "commandMatches": "rattorney (config|charter|store|doctor)" }
+        ],
+        "priority": "normal",
+        "forms": {
+          "brief": "rattorney binds the work to the request; read its configuration before you assume a feature.",
+          "nudge": "Check rattorney config show --json."
+        }
+      },
+      "sections": [
+        {
+          "id": "overview",
+          "heading": "What rattorney does",
+          "slices": [
+            {
+              "file": "slices/overview.md"
+            }
+          ]
+        },
+        {
+          "id": "skills",
+          "heading": "The skills of this tool",
+          "slices": [
+            {
+              "file": "slices/index-request-contract.md",
+              "when": {
+                "condition": {
+                  "name": "requests"
+                }
+              }
+            },
+            {
+              "file": "slices/index-commit-approval.md",
+              "when": {
+                "condition": {
+                  "name": "commitGate"
+                }
+              }
+            },
+            {
+              "file": "slices/index-worktree-and-land.md",
+              "when": {
+                "condition": {
+                  "name": "worktrees"
+                }
+              }
+            },
+            {
+              "file": "slices/index-tasks.md",
+              "when": {
+                "condition": {
+                  "name": "tasks"
+                }
+              }
+            },
+            {
+              "file": "slices/index-incidents.md",
+              "when": {
+                "condition": {
+                  "name": "incidents"
+                }
+              }
+            },
+            {
+              "file": "slices/index-memories.md",
+              "when": {
+                "condition": {
+                  "name": "memories"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "agent-tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/agent-tools.md"
+            },
+            {
+              "file": "slices/agent-tools-antigravity.md",
+              "when": {
+                "condition": {
+                  "name": "antigravityTools"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/remote-setup.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "offline",
+          "heading": "While the board is unreachable",
+          "when": {
+            "condition": {
+              "name": "offlineCache"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/remote-sync.md"
+            }
+          ]
+        },
+        {
+          "id": "config",
+          "heading": "The configuration",
+          "slices": [
+            {
+              "file": "slices/config.md"
+            }
+          ]
+        },
+        {
+          "id": "diagnostics",
+          "heading": "Diagnostics",
+          "slices": [
+            {
+              "file": "slices/diagnostics.md"
+            },
+            {
+              "file": "slices/skills-self.md",
+              "when": {
+                "condition": {
+                  "name": "selfGoverned"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "use-request-contract",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "The request contract",
+      "description": {
+        "base": "Record the reading of every message before the work, ask the blocking questions, and validate every request with observed evidence before the answer.",
+        "activeParts": [
+          {
+            "when": {
+              "condition": {
+                "name": "commitGate"
+              }
+            },
+            "text": "The validation is also the approval of the commit."
+          },
+          {
+            "when": {
+              "condition": {
+                "name": "requirementLookup"
+              }
+            },
+            "text": "The reading names the registered requirements that govern the work."
+          }
+        ]
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "priorityWhen": {
+          "when": {
+            "condition": {
+              "name": "commitGate"
+            }
+          },
+          "priority": "high"
+        },
+        "triggers": [
+          {
+            "promptMatches": "request[ -]contract|rattorney request|read_request|validate_request|request reading"
+          }
+        ],
+        "forms": {
+          "brief": "Record the reading before the work, ask the blocking questions, validate with evidence before the answer.",
+          "nudge": "Record the reading first."
+        }
+      },
+      "sections": [
+        {
+          "id": "reading",
+          "heading": "The reading",
+          "slices": [
+            {
+              "file": "slices/request-reading.md"
+            },
+            {
+              "file": "slices/request-requirements.md",
+              "when": {
+                "condition": {
+                  "name": "requirementLookup"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "session",
+          "heading": "The session",
+          "slices": [
+            {
+              "file": "slices/session-cli.md"
+            }
+          ]
+        },
+        {
+          "id": "clarify",
+          "heading": "Blocking questions",
+          "slices": [
+            {
+              "file": "slices/request-clarify.md"
+            }
+          ]
+        },
+        {
+          "id": "validation",
+          "heading": "The validation",
+          "slices": [
+            {
+              "file": "slices/request-validation.md",
+              "emphasis": [
+                {
+                  "when": {
+                    "condition": {
+                      "name": "commitGate"
+                    }
+                  },
+                  "prefix": "**The validation is the approval of the commit.**",
+                  "callout": "important"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inspect",
+          "heading": "The records",
+          "slices": [
+            {
+              "file": "slices/request-inspect.md"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/request-tools.md"
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "commit-approval",
+      "when": {
+        "condition": {
+          "name": "commitGate"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "The commit approval",
+      "description": {
+        "base": "Approve and make a git commit through the rattorney gate: the approval covers the exact tree and paths, and the hooks refuse every other commit and every push the ledger does not hold.",
+        "activeParts": [
+          {
+            "when": {
+              "condition": {
+                "name": "commitFormat"
+              }
+            },
+            "text": "The commit-msg hook checks the declared header syntax."
+          }
+        ]
+      },
+      "rizzplay": {
+        "priority": "high",
+        "triggers": [
+          {
+            "commandMatches": "git commit"
+          }
+        ],
+        "forms": {
+          "brief": "Approve the exact paths, then commit with the paths and the message - never --no-verify.",
+          "nudge": "The commit needs an approval."
+        }
+      },
+      "sections": [
+        {
+          "id": "approval",
+          "heading": "The approval",
+          "slices": [
+            {
+              "file": "slices/commit-validated.md",
+              "when": {
+                "condition": {
+                  "name": "requests"
+                }
+              }
+            },
+            {
+              "file": "slices/commit-direct.md",
+              "when": {
+                "not": {
+                  "condition": {
+                    "name": "requests"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "rules",
+          "heading": "The rules of a commit",
+          "slices": [
+            {
+              "file": "slices/commit-rules.md"
+            }
+          ]
+        },
+        {
+          "id": "ledger",
+          "heading": "The ledger and the push",
+          "slices": [
+            {
+              "file": "slices/commit-ledger.md"
+            }
+          ]
+        },
+        {
+          "id": "board",
+          "heading": "When the board is unreachable",
+          "when": {
+            "condition": {
+              "name": "storeRemote"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/commit-remote-closed.md",
+              "when": {
+                "condition": {
+                  "name": "remoteFailsClosed"
+                }
+              },
+              "emphasis": [
+                {
+                  "callout": "important"
+                }
+              ]
+            },
+            {
+              "file": "slices/commit-offline.md",
+              "when": {
+                "condition": {
+                  "name": "offlineCache"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "format",
+          "heading": "The commit header",
+          "when": {
+            "condition": {
+              "name": "commitFormat"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/commit-format.md"
+            }
+          ]
+        },
+        {
+          "id": "hooks",
+          "heading": "The hooks",
+          "slices": [
+            {
+              "file": "slices/commit-hooks.md"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "worktree-and-land",
+      "when": {
+        "condition": {
+          "name": "worktrees"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "Worktrees and landing",
+      "description": {
+        "base": "Change files in a linked worktree of your own and land the finished branch with rattorney land."
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "triggers": [
+          {
+            "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+(checkout|switch|merge(?![ \\t]+--(?:abort|continue|quit)\\b)|rebase|push)(?=$|[\\s;&|)])"
+          }
+        ],
+        "forms": {
+          "brief": "Work in a linked worktree and land through rattorney land.",
+          "nudge": "Use a worktree of your own."
+        }
+      },
+      "sections": [
+        {
+          "id": "worktree",
+          "heading": "The worktree",
+          "slices": [
+            {
+              "file": "slices/worktree.md"
+            }
+          ]
+        },
+        {
+          "id": "land",
+          "heading": "The landing",
+          "slices": [
+            {
+              "file": "slices/land.md"
+            }
+          ]
+        },
+        {
+          "id": "primary",
+          "heading": "The primary checkout",
+          "slices": [
+            {
+              "file": "slices/primary.md"
+            }
+          ]
+        },
+        {
+          "id": "pipeline",
+          "heading": "The pipeline of the landed commit",
+          "when": {
+            "condition": {
+              "name": "pipelineWait"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/land-pipeline.md"
+            }
+          ]
+        },
+        {
+          "id": "offline",
+          "heading": "While the board is unreachable",
+          "when": {
+            "condition": {
+              "name": "offlineCache"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/land-offline.md"
+            }
+          ]
+        },
+        {
+          "id": "documentation-warning",
+          "heading": "The warning about a missing documentation",
+          "when": {
+            "condition": {
+              "name": "missingDocumentation"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/land-documentation.md"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "manage-tasks",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "The tasks",
+      "description": {
+        "base": "Find, create, claim, verify and close rattorney tasks: the queue of the work with a done-when checklist, leases and predecessors.",
+        "activeParts": [
+          {
+            "when": {
+              "condition": {
+                "name": "quotapusTool"
+              }
+            },
+            "text": "Batch tasks run in the room plan quotapus writes."
+          }
+        ]
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "triggers": [
+          {
+            "tools": [
+              "rattorney"
+            ],
+            "commandMatches": "rattorney task"
+          }
+        ],
+        "forms": {
+          "brief": "Claim the task, record every check with evidence, close it when the checklist holds.",
+          "nudge": "Claim the task first."
+        }
+      },
+      "sections": [
+        {
+          "id": "cli",
+          "heading": "The commands",
+          "slices": [
+            {
+              "file": "slices/tasks-cli.md"
+            },
+            {
+              "file": "slices/session-cli.md"
+            }
+          ]
+        },
+        {
+          "id": "rules",
+          "heading": "The rules",
+          "slices": [
+            {
+              "file": "slices/tasks-rules.md"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/tasks-tools.md"
+            }
+          ]
+        },
+        {
+          "id": "requests",
+          "heading": "Requests and the claim",
+          "when": {
+            "condition": {
+              "name": "requests"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/tasks-requests.md"
+            }
+          ]
+        },
+        {
+          "id": "batch",
+          "heading": "Batch tasks",
+          "when": {
+            "condition": {
+              "name": "quotapusTool"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/tasks-batch.md"
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "manage-incidents",
+      "when": {
+        "condition": {
+          "name": "incidents"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "The incidents",
+      "description": {
+        "base": "Open a rattorney incident with its evidence and move it on until it is resolved.",
+        "activeParts": [
+          {
+            "when": {
+              "condition": {
+                "name": "tasks"
+              }
+            },
+            "text": "Link the task that repairs it."
+          }
+        ]
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "triggers": [
+          {
+            "tools": [
+              "rattorney"
+            ],
+            "commandMatches": "rattorney incident"
+          }
+        ],
+        "forms": {
+          "brief": "Open the incident with its evidence, move it on as you learn, and resolve it when the cause is fixed.",
+          "nudge": "Record the incident with evidence."
+        }
+      },
+      "sections": [
+        {
+          "id": "cli",
+          "heading": "The commands",
+          "slices": [
+            {
+              "file": "slices/incidents-cli.md"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/incidents-tools.md"
+            }
+          ]
+        },
+        {
+          "id": "tasks",
+          "heading": "The repair",
+          "when": {
+            "condition": {
+              "name": "tasks"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/incidents-tasks.md"
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memorize-information",
+      "when": {
+        "condition": {
+          "name": "memories"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "Memorize information",
+      "description": {
+        "base": "Keep a lesson, a decision or a fact as an immutable rattorney memory for the sessions that come after."
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "triggers": [
+          {
+            "promptMatches": "memorize|remember this"
+          },
+          {
+            "tools": [
+              "rattorney"
+            ],
+            "commandMatches": "rattorney memory (add|import)"
+          }
+        ],
+        "forms": {
+          "brief": "Keep a durable lesson, decision or fact as an immutable rattorney memory - a fact, never a plan.",
+          "nudge": "Record durable lessons in rattorney memory."
+        }
+      },
+      "sections": [
+        {
+          "id": "add",
+          "heading": "Keep a memory",
+          "slices": [
+            {
+              "file": "slices/memory-add.md"
+            }
+          ]
+        },
+        {
+          "id": "import",
+          "heading": "Import a corpus",
+          "slices": [
+            {
+              "file": "slices/memory-import.md"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/memory-tools-write.md"
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "remember-information",
+      "when": {
+        "condition": {
+          "name": "memories"
+        }
+      },
+      "license": "FSL-1.1-ALv2",
+      "title": "Remember information",
+      "description": {
+        "base": "Search and read the rattorney memories before the work, so the lessons of earlier sessions are not lost."
+      },
+      "rizzplay": {
+        "priority": "normal",
+        "triggers": [
+          {
+            "promptMatches": "remember|recall"
+          },
+          {
+            "tools": [
+              "rattorney"
+            ],
+            "commandMatches": "rattorney memory (search|list|get|export)"
+          }
+        ],
+        "forms": {
+          "brief": "Search and read rattorney memories before starting work so past lessons and machine facts are not rediscovered.",
+          "nudge": "Search rattorney memories before starting work."
+        }
+      },
+      "sections": [
+        {
+          "id": "recall",
+          "heading": "Find a memory",
+          "slices": [
+            {
+              "file": "slices/memory-recall.md"
+            }
+          ]
+        },
+        {
+          "id": "export",
+          "heading": "Export the memories",
+          "slices": [
+            {
+              "file": "slices/memory-export.md"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "heading": "The agent tools",
+          "when": {
+            "condition": {
+              "name": "agentTools"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/memory-tools-read.md"
+            }
+          ]
+        },
+        {
+          "id": "storage",
+          "heading": "Where the records live",
+          "slices": [
+            {
+              "file": "slices/storage-local.md",
+              "when": {
+                "condition": {
+                  "name": "storeLocal"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-remote.md",
+              "when": {
+                "condition": {
+                  "name": "storeRemote"
+                }
+              }
+            },
+            {
+              "file": "slices/storage-couchdb.md",
+              "when": {
+                "condition": {
+                  "name": "storeCouchdb"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "reminders": [
+    {
+      "id": "request-contract",
+      "title": "The request contract",
+      "purpose": "Record the reading before the work and validate with evidence before the answer.",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "priority": "high",
+      "forms": {
+        "fullFile": "files/request-contract.md",
+        "brief": "Record the reading before the first change; validate every request with evidence before the answer.",
+        "nudge": "Reading first, validation before the answer."
+      },
+      "standaloneFallback": {
+        "skill": "use-request-contract",
+        "section": "reading",
+        "callout": "important"
+      }
+    },
+    {
+      "id": "precise-changes",
+      "title": "Precise changes",
+      "purpose": "Do what was asked; every change needs the approval of the developer.",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "priority": "high",
+      "forms": {
+        "fullFile": "files/precise-changes.md",
+        "brief": "Do what was asked; every change needs approval, and a further consideration is stated, not acted on.",
+        "nudge": "Do what was asked."
+      },
+      "standaloneFallback": {
+        "skill": "use-request-contract",
+        "section": "reading",
+        "callout": "note"
+      }
+    },
+    {
+      "id": "task-management",
+      "title": "Task management",
+      "purpose": "Work that spans sessions lives in a claimed task with an honest checklist.",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "priority": "normal",
+      "forms": {
+        "fullFile": "files/task-management.md",
+        "brief": "Claim the task, record every check with evidence, never mark an unrun check passed.",
+        "nudge": "Keep the task current."
+      },
+      "standaloneFallback": {
+        "skill": "manage-tasks",
+        "section": "rules",
+        "callout": "note"
+      }
+    },
+    {
+      "id": "memorization",
+      "title": "Memorization",
+      "purpose": "Search the memories before the work and keep what a later session needs.",
+      "when": {
+        "condition": {
+          "name": "memories"
+        }
+      },
+      "priority": "normal",
+      "forms": {
+        "fullFile": "files/memorization.md",
+        "brief": "Search the memories before the work; keep a lesson as a memory - a fact, never a plan.",
+        "nudge": "Search the memories first."
+      },
+      "standaloneFallback": {
+        "skill": "memorize-information",
+        "section": "add",
+        "callout": "note"
+      }
+    },
+    {
+      "id": "worktrees",
+      "title": "Linked worktree and safe landing",
+      "purpose": "Implementation work happens in a linked worktree and lands through rattorney land.",
+      "when": {
+        "condition": {
+          "name": "worktrees"
+        }
+      },
+      "priority": "high",
+      "forms": {
+        "fullFile": "files/worktrees.md",
+        "brief": "Do implementation work in a linked worktree and land finished branches through rattorney land.",
+        "nudge": "Work in a linked worktree."
+      },
+      "standaloneFallback": {
+        "skill": "worktree-and-land",
+        "section": "worktree",
+        "callout": "important"
+      }
+    }
+  ],
+  "conditionalInstructions": [
+    {
+      "id": "rattorney-land-instead-of-merge",
+      "label": "The landing instead of the merge",
+      "purpose": "A branch is landed with rattorney land, not merged into the base branch or pushed by hand.",
+      "when": {
+        "condition": {
+          "name": "worktrees"
+        }
+      },
+      "on": [
+        "tool.before"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+(merge(?![ \\t]+--(?:abort|continue|quit)\\b)|push)(?=$|[\\s;&|)])"
+        },
+        "followUpAction": "Land the branch with rattorney land instead of merging or pushing it by hand."
+      },
+      "until": "step-end",
+      "forms": {
+        "fullFile": "files/land-instead-of-merge.md",
+        "brief": "Land the branch with rattorney land instead of merging or pushing it by hand.",
+        "nudge": "Land it with rattorney land."
+      },
+      "standaloneFallback": {
+        "skill": "worktree-and-land",
+        "section": "land",
+        "callout": "important"
+      }
+    },
+    {
+      "id": "rattorney-primary-realign-instead-of-reset",
+      "label": "The realignment instead of the reset",
+      "purpose": "The local base branch of the primary checkout is realigned with rattorney primary realign, not reset by hand.",
+      "when": {
+        "condition": {
+          "name": "worktrees"
+        }
+      },
+      "on": [
+        "tool.before"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+reset[ \\t]+(?:(?:-q|--quiet)[ \\t]+)?--(hard|merge|keep)(?=$|[\\s;&|)])"
+        },
+        "followUpAction": "Realign the primary checkout with rattorney primary realign instead of resetting the base branch."
+      },
+      "until": "step-end",
+      "forms": {
+        "fullFile": "files/primary-realign-instead-of-reset.md",
+        "brief": "Realign the primary checkout with rattorney primary realign instead of resetting the base branch.",
+        "nudge": "Realign it with rattorney primary realign."
+      },
+      "standaloneFallback": {
+        "skill": "worktree-and-land",
+        "section": "primary",
+        "callout": "important"
+      }
+    },
+    {
+      "id": "rattorney-worktree-instead-of-git-worktree",
+      "label": "The worktrees of rattorney instead of the worktrees of git",
+      "purpose": "The linked worktrees are listed and created with rattorney worktree, not with git worktree.",
+      "when": {
+        "condition": {
+          "name": "worktrees"
+        }
+      },
+      "on": [
+        "tool.before"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+worktree[ \\t]+(list|add)(?=$|[\\s;&|)])"
+        },
+        "followUpAction": "List the worktrees with rattorney worktree list or create one with rattorney worktree create."
+      },
+      "until": "step-end",
+      "forms": {
+        "fullFile": "files/worktree-instead-of-git-worktree.md",
+        "brief": "List the worktrees with rattorney worktree list or create one with rattorney worktree create.",
+        "nudge": "Use rattorney worktree list or create."
+      },
+      "standaloneFallback": {
+        "skill": "worktree-and-land",
+        "section": "worktree",
+        "callout": "important"
+      }
+    }
+  ]
+}

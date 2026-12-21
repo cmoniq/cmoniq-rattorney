@@ -1,0 +1,72 @@
+import { git } from "../hooks/git-commands.js"
+import { wayOutInWorktreeOfBranch, wayOutOfDirtyWorktree, wayOutOfMergeCommits } from "./land-way-out.js"
+
+/**
+ * The checks that run before a branch is landed.
+ *
+ * A landing moves the work of a branch into the base branch. It runs in a linked worktree
+ * that carries no change and no merge commit, so that the result of the landing is the
+ * branch itself and nothing else.
+ *
+ * Every reason why the landing may not run names the command that resolves it (SRQ-RAT-168).
+ */
+
+/** What the checks of a landing need to know. */
+export interface LandPreflightOptions {
+  /** The root of the repository. */
+  readonly repoRoot: string
+  /** The branch that is landed. */
+  readonly branch: string
+  /** The branch the work lands in. */
+  readonly base: string
+  /** The ref the branch is rebased onto, the remote base or the local one. */
+  readonly upstream: string
+  /** Whether the checkout holds the primary checkout of the repository. */
+  readonly isPrimaryCheckout: boolean
+}
+
+/** What the checks of a landing found. */
+export interface LandPreflightResult {
+  /** The reasons why the landing may not run. The empty list means it may. */
+  readonly problems: readonly string[]
+  /** The commits that the landing would carry, oldest first. */
+  readonly commits: readonly string[]
+}
+
+/**
+ * Check that a branch may be landed.
+ *
+ * The answer names every reason why it may not - the checks do not stop at the first one, so
+ * that a session learns all of them in one run.
+ */
+export function checkLandPreflight(options: LandPreflightOptions): LandPreflightResult {
+  const problems: string[] = []
+  if (options.isPrimaryCheckout) {
+    problems.push(
+      `the landing runs in a linked worktree; ${options.repoRoot} is the primary checkout of the repository\n${wayOutInWorktreeOfBranch()}`,
+    )
+  }
+  if (options.branch === options.base) {
+    problems.push(
+      `the branch ${options.branch} is the base branch; there is nothing to land\n${wayOutInWorktreeOfBranch()}`,
+    )
+  }
+  const changes = git(options.repoRoot, ["status", "--porcelain"]).trim()
+  if (changes !== "") {
+    problems.push(`the working tree carries a change:\n${changes}\n${wayOutOfDirtyWorktree()}`)
+  }
+  const merges = git(options.repoRoot, ["rev-list", "--merges", `${options.upstream}..${options.branch}`])
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+  if (merges.length > 0) {
+    problems.push(
+      `the branch carries ${merges.length} merge commit(s): ${merges.join(", ")}\n${wayOutOfMergeCommits(options.upstream)}`,
+    )
+  }
+  const commits = git(options.repoRoot, ["rev-list", "--reverse", `${options.upstream}..${options.branch}`])
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+  return { problems, commits }
+}

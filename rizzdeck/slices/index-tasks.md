@@ -1,0 +1,1 @@
+- **`manage-tasks`** - the queue of the work: claim a task, record every check with its evidence, close it when the checklist holds.

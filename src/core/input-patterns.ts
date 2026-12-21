@@ -1,0 +1,140 @@
+/**
+ * The rules of the input specification, defined once.
+ *
+ * The specification (`.specify/input.md`) states three rules. The schemas of the tools and
+ * the services that read the values use these definitions, so that the schema refuses
+ * exactly what the service refuses - a rule that is written twice drifts apart, and the
+ * agent pays a turn for the difference.
+ */
+
+/** One rule of the input specification. */
+export interface InputRule {
+  /** The field the rule governs. */
+  readonly field: string
+  /** The rule in the words of the specification. */
+  readonly rule: string
+  /** The example of the specification - the shape a valid value has. */
+  readonly example: string
+  /** The regular expression a value must match; absent for a rule of length. */
+  readonly source?: string
+  /** The longest value the rule allows; absent for a rule of a shape. */
+  readonly maxLength?: number
+}
+
+/** The rule of a requirement id. */
+export const REQUIREMENT_ID_RULE: InputRule = {
+  field: "requests[].requirements[]",
+  source: "^(PRQ|UC|SRQ)-[A-Z]{2,3}-[0-9]{3}$",
+  rule: "matches ^(PRQ|UC|SRQ)-[A-Z]{2,3}-[0-9]{3}$, and its middle part is the prefix of a project that reqcoon registers",
+  example: "SRQ-RAT-140",
+}
+
+/** The rule of the title of a request. */
+export const TITLE_RULE: InputRule = {
+  field: "requests[].title",
+  maxLength: 65,
+  rule: "at most 65 characters",
+  example: "Add native JSON elements to Reqcoon",
+}
+
+/** The rule of a chain. */
+export const CHAIN_RULE: InputRule = {
+  field: "chain",
+  source: "^[a-z0-9]+([.-][a-z0-9]+)*$",
+  rule: "matches ^[a-z0-9]+([.-][a-z0-9]+)*$",
+  example: "rattorney-cli",
+}
+
+/** Every rule of the specification, in the order of the table of the specification. */
+export const INPUT_RULES: readonly InputRule[] = [REQUIREMENT_ID_RULE, TITLE_RULE, CHAIN_RULE]
+
+/** Every regular expression the rules define - the schemas may use no other one. */
+export const INPUT_PATTERN_SOURCES: readonly string[] = INPUT_RULES.flatMap((rule) =>
+  rule.source ? [rule.source] : [],
+)
+
+/** Every length the rules define - the schemas may use no other one. */
+export const INPUT_MAX_LENGTHS: readonly number[] = INPUT_RULES.flatMap((rule) =>
+  rule.maxLength === undefined ? [] : [rule.maxLength],
+)
+
+/** A value that breaks a rule. */
+export interface InputViolation {
+  /** The field the value belongs to. */
+  readonly field: string
+  /** The value as it arrived. */
+  readonly value: string
+  /** The rule the value breaks. */
+  readonly rule: string
+  /** The example of the rule - the shape a valid value has. */
+  readonly example: string
+  /** The part of the rule that the value breaks, when the rule has more than one part. */
+  readonly detail?: string
+}
+
+/**
+ * The spaces around a value - only they are removed before the check.
+ *
+ * Nothing else is repaired: a value that breaks a rule apart from its spaces breaks it.
+ */
+export function trimAround(value: string): string {
+  return value.replace(/^\s+|\s+$/g, "")
+}
+
+/** The violation of a rule by a value. */
+export function violationOf(rule: InputRule, value: string, detail?: string): InputViolation {
+  return {
+    field: rule.field,
+    value,
+    rule: rule.rule,
+    example: rule.example,
+    ...(detail ? { detail } : {}),
+  }
+}
+
+/** The title check of the specification. */
+export function checkTitle(value: string): InputViolation | undefined {
+  const trimmed = trimAround(value)
+  if (trimmed.length <= (TITLE_RULE.maxLength ?? 0)) return undefined
+  return violationOf(TITLE_RULE, trimmed, `the value is ${trimmed.length} characters long`)
+}
+
+/** The chain check of the specification. */
+export function checkChain(value: string): InputViolation | undefined {
+  const trimmed = trimAround(value)
+  if (new RegExp(CHAIN_RULE.source ?? "").test(trimmed)) return undefined
+  return violationOf(CHAIN_RULE, trimmed)
+}
+
+/**
+ * The requirement id check of the specification.
+ *
+ * The prefixes are the prefixes of the projects that reqcoon registers in the workspace; an
+ * empty list means that the workspace registers no project, and then no id can name one.
+ */
+export function checkRequirementId(value: string, prefixes: readonly string[]): InputViolation | undefined {
+  const trimmed = trimAround(value)
+  if (!new RegExp(REQUIREMENT_ID_RULE.source ?? "").test(trimmed)) {
+    return violationOf(REQUIREMENT_ID_RULE, trimmed)
+  }
+  const prefix = trimmed.split("-")[1] ?? ""
+  if (prefixes.includes(prefix)) return undefined
+  return violationOf(
+    REQUIREMENT_ID_RULE,
+    trimmed,
+    prefixes.length > 0
+      ? `the prefix "${prefix}" is not one of the prefixes reqcoon registers (${prefixes.join(", ")})`
+      : `the prefix "${prefix}" belongs to no project - this workspace registers no Reqcoon project`,
+  )
+}
+
+/** One violation as a line of a refusal: the value, its rule and the example of the rule. */
+export function describeViolation(violation: InputViolation): string {
+  const rule = violation.detail ? `${violation.rule} (${violation.detail})` : violation.rule
+  return `${violation.field}: "${violation.value}" - the rule: ${rule} - the example: ${violation.example}`
+}
+
+/** Every violation of a call as the lines of a refusal. */
+export function describeViolations(violations: readonly InputViolation[]): string {
+  return violations.map((violation, index) => `${index + 1}. ${describeViolation(violation)}`).join("\n")
+}

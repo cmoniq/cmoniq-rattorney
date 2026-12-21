@@ -1,0 +1,41 @@
+import { withTaskContext } from "../logging/context.js"
+import { listFlag, parseArgs } from "./args.js"
+import { resolveTaskId, resolveTaskIds } from "../core/task-short-id.js"
+import { reportRefusal, causeOf } from "../logging/output.js"
+import { failedRefusal } from "../logging/refusal-message.js"
+import { TASK_REFUSED } from "../logging/events.js"
+import { runTaskSubcommand, type TaskCommandDeps } from "./task-subcommands.js"
+
+export type { TaskCommandDeps }
+
+/**
+ * The `rattorney task` command group.
+ *
+ * The group is the human face of the work engine: it creates tasks, shows the ready queue,
+ * hands a task over with a lease, records the "done when" checks and closes the task when the
+ * checklist is green. Every write carries the session, so the lease of a claimed task fences
+ * the writes of another session.
+ */
+
+/** Run the `task` command group. */
+export async function runTaskCommand(
+  sub: string | undefined,
+  argv: string[],
+  deps: TaskCommandDeps,
+): Promise<number> {
+  const { flags, multi, positional } = parseArgs(argv)
+
+  // A task may be named by its short id; the resolution happens once, here, so that every
+  // subcommand accepts it the same way.
+  try {
+    if (positional[0]) positional[0] = await resolveTaskId(deps.store, positional[0])
+    const blockers = listFlag(flags, "blocked-by")
+    if (blockers.length > 0) flags["blocked-by"] = (await resolveTaskIds(deps.store, blockers)).join(",")
+  } catch (err) {
+    reportRefusal(failedRefusal("resolving the task id", err instanceof Error ? err.message : String(err)), TASK_REFUSED, causeOf(err))
+    return 1
+  }
+
+  // The task of the command names the lines that the command writes.
+  return withTaskContext(positional[0], () => runTaskSubcommand(sub, { flags, multi, positional }, deps))
+}

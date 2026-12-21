@@ -1,0 +1,1 @@
+- **`manage-incidents`** - open an incident with its evidence and move it on until it is resolved.

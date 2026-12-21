@@ -1,0 +1,300 @@
+# The work of the attorney
+
+Beside the request contract and the commit gate, the attorney keeps the work of the
+sessions in the same store: the tasks that are being done, the incidents that were found,
+and the memories that a later session should not have to find again. Every worktree and
+every agent session reads and writes the same records - there is no second copy in a
+branch and no Markdown file that goes stale.
+
+The rules of the work live in the engine (`src/core/work-engine.ts`), not in a command and
+not in a tool. A rule that lives in one interface only is a rule the other interfaces do
+not have, so the command line, the MCP tools and the OpenCode tools refuse alike.
+
+## The tasks
+
+A task is a piece of work with a checklist. It names the project it belongs to, the
+requirements that govern it, the tasks that have to be closed before it is worked (its
+predecessors), and the session that holds it right now.
+
+| Field | What it holds |
+|---|---|
+| `id` | `task:<moment>-<slug>` — the moment of the creation in UTC to the millisecond (`2026-12-08T22-41-07-118Z`); stable for the life of the task, and `task create` refuses an id that exists |
+| `title`, `body` | the headline and the Markdown of the task |
+| `status` | `backlog`, `open`, `ongoing`, `blocked`, `resolved`, `dropped`, `declined`, `superseded` |
+| `project` | the reqcoon project the task belongs to - exactly one |
+| `requirements` | the `prqs`, `ucs` and `srqs` that govern the task |
+| `chain` | the optional label that groups the tasks of one effort |
+| `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
+| `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
+| `verification` | the checklist: `check`, `status` (`pending`, `passed`, `failed`, `skipped`), optional `comment` |
+| `notes` | the append-only notes: `at`, `kind` (`handoff`, `problem`, `info`), `text` |
+| `versions` | the earlier versions of the task, in the order of the changes |
+| `commits`, `requestIds` | the commits and the requests that belong to the task |
+
+A task is **ready** when it is `open` (or `ongoing` with a lease that has run out), holds
+no live lease, and every predecessor is `resolved`. `rattorney task ready` lists the queue of
+the ready work.
+
+### The commands of a task
+
+```bash
+rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin]
+rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
+rattorney task ready    [--project <id>] [--chain <name>]                        (the unblocked ready queue)
+rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
+rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
+rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task release  <id> [--session <id>] [--force]
+rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
+rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)
+rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
+rattorney task export   [--dir <out-dir>] [--status <...>]
+```
+
+### How a task is updated
+
+`rattorney task update` is the command that moves a task: another project, another chain,
+another status, other predecessors. Each flag names one field, and a field that is not
+named stays as it is.
+
+| Flag | What it changes |
+|---|---|
+| `--project <id>` | the project of the task - exactly one, an empty project is refused |
+| `--chain <name>` / `--clear-chain` | the chain of the task - the flag and the clear-flag at once are refused |
+| `--status backlog\|open\|ongoing\|blocked` | the state the task is worked through - terminal statuses (`resolved`, `dropped`, `declined`, `superseded`) are refused here |
+| `--blocked-by <id1,id2>` | the **whole set** of the predecessors, not a step of a sequence |
+| `--clear-blocked-by` | empties that set |
+| `--expect <old1,old2\|none>` | the set of the predecessors the caller saw before it decided on the change |
+
+The predecessors are a set: `--blocked-by` replaces what the task waited for, and
+`--clear-blocked-by` empties it. A predecessor that does not exist is refused, because a
+task that waits for a task that is not there would never become ready; a cycle in the
+graph is refused, because the graph of the tasks has to stay acyclic.
+
+**`--expect` is the comparison.** The caller names the predecessors it saw, and the write
+is refused when the task carries another set since - another session changed them in the
+meantime. A change therefore never overwrites a change that nobody looked at. `none` is
+the set of a task that waits for nothing, and `--expect` without a change of the
+predecessors is a usage error. The comparison is made by the engine against the stored
+task, so it is exact against the state the write is based on; the order of the names does
+not matter.
+
+These are the writes the update refuses:
+
+| Refusal | What it says |
+|---|---|
+| the task does not exist | `Task <id> does not exist.` |
+| the task is claimed by another session | `Task <id> is claimed by session <claim.sessionId>; a write from <session> is fenced.` |
+| the write carries a stale attempt | `Task <id> is claimed with attempt <n>; the write carries the stale attempt <m>.` |
+| the predecessors have moved on | `The predecessors of <id> are <set> - the change expected <set>.` |
+| the project is empty | `Task <id> keeps its project: the new project is empty.` |
+| the chain is empty | `Task <id> keeps its chain: an empty chain is refused - pass null to clear it.` |
+| a predecessor does not exist | `The predecessor <id> does not exist.` |
+| the graph would close a cycle | `The dependency cycle <a -> b -> a> would close.` |
+| the status is terminal (`resolved`, `dropped`, `declined`, `superseded`) | `Task <id> is closed through closeTask - it checks the verification checklist.` |
+
+Two things are not patched by the update: the **claim** (it moves through `task claim` and
+`task release`) and the **checklist** (it moves through `task verify`). Both carry a rule
+that a patch of the task would not have.
+
+The same rules hold in the tools: the MCP tool `update_task` and the OpenCode tool
+`update_task` refuse the same writes, for the same reasons. Their arguments are read once
+(`src/adapters/task-update-argument.ts`), and the write itself is one function that all
+three interfaces call.
+
+### The claim
+
+`rattorney task claim <id>` takes the task for the session: it writes the session, the
+worktree, the branch, the moment of the claim and the lease (30 minutes by default,
+`--lease-min` sets another). A claim also carries an **attempt token** - the number that
+counts the claims of the task - and that token fences the writes of a holder that has
+been replaced.
+
+While the claim lives, every write of another session is refused (the fence), and a
+`task ready` does not offer the task. The claim is refused while the task waits for
+predecessors that are not closed: the work of a task that cannot start is not claimed.
+`rattorney task release` gives the task back and sets the status back to `open` when it
+was `ongoing`.
+
+### The checklist and the close
+
+Every task carries a checklist of the things that have to be true before it is closed.
+One check is addressed by its 1-based index or by its exact text:
+
+```bash
+rattorney task verify <id> --index 1 --status passed --comment "the log line"
+```
+
+`rattorney task close <id>` closes the task. A close as `completed` is refused while a
+check is still `pending` or `failed`; `--force` closes it anyway, and the record keeps the
+truth of what was left open. The resolution is one of `completed` (sets `resolved`),
+`dropped`, `declined` or `superseded`.
+
+### The history
+
+Every change of the body, the title, the status, the chain, the predecessors or the checks
+keeps the earlier version of the task, with the time and the session of the change.
+`rattorney task history <id>` reads them in the order of the changes, and the notes
+alone change no state - they do not make a version.
+
+### The opportunistic maintenance of the projects
+
+A project that nobody works on and that has changed since its last maintenance pass
+drifts: the drift is only found when somebody looks for it. `rattorney task maintenance`
+plans that look:
+
+```bash
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
+```
+
+Without `--create` the command writes nothing: it prints the plan - every project of the
+workspace, why it is held back or why it is eligible, and the task that would be created.
+With `--create` it creates the tasks of the eligible projects. A second run creates
+nothing while the task of a project is open.
+
+The rules of the plan live in `src/core/project-maintenance.ts` and are pure - they read
+the facts and they decide, so that the command line, a tool and a test decide alike:
+
+| Rule | What it holds |
+|---|---|
+| the lock (1A) | a project is worked on when a session holds one of its tasks with a lease that has not run out, or when a request of a session is still open and names one of its tasks - such a project gets no pass |
+| the pass (3A) | a project is eligible when it is idle, when no maintenance task of it is open, and when it has at least one commit since its last closed maintenance pass - a project that was never maintained counts every commit of its history |
+| the order | the eligible projects come first, the ones with the most changes before the ones with fewer, and the id breaks a tie - `--limit` takes the first of them |
+
+The projects are the ones that reqcoon registers in `.reqcoon/projects/*.json`, and the
+root of a project is the `system.root` of its manifest, relative to the directory of the
+manifest. A root that leaves the workspace is refused, so that the scan never walks out
+of the workspace.
+
+The pass of a project is a task of the chain `project-maintenance`, marked as batch work:
+`--model` names the model that runs it (the model of quotapus by default) and
+`--room-estimate` the share of the week it is expected to use. The body of the task names
+the commits of the project since its last pass - the changes the pass has to read.
+
+### The release status of a repository
+
+A repository that publishes things knows which of them wait for a release; rattorney does not
+and does not need to: the repository names the command that answers the question, and rattorney
+asks the command.
+
+```json
+// .rattorney/release.json
+{ "project": "simon-workbench", "status": { "kind": "command", "command": "node status.mjs --json" } }
+```
+
+The answer of the command is a JSON object: every tool that carries unreleased changes, with the
+task of the ones that wait for a release.
+
+```json
+{ "tools": [ { "tool": "a-tool", "summary": "why it waits", "task": { "title": "release a-tool", "body": "...", "check": "..." } } ] }
+```
+
+`rattorney task maintenance` asks the command and creates the task that the command names, in the
+project that the repository names - and never a second task while an open task of that project
+carries the title. `rattorney land` asks the same command and prints one line per tool that
+carries unreleased changes, and creates nothing.
+
+The rule of the nudge lives in the repository, because the rule knows the tools: rattorney reads
+the title, the body and the check of the task and learns nothing else. A repository that names no
+command has no release status, and rattorney creates no release task.
+
+### The batch work and its model
+
+A task that runs in a room of a subscription is **batch work**: it is marked with a model and
+a share of the week.
+
+```bash
+rattorney task create --project <id> --title "<title>" --batch-model <model> --room-estimate <share>
+rattorney task update <id> --batch-model <model> --room-estimate <share>
+```
+
+The model may be left out. A marking that names no model takes the model of the first rule
+that names the project of the task, else the default model of the configuration. Both live in
+the `batch` section of the configuration (`~/.config/rattorney/config.json`):
+
+```json
+{
+  "batch": {
+    "default_model": "minimax-m3.1-flash",
+    "model_rules": [{ "projects": ["quotapus", "taskybara"], "model": "minimax-m3.1-flash" }]
+  }
+}
+```
+
+A configuration that names no default model refuses such a marking and says which key sets
+it: `batch.default_model`. A rule without a project or without a model is refused when the
+configuration is read.
+
+**The model is checked against the models that are served.** The check runs in this order:
+
+| Step | What it asks | What it holds |
+|---|---|---|
+| 1 | quotapus (`GET /v1/models`) | the models it serves right now - a model it does not serve is refused, and the served models are named |
+| 2 | the registry of the tools of the machine | the models quotapus wrote there the last time it answered - the list may be outdated, and the run warns that it is |
+| 3 | neither | the model could not be checked - the task is marked, and the run warns that |
+
+### The room plans
+
+quotapus writes the room plan of a batch task (`rattorney task plan <id> --json '<plan>'`).
+A plan is of one of these kinds:
+
+| Kind | What it holds |
+|---|---|
+| `windows` | the windows in which the task may run - the ready list holds the task while a window includes the moment |
+| `next-week` | the task runs in the week that comes - the task is not ready |
+| `unknown` | quotapus does not know the room yet - the task is not ready |
+| `unconfigured-model` | the model of the task is not configured, so no room can be booked - the task is not ready |
+
+## The incidents
+
+An incident is a problem under investigation. It carries a severity (`low`, `medium`,
+`high`, `critical`), a status (`open`, `investigating`, `mitigated`, `resolved`), the
+evidence that was seen, the root cause, and the tasks that remediate it.
+
+```bash
+rattorney incident open   --project <id> --title "<title>" --severity low|medium|high|critical [--evidence "..."]
+rattorney incident list   [--project <id>] [--status <...>]
+rattorney incident show   <id>
+rattorney incident update <id> [--status investigating|mitigated|resolved] [--root-cause "..."] [--link-task <taskId>]
+```
+
+## The memories
+
+A memory is what a later session should not have to find again: a decision, an insight, a
+lesson with the reason it was learned. A memory is written once and never rewritten - a
+wrong memory is superseded by a new one that names it.
+
+```bash
+rattorney memory add      --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
+rattorney memory list     [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]
+rattorney memory show     <id> [--as-json]
+rattorney memory search   "<text>" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]
+rattorney memory import   --dir <folder> [--index <index.json>] [--dry-run]
+rattorney memory export   --out <folder>
+```
+
+## The interfaces
+
+The work is reachable through three faces, and the rules of the engine hold in all of
+them:
+
+- **The command line** - `rattorney task ...`, `rattorney incident ...`,
+  `rattorney memory ...`.
+- **The MCP server** - `rattorney mcp` offers 21 tools over JSON-RPC 2.0 on stdio: the
+  seven of the request contract, the twelve of the work (`list_tasks`, `list_ready_tasks`,
+  `get_task`, `get_task_history`, `list_incidents`, `create_task`, `claim_task`,
+  `release_task`, `update_task`, `close_task`, `report_incident`, `update_incident`) and
+  the four of the memories (`add_memory`, `list_memories`, `get_memory`,
+  `search_memories`).
+- **The OpenCode adapter** - registers the same tools and two more of the request
+  contract (`list_session_requests`, `get_request_thread`).
+
+The write of the memory tools is exempt from the request-contract gate: a memory is not a
+change of the session's work.
+
+See [The store of the agent's records](couchdb-setup.md) for the databases behind it and
+[Remote Service and Remote Store](remote-service.md) for the service that fronts the
+store.

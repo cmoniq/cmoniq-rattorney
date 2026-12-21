@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+/**
+ * One-off migration: rewrite stored tasks with legacy status `"closed"` to the new
+ * terminal statuses (`"resolved"` for completed/unset resolution, `"superseded"` when
+ * `resolution === "superseded"`).
+ *
+ * Dry-run by default: pass `--apply` to write changes to the configured store.
+ *
+ * Usage:
+ *   node scripts/migrate_closed_task_status.mjs [--apply] [--sqlite <path>]
+ */
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
+const PROJECT_ROOT = resolve(SCRIPT_DIR, "..")
+const DIST_ROOT = join(PROJECT_ROOT, "dist", "src")
+
+const { loadConfig } = await import(pathToFileURL(join(DIST_ROOT, "charter", "manager.js")).href)
+const { createStoreFromConfig } = await import(
+  pathToFileURL(join(DIST_ROOT, "store", "factory.js")).href
+)
+const { SqliteStore } = await import(
+  pathToFileURL(join(DIST_ROOT, "store", "sqlite", "sqlite-store.js")).href
+)
+
+const LEGACY_CLOSED_STATUS = "closed"
+
+function parseArgs(argv) {
+  let apply = false
+  let sqlitePath
+  let help = false
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === "--apply") apply = true
+    else if (arg === "--dry-run") apply = false
+    else if (arg === "--help" || arg === "-h") help = true
+    else if (arg === "--sqlite") {
+      sqlitePath = argv[++i]
+      if (!sqlitePath) throw new Error("--sqlite requires a file path.")
+    } else if (arg.startsWith("--sqlite=")) {
+      sqlitePath = arg.slice("--sqlite=".length)
+      if (!sqlitePath) throw new Error("--sqlite requires a file path.")
+    } else {
+      throw new Error(`Unknown argument: ${arg}. Pass --apply, --dry-run, --sqlite <path>, or --help.`)
+    }
+  }
+  return { apply, sqlitePath, help }
+}
+
+function targetStatusFor(task) {
+  return task.resolution === "superseded" ? "superseded" : "resolved"
+}
+
+export async function migrateClosedTasks(store, options = {}) {
+  const apply = options.apply === true
+  const docs = await store.listTasks()
+  const planned = []
+  for (const doc of docs) {
+    if (doc.value.status !== LEGACY_CLOSED_STATUS) continue
+    const nextStatus = targetStatusFor(doc.value)
+    planned.push({ id: doc.value.id, from: doc.value.status, to: nextStatus, resolution: doc.value.resolution })
+    if (apply) {
+      const updated = { ...doc.value, status: nextStatus }
+      await store.putTaskIfMatch(updated, doc.rev)
+    }
+  }
+  return { total: docs.length, migrated: planned, applied: apply }
+}
+
+async function main() {
+  const { apply, sqlitePath, help } = parseArgs(process.argv.slice(2))
+  if (help) {
+    console.log("Usage: node scripts/migrate_closed_task_status.mjs [--apply] [--sqlite <path>]")
+    process.exit(0)
+  }
+  const store = sqlitePath
+    ? new SqliteStore({ path: resolve(sqlitePath) })
+    : createStoreFromConfig(loadConfig())
+  const result = await migrateClosedTasks(store, { apply })
+  const mode = result.applied ? "APPLIED" : "DRY-RUN"
+  console.log(
+    `[${mode}] Inspected ${result.total} task(s); ${result.migrated.length} legacy "closed" task(s) ${result.applied ? "migrated" : "to migrate"}.`,
+  )
+  for (const item of result.migrated) {
+    console.log(`  - ${item.id}: ${item.from} -> ${item.to} (resolution=${item.resolution ?? "none"})`)
+  }
+  if (!result.applied && result.migrated.length > 0) {
+    console.log("Re-run with --apply to persist these changes.")
+  }
+}
+
+const isDirectRun =
+  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(`Migration failed: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  })
+}

@@ -1,0 +1,163 @@
+/**
+ * Adapter-layer evaluation of the primary-checkout write guard (SRQ-RAT-075).
+ *
+ * Bridges git worktree facts, `.rattorney/worktree.json` (`link_dirs` and worktree discipline),
+ * and session worktree discovery with the pure verdict rules in `core/checkout-guard.ts`.
+ */
+
+import { existsSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, resolve } from "node:path"
+import {
+  checkoutGuardVerdict,
+  targetsPrimaryCheckout,
+  type CheckoutGuardMode,
+  type CheckoutGuardVerdict,
+} from "../core/checkout-guard.js"
+import type { WorktreeFacts } from "../core/main-guard.js"
+import { primaryCheckoutOf } from "../primary/primary-checkout.js"
+import { declaresWorktreeDiscipline, sessionBranch } from "../worktree/create-session-worktree.js"
+import { listWorktrees } from "../worktree/list-worktrees.js"
+import { readWorktreeConfig } from "../worktree/worktree-config.js"
+import { readWorktreeSession } from "../worktree/worktree-session.js"
+
+/** Inputs needed to evaluate the primary-checkout guard for one write tool call. */
+export interface PrimaryCheckoutGuardContext {
+  readonly sessionId: string
+  readonly dir: string
+  readonly facts: WorktreeFacts | undefined
+  readonly tool: string
+  readonly input: Record<string, unknown>
+  readonly rawWrittenPaths: readonly string[]
+  readonly resolveFacts: (dir: string) => WorktreeFacts | undefined
+  readonly checkoutGuardModeOf: (facts: WorktreeFacts | undefined, worktreeDeclared?: boolean) => CheckoutGuardMode
+}
+
+function primaryRootOf(facts: WorktreeFacts | undefined): string | undefined {
+  if (!facts) return undefined
+  if (facts.isPrimaryCheckout) return facts.repoRoot
+  const listed = primaryCheckoutOf(facts.repoRoot)
+  if (listed) return listed
+  if (basename(facts.repoCommon) === ".git") return dirname(facts.repoCommon)
+  return undefined
+}
+
+function worktreeExemptionsOf(
+  primaryRoot: string,
+  worktreeDeclared: boolean,
+): { readonly linkDirs: readonly string[]; readonly safeCommands: readonly string[] } {
+  if (!worktreeDeclared) return { linkDirs: [], safeCommands: [] }
+  try {
+    const cfg = readWorktreeConfig(primaryRoot)
+    return { linkDirs: cfg.linkDirs, safeCommands: cfg.safeCommands }
+  } catch {
+    return { linkDirs: [], safeCommands: [] }
+  }
+}
+
+function findSessionWorktree(primaryRoot: string, sessionId: string, facts: WorktreeFacts | undefined): string | undefined {
+  if (facts && !facts.isPrimaryCheckout) return facts.repoRoot
+  const expectedBranch = sessionBranch(sessionId)
+  const worktrees = listWorktrees(primaryRoot)
+  for (const entry of worktrees) {
+    if (entry.primary) continue
+    if (entry.branch === expectedBranch) return entry.path
+  }
+  for (const entry of worktrees) {
+    if (entry.primary) continue
+    if (readWorktreeSession(entry.path) === sessionId) return entry.path
+  }
+  return undefined
+}
+
+function nearestExistingDir(targetPath: string): string | undefined {
+  let current = dirname(resolve(targetPath))
+  while (true) {
+    if (existsSync(current)) return current
+    const parent = dirname(current)
+    if (parent === current) return undefined
+    current = parent
+  }
+}
+
+function isInsideNestedGitRepo(absPath: string, primaryRoot: string): boolean {
+  const absRoot = resolve(primaryRoot)
+  let current = resolve(absPath)
+  while (current !== absRoot) {
+    if (existsSync(join(current, ".git"))) return true
+    const parent = dirname(current)
+    if (parent === current) return false
+    current = parent
+  }
+  return false
+}
+
+function evaluateForPrimaryRoot(
+  ctx: PrimaryCheckoutGuardContext,
+  primaryRoot: string,
+  knownPrimaryFacts?: WorktreeFacts,
+): CheckoutGuardVerdict {
+  const worktreeDeclared = declaresWorktreeDiscipline(primaryRoot)
+  const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
+  if (
+    !targetsPrimaryCheckout({
+      tool: ctx.tool,
+      input: ctx.input,
+      cwd: ctx.dir,
+      primaryRoot,
+      linkDirs,
+      safeCommands,
+      rawWrittenPaths: ctx.rawWrittenPaths,
+      isNestedGitRepo: isInsideNestedGitRepo,
+    })
+  ) {
+    return { action: "allow" }
+  }
+
+  const primaryFacts: WorktreeFacts =
+    knownPrimaryFacts ??
+    ctx.resolveFacts(primaryRoot) ?? {
+      repoRoot: primaryRoot,
+      repoCommon: ctx.facts?.repoCommon ?? join(primaryRoot, ".git"),
+      gitDir: join(primaryRoot, ".git"),
+      branch: "",
+      isPrimaryCheckout: true,
+    }
+  const mode = ctx.checkoutGuardModeOf(primaryFacts, worktreeDeclared)
+  if (mode === "off") return { action: "allow" }
+  const sessionWorktree = findSessionWorktree(primaryRoot, ctx.sessionId, ctx.facts)
+  return checkoutGuardVerdict(primaryFacts, mode, { sessionWorktree })
+}
+
+/**
+ * Evaluate the primary-checkout guard for a detected write, covering direct writes inside the
+ * primary checkout, cross-checkout absolute path writes into the primary checkout, and
+ * mutating shell commands running inside the primary checkout.
+ */
+export function evaluatePrimaryCheckoutGuard(ctx: PrimaryCheckoutGuardContext): CheckoutGuardVerdict {
+  const checkedRoots = new Set<string>()
+  const ownPrimary = primaryRootOf(ctx.facts)
+  if (ownPrimary) {
+    const absOwn = resolve(ownPrimary)
+    checkedRoots.add(absOwn)
+    const knownFacts = ctx.facts?.isPrimaryCheckout && resolve(ctx.facts.repoRoot) === absOwn ? ctx.facts : undefined
+    const verdict = evaluateForPrimaryRoot(ctx, absOwn, knownFacts)
+    if (verdict.action !== "allow") return verdict
+  }
+
+  for (const raw of ctx.rawWrittenPaths) {
+    if (!isAbsolute(raw)) continue
+    const ancestor = nearestExistingDir(raw)
+    if (!ancestor) continue
+    const targetFacts = ctx.resolveFacts(ancestor)
+    const targetPrimary = primaryRootOf(targetFacts)
+    if (!targetPrimary) continue
+    const absTarget = resolve(targetPrimary)
+    if (checkedRoots.has(absTarget)) continue
+    checkedRoots.add(absTarget)
+    const knownFacts = targetFacts?.isPrimaryCheckout && resolve(targetFacts.repoRoot) === absTarget ? targetFacts : undefined
+    const verdict = evaluateForPrimaryRoot(ctx, absTarget, knownFacts)
+    if (verdict.action !== "allow") return verdict
+  }
+
+  return { action: "allow" }
+}

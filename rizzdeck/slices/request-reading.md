@@ -1,0 +1,29 @@
+**Before you change anything**, record your reading of the message. Emit one `requests[]` entry per
+task or deliverable - never merge two tasks into one entry - and give each a `title` of at most 65
+characters:
+
+```bash
+rattorney request reading --session "$RATTORNEY_SESSION_ID" --json '{
+  "facts": "...",
+  "self-disclosure": "...",
+  "mood": [{"target": "...", "sentiment": "..."}],
+  "requests": [{
+    "title": "Short explicit headline",
+    "requested-action": "...",
+    "expected-result": "...",
+    "higher-goal": "...",
+    "ambiguity": {"text": "...", "verdict": "unimportant"}
+  }]
+}'
+```
+
+Here `--json` takes the reading as input. Fill `facts`, `self-disclosure`, `requested-action` and
+`expected-result` only when they are clearly identified. Include `mood` and `higher-goal` only when
+you are confident.
+
+A message that asks for no change - a question, a read-only look - takes the chat shortcut, which
+needs no validation:
+
+```bash
+rattorney request reading --session "$RATTORNEY_SESSION_ID" --chat "no task - read-only" --facts "..."
+```

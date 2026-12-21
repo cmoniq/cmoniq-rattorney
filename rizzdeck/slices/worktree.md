@@ -1,0 +1,14 @@
+Change files in a linked worktree of your own, never in the primary checkout:
+
+```bash
+rattorney worktree create <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]   # the branch, the worktree and its bootstrap
+rattorney worktree bootstrap [path] [--json]                                # copy what the repository lists into a worktree
+rattorney worktree list [--base <branch>] [--json]                         # the linked worktrees, their session and their work
+rattorney worktree clean [--apply] [--json]                                 # remove the landed worktrees (dry run without --apply)
+```
+
+The bootstrap copies the ignored files the repository lists in `.worktreeinclude` and the directories
+`.rattorney/worktree.json` names, so a new worktree builds and tests like the primary checkout.
+
+The list names every linked worktree with its path, its branch, the session that created it, whether it
+holds uncommitted work and how many of its commits the base branch does not hold.

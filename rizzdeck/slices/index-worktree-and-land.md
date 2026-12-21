@@ -1,0 +1,1 @@
+- **`worktree-and-land`** - change files in a linked worktree of your own and land the branch with `rattorney land`.

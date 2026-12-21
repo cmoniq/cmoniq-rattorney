@@ -1,0 +1,223 @@
+import type { BatchMarkingRead } from "../core/work-batch.js"
+import type { WorkEngine, WorkOutcome } from "../core/work-engine.js"
+import { UNFINISHED_STATUSES, type Task, type TaskFocusStepInput, type TaskStatus } from "../core/work-model.js"
+import { coerceJsonArray } from "./json-array.js"
+import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
+import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
+import { buildTaskRequirements, type RequirementLookup } from "../core/requirement-context.js"
+import { requirementProjectsFor } from "../core/requirement-projects.js"
+import { createRequirementLookup } from "./requirement-lookup.js"
+import type { RequirementProjects } from "../core/requirement-projects.js"
+
+/**
+ * The creation of a task - the shared face of the three ways to create one.
+ *
+ * The command line, the MCP tool and the OpenCode tool name the same thing in their own
+ * words: the title, the project, the body, the chain, the predecessors, the checklist and
+ * the batch marking. The words are read here once and the write happens here once, so that
+ * a rule that lives in one caller only is a rule the other callers do not have.
+ */
+
+/** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
+export const TASK_CREATE_DESCRIPTION =
+  "Create a task with its project, its optional chain and its done-when checklist."
+
+/** The schema of a taskFocus argument - shared across create_task and update_task. */
+export const TASK_FOCUS_ARGUMENT_SCHEMA = {
+  type: "array",
+  description:
+    "Ordered sequence of 1+ focus steps ({ label, profile?, abilities? }). Required on batch and audit-plans tasks.",
+  items: {
+    type: "object",
+    properties: {
+      label: { type: "string", description: "Short human label for this focus step." },
+      profile: { type: "string", description: "Optional named focus profile from the machine ability catalog." },
+      abilities: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional inline abilities (<kind>:<id>) for this focus step.",
+      },
+    },
+    required: ["label"],
+  },
+}
+
+/** The schema of the arguments that create a task - the same words in both tools. */
+export const TASK_CREATE_ARGUMENT_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string", description: "Concise headline of the task (<= 65 chars)." },
+    project: { type: "string", description: "Reqcoon project id the task belongs to." },
+    body: { type: "string", description: "The Markdown plan of the task." },
+    status: {
+      type: "string",
+      enum: [...UNFINISHED_STATUSES],
+      description: "Initial status of the task (default: open). Use backlog for unscheduled tickets.",
+    },
+    chain: {
+      type: "string",
+      pattern: CHAIN_RULE.source,
+      description: "Chain label of a multi-step group of tasks.",
+    },
+    blockedBy: {
+      type: "array",
+      items: { type: "string" },
+      description: "Ids of the predecessor tasks that must be resolved first.",
+    },
+    verification: {
+      type: "array",
+      items: { type: "string" },
+      description: "The done-when checks of the task; each starts as pending.",
+    },
+    requirements: {
+      type: "array",
+      items: { type: "string", pattern: REQUIREMENT_ID_RULE.source },
+      description:
+        'Requirement ids that govern the task, e.g. ["SRQ-RAT-140", "UC-RAT-001"]. Only the ones that really apply.',
+    },
+    batch: BATCH_ARGUMENT_SCHEMA,
+    taskFocus: TASK_FOCUS_ARGUMENT_SCHEMA,
+  },
+  required: ["title", "project"],
+}
+
+/** The arguments of the creation of a task, as they come from a caller. */
+export interface TaskCreateArguments {
+  title: string
+  project: string
+  body?: string
+  status?: TaskStatus
+  chain?: string
+  blockedBy?: string[]
+  verification?: string[]
+  /** The ids of the requirements that govern the task. */
+  requirements?: string[]
+  /** The batch marking of the task - the reader keeps the refusal of a bad marking. */
+  batch?: BatchMarkingRead
+  /** Ordered focus steps for the task. */
+  taskFocus?: readonly TaskFocusStepInput[]
+}
+
+/**
+ * What the reader of the arguments needs to know about the workspace.
+ *
+ * The ids of the requirements are resolved against the projects of the workspace, and the text
+ * hashes of the requirement context come from reqcoon.
+ */
+export interface TaskRequirementOptions {
+  /** The Reqcoon projects of the workspace. */
+  readonly projects?: RequirementProjects
+  /** The answers of the workspace about the requirements. */
+  readonly lookup?: RequirementLookup
+  /** The session the call belongs to. */
+  readonly session?: string
+}
+
+/**
+ * The options of the requirement ids of a task, as the workspace answers them.
+ *
+ * The ids of the requirements are resolved against the projects of the workspace, and the text
+ * hashes of the requirement context come from reqcoon.
+ */
+export function requirementOptionsOf(root: string = process.cwd()): TaskRequirementOptions {
+  return {
+    projects: requirementProjectsFor(root),
+    lookup: createRequirementLookup({ root }),
+  }
+}
+
+/**
+ * Read the arguments of the creation of a task.
+ *
+ * The arrays are read leniently: a name that is not a string names nothing. The batch
+ * marking keeps its refusal, because a marking that cannot be read must not become a task
+ * that is quietly not batch work.
+ *
+ * @param args the arguments of the call.
+ */
+export async function readTaskCreateArguments(args: Record<string, unknown>): Promise<TaskCreateArguments> {
+  const checks = coerceJsonArray<unknown>(args.verification) ?? []
+  const blockers = coerceJsonArray<unknown>(args.blockedBy) ?? []
+  const requirementIds = coerceJsonArray<unknown>(args.requirements) ?? []
+  const project = typeof args.project === "string" ? args.project.trim() : ""
+  const batch = await readBatchMarkingArgument(args, { project })
+  const taskFocus =
+    args.taskFocus !== undefined
+      ? (coerceJsonArray<TaskFocusStepInput>(args.taskFocus) ?? (args.taskFocus as readonly TaskFocusStepInput[]))
+      : undefined
+  return {
+    title: typeof args.title === "string" ? args.title.trim() : "",
+    project: typeof args.project === "string" ? args.project.trim() : "",
+    ...(typeof args.body === "string" ? { body: args.body } : {}),
+    ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
+    ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(blockers.length > 0
+      ? { blockedBy: blockers.filter((id): id is string => typeof id === "string") }
+      : {}),
+    ...(checks.length > 0
+      ? { verification: checks.filter((check): check is string => typeof check === "string") }
+      : {}),
+    ...(requirementIds.length > 0
+      ? { requirements: requirementIds.filter((id): id is string => typeof id === "string") }
+      : {}),
+    ...(batch !== undefined ? { batch } : {}),
+    ...(taskFocus !== undefined ? { taskFocus } : {}),
+  }
+}
+
+/**
+ * Create a task from the arguments of a caller.
+ *
+ * The write happens in one place: the engine holds the rules - the predecessor that does
+ * not exist, the cycle in the graph - and every caller reaches them through here.
+ *
+ * @param work the engine that holds the rules.
+ * @param args the arguments of the call.
+ * @param options what the reader of the arguments needs to know about the workspace.
+ */
+export async function applyTaskCreateArguments(
+  work: WorkEngine,
+  args: TaskCreateArguments,
+  options: TaskRequirementOptions = {},
+): Promise<WorkOutcome<Task>> {
+  if (!args.title || !args.project) {
+    return { ok: false, reason: "invalid-target", detail: "A task needs a title and a project." }
+  }
+  if (args.batch && !args.batch.ok) {
+    return { ok: false, reason: "invalid-target", detail: args.batch.detail }
+  }
+  if (args.status !== undefined && !UNFINISHED_STATUSES.includes(args.status)) {
+    return {
+      ok: false,
+      reason: "invalid-target",
+      detail: `Task status ${args.status} is not allowed on create; use one of: ${UNFINISHED_STATUSES.join(", ")}.`,
+    }
+  }
+  const requirements = await buildTaskRequirements({
+    ids: args.requirements,
+    projects: options.projects,
+    lookup: options.lookup,
+    session: options.session,
+  })
+  if (!requirements.ok) {
+    return { ok: false, reason: "invalid-target", detail: requirements.detail }
+  }
+  const res = await work.createTask({
+    title: args.title,
+    project: args.project,
+    ...(args.body !== undefined ? { body: args.body } : {}),
+    ...(args.status !== undefined ? { status: args.status } : {}),
+    ...(args.chain !== undefined ? { chain: args.chain } : {}),
+    blockedBy: args.blockedBy ?? [],
+    verification: (args.verification ?? []).map((check) => ({ check })),
+    ...(requirements.value.requirements ? { requirements: requirements.value.requirements } : {}),
+    ...(requirements.value.context ? { requirementContext: requirements.value.context } : {}),
+    ...(args.batch && args.batch.ok ? { batch: args.batch.marking } : {}),
+    ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
+  })
+  // The refusal of a value of the input specification is an event of its own: the archive
+  // names the field that breaks the rule and the rule itself.
+  if (res.violations?.length) reportInputRefusals(res.violations)
+  return res
+}

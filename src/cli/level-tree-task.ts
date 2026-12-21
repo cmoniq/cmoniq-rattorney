@@ -1,0 +1,166 @@
+import { levelOf, type LevelNode } from "./levels.js"
+
+/**
+ * The flags the group of the tasks reads before it dispatches.
+ *
+ * The session names the session that holds a claim and the blockers are resolved to their
+ * full ids before any subcommand runs, so every subcommand of the group takes them.
+ */
+const TASK_GROUP_FLAGS = ["--session", "--blocked-by"]
+
+/**
+ * The levels of the tasks.
+ *
+ * The words of the group and of its subcommands live here, so that the usage of a level
+ * and the refusal of an unknown word speak about the same words.
+ */
+export const TASK_LEVEL: LevelNode = levelOf(
+  "task",
+  "the tasks of the work",
+  "<subcommand> [options]",
+  [],
+  [
+    levelOf(
+      "create",
+      "open a task with its checklist",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin]",
+      [
+        ...TASK_GROUP_FLAGS,
+        "--project",
+        "--title",
+        "--status",
+        "--chain",
+        "--requirements",
+        "--verify",
+        "--body",
+        "--body-file",
+        "--stdin",
+        "--batch-model",
+        "--room-estimate",
+        "--task-focus",
+      ],
+    ),
+    levelOf(
+      "list",
+      "the tasks of a project",
+      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>]",
+      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain"],
+    ),
+    levelOf(
+      "maintenance",
+      "plan the opportunistic maintenance of the idle projects",
+      "[--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]",
+      [
+        ...TASK_GROUP_FLAGS,
+        "--create",
+        "--project",
+        "--model",
+        "--room-estimate",
+        "--limit",
+      ],
+    ),
+    levelOf(
+      "ready",
+      "the tasks that can be worked on now",
+      "[--project <id>] [--chain <name>] [--ignore-room-plan]",
+      [...TASK_GROUP_FLAGS, "--project", "--chain", "--ignore-room-plan"],
+    ),
+    levelOf(
+      "show",
+      "one task in full",
+      "<id> [--md] [--diff --since <time>]",
+      [...TASK_GROUP_FLAGS, "--md", "--diff", "--since"],
+    ),
+    levelOf(
+      "history",
+      "every earlier version of a task",
+      "<id> [--md]",
+      [...TASK_GROUP_FLAGS, "--md"],
+    ),
+    levelOf(
+      "supersede-attempt",
+      "record a reviewed replacement without closing the task",
+      "<id> --commit <sha> --by <sha> --reason <text> --session <id>",
+      [...TASK_GROUP_FLAGS, "--commit", "--by", "--reason"],
+    ),
+    levelOf(
+      "delivery",
+      "save the next delivery step for a claimed task",
+      "<id> --session <id> --attempt <n> --record <json>",
+      [...TASK_GROUP_FLAGS, "--attempt", "--record"],
+    ),
+    levelOf(
+      "claim",
+      "take a task for a session",
+      "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]",
+      [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min"],
+    ),
+    levelOf(
+      "release",
+      "give a claimed task back",
+      "<id> [--session <id>] [--force]",
+      [...TASK_GROUP_FLAGS, "--force"],
+    ),
+    levelOf(
+      "update",
+      "move a task to another state",
+      "<id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked]",
+      [
+        ...TASK_GROUP_FLAGS,
+        "--project",
+        "--chain",
+        "--clear-chain",
+        "--clear-blocked-by",
+        "--expect",
+        "--requirements",
+        "--status",
+        "--batch-model",
+        "--room-estimate",
+        "--task-focus",
+      ],
+    ),
+    levelOf(
+      "focus-step",
+      "conclude or skip the active focus step of a task",
+      '<id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]',
+      [...TASK_GROUP_FLAGS, "--action", "--step", "--evidence", "--reason"],
+    ),
+    levelOf(
+      "plan",
+      "write the room plan of a batch task",
+      "<id> --json '<room plan>'",
+      [...TASK_GROUP_FLAGS, "--json"],
+    ),
+    levelOf(
+      "verify",
+      "record the state of a check of a task",
+      "<id> [--revision <sha>] (--index <1-based> | --check \"<exact>\") --status passed|failed|skipped|pending [--comment \"<comment>\"]",
+      [...TASK_GROUP_FLAGS, "--index", "--check", "--status", "--comment", "--revision"],
+    ),
+    levelOf(
+      "rename-check",
+      "rename a check of a task",
+      "<id> (--index <1-based> | --check \"<exact>\") --new-check \"<new text>\"",
+      [...TASK_GROUP_FLAGS, "--index", "--check", "--new-check"],
+    ),
+    levelOf(
+      "note",
+      "append a note to a task",
+      "<id> --text \"<md>\" [--kind handoff|problem|info]",
+      [...TASK_GROUP_FLAGS, "--text", "--kind"],
+    ),
+    levelOf("edit", "edit the body of a task", "<id>", [...TASK_GROUP_FLAGS]),
+    levelOf(
+      "close",
+      "close a task",
+      "<id> [--resolution completed|dropped|declined|superseded] [--force]",
+      [...TASK_GROUP_FLAGS, "--resolution", "--force"],
+    ),
+    levelOf(
+      "export",
+      "write the tasks to a directory",
+      "[--dir <out-dir>] [--status \"<s1,s2>\"]",
+      [...TASK_GROUP_FLAGS, "--dir", "--status"],
+    ),
+  ],
+)

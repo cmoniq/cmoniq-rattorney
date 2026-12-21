@@ -1,0 +1,212 @@
+/**
+ * The rules of the input specification, in the schemas and in the service.
+ *
+ * The test carries TST-RAT-143: every tool schema of the OpenCode adapter and of the MCP
+ * server takes its patterns and its lengths from `input-patterns.ts`, and a value that
+ * breaks a rule is refused by the schema and by the service alike. A schema that refuses
+ * less than the service costs a turn; a schema that refuses more costs a call.
+ */
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  MemoryStore,
+  RATTORNEY_MCP_TOOLS,
+  RequestContractEngine,
+  WorkEngine,
+  handleRattorneyMcpRequest,
+} from "../src/index.js"
+import {
+  INPUT_MAX_LENGTHS,
+  INPUT_PATTERN_SOURCES,
+  TITLE_RULE,
+} from "../src/core/input-patterns.js"
+import { closeLogger, createRattorneyLogger, setLogger } from "../src/logging/logger.js"
+import { constraintsOf, schemaRefuses } from "./json-schema-lite.js"
+import { TEST_PROJECTS } from "./projects.js"
+
+/** A requirement id that breaks the shape of the rule: the prefix is lowercase. */
+const BAD_REQUIREMENT_ID = "SRQ-rat-140"
+
+/** A title that breaks the length of the rule: one character too long. */
+const BAD_TITLE = "x".repeat((TITLE_RULE.maxLength ?? 65) + 1)
+
+/** A chain that breaks the shape of the rule: it carries spaces and upper case. */
+const BAD_CHAIN = "Rattorney CLI"
+
+/** The lines of the archive files of a folder, the summary of the run left aside. */
+function archiveLines(dir: string): string[] {
+  const files: string[] = []
+  const walk = (path: string): void => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const full = join(path, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.name.endsWith(".log") && !entry.name.endsWith("_csummary.log")) files.push(full)
+    }
+  }
+  walk(dir)
+  return files.flatMap((file) => readFileSync(file, "utf8").split("\n"))
+}
+
+/** The schema of the MCP tool of a name. */
+function mcpSchema(name: string): Record<string, unknown> {
+  const tool = RATTORNEY_MCP_TOOLS.find((entry) => entry.name === name)
+  assert.ok(tool, `the MCP server offers the tool ${name}`)
+  return tool.inputSchema as unknown as Record<string, unknown>
+}
+
+test("every tool schema takes its patterns and its lengths from the input patterns", () => {
+  const mcpSchemas = RATTORNEY_MCP_TOOLS.map((tool) => ({
+    name: `mcp:${tool.name}`,
+    schema: tool.inputSchema as unknown,
+  }))
+
+  assert.ok(mcpSchemas.length > 0, "the MCP server offers tools")
+
+  let constraints = 0
+  for (const { name, schema } of mcpSchemas) {
+    for (const constraint of constraintsOf(schema)) {
+      constraints += 1
+      if (constraint.pattern !== undefined) {
+        assert.ok(
+          INPUT_PATTERN_SOURCES.includes(constraint.pattern),
+          `${name} carries the pattern ${constraint.pattern}, which the input patterns do not define`,
+        )
+      }
+      if (constraint.maxLength !== undefined) {
+        assert.ok(
+          INPUT_MAX_LENGTHS.includes(constraint.maxLength),
+          `${name} carries the length ${constraint.maxLength}, which the input patterns do not define`,
+        )
+      }
+    }
+  }
+  // The walk is not vacuous: the rules of the specification are in the schemas.
+  assert.ok(constraints >= 3, `the schemas carry ${constraints} constraints of the input rules`)
+})
+
+test("the schema and the service refuse the same broken requirement id and title", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+
+  const broken = {
+    requests: [
+      {
+        title: BAD_TITLE,
+        "requested-action": "refuse the broken values",
+        requirements: [BAD_REQUIREMENT_ID],
+      },
+    ],
+  }
+
+  // The schema of the tool refuses the call before the service ever sees it.
+  assert.equal(schemaRefuses(mcpSchema("read_request"), broken), true)
+
+  // The service refuses the same call, and names both broken values.
+  await engine.recordPrompt({ session: "ses_patterns", prompt: "Refuse the broken values." })
+  const res = await engine.recordReading({ session: "ses_patterns", ...broken })
+  assert.equal(res.ok, false)
+  assert.equal(res.violations?.length, 2)
+  assert.match(res.message, /title/)
+  assert.match(res.message, new RegExp(BAD_TITLE))
+  assert.match(res.message, /65 characters/)
+  assert.match(res.message, new RegExp(BAD_REQUIREMENT_ID))
+  assert.match(res.message, /\^\(PRQ\|UC\|SRQ\)-/)
+})
+
+test("the schema and the service refuse the same broken chain", async () => {
+  const store = new MemoryStore()
+  const work = new WorkEngine(store)
+
+  const broken = { title: "A task", project: "rattorney", chain: BAD_CHAIN }
+  assert.equal(schemaRefuses(mcpSchema("create_task"), broken), true)
+
+  const res = await work.createTask(broken)
+  assert.equal(res.ok, false)
+  assert.equal(res.violations?.length, 1)
+  assert.match(res.detail ?? "", /chain/)
+  assert.match(res.detail ?? "", new RegExp(BAD_CHAIN))
+  assert.match(res.detail ?? "", /\^\[a-z0-9\]/)
+})
+
+test("a call with broken values is refused whole: nothing is recorded", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+
+  await engine.recordPrompt({ session: "ses_whole", prompt: "Do the work." })
+  const res = await engine.recordReading({
+    session: "ses_whole",
+    requests: [
+      {
+        title: BAD_TITLE,
+        "requested-action": "the first deliverable",
+        requirements: [BAD_REQUIREMENT_ID],
+      },
+      {
+        title: "A good title",
+        "requested-action": "the second deliverable",
+        requirements: ["SRQ-RAT-140"],
+      },
+    ],
+  })
+
+  assert.equal(res.ok, false)
+  assert.equal(res.violations?.length, 2)
+  // The whole call is refused: not even the good request of the call is recorded.
+  const records = await store.listMessagesBySession("ses_whole")
+  assert.equal(records[records.length - 1].requests.length, 0)
+})
+
+test("each refused value is one event in the archive", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-refusal-archive-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  setLogger(createRattorneyLogger({ dir, env: {} }))
+  t.after(() => closeLogger())
+
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)
+  const res = await handleRattorneyMcpRequest(
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "read_request",
+        arguments: {
+          prompt: "Do the work.",
+          requests: [
+            {
+              title: BAD_TITLE,
+              "requested-action": "refuse the broken values",
+              requirements: [BAD_REQUIREMENT_ID],
+            },
+          ],
+        },
+      },
+    },
+    {
+      engine,
+      store,
+      work: new WorkEngine(store),
+      defaultSession: "ses_archive",
+      warn: () => {},
+    },
+  )
+  assert.ok(res)
+  closeLogger()
+
+  const events = archiveLines(dir).filter((line) => line.includes("event=rattorney.input.refused"))
+  // One event per refused value - the two broken values of the call.
+  assert.equal(events.length, 2)
+  assert.ok(
+    events.some((line) => line.includes("title") && line.includes("65 characters")),
+    "the archive names the field and the rule of the title",
+  )
+  assert.ok(
+    events.some((line) => line.includes("requirements") && line.includes("SRQ")),
+    "the archive names the field and the rule of the requirement id",
+  )
+})

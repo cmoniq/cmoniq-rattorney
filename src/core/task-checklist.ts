@@ -1,0 +1,252 @@
+import { verifiedRevision } from "./task-revision.js"
+import { landingBlocker } from "./task-landing.js"
+import type { Store } from "../store/types.js"
+import type { ShareLeftReader } from "./quotapus-limits.js"
+import { nowIso, nowMs as clockMs } from "./work-clock.js"
+import {
+  isTerminalStatus,
+  statusForResolution,
+  type Task,
+  type TaskBatch,
+  type TaskNote,
+  type TaskNoteKind,
+  type TaskResolution,
+  type TaskVerificationItem,
+  type VerificationStatus,
+} from "./work-model.js"
+import { measuredUse } from "./work-batch.js"
+import { checkFence, type WorkOutcome } from "./work-outcome.js"
+import { writeTask } from "./work-store.js"
+import { findVerificationItem, renameVerificationItem } from "./verification-checklist.js"
+import { unfinishedFocusSteps } from "./task-focus.js"
+
+/** The parameters of a check of the "done when" list: which item, and what it says now. */
+export interface UpdateVerificationParams {
+  revision?: string
+  taskId: string
+  index?: number
+  check?: string
+  status: VerificationStatus
+  comment?: string
+  sessionId?: string
+  attempt?: number
+  force?: boolean
+  now?: Date
+}
+
+/** The parameters of a rename of a check: which item, and its new name. */
+export interface RenameVerificationParams {
+  taskId: string
+  index?: number
+  check?: string
+  newCheck: string
+  sessionId?: string
+  attempt?: number
+  force?: boolean
+  now?: Date
+}
+
+/** The parameters of a note: the task, the text, and the kind of the note. */
+export interface AddTaskNoteParams {
+  taskId: string
+  text: string
+  kind?: TaskNoteKind
+  now?: Date
+}
+
+/** The parameters of a close: the task, the resolution, and the attempt that fences the write. */
+export interface CloseTaskParams {
+  taskId: string
+  resolution?: TaskResolution
+  sessionId?: string
+  attempt?: number
+  force?: boolean
+  now?: Date
+}
+
+/**
+ * The "done when" checklist of a task and the close that ends it.
+ *
+ * The checklist is the definition of done: an item is addressed by its index or by its
+ * exact text, and the close refuses a task that carries an item which is still open.
+ */
+export class TaskChecklist {
+  constructor(
+    private readonly store: Store,
+    private readonly shareLeftReader: ShareLeftReader,
+  ) {}
+
+  /**
+   * Update one item of the "done when" checklist.
+   *
+   * The item is addressed by its 1-based index or by its exact check text - a checklist
+   * has no synthetic ids, so the check text is the stable name of the item.
+   */
+  async updateItem(params: UpdateVerificationParams): Promise<WorkOutcome<Task>> {
+    const nowMs = clockMs(params.now)
+    const stored = await this.store.getTask(params.taskId)
+    if (!stored) {
+      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+    }
+    const task = stored.value
+    const fence = checkFence(task, params, nowMs)
+    if (fence) return { ok: false, reason: "fenced", detail: fence }
+
+    const lookup = findVerificationItem(
+      task.verification,
+      { index: params.index, check: params.check },
+      task.id,
+    )
+    if (!lookup.ok) return { ok: false, reason: lookup.reason, detail: lookup.detail }
+    const stamp = nowIso(params.now)
+    const revision = params.status === "passed" ? verifiedRevision(task, params.revision) : undefined
+    if (params.status === "passed" && (task.delivery || params.revision !== undefined) && !revision)
+      return { ok: false, reason: "invalid-target", detail: "Verify a clean claimed revision or name a full commit on main." }
+    const verification = task.verification.map((item, index) =>
+      index === lookup.index
+        ? ({
+            ...item,
+            status: params.status,
+            revision,
+            ...(params.comment !== undefined ? { comment: params.comment } : {}),
+            updatedAt: stamp,
+          } satisfies TaskVerificationItem)
+        : { ...item },
+    )
+
+    const next: Task = { ...task, verification, updatedAt: stamp }
+    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+  }
+
+  /**
+   * Rename one item of the "done when" checklist.
+   *
+   * The text of a check is the name of the item: the rename gives the item a new name
+   * and leaves everything else alone - its status, its comment, the notes of the task
+   * and its body. A new text that another check of the task already carries is refused:
+   * two items with one name cannot be told apart.
+   */
+  async renameItem(params: RenameVerificationParams): Promise<WorkOutcome<Task>> {
+    const nowMs = clockMs(params.now)
+    const stored = await this.store.getTask(params.taskId)
+    if (!stored) {
+      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+    }
+    const task = stored.value
+    const fence = checkFence(task, params, nowMs)
+    if (fence) return { ok: false, reason: "fenced", detail: fence }
+
+    const stamp = nowIso(params.now)
+    const renamed = renameVerificationItem(
+      task.verification,
+      { index: params.index, check: params.check },
+      params.newCheck,
+      task.id,
+      stamp,
+    )
+    if (!renamed.ok) return { ok: false, reason: renamed.reason, detail: renamed.detail }
+
+    const next: Task = { ...task, verification: renamed.items, updatedAt: stamp }
+    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+  }
+
+  /** Append a note to a task - the notes of a task are never rewritten. */
+  async addNote(params: AddTaskNoteParams): Promise<WorkOutcome<Task>> {
+    const stored = await this.store.getTask(params.taskId)
+    if (!stored) {
+      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+    }
+    const task = stored.value
+    const note: TaskNote = {
+      at: nowIso(params.now),
+      ...(params.kind ? { kind: params.kind } : {}),
+      text: params.text,
+    }
+    const next: Task = {
+      ...task,
+      notes: [...task.notes, note],
+      updatedAt: nowIso(params.now),
+    }
+    return await writeTask(this.store, next, stored.rev, { before: task })
+  }
+
+  /**
+   * Close a task.
+   *
+   * A task closed as `completed` may not carry a verification item that is still `pending`
+   * or that failed - the checklist is the definition of "done". `declined` and `superseded`
+   * skip that gate, because the work did not happen rather than having gone wrong.
+   */
+  async close(params: CloseTaskParams): Promise<WorkOutcome<Task>> {
+    const nowMs = clockMs(params.now)
+    const stored = await this.store.getTask(params.taskId)
+    if (!stored) {
+      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+    }
+    const task = stored.value
+    const resolution = params.resolution ?? "completed"
+    if (isTerminalStatus(task.status)) {
+      // A closed task keeps its resolution - the same closing is idempotent, a different
+      // one would rewrite the history of the task.
+      if (task.resolution === resolution) return { ok: true, value: task }
+      return {
+        ok: false,
+        reason: "closed",
+        detail: `Task ${task.id} is already ${task.status} with the resolution ${task.resolution ?? "completed"}.`,
+      }
+    }
+
+    const fence = checkFence(task, params, nowMs)
+    if (fence) return { ok: false, reason: "fenced", detail: fence }
+
+    if (resolution === "completed" && !params.force) {
+      const unfinishedFocus = unfinishedFocusSteps(task.taskFocus)
+      if (unfinishedFocus.length > 0) {
+        return {
+          ok: false,
+          reason: "focus-incomplete",
+          detail: `Task ${task.id} cannot be closed as completed while focus steps remain unfinished: ${unfinishedFocus
+            .map((step) => `#${step.index} ${step.label} (${step.status})`)
+            .join(", ")}.`,
+        }
+      }
+      const blocking = task.verification
+        .map((item, index) => ({ index: index + 1, check: item.check, status: item.status }))
+        .filter((item) => item.status === "pending" || item.status === "failed")
+      if (blocking.length > 0) {
+        return {
+          ok: false,
+          reason: "verification-incomplete",
+          blocking,
+          detail: `Task ${task.id} cannot be closed: ${blocking
+            .map((item) => `#${item.index} ${item.check} (${item.status})`)
+            .join(", ")}.`,
+        }
+      }
+    }
+
+    if (resolution === "completed") {
+      const detail = landingBlocker(task)
+      if (detail) return { ok: false, reason: "unlanded", detail }
+    }
+
+    const stamp = nowIso(params.now)
+    // The close measures what the batch task used of the week: the share left at the claim
+    // minus the share left now.
+    let batch: TaskBatch | undefined
+    if (task.batch) {
+      const atClose = await this.shareLeftReader(task.batch.model)
+      const use = measuredUse(task.batch.shareLeftAtClaim, atClose)
+      batch = { ...task.batch, shareLeftAtClose: atClose, ...(use ? { measuredUse: use } : {}) }
+    }
+    const next: Task = {
+      ...task,
+      status: statusForResolution(resolution),
+      resolution,
+      ...(batch ? { batch } : {}),
+      closedAt: stamp,
+      updatedAt: stamp,
+    }
+    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+  }
+}

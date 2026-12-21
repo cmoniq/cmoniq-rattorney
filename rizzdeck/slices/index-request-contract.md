@@ -1,0 +1,1 @@
+- **`use-request-contract`** - record the reading of a message before the work, ask the blocking questions, and validate every request with evidence before the answer.

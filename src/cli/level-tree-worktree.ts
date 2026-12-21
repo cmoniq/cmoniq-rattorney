@@ -1,0 +1,68 @@
+import { levelOf, type LevelNode } from "./levels.js"
+
+/**
+ * The levels of the worktree group and of the landing (SRQ-RAT-151, SRQ-RAT-152, SRQ-RAT-153).
+ *
+ * The commands of the group work on the worktrees of a repository; the landing moves a branch
+ * into its base branch.
+ */
+
+/** The level of the worktree group. */
+export const WORKTREE_LEVEL: LevelNode = levelOf(
+  "worktree",
+  "the worktrees of a repository",
+  "bootstrap|create|session|list|clean [options]",
+  [],
+  [
+    levelOf(
+      "bootstrap",
+      "copy the files of the primary checkout into a linked worktree",
+      "[path] [--json]",
+      ["--json"],
+    ),
+    levelOf(
+      "create",
+      "create a linked worktree on a branch of its own and bootstrap it",
+      "<branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]",
+      ["--path", "--from", "--session", "--json"],
+    ),
+    levelOf(
+      "session",
+      "create the worktree of a session on a branch of its own and bootstrap it",
+      "<session-id> [--from <ref>] [--json]",
+      ["--from", "--json"],
+    ),
+    levelOf(
+      "list",
+      "list the linked worktrees, the session that created them and the work they hold",
+      "[--base <branch>] [--json]",
+      ["--base", "--json"],
+    ),
+    levelOf(
+      "clean",
+      "remove the linked worktrees that a landing has marked",
+      "[--apply] [--json]",
+      ["--apply", "--json"],
+    ),
+  ],
+)
+
+/** The level of the landing. */
+export const LAND_LEVEL: LevelNode = levelOf(
+  "land",
+  "land the branch of this checkout into its base branch",
+  "[--base <branch>] [--remote <name>] [--local] [--request <id>] [--session <id>] [--landed-ref-prefix <ref>] [--no-ff-base] [--dry-run] [--finish] [--keep-worktree] [--json]",
+  [
+    "--base",
+    "--remote",
+    "--local",
+    "--request",
+    "--session",
+    "--landed-ref-prefix",
+    "--no-ff-base",
+    "--dry-run",
+    "--finish",
+    "--keep-worktree",
+    "--json",
+  ],
+)

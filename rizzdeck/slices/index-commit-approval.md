@@ -1,0 +1,1 @@
+- **`commit-approval`** - a commit lands only when its approval covers the exact tree and paths; the hooks refuse the rest.

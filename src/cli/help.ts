@@ -1,0 +1,137 @@
+/**
+ * The help of the tool: every command it knows, with the flags it takes.
+ *
+ * The text lives in a module of its own: it is the list of the commands, and it grows
+ * with them - the dispatcher stays the dispatcher.
+ */
+
+import { AGENTIC_IDES } from "@cmoniq/cmoniq-ide-adapter"
+import { MESSAGE_VIEW_USAGE } from "../core/message-view.js"
+import { printResult } from "../logging/output.js"
+
+/** The version of the tool. */
+export const VERSION = "0.1.0"
+
+/**
+ * The help of the tool.
+ *
+ * The text is exported: the usage of the tool is the usage of its own level, and the
+ * level model prints it without knowing where it comes from.
+ */
+export const HELP_TEXT = `rattorney ${VERSION} — request-contract-attorney CLI
+
+Usage:
+  rattorney request prompt     --session <id> --text "<prompt>" [--repo <dir>]
+  rattorney request reading    --session <id> (--json '<json>' | --stdin | --chat "<line>" [--facts ...] [--self-disclosure ...])
+  rattorney request clarify    --session <id> [--request <id>] (--question "<text>" ... | --json '{"questions":[...]}')
+  rattorney request validation --session <id> [--request <id>] --verdict completed|judgement-needed [--expected-result "..."] [--evidence "..."] [--paths <a,b>] [--repo <dir>]
+  rattorney request response   --session <id> --text "<response>"
+  rattorney request status     [--session <id>]
+  rattorney request session    [--session <id>] ${MESSAGE_VIEW_USAGE}
+  rattorney request thread     --request <id>
+  rattorney request open       [--session <id>]
+  rattorney request close      --kind accepted|superseded --ids <id1,id2> [--reason "..."]
+
+  rattorney mcp [--repo <dir>] [--session <id>] [--require-session]   JSON-RPC 2.0 stdio MCP server
+
+  rattorney serve [--host <addr>] [--port <n>] [--base-path <path>] [--read-token <token>]
+                   Authenticated HTTP service: /health, /health/store, /mcp, /store/<op>,
+                   /read/ongoing.
+                   Needs RATTORNEY_API_TOKEN; the host, the port and the base path come
+                   from RATTORNEY_HOST, RATTORNEY_PORT and RATTORNEY_BASE_PATH.
+                   With RATTORNEY_READ_TOKEN (or --read-token) a second, read-only access
+                   may read the ongoing work and nothing else.
+
+  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>]
+  rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
+  rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
+  rattorney task ready    [--project <id>] [--chain <name>]                        (unblocked ready queue)
+  rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
+  rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
+  rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
+  rattorney task delivery <id> --session <id> --attempt <n> --record <json>
+  rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+  rattorney task release  <id> [--session <id>] [--force]
+  rattorney task update  <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]
+  rattorney task plan    <id> --json '<room plan>'                                    (the room plan of a batch task, written by quotapus)
+  rattorney task verify   <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+  rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
+  rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)
+  rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
+  rattorney task export   [--dir <out-dir>] [--status <...>]
+
+  rattorney incident open   --project <id> --title "<title>" --severity low|medium|high|critical [--evidence "..."]
+  rattorney incident list   [--project <id>] [--status <...>]                      (compact summaries)
+  rattorney incident show   <id>
+  rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]
+
+  rattorney memory add      --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
+  rattorney memory list     [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]  (compact summaries)
+  rattorney memory show     <id> [--as-json]                                     (the body, verbatim)
+  rattorney memory search   "<text>" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]
+  rattorney memory import   --dir <folder> [--index <index.json>] [--dry-run]     (a Markdown corpus into the store)
+  rattorney memory export   --out <folder>                                      (the store as a folder of Markdown)
+
+  rattorney commit show          [--request <id>] [--] [paths...]
+  rattorney commit approve       [--request <id>] [--session <id>] [--from <sha>] [--all] [--] [paths...]
+  rattorney commit attest        [--sha <sha>] [--request <id>] [--session <id>]  (the agent attests the commit belongs to its request)
+  rattorney commit check-ledger  [--sha <sha>]
+  rattorney commit check-tree    --tree <sha>                                     (the ledger holds this tree in any repository)
+  rattorney commit ledger-entry  [--sha <sha>]                                   (the request and the session of the commit)
+
+  rattorney hook pre-commit | pre-merge-commit | post-commit | pre-push
+  rattorney hook commit-msg (<message-file> | --commit <sha>) [--repo <dir>] [--config <path>] [--force]
+  rattorney hook install [--local] [--no-seed] [--commit-msg | --no-commit-msg]
+
+  rattorney config show [--json]
+  rattorney config set [--requests true|false] [--tasks true|false] [--incidents true|false] [--memories true|false] [--reqcoon-lookup true|false] [--commit-gate true|false] [--commit-format true|false] [--worktrees true|false] [--pipeline-wait true|false] [--json]
+  rattorney config set <store.key> <value> [--json]
+  rattorney config feature <name> <true|false> [--json]
+  (with tools.rattorney.governedBy "self", a change of the configuration writes the skills again)
+  rattorney config migrate [--apply] [--repo <dir>] [--json]
+
+  rattorney charter init [--force] | show | render [--short] [--section scope|request-contract|commit-gate] | audit | validate
+  rattorney store init | health
+
+  rattorney skills sync   [--ide auto|none|${AGENTIC_IDES.join("|")}] [--dry-run] [--json]
+                          compile the rizzdeck and write the skills into the skill folders of the IDEs
+  rattorney skills check  [--ide <ides>] [--json]   whether the skill folders match the configuration
+  rattorney skills render [--ide <ide>] [--skill <id>] [--json]   the compiled skills, nothing written
+
+  rattorney worktree bootstrap [path] [--json]       copy the files of the primary checkout into a linked worktree
+  rattorney worktree create <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
+  rattorney worktree list [--base <branch>] [--json]  list the linked worktrees, their session and their work
+  rattorney worktree clean [--apply] [--json]        remove the linked worktrees a landing has marked (dry run without --apply)
+
+  rattorney land [--base <branch>] [--remote <name>] [--local] [--request <id>] [--session <id>]
+                 [--dry-run] [--finish] [--keep-worktree] [--json]   land the branch of this checkout into its base branch
+
+  rattorney primary realign [--apply] [--json]            move the local base branch onto the remote one
+                                                            (every check is reported, nothing changes without --apply)
+
+  rattorney reqflect <command> [options]                   the command of rattorney runs unchanged;
+                                                           the rows that govern it are named on stderr
+  rattorney reqflect feedback <SRQ-ID> --kind requirement|alignment|proposal
+
+  rattorney sync [--dry-run] [--as-json]                   pull the board, replay the queued writes
+  rattorney conflict list [--as-json]                       the writes the board refused
+  rattorney conflict resolve --id <db/document> --keep board|client
+
+  rattorney init [--yes] [--json]                          install rattorney on the machine
+                                                          (without --yes it names what it would change)
+  rattorney update [--repo <dir>] [--json]                 the configurations to the current format, the skills again
+  rattorney doctor [--repo <dir>] [--json]                 one entry per check, the command that repairs each one
+  rattorney uninstall [--repo <dir>] [--purge] [--json]    take rattorney off the machine
+                                                          (the store and the configuration stay without --purge)
+
+Notes:
+  rattorney request validation --repo <dir>  the checkout that will hold the commit. Name it when
+                                              the commit is made in another checkout than the one
+                                              that holds the request record - a worktree validating
+                                              for the primary checkout.
+`
+
+/** Print the help of the tool. */
+export function printHelp(): void {
+  printResult(HELP_TEXT)
+}

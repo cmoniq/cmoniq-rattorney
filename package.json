@@ -1,0 +1,47 @@
+{
+  "name": "@cmoniq/cmoniq-rattorney",
+  "version": "0.1.0",
+  "description": "Request contract process, commit approval gate, and user charter management backed by CouchDB",
+  "license": "FSL-1.1-ALv2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cmoniq/cmoniq-rattorney.git"
+  },
+  "homepage": "https://github.com/cmoniq/cmoniq-rattorney#readme",
+  "bugs": {
+    "url": "https://github.com/cmoniq/cmoniq-rattorney/issues"
+  },
+  "author": "Simon",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "bin": {
+    "rattorney": "./dist/src/cli/main.js"
+  },
+  "files": [
+    "dist/src",
+    "README.md",
+    "hooks",
+    "rizzdeck"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc && chmod +x dist/src/cli/main.js && node ../lib/publish_build.mjs .",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs --import ./dist/test/suite-setup.js dist/test/*.test.js; else node --test --test-concurrency=4 --import ./dist/test/suite-setup.js dist/test/*.test.js; fi",
+    "test:unit": "npm run build && node --test --import ./dist/test/suite-setup.js dist/test/core.test.js dist/test/charter.test.js"
+  },
+  "dependencies": {
+    "@cmoniq/cmoniq-config": "^0.2.0",
+    "@cmoniq/cmoniq-ide-adapter": "^0.1.0",
+    "@cmoniq/cmoniq-lockodile": "^0.1.0",
+    "@cmoniq/cmoniq-logging": "^0.3.0",
+    "@cmoniq/cmoniq-rizzler": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2"
+  }
+}

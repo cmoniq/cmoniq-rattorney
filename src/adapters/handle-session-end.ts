@@ -1,0 +1,103 @@
+/**
+ * End-of-turn handling for the IDE-agnostic session contract tool (`t-081f3b`).
+ *
+ * Captures the final assistant answer (`recordResponse`), runs 1-shot compliance auto-repair
+ * through the IDE host as a program prompt (`origin: "program"`), and marks unanswered turns
+ * as `unconfirmed` (`markUnconfirmed`).
+ */
+
+import type { AgenticIde, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
+import type { RequestContractEngine } from "../core/engine.js"
+import { hasAwaitingQuestions, isRequestInProgress } from "../core/model.js"
+import { extractFinalAssistantText } from "./opencode-message-text.js"
+
+/** Pattern matching raw internal request IDs that must not leak into user-facing replies. */
+const RAW_REQUEST_ID_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_r\d+\b/
+
+/** Capture the previous turn's assistant reply before recording a new user prompt. */
+export async function capturePriorAssistantReply(
+  engine: RequestContractEngine,
+  host: ToolHost | undefined,
+  sessionId: string,
+): Promise<void> {
+  if (!host?.readSessionMessages) return
+  try {
+    const existing = await engine.viewSession(sessionId)
+    if (existing.length === 0) return
+    const msgs = await host.readSessionMessages(sessionId)
+    const finalText = msgs ? extractFinalAssistantText([...msgs]) : undefined
+    if (finalText) await engine.recordResponse({ session: sessionId, response: finalText })
+  } catch {
+    // Best-effort capture before starting the next message.
+  }
+}
+
+/** Dependencies for handling a `session.end` event inside the active checkout. */
+export interface SessionEndContext {
+  readonly ide: AgenticIde
+  readonly sessionId: string
+  readonly engine: RequestContractEngine
+  readonly host: ToolHost | undefined
+  readonly repairedRecords: Set<string>
+  readonly publish: () => Promise<void>
+  readonly log?: (line: string) => void
+}
+
+/** Handle `session.end`: record final reply, run 1-shot compliance repair, or mark unconfirmed. */
+export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
+  const { engine, host, sessionId, repairedRecords, publish, log } = ctx
+  const current = await engine.currentRecord(sessionId)
+  if (!current) return
+
+  let finalText: string | undefined
+  const awaiting = current.requests.some((r) => hasAwaitingQuestions(r))
+  if (host?.readSessionMessages) {
+    const msgs = await host.readSessionMessages(sessionId)
+    finalText = msgs ? extractFinalAssistantText([...msgs]) : undefined
+    if (finalText && !awaiting) {
+      await engine.recordResponse({ session: sessionId, response: finalText })
+    }
+  }
+
+  // 1-shot compliance auto-repair for non-chat task turns (no overhead on compliant replies).
+  if (
+    finalText &&
+    !awaiting &&
+    !current.message?.chat &&
+    current.requests.length > 0 &&
+    host?.sendProgramPrompt &&
+    !repairedRecords.has(current.id)
+  ) {
+    const unvalidated = current.requests.filter((r) => !r.validation && isRequestInProgress(r))
+    const missingOpening = !finalText.includes("**Requests in this message**")
+    const leakedId = RAW_REQUEST_ID_RE.test(finalText)
+    if (unvalidated.length > 0 || missingOpening || leakedId) {
+      repairedRecords.add(current.id)
+      const reasons: string[] = []
+      if (unvalidated.length > 0) {
+        const meanings = unvalidated.map((r) => `"${r.reading?.["requested-action"] || r.id}"`).join(", ")
+        reasons.push(`Open task(s) were not validated with validate_request: ${meanings}.`)
+      }
+      if (missingOpening) reasons.push('Reply did not start with "**Requests in this message**".')
+      if (leakedId) reasons.push("Reply printed a raw internal request ID (use meaning-only labels).")
+      const prompt = [
+        "Request contract compliance check (1-shot repair):",
+        ...reasons.map((r) => `- ${r}`),
+        unvalidated.length > 0
+          ? 'Call "validate_request" with observed evidence now, then send a brief corrected reply starting with "**Requests in this message**" (meaning-only, no raw IDs) and ending with a concise "tl;dr".'
+          : 'Send a brief corrected reply starting with "**Requests in this message**" (meaning-only, no raw IDs) and ending with a concise "tl;dr".',
+      ].join("\n")
+      log?.(`rattorney: compliance auto-repair triggered session_id=${sessionId} record=${current.id}`)
+      await host.sendProgramPrompt({
+        sessionId,
+        text: prompt,
+        metadata: { harness: "request-contract", instruction: "contract-compliance-repair" },
+      })
+      await publish()
+      return
+    }
+  }
+
+  await engine.markUnconfirmed(sessionId)
+  await publish()
+}

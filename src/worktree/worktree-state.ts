@@ -1,0 +1,33 @@
+import { gitInCheckout } from "../hooks/git-commands.js"
+
+/**
+ * The state of a worktree: the work it holds and the commits it carries.
+ *
+ * Both are read from the worktree itself, so the answer is the state of that checkout and not
+ * the state of the repository it belongs to.
+ */
+
+/**
+ * Whether the working tree of a worktree carries uncommitted work.
+ *
+ * A worktree that cannot be read is not dirty: there is no change it could be asked about.
+ */
+export function isWorktreeDirty(worktreePath: string): boolean {
+  try {
+    return gitInCheckout(worktreePath, ["status", "--porcelain"]).trim() !== ""
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The commits of a worktree that the base branch does not hold.
+ *
+ * The count is the difference of the two histories: the commits the worktree reaches and the
+ * base branch does not.
+ */
+export function commitsAheadOfBase(worktreePath: string, base: string): number {
+  const count = gitInCheckout(worktreePath, ["rev-list", "--count", `${base}..HEAD`]).trim()
+  const parsed = Number.parseInt(count, 10)
+  return Number.isNaN(parsed) ? 0 : parsed
+}

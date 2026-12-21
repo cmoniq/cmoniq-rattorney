@@ -1,0 +1,1 @@
+- **`memorize-information`** and **`remember-information`** - keep a lesson, a decision or a fact for the sessions that come after, and find it again before the work.

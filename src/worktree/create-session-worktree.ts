@@ -1,0 +1,160 @@
+import { existsSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
+import { REPO_WORKTREE_FILE } from "../charter/repo-config.js"
+import { git } from "../hooks/git-commands.js"
+import { primaryCheckoutOf } from "../primary/primary-checkout.js"
+import { bootstrapWorktree } from "./bootstrap-worktree.js"
+import { createWorktree } from "./create-worktree.js"
+import { listWorktrees } from "./list-worktrees.js"
+import { recordWorktreeSession } from "./worktree-session.js"
+
+/**
+ * The worktree of a session, created by rattorney.
+ *
+ * The worktree of a session is a fact of the repository, not a duty of the IDE that happens
+ * to run the session: two IDEs that create the worktree of the same session would create two
+ * worktrees. Rattorney therefore owns the creation - the name, the branch, the path, the
+ * bootstrap and the record of the session - and every IDE asks for it the same way.
+ *
+ * The repository decides whether the discipline holds at all: the marker is the configuration
+ * of rattorney for the repository (`.rattorney/worktree.json`). A repository without the
+ * marker is left alone.
+ */
+
+/** The marker of a repository that declares the discipline of the worktree. */
+export const SESSION_WORKTREE_MARKER = REPO_WORKTREE_FILE
+
+/** What the creation of the worktree of a session needs to know. */
+export interface CreateSessionWorktreeOptions {
+  /** The root of the repository the session works in. */
+  readonly repoRoot: string
+  /** The session the worktree belongs to. */
+  readonly sessionId: string
+  /** The revision the branch of the worktree starts at. The default is the head of the checkout. */
+  readonly from?: string
+}
+
+/** The worktree of a session. */
+export interface SessionWorktree {
+  /** The directory of the worktree. */
+  readonly path: string
+  /** The branch of the worktree. */
+  readonly branch: string
+  /** The session that owns the worktree. */
+  readonly session: string
+  /** Whether the worktree was created by this call. */
+  readonly created: boolean
+  /** Whether the repository declares the discipline of the worktree. */
+  readonly declared: boolean
+  /** Why no worktree was created, when none was. */
+  readonly reason?: string
+}
+
+/**
+ * The slug of a session id: the id without its prefix (`ses_dd8e21a7...` -> `dd8e21a7...`).
+ *
+ * The slug is what the branch and the directory of the worktree carry.
+ */
+export function sessionSlug(sessionId: string): string {
+  return sessionId.startsWith("ses_") ? sessionId.slice(4) : sessionId
+}
+
+/** The branch of the worktree of a session: `session/<slug>`. */
+export function sessionBranch(sessionId: string): string {
+  return `session/${sessionSlug(sessionId)}`
+}
+
+/**
+ * The directory of the worktree of a session: a sibling of the primary checkout.
+ *
+ * The name carries the name of the repository and the slug of the session
+ * (`<repository>.<slug>`), the convention of the worktrees of this machine.
+ */
+export function sessionWorktreePath(primaryRoot: string, sessionId: string): string {
+  return join(dirname(primaryRoot), `${basename(primaryRoot)}.${sessionSlug(sessionId)}`)
+}
+
+/** Whether the repository declares the discipline of the worktree. */
+export function declaresWorktreeDiscipline(repoRoot: string): boolean {
+  return existsSync(join(repoRoot, SESSION_WORKTREE_MARKER))
+}
+
+/** The exclude file of the worktree of a session. */
+function excludeFileOf(path: string): string {
+  return resolve(path, git(path, ["rev-parse", "--git-path", "info/exclude"]).trim())
+}
+
+/** Whether a local branch already exists in the repository. */
+function branchExists(repoRoot: string, branch: string): boolean {
+  try {
+    git(repoRoot, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Create the worktree of a session.
+ *
+ * The call is idempotent: a worktree that exists already is returned as it is, and a session
+ * branch whose worktree directory was removed is reattached instead of failing on `-b`. A
+ * repository that does not declare the discipline gets no worktree and the reason why.
+ */
+export function createSessionWorktree(options: CreateSessionWorktreeOptions): SessionWorktree {
+  const primary = primaryCheckoutOf(options.repoRoot) ?? options.repoRoot
+  const branch = sessionBranch(options.sessionId)
+  const path = sessionWorktreePath(primary, options.sessionId)
+
+  if (!declaresWorktreeDiscipline(primary)) {
+    return {
+      path,
+      branch,
+      session: options.sessionId,
+      created: false,
+      declared: false,
+      reason: `the repository ${primary} does not declare the discipline of the worktree (${SESSION_WORKTREE_MARKER})`,
+    }
+  }
+
+  if (existsSync(path)) {
+    return {
+      path,
+      branch,
+      session: options.sessionId,
+      created: false,
+      declared: true,
+      reason: `the worktree ${path} of the session ${options.sessionId} exists already`,
+    }
+  }
+
+  const attached = listWorktrees(primary).find((entry) => entry.branch === branch && existsSync(entry.path))
+  if (attached) {
+    return {
+      path: attached.path,
+      branch,
+      session: options.sessionId,
+      created: false,
+      declared: true,
+      reason: `the branch ${branch} of the session ${options.sessionId} is already checked out at ${attached.path}`,
+    }
+  }
+
+  const worktree = branchExists(primary, branch)
+    ? (git(primary, ["worktree", "add", path, branch]), { path, branch })
+    : createWorktree({ repoRoot: primary, branch, path, from: options.from })
+  recordWorktreeSession(worktree.path, options.sessionId)
+  bootstrapWorktree({
+    primaryRoot: primary,
+    targetRoot: worktree.path,
+    branch: worktree.branch,
+    excludeFile: excludeFileOf(worktree.path),
+  })
+  return {
+    path: worktree.path,
+    branch: worktree.branch,
+    session: options.sessionId,
+    created: true,
+    declared: true,
+  }
+}
