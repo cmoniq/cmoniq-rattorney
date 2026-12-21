@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
@@ -13,6 +12,12 @@ import type { JsonRpcRequest, JsonRpcResponse, RattorneyMcpDeps } from "./mcp-ty
 import { resolveWorkToolArgs } from "./task-short-id.js"
 import { WORK_TOOL_HANDLERS } from "./mcp-work-handlers.js"
 import { WORKTREE_TOOL_HANDLERS } from "./mcp-worktree-handlers.js"
+import {
+  createMcpSelfReloadController,
+  hashMcpTools,
+  runStdioJsonRpcLoop,
+  type McpSelfReloadController,
+} from "./mcp-self-reload.js"
 
 // The tool list and the types of the server are public API of this module; they live in
 // modules of their own, and they are still reachable here.
@@ -118,7 +123,7 @@ export async function handleRattorneyMcpRequest(
       id,
       result: {
         protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: {} },
+        capabilities: { tools: { listChanged: true } },
         serverInfo: SERVER_INFO,
       },
     }
@@ -262,6 +267,8 @@ async function answerToolCall(
  * Run the rattorney MCP server over newline-delimited JSON-RPC 2.0 stdio.
  *
  * stdout carries the JSON-RPC frames and nothing else - a stray line corrupts the stream.
+ * When running over process.stdin, the server replaces itself in place via `process.execve`
+ * once its dist changes and no call or buffered input remains in flight.
  */
 export async function runRattorneyMcpServer(
   deps: RattorneyMcpDeps,
@@ -269,27 +276,49 @@ export async function runRattorneyMcpServer(
     input: process.stdin,
     output: process.stdout,
   },
+  reloadOverride?: McpSelfReloadController | null,
 ): Promise<void> {
-  const rl = createInterface({ input: io.input, crlfDelay: Infinity })
-  for await (const rawLine of rl) {
-    const line = rawLine.trim()
-    if (!line) continue
-    let parsed: JsonRpcRequest
-    try {
-      parsed = JSON.parse(line) as JsonRpcRequest
-    } catch {
-      io.output.write(
-        `${JSON.stringify({
-          jsonrpc: "2.0",
-          id: null,
-          error: { code: -32700, message: "Parse error: invalid JSON" },
-        })}\n`,
-      )
-      continue
-    }
-    const response = await handleRattorneyMcpRequest(parsed, deps)
-    if (response) {
-      io.output.write(`${JSON.stringify(response)}\n`)
+  const features = mergeFeatures(deps.features)
+  const toolsHash = hashMcpTools(filterMcpTools(features, deps.requireSession))
+  const reload =
+    reloadOverride === null
+      ? undefined
+      : reloadOverride ?? (io.input === process.stdin ? createMcpSelfReloadController({ warn: deps.warn }) : undefined)
+
+  if (reload) {
+    reload.setToolsHash(toolsHash)
+    if (reload.alreadyInitialized && reload.previousToolsHash && reload.previousToolsHash !== toolsHash) {
+      io.output.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n`)
     }
   }
+
+  await runStdioJsonRpcLoop({
+    input: io.input,
+    output: io.output,
+    reload,
+    onLine: async (rawLine) => {
+      const line = rawLine.trim()
+      if (!line) return
+      let parsed: JsonRpcRequest
+      try {
+        parsed = JSON.parse(line) as JsonRpcRequest
+      } catch {
+        io.output.write(
+          `${JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error: invalid JSON" },
+          })}\n`,
+        )
+        return
+      }
+      if (parsed.method === "initialize") {
+        reload?.markInitialized()
+      }
+      const response = await handleRattorneyMcpRequest(parsed, deps)
+      if (response) {
+        io.output.write(`${JSON.stringify(response)}\n`)
+      }
+    },
+  })
 }

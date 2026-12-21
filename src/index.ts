@@ -84,6 +84,7 @@ export {
 } from "./adapters/opencode-format.js"
 export * from "./adapters/read-budget.js"
 export * from "./adapters/mcp-server.js"
+export * from "./adapters/mcp-self-reload.js"
 export * from "./adapters/contract-state.js"
 export * from "./adapters/contract-publisher.js"
 export * from "./adapters/task-batch-argument.js"

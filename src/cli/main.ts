@@ -6,6 +6,7 @@ import type { FeatureKey, FeaturesConfig } from "../charter/features.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { runRattorneyMcpServer } from "../adapters/mcp-server.js"
+import { MCP_INITIALIZED_ENV } from "../adapters/mcp-self-reload.js"
 import { sessionWorktreeNoteFor } from "../adapters/request-tool-core.js"
 import { createStoreFromConfig } from "../store/factory.js"
 import { MemoryStore } from "../store/memory.js"
@@ -161,7 +162,10 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   if (reportStrayArguments(group, sub, rest)) return 2
 
   // The skills of rattorney follow the tool: every command fills them (SRQ-RZL-004).
-  fillSkillsOfRattorney()
+  // A self-reloaded MCP server already ran startup in its initial process; skip redundant disk sync.
+  if (!(group === "mcp" && process.env[MCP_INITIALIZED_ENV] === "1")) {
+    fillSkillsOfRattorney()
+  }
 
   // Local-only commands that do not require the database store.
   if (group === "config") {
