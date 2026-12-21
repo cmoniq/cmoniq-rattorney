@@ -15,6 +15,7 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 - `rattorney update --json`: Migrate legacy configs and resync IDE skills via rizzler.
 - `rattorney config show --json`: Inspect resolved storage backend and active feature toggles.
 - `rattorney worktree list --json`: List linked session worktrees and their branch state.
+- `rattorney worktree clean --json`: Preview (or with `--apply`, remove) safe landed, untouched session, and empty batch worktrees.
 - `rattorney land --dry-run --json`: Preview rebase and landing onto the base branch without changing git refs.
 - `rattorney uninstall --json`: Remove IDE skills, hooks, and registry entry while keeping config and store (add `--purge` to delete data).
 

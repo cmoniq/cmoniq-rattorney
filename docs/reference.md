@@ -11,7 +11,7 @@
 Authoritative specification of `@cmoniq/cmoniq-rattorney` — CLI command groups, exit codes, JSON configuration and 11 feature toggles, storage backends, 26 stdio MCP tools, git hooks and commit approval ledger, worktree landing, and source build/test commands.
 
 <!-- generated: public-kit.reference-jump -->
-> **Jump to:** [Command-Line Interface](#command-line-interface) · [Configuration File](#configuration-file) · [MCP Server (26 Tools)](#mcp-server-26-tools) · [Git Hooks & Commit Approval Ledger](#git-hooks--commit-approval-ledger) · [Context Landmarks & Compaction Markers](#context-landmarks--compaction-markers) · [Build & Test (From Source)](#build--test-from-source)
+> **Jump to:** [Command-Line Interface](#command-line-interface) · [Configuration File](#configuration-file) · [MCP Server (26 Tools)](#mcp-server-26-tools) · [Git Hooks & Commit Approval Ledger](#git-hooks--commit-approval-ledger) · [Session Worktrees & Cleanup Janitor](#session-worktrees--cleanup-janitor) · [Context Landmarks & Compaction Markers](#context-landmarks--compaction-markers) · [Build & Test (From Source)](#build--test-from-source)
 <!-- /generated -->
 
 ---
@@ -193,6 +193,17 @@ rattorney help
 - **Tree-bound approvals:** `rattorney commit approve` binds an approval token to the exact staged git tree SHA inside the worktree's gitdir. Modifying a staged file invalidates the token until re-approved.
 - **Repository ledger:** `post-commit` and `rattorney commit attest` record each approved commit SHA and tree SHA in the ledger; `pre-push` and `rattorney land` verify that every commit being pushed or landed is present in the ledger.
 - **Fail semantics:** Commit, merge, and push gates fail closed when the store is unreachable (owner manual commits can still proceed with a warning); live cross-session scope warnings fail open.
+
+---
+
+## Session Worktrees & Cleanup Janitor
+
+Session worktrees are created under `.worktrees/<slug>` on branch `session/<slug>` when a worktree-enabled repository records a session's first prompt. Unneeded worktrees are reclaimed automatically and safely:
+
+- **Automatic `session.end` reclamation:** On `session.end` for hook-per-process IDEs (Antigravity `Stop`, Claude Code `SessionEnd`, Codex `SessionEnd`), rattorney reclaims the session's linked worktree immediately if it is clean, holds no unlanded commits, has no active task claim or live process inside it, and is either untouched or landed. A subsequent prompt transparently creates a fresh worktree off the base branch. OpenCode reclamation stays in `ide-adapter` so the session moves back to the primary checkout before removal.
+- **Unified janitor (`rattorney worktree clean`):** Dry run by default; pass `--apply` to remove safe worktrees, `--untouched-age <seconds>` (default `3600`) to set the inactivity threshold, `--path <dir>` to scope to one worktree, and `--json` for machine-readable output. Each run logs a structured `rattorney.worktree.cleaned` event via `cmon-logging`.
+  - **Safe removal categories:** (1) `landed` worktrees carrying a matching `refs/landed*` mark whose `HEAD` is in `origin/main` or `main`, (2) `untouched` `session/*` worktrees whose `HEAD` is in `main`/`origin/main` with only creation/reset reflog entries past `--untouched-age`, and (3) clean zero-commit `empty-taskybara` (`session/taskybara-*`) worktrees past `--untouched-age`.
+  - **Safety invariants:** Always preserves dirty trees, unlanded commits, active task claims, live processes (`/proc/<pid>/cwd`), in-progress git operations, locked/detached/current/`main` checkouts, and entries whose parent directory is missing or read-only (preventing IDE sandboxes from pruning live host worktrees). Removes via `git worktree remove` without `--force` and deletes branches/marks with compare-and-swap (`git update-ref -d`).
 
 ---
 

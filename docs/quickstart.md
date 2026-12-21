@@ -111,7 +111,9 @@ Create a linked worktree on a session branch, commit with tree-bound approval, a
 rattorney worktree create session/demo --json
 rattorney commit approve --all
 rattorney land --dry-run --json
-rattorney land --json
+rattorney land --finish --json
+rattorney worktree clean --json           # dry-run report of removable worktrees
+rattorney worktree clean --apply --json   # remove safe landed or untouched worktrees
 ```
 
 ### 4. Track tasks and memories across sessions
