@@ -231,7 +231,21 @@ export class CouchDBStore extends CouchLedger implements Store {
     const selector: Record<string, unknown> = { type: "task" }
     if (filter?.project) selector.project = filter.project
     if (filter?.chain) selector.chain = filter.chain
-    if (filter?.status) selector.status = filter.status
+    if (filter?.statuses !== undefined) {
+      if (filter.statuses.length === 0) return []
+      if (filter.status) {
+        if (!filter.statuses.includes(filter.status)) return []
+        selector.status = filter.status
+      } else {
+        selector.status = { $in: [...filter.statuses] }
+      }
+    } else if (filter?.status) {
+      selector.status = filter.status
+    }
+    if (filter?.ids !== undefined) {
+      if (filter.ids.length === 0) return []
+      selector._id = { $in: [...filter.ids] }
+    }
     const docs = await this.client.findWorkDocs<Task>(this.tasksDb, selector)
     return docs.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,

@@ -178,6 +178,8 @@ export class MemoryStore implements Store {
       if (filter?.project && task.project !== filter.project) continue
       if (filter?.chain && task.chain !== filter.chain) continue
       if (filter?.status && task.status !== filter.status) continue
+      if (filter?.statuses !== undefined && !filter.statuses.includes(task.status)) continue
+      if (filter?.ids !== undefined && !filter.ids.includes(task.id)) continue
       out.push({ value: clone(task), rev: entry.rev })
     }
     return out.sort((a, b) =>

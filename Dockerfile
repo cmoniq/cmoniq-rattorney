@@ -9,7 +9,7 @@ COPY package.json package-lock.json /app/
 COPY 08_devOps_projects /app/08_devOps_projects
 
 RUN npm ci --ignore-scripts \
- && for pkg in cmoniq-config cmon-logging ide-adapter rizzler rattorney; do \
+ && for pkg in cmoniq-config cmon-logging ide-adapter lockodile rizzler rattorney; do \
       (cd "/app/08_devOps_projects/$pkg" && npx --no-install tsc); \
     done \
  && npm prune --omit=dev
@@ -24,6 +24,7 @@ RUN rm -rf /app/node_modules/@cmoniq && mkdir -p /app/node_modules/@cmoniq \
  && ln -s /app/08_devOps_projects/cmoniq-config /app/node_modules/@cmoniq/cmoniq-config \
  && ln -s /app/08_devOps_projects/cmon-logging /app/node_modules/@cmoniq/cmoniq-logging \
  && ln -s /app/08_devOps_projects/ide-adapter /app/node_modules/@cmoniq/cmoniq-ide-adapter \
+ && ln -s /app/08_devOps_projects/lockodile /app/node_modules/@cmoniq/cmoniq-lockodile \
  && ln -s /app/08_devOps_projects/rizzler /app/node_modules/@cmoniq/cmoniq-rizzler
 COPY --from=builder /app/08_devOps_projects/cmoniq-config/package.json /app/08_devOps_projects/cmoniq-config/package.json
 COPY --from=builder /app/08_devOps_projects/cmoniq-config/dist /app/08_devOps_projects/cmoniq-config/dist
@@ -31,6 +32,8 @@ COPY --from=builder /app/08_devOps_projects/cmon-logging/package.json /app/08_de
 COPY --from=builder /app/08_devOps_projects/cmon-logging/dist /app/08_devOps_projects/cmon-logging/dist
 COPY --from=builder /app/08_devOps_projects/ide-adapter/package.json /app/08_devOps_projects/ide-adapter/package.json
 COPY --from=builder /app/08_devOps_projects/ide-adapter/dist /app/08_devOps_projects/ide-adapter/dist
+COPY --from=builder /app/08_devOps_projects/lockodile/package.json /app/08_devOps_projects/lockodile/package.json
+COPY --from=builder /app/08_devOps_projects/lockodile/dist /app/08_devOps_projects/lockodile/dist
 COPY --from=builder /app/08_devOps_projects/rizzler/package.json /app/08_devOps_projects/rizzler/package.json
 COPY --from=builder /app/08_devOps_projects/rizzler/dist /app/08_devOps_projects/rizzler/dist
 COPY --from=builder /app/08_devOps_projects/rattorney/package.json /app/08_devOps_projects/rattorney/package.json

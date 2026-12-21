@@ -188,7 +188,7 @@ async function handleRequest(
   // The routes of the service answer under the prefix of reqflect as well. The prefix
   // changes the path, never the access: the inner route asks for the access it needs.
   let extraHeaders: Record<string, string> = {}
-  const respond = (status: number, body: unknown) => sendJson(res, status, body, extraHeaders)
+  const respond = (status: number, body: unknown) => sendJson(res, status, body, extraHeaders, req)
   if (ctx.reqflect.owns(route)) {
     if (route === `${REQFLECT_PREFIX}/feedback` && req.method === "POST") {
       if (refuseWithoutFullAccess(res, access, extraHeaders)) return

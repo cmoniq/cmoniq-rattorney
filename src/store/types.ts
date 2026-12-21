@@ -145,6 +145,10 @@ export interface TaskFilter {
   project?: string
   chain?: string
   status?: TaskStatus
+  /** Match any of the named statuses; an empty list matches nothing. */
+  statuses?: readonly TaskStatus[]
+  /** Match only the tasks with one of these IDs; an empty list matches nothing. */
+  ids?: readonly string[]
 }
 
 /** Filter of an incident listing. */

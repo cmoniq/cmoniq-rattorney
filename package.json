@@ -1,6 +1,6 @@
 {
   "name": "@cmoniq/cmoniq-rattorney",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Request contract process, commit approval gate, and user charter management backed by CouchDB",
   "license": "FSL-1.1-ALv2",
   "repository": {

@@ -234,9 +234,12 @@ export abstract class CachedStoreBase {
     return this.cache.outbox
   }
 
-  /** Whether the store is answering from the cache right now. */
+  /**
+   * Whether the store is answering from the cache right now: the latch runs and the outage is
+   * still marked - a client that hears the board again ends it for every client (SRQ-RAT-128).
+   */
   get degraded(): boolean {
-    return this.now().getTime() < this.offlineUntil
+    return this.now().getTime() < this.offlineUntil && this.outageMarker.isMarked()
   }
 
   /**
@@ -250,7 +253,7 @@ export abstract class CachedStoreBase {
     fn: () => Promise<T>,
     answered: (value: T) => boolean = () => true,
   ): Promise<{ ok: true; value: T } | { ok: false }> {
-    if (this.now().getTime() < this.offlineUntil) return { ok: false }
+    if (this.degraded) return { ok: false }
     try {
       const value = await fn()
       // The client of the board answers an outage of its health with a value, not an error.

@@ -237,6 +237,16 @@ export class SqliteStore implements Store {
       where.push("status = ?")
       params.push(filter.status)
     }
+    if (filter?.statuses !== undefined) {
+      if (filter.statuses.length === 0) return []
+      where.push(`status IN (${filter.statuses.map(() => "?").join(", ")})`)
+      params.push(...filter.statuses)
+    }
+    if (filter?.ids !== undefined) {
+      if (filter.ids.length === 0) return []
+      where.push(`id IN (${filter.ids.map(() => "?").join(", ")})`)
+      params.push(...filter.ids)
+    }
     return listRecords<Task>(
       this.table,
       KIND_TASK,

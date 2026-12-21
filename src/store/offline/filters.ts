@@ -22,11 +22,13 @@ export function matchesMessage(
   return true
 }
 
-/** The tasks of one project, chain or status. */
+/** The tasks of one project, chain, status set or ID set. */
 export function matchesTask(task: Task, filter?: TaskFilter): boolean {
   if (filter?.project && task.project !== filter.project) return false
   if (filter?.chain && task.chain !== filter.chain) return false
   if (filter?.status && task.status !== filter.status) return false
+  if (filter?.statuses !== undefined && !filter.statuses.includes(task.status)) return false
+  if (filter?.ids !== undefined && !filter.ids.includes(task.id)) return false
   return true
 }
 

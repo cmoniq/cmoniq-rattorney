@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
 /** What a client hears of an outage of the board: its start, and its end. */
@@ -34,6 +34,11 @@ export class OutageMarker {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") return undefined
       throw err
     }
+  }
+
+  /** Whether an outage is marked: no run has heard the board since a run marked it. */
+  isMarked(): boolean {
+    return existsSync(this.file)
   }
 
   /** End the outage; the time it began when one was marked, else undefined. */

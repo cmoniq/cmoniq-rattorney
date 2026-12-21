@@ -45,8 +45,14 @@ async function runSyncCommand(
 ): Promise<number> {
   const dryRun = boolFlag(flags, "dry-run")
   // The ledger of the repository is keyed by its common git directory: the pull reads it,
-  // so the push can be answered from the board's own entries.
-  const repoKeys = [gitCommonDir(process.cwd())]
+  // so the push can be answered from the board's own entries. Outside a git checkout there
+  // is no repository ledger to pull, while queued writes and shared work still sync.
+  let repoKeys: string[] = []
+  try {
+    repoKeys = [gitCommonDir(process.cwd())]
+  } catch {
+    repoKeys = []
+  }
   let report
   try {
     report = await store.sync({ repoKeys, dryRun })

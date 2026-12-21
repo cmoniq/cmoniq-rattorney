@@ -338,9 +338,21 @@ export class WorkEngine {
 
   async listReadyTasks(filter?: { project?: string; chain?: string; now?: Date; ignoreRoomPlan?: boolean }): Promise<Task[]> {
     const nowMs = clockMs(filter?.now)
-    const docs = (await this.store.listTasks()).map((doc) => doc.value)
-    const byId = new Map(docs.map((doc) => [doc.id, doc]))
-    return docs
+    const activeStatuses: readonly TaskStatus[] = ["open", "ongoing"]
+    const fetched = (await this.store.listTasks({
+      statuses: activeStatuses,
+      ...(filter?.project ? { project: filter.project } : {}),
+      ...(filter?.chain ? { chain: filter.chain } : {}),
+    })).map((doc) => doc.value)
+    const byId = new Map(fetched.map((doc) => [doc.id, doc]))
+    const candidates = fetched.filter((task) => activeStatuses.includes(task.status))
+    if (candidates.length === fetched.length) {
+      const missing = Array.from(new Set(candidates.flatMap((t) => t.blockedBy).filter((id) => !byId.has(id))))
+      if (missing.length > 0) {
+        for (const dep of await this.store.listTasks({ ids: missing })) byId.set(dep.value.id, dep.value)
+      }
+    }
+    return candidates
       .filter((task) => {
         if (filter?.project && task.project !== filter.project) return false
         if (filter?.chain && task.chain !== filter.chain) return false
