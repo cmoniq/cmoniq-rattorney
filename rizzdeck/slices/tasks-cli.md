@@ -14,6 +14,7 @@ rattorney task verify <id> (--index <1-based> | --check "<exact>") --status pass
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task update <id> [--project <id>] [--chain <name> | --clear-chain] \
   [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
+rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]   # a landed task whose post-landing step was repaired by hand
 rattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]
 rattorney task release <id> [--session <id>] [--force]
 rattorney task export [--dir <out-dir>] [--status <...>]

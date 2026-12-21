@@ -1430,6 +1430,37 @@
         "section": "worktree",
         "callout": "important"
       }
+    },
+    {
+      "id": "rattorney-confirm-delivery-after-repair",
+      "label": "The confirmation of a repaired delivery before the close",
+      "purpose": "A landed task whose post-landing step failed and was repaired by hand is confirmed with rattorney task confirm-delivery, then closed.",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "on": [
+        "tool.after"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
+        },
+        "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
+      },
+      "until": "turn-end",
+      "forms": {
+        "fullFile": "files/confirm-delivery-after-repair.md",
+        "brief": "A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason \"<what was repaired>\", then rattorney task close <id>.",
+        "nudge": "Repair, then rattorney task confirm-delivery and rattorney task close."
+      },
+      "standaloneFallback": {
+        "skill": "manage-tasks",
+        "section": "rules",
+        "callout": "important"
+      }
     }
   ]
 }
