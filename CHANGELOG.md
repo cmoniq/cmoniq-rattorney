@@ -4,6 +4,25 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.3.0 - 2026-12-22
+
+### added
+
+- Enforce strict four-ears non-duplication and mood-sentiment discipline across request reading schemas, charter checks, and a new semantic quality evaluator CLI.
+- Add `get_incident` MCP tool for reading full incident records.
+- Unify `rattorney worktree clean` (with `--untouched-age` and `--path` flags) and automatically reclaim unneeded clean session worktrees on `session.end`.
+- Deduplicate repeated identical task notes by incrementing a counter on the last note instead of appending duplicate entries.
+
+### fixed
+
+- Direct `rattorney land` unapproved-commit recovery hints and bundled commit-ledger guidance to `rattorney commit attest --sha <sha> --request <request-id>`, and inherit session ID from the environment when `--session` is omitted.
+- Fix primary-checkout write detection for read-only `awk`, closed heredocs, and safe inspection commands, and exempt lazy MCP schema reads from pre-read blocking.
+- Check worktree dirty state before reflog timestamps in `worktree clean` and resolve `.worktrees` path matching during `rattorney land`.
+
+### documentation
+
+- Document the four-ears quality evaluator, `get_incident` MCP tool, session worktree cleanup and reclamation, and counted task-note repeats in the README, quickstart, reference, and `llms.txt`.
+
 ## 0.2.0 - 2026-12-21
 
 ### added
