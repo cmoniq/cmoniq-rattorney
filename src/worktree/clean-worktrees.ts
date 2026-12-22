@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { git, gitInCheckout } from "../hooks/git-commands.js"
 import { listWorktrees, type WorktreeEntry } from "./list-worktrees.js"
+import { removeWorktreeAtomically } from "./remove-worktree-atomically.js"
 import {
   canVerifyParentDir,
   DEFAULT_UNTOUCHED_AGE_MS,
@@ -52,6 +53,8 @@ export interface CleanWorktreesOptions {
   readonly findProcessInside?: (path: string) => string | undefined
   /** Injectable parent-visibility check for prunable worktrees (defaults to host write check). */
   readonly canVerifyParent?: (path: string) => boolean
+  /** Injectable staged-directory remover for testing atomic reclamation (defaults to recursive `rmSync`). */
+  readonly removeStagedDir?: (stagedPath: string) => void
 }
 
 /** One worktree that the clean looked at. */
@@ -209,15 +212,21 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
       continue
     }
     if (options.apply) {
-      git(options.repoRoot, ["worktree", "remove", entry.path])
-      if (entry.branch !== "" && !branchInUse(options.repoRoot, entry.branch)) {
-        try {
-          git(options.repoRoot, ["update-ref", "-d", `refs/heads/${entry.branch}`, assessed.headSha])
-        } catch {
-          // Leave branch alone if it moved concurrently.
-        }
-      }
-      deleteMatchingLandedMarks(options.repoRoot, entry.branch, assessed.headSha)
+      removeWorktreeAtomically({
+        repoRoot: options.repoRoot,
+        worktreePath: entry.path,
+        afterPrune: () => {
+          if (entry.branch !== "" && !branchInUse(options.repoRoot, entry.branch)) {
+            try {
+              git(options.repoRoot, ["update-ref", "-d", `refs/heads/${entry.branch}`, assessed.headSha])
+            } catch {
+              // Leave branch alone if it moved concurrently.
+            }
+          }
+          deleteMatchingLandedMarks(options.repoRoot, entry.branch, assessed.headSha)
+        },
+        ...(options.removeStagedDir ? { removeStagedDir: options.removeStagedDir } : {}),
+      })
     }
     entries.push({
       path: entry.path,

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import { sessionBranch } from "./create-session-worktree.js"
 import { listWorktrees, type WorktreeEntry } from "./list-worktrees.js"
 import { readWorktreeSession } from "./worktree-session.js"
@@ -12,7 +14,11 @@ import { readWorktreeSession } from "./worktree-session.js"
  */
 export function findSessionWorktree(repoRoot: string, session: string): WorktreeEntry | undefined {
   const recorded = listWorktrees(repoRoot).filter(
-    (entry) => !entry.primary && readWorktreeSession(entry.path) === session,
+    (entry) =>
+      !entry.primary &&
+      !entry.prunable &&
+      existsSync(join(entry.path, ".git")) &&
+      readWorktreeSession(entry.path) === session,
   )
   const branch = sessionBranch(session)
   return recorded.find((entry) => entry.branch === branch) ?? recorded[0]

@@ -6,6 +6,12 @@ import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { bootstrapWorktree } from "./bootstrap-worktree.js"
 import { createWorktree, excludeWorktreesDir, WORKTREES_DIR } from "./create-worktree.js"
 import { listWorktrees } from "./list-worktrees.js"
+import {
+  deleteStagedDirectory,
+  pruneWorktreeAdmin,
+  stageWorktreeForRemoval,
+} from "./remove-worktree-atomically.js"
+import { isHeadInBase, refExists } from "./worktree-safety.js"
 import { recordWorktreeSession } from "./worktree-session.js"
 
 /**
@@ -84,22 +90,38 @@ function excludeFileOf(path: string): string {
   return resolve(path, git(path, ["rev-parse", "--git-path", "info/exclude"]).trim())
 }
 
+/** Default remote base ref preferred when creating or recreating a session worktree. */
+const DEFAULT_ORIGIN_MAIN_REF = "refs/remotes/origin/main"
+const DEFAULT_ORIGIN_MAIN_NAME = "origin/main"
+
 /** Whether a local branch already exists in the repository. */
 function branchExists(repoRoot: string, branch: string): boolean {
+  return refExists(repoRoot, `refs/heads/${branch}`)
+}
+
+/** Resolve the base revision for a new or recreated session worktree. */
+function resolveSessionBase(primary: string, explicitFrom?: string): string | undefined {
+  if (explicitFrom) return explicitFrom
+  if (refExists(primary, DEFAULT_ORIGIN_MAIN_REF)) return DEFAULT_ORIGIN_MAIN_NAME
+  return undefined
+}
+
+/** Read the commit SHA of a local branch, or empty string if unreadable. */
+function branchHeadSha(repoRoot: string, branch: string): string {
   try {
-    git(repoRoot, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])
-    return true
+    return git(repoRoot, ["rev-parse", `refs/heads/${branch}`]).trim()
   } catch {
-    return false
+    return ""
   }
 }
 
 /**
  * Create the worktree of a session.
  *
- * The call is idempotent: a worktree that exists already is returned as it is, and a session
- * branch whose worktree directory was removed is reattached instead of failing on `-b`. A
- * repository that does not declare the discipline gets no worktree and the reason why.
+ * The call is idempotent: a healthy linked worktree is returned as it is. A partial or
+ * prunable directory missing `.git` is recovered atomically, stale zero-commit session
+ * branch refs are reset onto `origin/main` (when available) instead of reattaching stale
+ * local-only commits, and unlanded session commits are preserved by reattaching the branch.
  */
 export function createSessionWorktree(options: CreateSessionWorktreeOptions): SessionWorktree {
   const primary = primaryCheckoutOf(options.repoRoot) ?? options.repoRoot
@@ -117,7 +139,16 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
     }
   }
 
-  if (existsSync(path)) {
+  const worktrees = listWorktrees(primary)
+  const resolvedPath = resolve(path)
+  const registeredAtPath = worktrees.find((entry) => resolve(entry.path) === resolvedPath)
+  const isHealthyAtPath =
+    existsSync(path) &&
+    existsSync(join(path, ".git")) &&
+    registeredAtPath !== undefined &&
+    !registeredAtPath.prunable
+
+  if (isHealthyAtPath) {
     return {
       path,
       branch,
@@ -128,7 +159,13 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
     }
   }
 
-  const attached = listWorktrees(primary).find((entry) => entry.branch === branch && existsSync(entry.path))
+  const attached = worktrees.find(
+    (entry) =>
+      entry.branch === branch &&
+      !entry.prunable &&
+      existsSync(entry.path) &&
+      existsSync(join(entry.path, ".git")),
+  )
   if (attached) {
     return {
       path: attached.path,
@@ -140,10 +177,40 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
     }
   }
 
+  // Recover a partial/corrupt directory at `path` (e.g. missing `.git`) before recreating.
+  if (existsSync(path)) {
+    const staged = stageWorktreeForRemoval(primary, path)
+    pruneWorktreeAdmin(primary, path, staged)
+    deleteStagedDirectory(staged)
+  }
+
+  // Prune any dead/prunable git worktree admin entries holding this session's path or branch.
+  for (const entry of worktrees) {
+    if (entry.primary) continue
+    if (resolve(entry.path) === resolvedPath || entry.branch === branch) {
+      pruneWorktreeAdmin(primary, entry.path)
+    }
+  }
+
   excludeWorktreesDir(primary)
-  const worktree = branchExists(primary, branch)
+  const baseFrom = resolveSessionBase(primary, options.from)
+  let reattachBranch = false
+  if (branchExists(primary, branch)) {
+    const sha = branchHeadSha(primary, branch)
+    if (sha !== "" && isHeadInBase(primary, sha)) {
+      try {
+        git(primary, ["update-ref", "-d", `refs/heads/${branch}`, sha])
+      } catch {
+        reattachBranch = true
+      }
+    } else {
+      reattachBranch = true
+    }
+  }
+
+  const worktree = reattachBranch
     ? (git(primary, ["worktree", "add", path, branch]), { path, branch })
-    : createWorktree({ repoRoot: primary, branch, path, from: options.from })
+    : createWorktree({ repoRoot: primary, branch, path, from: baseFrom })
   recordWorktreeSession(worktree.path, options.sessionId)
   bootstrapWorktree({
     primaryRoot: primary,
