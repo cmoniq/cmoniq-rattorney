@@ -26,6 +26,7 @@ predecessors), and the session that holds it right now.
 | `chain` | the optional label that groups the tasks of one effort |
 | `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
+| `taskFocus` | the ordered focus steps of the task: `label`, the optional `profile` and `abilities`, the `resolvedAbilities` of the step, its `status` (`pending`, `active`, `completed`, `skipped`), and the `evidence` or `skipReason` of a step that ended |
 | `verification` | the checklist: `check`, `status` (`pending`, `passed`, `failed`, `skipped`), optional `comment` |
 | `notes` | the notes: `at`, `kind` (`handoff`, `problem`, `info`), `text`, and the optional `count` and `lastRepeatAt` of a note that was written more than once |
 | `versions` | the earlier versions of the task, in the order of the changes |
@@ -48,6 +49,7 @@ rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <nam
 rattorney task release  <id> [--session <id>] [--force]
 rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<what was observed>"] [--reason "<why it was skipped>"]
 rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]  (the post-landing steps of a landed task were repaired by hand)
 rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)

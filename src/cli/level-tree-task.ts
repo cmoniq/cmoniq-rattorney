@@ -23,7 +23,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "create",
       "open a task with its checklist",
-      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin]",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']",
       [
         ...TASK_GROUP_FLAGS,
         "--project",
@@ -110,7 +110,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "update",
       "move a task to another state or update its content",
-      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked]",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']",
       [
         ...TASK_GROUP_FLAGS,
         "--title",

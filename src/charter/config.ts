@@ -90,13 +90,28 @@ function resolveBackend(env: NodeJS.ProcessEnv, file?: Record<string, unknown>):
 }
 
 /**
- * The path of the local SQLite database.
+ * The path of the local SQLite database of the machine.
  *
  * The file lives in the state directory of the user, next to the other state of the
  * machine; `RATTORNEY_SQLITE_PATH` and `store.local_path` name another place.
  */
 export function defaultSqlitePath(env: NodeJS.ProcessEnv = process.env): string {
   return join(xdgStateHome(env), "rattorney", "rattorney.db")
+}
+
+/**
+ * The path of the local SQLite database of a configuration, when its backend keeps one.
+ *
+ * The local backend is that database; the remote backend keeps the request contracts and the
+ * commit ledger of the machine in it while the work items live on the board; the CouchDB
+ * backend keeps nothing on the machine. The path is undefined when there is nothing to remove.
+ */
+export function localSqlitePathOf(
+  cfg: AttorneyConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (cfg.store.backend === "couchdb") return undefined
+  return cfg.store.local_path ?? defaultSqlitePath(env)
 }
 
 /**

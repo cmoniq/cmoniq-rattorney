@@ -237,6 +237,26 @@ test("the uninstall with --purge takes the store and the configuration of the us
   }
 })
 
+test("the uninstall with --purge takes the local SQLite of a machine on the board away", async () => {
+  const machine = newMachine()
+  try {
+    await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
+    // The machine is wired to the board: the work items live there, the request contracts and
+    // the commit ledger stay in the SQLite database of the machine.
+    const configFile = configPath(machine.env)
+    const config = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>
+    config["store"] = { backend: "remote", remote_url: "http://board.example:8787", api_token: "a-token" }
+    writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, "utf8")
+
+    const code = await withMachine(machine, async () => await runCli(["uninstall", "--purge", "--json"]))
+    assert.equal(code, 0)
+    assert.equal(existsSync(configPath(machine.env)), false, "the configuration of the user stayed")
+    assert.equal(existsSync(machine.storePath), false, "the local SQLite of the machine stayed")
+  } finally {
+    rmSync(machine.root, { recursive: true, force: true })
+  }
+})
+
 test("the uninstall takes the hooks of rattorney away from the repository", async () => {
   const machine = newMachine()
   const repo = join(machine.root, "repo")

@@ -75,7 +75,7 @@ export async function runTaskSubcommand(
   const engine = deps.engine
   const session = strFlag(flags, "session") || deps.session
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
 

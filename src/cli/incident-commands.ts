@@ -41,7 +41,7 @@ export async function runIncidentCommand(
     const title = strFlag(flags, "title")
     const severity = (strFlag(flags, "severity") ?? "medium") as IncidentSeverity
     if (!project || !title) {
-      reportRefusal(usageRefusal("incident open", "rattorney incident open --project <id> --title \"<title>\" --severity low|medium|high|critical [--evidence \"...\"]"), INCIDENT_REFUSED)
+      reportRefusal(usageRefusal("incident open", "rattorney incident open --project <id> --title \"<title>\" [--severity low|medium|high|critical] [--evidence \"...\"]"), INCIDENT_REFUSED)
       return 2
     }
     if (!INCIDENT_SEVERITIES.includes(severity)) {

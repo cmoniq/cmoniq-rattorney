@@ -12,14 +12,14 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 - [Lifecycle diagram spec](assets/lifecycle.json): Machine-readable request-to-landing lifecycle (capture intent, worktree edit, prove result, approve and land, validation return loop).
 
 ## Agent CLI commands
-- `rattorney init --yes --json`: Write user config, local SQLite store, charter, registry entry, and IDE skills.
+- `rattorney init --yes --json`: Write user config, local SQLite store, charter, registry entry, shared IDE plugin slots, and IDE skills.
 - `rattorney doctor --json`: Verify config, store health, charter, skills, registry, and commit-msg hook with exact remediation commands.
-- `rattorney update --json`: Migrate legacy configs and resync IDE skills via rizzler.
+- `rattorney update --json`: Migrate legacy configs, refresh the registry entry and the IDE plugin slots, and resync IDE skills via rizzler.
 - `rattorney config show --json`: Inspect resolved storage backend and active feature toggles.
 - `rattorney worktree list --json`: List linked session worktrees and their branch state.
 - `rattorney worktree clean --json`: Preview (or with `--apply`, remove) safe landed, untouched session, and empty batch worktrees.
 - `rattorney land --dry-run --json`: Preview rebase and landing onto the base branch without changing git refs.
-- `rattorney uninstall --json`: Remove IDE skills, hooks, and registry entry while keeping config and store (add `--purge` to delete data).
+- `rattorney uninstall --json`: Remove IDE skills, hooks, registry entry, and the shared IDE plugin slots while keeping config and store (add `--purge` to delete data).
 
 ## Works with
 - [squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant): Re-read task snapshots drop out: only the latest view of each task stays in context.

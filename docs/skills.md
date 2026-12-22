@@ -34,6 +34,7 @@ The surface of an IDE is derived from its wiring, not from a fixed table (`ideSu
 | OpenCode | `tools+cli` | the commands and the tools of the plugin, always |
 | Antigravity | `tools+cli` when `~/.gemini/config/mcp_config.json` names the MCP server `rattorney`, else `cli` | with the server: the commands and the tools of the MCP server, with the conversation as the session; without it: the commands only |
 | Claude Code | `tools+cli` when `~/.claude.json` names the MCP server `rattorney`, else `cli` | with the server: the commands and the tools of the MCP server; without it: the commands only |
+| Codex | `tools+cli` when `~/.codex/config.toml` holds the table `[mcp_servers.rattorney]`, else `cli` | with the server: the commands and the tools of the MCP server; without it: the commands only |
 
 A configuration that is missing, unreadable or not valid JSON wires nothing: an IDE without the
 server of rattorney is never told to call a tool it does not have.
@@ -58,16 +59,16 @@ every change of its configuration and on every `rattorney skills check` and `rat
 render`, so rizzstructions can compile the skills of a tool it governs.
 
 ```bash
-rattorney skills sync   [--ide auto|none|opencode|claude-code|antigravity] [--dry-run] [--json]
+rattorney skills sync   [--ide auto|none|opencode|claude-code|antigravity|codex] [--dry-run] [--json]
 rattorney skills check  [--ide <ides>] [--json]      # exit 1 when a skill is missing, outdated or stale
 rattorney skills render [--ide <ide>] [--skill <id>] [--json]   # the compiled skills, nothing written
 ```
 
-The skill folders are the ones the IDEs read: `<OpenCode config>/skills`, `~/.claude/skills` and
-`~/.gemini/config/skills` (`skillAreaDir` of `@cmoniq/cmoniq-ide-adapter`). A delivery records the
-rizzdeck, the config file and the exact path of every skill in the entry of rattorney, and it
-removes only the paths it recorded itself that the configuration no longer compiles - a skill of
-the user in the same folder stays.
+The skill folders are the ones the IDEs read: `<OpenCode config>/skills`, `~/.claude/skills`,
+`~/.gemini/config/skills` and `~/.agents/skills` (the folder of Codex) (`skillAreaDir` of
+`@cmoniq/cmoniq-ide-adapter`). A delivery records the rizzdeck, the config file and the exact
+path of every skill in the entry of rattorney, and it removes only the paths it recorded itself
+that the configuration no longer compiles - a skill of the user in the same folder stays.
 
 ## The published build ships the rizzdeck
 

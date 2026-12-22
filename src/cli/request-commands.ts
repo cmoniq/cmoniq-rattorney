@@ -146,7 +146,12 @@ async function runRequestSubcommand(
       if (typeof parsed.question === "string") questions.push(parsed.question)
     }
     if (!session || questions.length === 0) {
-      reportRefusal(usageRefusal("request clarify", "rattorney request clarify --session <id> [--request <id>] --question \"<q1>\" [--question \"<q2>\"]"), REQUEST_REFUSED)
+      // The refusal names the command that was called: `request question` is its own command.
+      const name = sub === "question" ? "request question" : "request clarify"
+      reportRefusal(
+        usageRefusal(name, `rattorney ${name} --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]`),
+        REQUEST_REFUSED,
+      )
       return 2
     }
     const res = await deps.engine.recordQuestion({ session, questions, requestId: strFlag(flags, "request") })

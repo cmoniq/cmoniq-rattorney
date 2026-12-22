@@ -34,6 +34,11 @@ function makeDeps(overrides: Partial<RattorneyMcpDeps> = {}): RattorneyMcpDeps {
 test("standalone UserPromptSubmit cue fires only on user prompts when rizzstructions is absent", async (t) => {
   const stateDir = mkdtempSync(join(tmpdir(), "rat-rizz-state-"))
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  // The session works in a directory that is not a repository: the tool also advises about the
+  // drift of the branch against its base, and that advice depends on the state of the checkout
+  // the test runs in. A scratch directory keeps the cue the only thing the tool says.
+  const workDir = mkdtempSync(join(tmpdir(), "rat-rizz-cwd-"))
+  t.after(() => rmSync(workDir, { recursive: true, force: true }))
   const env = { RIZZSTRUCTIONS_STATE_DIR: stateDir }
 
   assert.equal(isRizzstructionsActive(env), false)
@@ -52,6 +57,7 @@ test("standalone UserPromptSubmit cue fires only on user prompts when rizzstruct
   const standalone = createSessionContractTool({
     engine,
     store,
+    defaultCwd: workDir,
     standaloneContractCue: () => !isRizzstructionsActive(env),
   })
 

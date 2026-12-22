@@ -38,39 +38,53 @@ rattorney request open       [--session <id>]
 rattorney request close      --kind accepted|superseded --ids "<id1,id2>" [--reason "..."]
 
 # Tasks, incidents, and memories
-rattorney task create        --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by "<id1,id2>"] [--requirements "<id1,id2>"] [--verify "<check>"]
+rattorney task create        --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by "<id1,id2>"] [--requirements "<id1,id2>"] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
 rattorney task list          [--project <id>] [--status "<s1,s2>"] [--chain <name>] [--all]
+rattorney task maintenance   [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
 rattorney task ready         [--project <id>] [--chain <name>]
 rattorney task show          <id> [--md] [--diff --since <time>]
 rattorney task history       <id> [--md]
+rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason "<text>" --session <id>
+rattorney task delivery      <id> --session <id> --attempt <n> --record "<json>"
+rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]
 rattorney task claim         <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
 rattorney task release       <id> [--session <id>] [--force]
-rattorney task update        <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--status backlog|open|ongoing|blocked] [--requirements "<id1,id2>"]
+rattorney task update        <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by "<id1,id2>" | --clear-blocked-by] [--expect "<old1,old2|none>"] [--requirements "<id1,id2>"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
+rattorney task plan          <id> --json '<room plan>' | --batch [--json '<array>']
+rattorney task focus-step    <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
 rattorney task verify        <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+rattorney task rename-check  <id> (--index <1-based> | --check "<exact>") --new-check "<new text>"
 rattorney task note          <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task edit          <id>
 rattorney task close         <id> [--resolution completed|dropped|declined|superseded] [--force]
+rattorney task export        [--dir <out-dir>] [--status "<s1,s2>"]
 rattorney incident open      --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."]
 rattorney incident list      [--project <id>] [--status "<s1,s2>"]
 rattorney incident show      <id>
 rattorney incident update    <id> [--status open|investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]
-rattorney memory add         --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date <YYYY-MM-DD>] [--tags "<a,b>"]
-rattorney memory list        [--tags "<a,b>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]
+rattorney memory add         --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date <YYYY-MM-DD>] [--tags "<a,b>"] [--id <id>] [--supersedes "<id1,id2>"]
+rattorney memory list        [--tags "<a,b>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--supersedes <id>] [--limit <n>] [--as-json]
 rattorney memory show        <id> [--as-json]
-rattorney memory search      [--tags "<a,b>"] [--limit <n>] [--as-json]
+rattorney memory search      "<text>" [--tags "<a,b>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]
+rattorney memory import      [--dir <dir>] [--index <n>] [--dry-run] [--include-readme]
+rattorney memory export      [--out <dir>]
 
 # Commit gate, hooks, worktrees, and landing
 rattorney commit show        [--request <id>] [--repo <dir>]
 rattorney commit approve     [--request <id>] [--session <id>] [--from <tip-sha>] [--all] [--allow-unvalidated] [--repo <dir>]
 rattorney commit attest      --sha <sha> [--request <id>] [--session <id>] [--repo <dir>]
 rattorney commit check-ledger [--sha <sha>] [--repo <dir>]
+rattorney commit check-tree   [--tree <tree>]
+rattorney commit ledger-entry [--sha <sha>] [--repo <dir>]
 rattorney hook install       [--repo <dir>] [--local] [--no-seed] [--commit-msg | --no-commit-msg]
 rattorney hook commit-msg    (<message-file> | --commit <sha>) [--repo <dir>] [--config <path>] [--force]
+rattorney hook pre-commit | pre-merge-commit | post-commit | pre-push
 rattorney worktree bootstrap [path] [--json]
 rattorney worktree create    <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
 rattorney worktree session   <session-id> [--from <ref>] [--json]
 rattorney worktree list      [--base <branch>] [--json]
 rattorney worktree clean     [--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json]
-rattorney land               [--base <branch>] [--remote <name>] [--request <id>] [--session <id>] [--dry-run] [--finish] [--keep-worktree] [--json]
+rattorney land               [--base <branch>] [--remote <name>] [--request <id>] [--session <id>] [--landed-ref-prefix <ref>] [--no-ff-base] [--dry-run] [--finish] [--keep-worktree] [--json]
 rattorney primary realign    [--apply] [--json]
 
 # Configuration, charter, store, skills, MCP, and HTTP service
@@ -90,6 +104,7 @@ rattorney skills check       [--ide <ides>] [--json]
 rattorney skills render      [--ide <ide>] [--skill <id>] [--json]
 rattorney mcp                [--repo <dir>] [--session <id>] [--require-session]
 rattorney serve              [--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>]
+rattorney reqflect <command> [options]
 rattorney sync               [--dry-run] [--as-json]
 rattorney conflict list      [--as-json]
 rattorney conflict resolve   --id <id> [--keep]
@@ -107,6 +122,17 @@ rattorney help
 | `0` | Command succeeded |
 | `1` | Command or gate refused (missing reading, stale requirement context, unapproved commit tree, failing doctor check, or store error) |
 | `2` | Unknown command, unknown flag, or invalid CLI usage |
+
+### Lifecycle On The Machine
+
+The four lifecycle commands install rattorney, bring it up to date, check it, and take it off the machine again:
+
+| Command | What it does |
+| :--- | :--- |
+| `rattorney init [--yes] [--json]` | Writes the configuration of the user, prepares the store, writes the charter, records the entry of rattorney in the registry of the tools of the machine, installs the shared IDE plugin slots for every detected agentic IDE, and delivers the skills through rizzler. Without `--yes` it names every step it would take and changes nothing. |
+| `rattorney update [--repo <dir>] [--json]` | Moves the configurations to the current format, refreshes the entry of the registry, refreshes the IDE plugin slots, and delivers the skills again. The JSON answers name the slots in `ideSlots`. |
+| `rattorney doctor [--repo <dir>] [--json]` | One entry per check - `config`, `store`, `charter`, `skills`, `registry`, and the `commit-msg-hook` of a repository that asks for it - with the command that repairs a failing one. |
+| `rattorney uninstall [--repo <dir>] [--purge] [--json]` | Removes the skills, the entry of the registry, the hooks of the repository, and the shared IDE plugin slots. The slots stay when another registered tool still declares enabled IDE hooks - the JSON answers name that tool in `slotsPreservedFor`. The store and the configuration of the user stay without `--purge`; `--purge` takes them away as well, including the local SQLite database of the machine that a remote backend keeps for the request contracts and the commit ledger. |
 
 ---
 
@@ -206,7 +232,7 @@ Session worktrees are created under `.worktrees/<slug>` on branch `session/<slug
 - **Quiet default task listings & read-only ongoing view:** `rattorney task list` and MCP `list_tasks` omit machine-generated `audit-plans` tasks by default unless `--chain` / `chain` or `--all` / `includeAll` is given, while `rattorney task ready` and `list_ready_tasks` stay unfiltered so batch schedulers and agents see all ready work. `GET /read/ongoing` includes reduced unfinished non-`audit-plans` tasks (`open`, `ongoing`, `blocked` -> `{ id, project, status, requirements }` without titles, bodies, or notes) alongside active requests so `reqcoon` can check incomplete-SRQ tracking read-only.
 - **Unified janitor (`rattorney worktree clean`):** Dry run by default; pass `--apply` to remove safe worktrees, `--untouched-age <seconds>` (default `3600`) to set the inactivity threshold (computed from non-refresh reflog activity so automatic fast-forward refreshes onto `main`/`origin/main` do not reset idle age), `--attention-age <seconds>` (default `21600`) to report stale protected dirty or unlanded worktrees in `needsAttention`, `--fail-on-attention` to exit non-zero when `needsAttention` is non-empty, `--path <dir>` to scope to one worktree, and `--json` for machine-readable output. Each run logs a structured `rattorney.worktree.cleaned` event via `cmon-logging`.
   - **Safe removal categories:** (1) `landed` worktrees carrying a matching `refs/landed/<branch>/` mark whose `HEAD` is in `origin/main` (or `main` on local-only repositories without a remote), (2) `merged-in-base` clean `session/*` worktrees past `--untouched-age` whose `HEAD` is already an ancestor of `origin/main`/`main` or has zero patch-unique commits (`git cherry <base> HEAD`), (3) `untouched` `session/*` worktrees whose `HEAD` is in `main`/`origin/main` with only creation/reset/fast-forward reflog entries past `--untouched-age`, and (4) clean zero-commit `empty-taskybara` (`session/taskybara-*`) worktrees past `--untouched-age`.
-  - **Safety invariants:** Always preserves dirty trees, unlanded commits, active task claims, live processes (`/proc/<pid>/cwd`), in-progress git operations, locked/detached/current/`main` checkouts, and entries whose parent directory is missing or read-only (preventing IDE sandboxes from pruning live host worktrees). Removes worktrees atomically (rename into `.worktrees/.trash/`, prune only that worktree's git admin entry, delete branches/marks with compare-and-swap `git update-ref -d`, then remove the staged tree), and recovers any broken/prunable directory missing `.git` cleanly from `origin/main` (when available) on recreation while preserving unlanded branch commits.
+  - **Safety invariants:** Always preserves dirty trees, unlanded commits, active task claims, live processes (`/proc/<pid>/cwd`), in-progress git operations, locked/detached/current/`main` checkouts, and entries whose parent directory is missing or read-only (preventing IDE sandboxes from pruning live host worktrees). Removes worktrees atomically (rename the directory aside into `.worktrees/.trash/` - beside the worktree when it does not live under `.worktrees/` -, prune only that worktree's git admin entry, delete branches/marks with compare-and-swap `git update-ref -d`, then remove the staged tree), and recovers any broken/prunable directory missing `.git` cleanly from `origin/main` (when available) on recreation while preserving unlanded branch commits.
 
 ---
 

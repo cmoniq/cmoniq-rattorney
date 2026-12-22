@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs"
 import { cmoniqToolsPath, readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { detectInstalledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
-import { charterPath, configPath, defaultSqlitePath, loadConfig, saveConfig } from "../charter/config.js"
+import { charterPath, configPath, defaultSqlitePath, loadConfig, localSqlitePathOf, saveConfig } from "../charter/config.js"
 import { initCharter } from "../charter/manager.js"
 import { causeOf } from "../logging/output.js"
 import { createStoreFromConfig } from "../store/factory.js"
@@ -73,7 +73,7 @@ function initConfig(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
 /** Prepare the store of the machine. */
 async function initStore(env: NodeJS.ProcessEnv, yes: boolean): Promise<InitStep> {
   const cfg = loadConfig(env)
-  const localPath = cfg.store.backend === "local" ? (cfg.store.local_path ?? defaultSqlitePath(env)) : undefined
+  const localPath = localSqlitePathOf(cfg, env)
   if (!yes) {
     return {
       what: "store",

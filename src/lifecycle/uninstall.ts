@@ -7,7 +7,7 @@
 import { existsSync, rmSync } from "node:fs"
 import { cmoniqToolsPath, removeCmoniqToolEntry } from "@cmoniq/cmoniq-config"
 import { readRegisteredIdeHooks, uninstallIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
-import { charterPath, configPath, defaultSqlitePath, loadConfig } from "../charter/config.js"
+import { charterPath, configPath, loadConfig, localSqlitePathOf } from "../charter/config.js"
 import { causeOf } from "../logging/output.js"
 import { RATTORNEY_TOOL } from "../skills/registry-entry.js"
 import { removeRattorneyHooks } from "./hooks.js"
@@ -95,7 +95,10 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
   const cfg = loadConfig(env)
   const configFile = configPath(env)
   const charterFile = charterPath(env)
-  const localStore = cfg.store.backend === "local" ? (cfg.store.local_path ?? defaultSqlitePath(env)) : undefined
+  // The local SQLite holds the records of the machine: the request contracts and the commit
+  // ledger. The backend decides where the shared work items live, not whether the machine
+  // keeps a database of its own, so a machine on the board purges it as well.
+  const localStore = localSqlitePathOf(cfg, env)
   if (!options.purge) {
     if (existsSync(configFile)) kept.push(configFile)
     if (existsSync(charterFile)) kept.push(charterFile)

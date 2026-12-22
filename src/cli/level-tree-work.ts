@@ -57,7 +57,7 @@ export const MEMORY_LEVEL: LevelNode = levelOf(
     levelOf(
       "search",
       "the memories that carry a text",
-      "[--tags \"<tag1,tag2>\"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]",
+      '"<text>" [--tags "<tag1,tag2>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]',
       ["--tags", "--since", "--until", "--limit", "--as-json"],
     ),
     levelOf(

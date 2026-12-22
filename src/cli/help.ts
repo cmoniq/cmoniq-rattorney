@@ -47,12 +47,13 @@ export const HELP_TEXT = `rattorney ${VERSION} — request-contract-attorney CLI
 Usage:
   rattorney request prompt     --session <id> --text "<prompt>" [--repo <dir>]
   rattorney request reading    --session <id> (--json '<json>' | --stdin | --chat "<line>" [--facts ...] [--self-disclosure ...])
-  rattorney request clarify    --session <id> [--request <id>] (--question "<text>" ... | --json '{"questions":[...]}')
+  rattorney request clarify    --session <id> [--request <id>] (--question "<text>" ... | --json '{"questions":[...]}' | --stdin)
+  rattorney request question   --session <id> [--request <id>] [--question "<text>"] [--json '<json>' | --stdin]
   rattorney request validation --session <id> [--request <id>] --verdict completed|judgement-needed [--expected-result "..."] [--evidence "..."] [--paths <a,b>] [--repo <dir>]
   rattorney request response   --session <id> --text "<response>"
   rattorney request status     [--session <id>]
   rattorney request session    [--session <id>] ${MESSAGE_VIEW_USAGE}
-  rattorney request thread     --request <id>
+  rattorney request thread     [--session <id>] --request <id>
   rattorney request open       [--session <id>]
   rattorney request close      --kind accepted|superseded --ids <id1,id2> [--reason "..."]
 
@@ -66,10 +67,10 @@ Usage:
                    With RATTORNEY_READ_TOKEN (or --read-token) a second, read-only access
                    may read the ongoing work and nothing else.
 
-  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>]
+  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
   rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
   rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
-  rattorney task ready    [--project <id>] [--chain <name>]                        (unblocked ready queue)
+  rattorney task ready    [--project <id>] [--chain <name>] [--ignore-room-plan]    (unblocked ready queue)
   rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
   rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
   rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
@@ -77,15 +78,17 @@ Usage:
   rattorney task confirm-delivery <id> --reason <text> --session <id>   (the post-landing steps of a landed task were repaired by hand)
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
-  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]
+  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
   rattorney task plan    <id> --json '<room plan>' | --batch [--json '<array>']       (room plan(s) of batch tasks, written by quotapus)
+  rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
   rattorney task verify   <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+  rattorney task rename-check <id> (--index <1-based> | --check "<exact>") --new-check "<new text>"
   rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
   rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)
   rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
   rattorney task export   [--dir <out-dir>] [--status <...>]
 
-  rattorney incident open   --project <id> --title "<title>" --severity low|medium|high|critical [--evidence "..."]
+  rattorney incident open   --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."]
   rattorney incident list   [--project <id>] [--status <...>]                      (compact summaries)
   rattorney incident show   <id>
   rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]
@@ -94,22 +97,22 @@ Usage:
   rattorney memory list     [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]  (compact summaries)
   rattorney memory show     <id> [--as-json]                                     (the body, verbatim)
   rattorney memory search   "<text>" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]
-  rattorney memory import   --dir <folder> [--index <index.json>] [--dry-run]     (a Markdown corpus into the store)
+  rattorney memory import   [--dir <dir>] [--index <n>] [--dry-run] [--include-readme]   (a Markdown corpus into the store)
   rattorney memory export   --out <folder>                                      (the store as a folder of Markdown)
 
-  rattorney commit show          [--request <id>] [--] [paths...]
-  rattorney commit approve       [--request <id>] [--session <id>] [--from <sha>] [--all] [--] [paths...]
-  rattorney commit attest        [--sha <sha>] [--request <id>] [--session <id>]  (the agent attests the commit belongs to its request)
-  rattorney commit check-ledger  [--sha <sha>]
+  rattorney commit show          [--request <id>] [--repo <dir>] [--] [paths...]
+  rattorney commit approve       [--request <id>] [--session <id>] [--from <sha>] [--all] [--allow-unvalidated] [--repo <dir>] [--] [paths...]
+  rattorney commit attest        [--sha <sha>] [--request <id>] [--session <id>] [--repo <dir>]  (the agent attests the commit belongs to its request)
+  rattorney commit check-ledger  [--sha <sha>] [--repo <dir>]
   rattorney commit check-tree    --tree <sha>                                     (the ledger holds this tree in any repository)
-  rattorney commit ledger-entry  [--sha <sha>]                                   (the request and the session of the commit)
+  rattorney commit ledger-entry  [--sha <sha>] [--repo <dir>]                     (the request and the session of the commit)
 
-  rattorney hook pre-commit | pre-merge-commit | post-commit | pre-push
+  rattorney hook pre-commit | pre-merge-commit | post-commit | pre-push  [--repo <dir>]
   rattorney hook commit-msg (<message-file> | --commit <sha>) [--repo <dir>] [--config <path>] [--force]
-  rattorney hook install [--local] [--no-seed] [--commit-msg | --no-commit-msg]
+  rattorney hook install [--repo <dir>] [--local] [--no-seed] [--commit-msg | --no-commit-msg]
 
   rattorney config show [--json]
-  rattorney config set [--requests true|false] [--tasks true|false] [--incidents true|false] [--memories true|false] [--reqcoon-lookup true|false] [--commit-gate true|false] [--commit-format true|false] [--worktrees true|false] [--pipeline-wait true|false] [--json]
+  rattorney config set [--requests true|false] [--tasks true|false] [--incidents true|false] [--memories true|false] [--reqcoon-lookup true|false] [--commit-gate true|false] [--commit-format true|false] [--worktrees true|false] [--pipeline-wait true|false] [--documentation-warning true|false] [--prompt-provenance true|false] [--json]
   rattorney config set <store.key> <value> [--json]
   rattorney config feature <name> <true|false> [--json]
   (with tools.rattorney.governedBy "self", a change of the configuration writes the skills again)
@@ -125,11 +128,13 @@ Usage:
 
   rattorney worktree bootstrap [path] [--json]       copy the files of the primary checkout into a linked worktree
   rattorney worktree create <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
+  rattorney worktree session <session-id> [--from <ref>] [--json]  the worktree of a session on a branch of its own
   rattorney worktree list [--base <branch>] [--json]  list the linked worktrees, their session and their work
   rattorney worktree clean [--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json]
                           remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply)
 
   rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <id>]
+                 [--landed-ref-prefix <ref>] [--no-ff-base]
                  [--dry-run] [--finish] [--keep-worktree] [--json]   land the branch of this checkout into its base branch
 
   rattorney primary realign [--apply] [--json]            move the local base branch onto the remote one

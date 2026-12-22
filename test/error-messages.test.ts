@@ -148,11 +148,11 @@ test("an empty prompt is refused with the value that was received and the way ou
 
 /** The refusal of a command that was called without the values it takes: the verdict and the way out. */
 const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> = [
-  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|plan|verify|rename-check|note|edit|close|export> [options]" },
+  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]" },
   { argv: ["request"], command: "request", usage: "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close> [options]" },
   { argv: ["request", "prompt", "--text", " "], command: "request prompt", usage: 'rattorney request prompt --session <id> --text "<prompt>"' },
   { argv: ["request", "clarify"], command: "request clarify", usage: 'rattorney request clarify --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]' },
-  { argv: ["request", "question"], command: "request clarify", usage: 'rattorney request clarify --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]' },
+  { argv: ["request", "question"], command: "request question", usage: 'rattorney request question --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]' },
   { argv: ["request", "validation"], command: "request validation", usage: 'rattorney request validation --session <id> [--request <id>] --verdict completed|judgement-needed [--expected-result "..."] [--evidence "..."] [--paths <a,b>] [--repo <dir>]' },
   { argv: ["request", "response", "--text", " "], command: "request response", usage: 'rattorney request response --session <id> --text "<response>"' },
   { argv: ["request", "thread"], command: "request thread", usage: "rattorney request thread --request <id>" },
@@ -170,7 +170,7 @@ const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> 
   { argv: ["task", "verify"], command: "task verify", usage: 'rattorney task verify <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]' },
   { argv: ["task", "rename-check"], command: "task rename-check", usage: 'rattorney task rename-check <id> (--index <1-based> | --check "<exact>") --new-check "<new text>"' },
   { argv: ["incident"], command: "incident", usage: "rattorney incident <open|list|show|update> [options]" },
-  { argv: ["incident", "open"], command: "incident open", usage: 'rattorney incident open --project <id> --title "<title>" --severity low|medium|high|critical [--evidence "..."]' },
+  { argv: ["incident", "open"], command: "incident open", usage: 'rattorney incident open --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."]' },
   { argv: ["incident", "show"], command: "incident show", usage: "rattorney incident show <id>" },
   { argv: ["incident", "update"], command: "incident update", usage: 'rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]' },
   { argv: ["memory"], command: "memory", usage: "rattorney memory <add|list|show|search|import|export> [options]" },

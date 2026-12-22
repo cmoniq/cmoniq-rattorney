@@ -116,9 +116,13 @@ operation. The operations are the methods of the store interface:
 `init`, `health`, `putMessage`, `getMessage`, `getMessageWithRev`, `putMessageIfMatch`,
 `listMessagesBySession`, `listAllMessages`,
 `findMessageByRequestId`, `putApprovalToken`, `getApprovalToken`, `deleteApprovalToken`,
-`recordApprovedCommit`, `isCommitApproved`, `isTreeApproved`, `listApprovedCommits`,
-`putTask`, `getTask`, `listTasks`, `putTaskIfMatch`, `putIncident`, `getIncident`,
+`recordApprovedCommit`, `isCommitApproved`, `isTreeApproved`, `isTreeApprovedAnywhere`,
+`listApprovedCommits`,
+`putTask`, `getTask`, `listTasks`, `listTaskIds`, `putTaskIfMatch`, `putIncident`, `getIncident`,
 `listIncidents`, `putIncidentIfMatch`, `putMemory`, `getMemory`, `listMemories`.
+
+`listTaskIds` answers with the ids of the tasks alone, without their records: a client that
+looks a short task id up does not need the whole task.
 
 All five databases travel this way: the request records, the approvals and the commit ledger,
 the tasks, the incidents, and the memories.

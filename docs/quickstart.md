@@ -24,7 +24,7 @@ Coding agents move fast, but without a contract they start editing before clarif
 - **Protects your main branch** — pairs a tree-bound `pre-commit` approval gate with linked worktrees and `rattorney land`.
 
 > [!IMPORTANT]
-> Running `rattorney init` without `--yes` is a dry run: it lists every file it would write (`~/.config/rattorney/config.json`, `~/.config/rattorney/charter.json`, `~/.local/state/rattorney/rattorney.db`, IDE skills, and the Cmoniq tools registry) without changing the machine. Git hooks are installed per repository only when you run `rattorney hook install --local`.
+> Running `rattorney init` without `--yes` is a dry run: it lists every file it would write (`~/.config/rattorney/config.json`, `~/.config/rattorney/charter.json`, `~/.local/state/rattorney/rattorney.db`, IDE skills, and the Cmoniq tools registry) without changing the machine. It also names the shared IDE plugin slots it would install for every detected agentic IDE. Git hooks are installed per repository only when you run `rattorney hook install --local`.
 
 ---
 

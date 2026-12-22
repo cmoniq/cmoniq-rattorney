@@ -119,7 +119,7 @@ Requires **Node.js >= 22**. Runs 100% locally with embedded SQLite by default â€
 
 ```bash
 npm install -g @cmoniq/cmoniq-rattorney   # 1. Install the CLI and MCP server
-rattorney init --yes                      # 2. Write config, local SQLite store, charter, and IDE skills
+rattorney init --yes                      # 2. Write config, local SQLite store, charter, IDE plugin slots, and IDE skills
 rattorney doctor --json                   # 3. Verify config, store, charter, skills, and registry
 rattorney hook install --local            # 4. Enable the tree-bound commit gate in a repository
 ```

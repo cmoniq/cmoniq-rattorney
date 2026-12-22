@@ -3,5 +3,5 @@ feature that is off has no skill. After a change of the configuration the skills
 to write them again by hand:
 
 ```bash
-rattorney skills sync [--ide auto|opencode|claude-code|antigravity|none] [--json]
+rattorney skills sync [--ide auto|opencode|claude-code|antigravity|codex|none] [--json]
 ```

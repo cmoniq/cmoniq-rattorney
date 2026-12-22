@@ -84,3 +84,29 @@ process.env.CMONIQ_TOOLS_FILE = join(mkdtempSync(join(tmpdir(), "rattorney-suite
 // quotapus does not answer and the models of the registry of the test decide. A test that needs
 // an answer of quotapus passes a fetch of its own.
 process.env.RATTORNEY_QUOTAPUS_URL = "http://127.0.0.1:9"
+
+// The store of the machine belongs to the person who runs the tests as well: a workstation that
+// is wired to the board would otherwise run the suite against the records of the board, and a
+// suite that answers from the board proves nothing about the machine it claims to describe.
+// The variables that name the store go away, so the suite reads the embedded SQLite database of
+// the state folder of the run. A test that needs another backend names it for itself.
+for (const name of [
+  "RATTORNEY_STORE",
+  "RATTORNEY_STORE_BACKEND",
+  "RATTORNEY_STORE_TIMEOUT_MS",
+  "RATTORNEY_REMOTE_URL",
+  "RATTORNEY_API_TOKEN",
+  "RATTORNEY_COUCHDB_URL",
+  "RATTORNEY_COUCHDB_USER",
+  "RATTORNEY_COUCHDB_PASSWORD",
+  "RATTORNEY_REQUESTS_DB",
+  "RATTORNEY_APPROVALS_DB",
+  "RATTORNEY_TASKS_DB",
+  "RATTORNEY_INCIDENTS_DB",
+  "RATTORNEY_MEMORIES_DB",
+  "RATTORNEY_SQLITE_PATH",
+  "RATTORNEY_OFFLINE_CACHE",
+  "RATTORNEY_CACHE_DIR",
+]) {
+  delete process.env[name]
+}
