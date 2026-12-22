@@ -42,8 +42,8 @@
   "dependencies": {
     "@cmoniq/cmoniq-config": "^0.4.0",
     "@cmoniq/cmoniq-ide-adapter": "^0.7.0",
-    "@cmoniq/cmoniq-lockodile": "^0.2.0",
-    "@cmoniq/cmoniq-logging": "^0.5.0",
+    "@cmoniq/cmoniq-lockodile": "^0.3.0",
+    "@cmoniq/cmoniq-logging": "^0.6.0",
     "@cmoniq/cmoniq-rizzler": "^0.2.0"
   },
   "devDependencies": {
