@@ -46,6 +46,7 @@ rattorney task ready    [--project <id>] [--chain <name>]                       
 rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
 rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
 rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task renew    <id> [--session <id>] [--lease-min <n>]
 rattorney task release  <id> [--session <id>] [--force]
 rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
@@ -120,8 +121,10 @@ While the claim lives, every write of another session is refused (the fence), an
 `task ready` does not offer the task. The claim is refused while the task waits for
 predecessors that are not closed or while the task has status `backlog`, `blocked`, or a
 terminal status: a `backlog` or `blocked` task must be moved to `open` before a session can
-claim it (`SRQ-RAT-011`). `rattorney task release` gives the task back and sets the status
-back to `open` when it was `ongoing`.
+claim it (`SRQ-RAT-011`). `rattorney task renew <id> [--session <id>] [--lease-min <n>]`
+extends a live claim held by the same session without bumping its attempt token or modifying
+the task focus, and refuses closed, expired, or foreign-session claims. `rattorney task release`
+gives the task back and sets the status back to `open` when it was `ongoing`.
 
 ### The checklist and the close
 

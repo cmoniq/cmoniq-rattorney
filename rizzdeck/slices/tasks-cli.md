@@ -10,6 +10,7 @@ rattorney task show <id> [--md] [--diff --since <time>]
 rattorney task history <id> [--md]
 
 rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task renew <id> [--session <id>] [--lease-min <n>]
 rattorney task verify <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task update <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] \

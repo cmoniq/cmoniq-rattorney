@@ -156,6 +156,13 @@ export class TaskLease {
       return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
     }
     const task = stored.value
+    if (isTerminalStatus(task.status)) {
+      return {
+        ok: false,
+        reason: "closed",
+        detail: `Task ${task.id} is ${task.status} and its lease cannot be renewed.`,
+      }
+    }
     const claim = task.claim
     if (!claim) {
       return { ok: false, reason: "expired", detail: `Task ${task.id} carries no claim.` }

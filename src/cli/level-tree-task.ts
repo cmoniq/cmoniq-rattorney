@@ -102,6 +102,12 @@ export const TASK_LEVEL: LevelNode = levelOf(
       [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min"],
     ),
     levelOf(
+      "renew",
+      "extend the lease of a claimed task",
+      "<id> [--session <id>] [--lease-min <n>]",
+      [...TASK_GROUP_FLAGS, "--lease-min"],
+    ),
+    levelOf(
       "release",
       "give a claimed task back",
       "<id> [--session <id>] [--force]",

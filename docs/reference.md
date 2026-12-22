@@ -48,6 +48,7 @@ rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason "<text>
 rattorney task delivery      <id> --session <id> --attempt <n> --record "<json>"
 rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]
 rattorney task claim         <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task renew         <id> [--session <id>] [--lease-min <n>]
 rattorney task release       <id> [--session <id>] [--force]
 rattorney task update        <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by "<id1,id2>" | --clear-blocked-by] [--expect "<old1,old2|none>"] [--requirements "<id1,id2>"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
 rattorney task plan          <id> --json '<room plan>' | --batch [--json '<array>']

@@ -1,4 +1,5 @@
 import { runDeliverySubcommand } from "./task-delivery.js"
+import { runLeaseSubcommand } from "./task-lease-commands.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -75,7 +76,7 @@ export async function runTaskSubcommand(
   const engine = deps.engine
   const session = strFlag(flags, "session") || deps.session
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
 
@@ -220,46 +221,8 @@ export async function runTaskSubcommand(
   const delivered = await runDeliverySubcommand(sub, deps.store, engine, positional[0], flags, session)
   if (delivered !== undefined) return delivered
 
-  if (sub === "claim") {
-    const id = positional[0]
-    if (!id) {
-      reportRefusal(usageRefusal("task claim", "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]"), TASK_REFUSED)
-      return 2
-    }
-    const leaseMin = Number(strFlag(flags, "lease-min"))
-    const res = await engine.claimTask({
-      taskId: id,
-      sessionId: session,
-      ...(strFlag(flags, "worktree") ? { worktree: strFlag(flags, "worktree") } : {}),
-      ...(strFlag(flags, "branch") ? { branch: strFlag(flags, "branch") } : {}),
-      ...(Number.isFinite(leaseMin) && leaseMin > 0 ? { leaseMs: leaseMin * 60_000 } : {}),
-    })
-    if (!res.ok || !res.value) {
-      reportRefusal(failedRefusal(`claiming the task ${id}`, res.detail ?? "The store did not accept the claim."), TASK_REFUSED)
-      return 1
-    }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
-    return 0
-  }
-
-  if (sub === "release") {
-    const id = positional[0]
-    if (!id) {
-      reportRefusal(usageRefusal("task release", "rattorney task release <id> [--session <id>] [--force]"), TASK_REFUSED)
-      return 2
-    }
-    const res = await engine.releaseTask({
-      taskId: id,
-      sessionId: session,
-      force: boolFlag(flags, "force"),
-    })
-    if (!res.ok || !res.value) {
-      reportRefusal(failedRefusal(`releasing the task ${id}`, res.detail ?? "The store did not release the claim."), TASK_REFUSED)
-      return 1
-    }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
-    return 0
-  }
+  const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, session)
+  if (leased !== undefined) return leased
 
   if (sub === "update") {
     return await runTaskUpdate(positional[0], flags, { engine, session })
