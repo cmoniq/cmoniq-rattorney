@@ -248,3 +248,25 @@ test("SRQ-RAT-152: fast-forward base refresh does not reset untouched age, and -
   })
   assert.equal(cleaned.entries.find((e) => e.path === refreshedWt)?.category, "untouched")
 })
+
+test("SRQ-RAT-152: process-pinned worktree idle past attentionMinAgeMs stays protected and surfaces as stale-process", (t) => {
+  const { repo, git } = initRepo(t)
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  const pinnedWt = join(repo, ".worktrees", "pinned-daemon")
+  git(["worktree", "add", "-q", "-b", "session/pinned-daemon", pinnedWt])
+
+  const futureNow = Date.now() + 7 * 3_600_000
+  const result = cleanWorktrees({
+    repoRoot: repo,
+    apply: true,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: (path) => (path === pinnedWt ? "98765" : undefined),
+  })
+  assert.deepEqual(result.removed, [])
+  assert.equal(existsSync(pinnedWt), true, "worktree pinned by live process must stay protected")
+  assert.equal(result.needsAttention.length, 1)
+  assert.equal(result.needsAttention[0]?.path, pinnedWt)
+  assert.equal(result.needsAttention[0]?.kind, "stale-process")
+  assert.match(result.needsAttention[0]?.reason ?? "", /process 98765/)
+})

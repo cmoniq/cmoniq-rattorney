@@ -37,7 +37,7 @@ export { DEFAULT_ATTENTION_AGE_MS, DEFAULT_UNTOUCHED_AGE_MS, LANDED_REF } from "
 export type CleanWorktreeCategory = "landed" | "merged-in-base" | "untouched" | "empty-taskybara"
 
 /** Why a protected linked worktree is surfaced for human attention. */
-export type WorktreeAttentionKind = "stale-dirty" | "stale-unlanded"
+export type WorktreeAttentionKind = "stale-dirty" | "stale-unlanded" | "stale-process"
 
 /** One protected linked worktree idle beyond `attentionMinAgeMs`. */
 export interface WorktreeAttentionEntry {
@@ -94,7 +94,7 @@ export interface CleanWorktreesResult {
   readonly entries: readonly CleanWorktreeEntry[]
   /** The worktrees that were removed. */
   readonly removed: readonly string[]
-  /** Protected worktrees idle beyond `attentionMinAgeMs` (`stale-dirty` or `stale-unlanded`). */
+  /** Protected worktrees idle beyond `attentionMinAgeMs` (`stale-dirty`, `stale-unlanded`, or `stale-process`). */
   readonly needsAttention: readonly WorktreeAttentionEntry[]
 }
 
@@ -179,7 +179,24 @@ function assessEntry(
 
   if (hasOperationInProgress(entry.path)) return { headSha, reason: "a git operation is in progress" }
   const pid = options.findProcessInside(entry.path)
-  if (pid !== undefined) return { headSha, reason: `process ${pid} works inside it` }
+  if (pid !== undefined) {
+    const reflog = inspectHeadReflog(entry.path)
+    const dirtyMtime = isWorktreeDirty(entry.path) ? newestDirtyActivityMs(entry.path) : undefined
+    const lastActivityMs =
+      reflog.ok && dirtyMtime !== undefined
+        ? Math.max(reflog.latestActivityMs, dirtyMtime)
+        : (dirtyMtime ?? (reflog.ok ? reflog.latestActivityMs : undefined))
+    const reason = `process ${pid} works inside it`
+    const attention = staleAttentionFor(
+      entry,
+      "stale-process",
+      lastActivityMs,
+      options.nowMs,
+      options.attentionMinAgeMs,
+      reason,
+    )
+    return { headSha, reason, ...(attention ? { attention } : {}) }
+  }
   if (options.isClaimed(entry.path)) return { headSha, reason: "a task claims it" }
 
   if (isWorktreeDirty(entry.path)) {
