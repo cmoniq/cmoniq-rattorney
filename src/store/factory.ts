@@ -41,7 +41,7 @@ export function createStoreFromConfig(cfg: AttorneyConfig): Store {
         "The remote backend needs the API token of the service: set RATTORNEY_API_TOKEN (or store.api_token in the config file).",
       )
     }
-    // Explicit lockodile references (`file://`, `env://`, `op://`) are resolved on demand so
+    // Explicit lockodile references (`sops://`, `env://`, `file://`) are resolved on demand so
     // `~/.config/rattorney/config.json` never has to carry a plaintext token.
     const apiToken = schemeOf(rawApiToken) !== null ? resolveSecret(rawApiToken).trim() : rawApiToken
     if (!apiToken) {

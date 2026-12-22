@@ -144,7 +144,7 @@ When multiple workstations share one store, run `rattorney serve` behind `RATTOR
 RATTORNEY_API_TOKEN="your-secret-token" rattorney serve --host 127.0.0.1 --port 8787
 ```
 
-Clients can reference the API token via `@cmoniq/cmoniq-lockodile` URIs (`env://`, `file://`, `op://`, or `sops://`) in `~/.config/rattorney/config.json` so plaintext secrets stay out of config files.
+Clients can reference the API token via `@cmoniq/cmoniq-lockodile` URIs (`sops://`, `env://`, or `file://`) in `~/.config/rattorney/config.json` so plaintext secrets stay out of config files.
 
 </details>
 
