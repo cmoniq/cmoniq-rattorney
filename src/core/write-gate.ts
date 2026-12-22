@@ -69,7 +69,7 @@ export function chatOnlyRefusal(recordId: string, readTool: string): string {
   return [
     `REFUSED: the message ${recordId} is recorded as read-only - it carries a chat note and no request, and no open request of this session covers the work.`,
     `Way out: record the work as a request with "${readTool}" - no approval from the user is needed - and the write is allowed again.`,
-    "Rule: process decision D12 (05_documentation/03_practice/process-decisions.md).",
+    "Rule: a read-only chat record cannot authorize writes until a request is recorded (D12).",
   ].join("\n")
 }
 
