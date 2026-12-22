@@ -14,7 +14,8 @@ import { REPO_LAND_FILE } from "../charter/repo-config.js"
  * {
  *   "before": ["my-check"],
  *   "after_rebase": ["my-fast-recheck"],
- *   "after": ["my-step"]
+ *   "after": ["my-locked-step"],
+ *   "after_unlocked": ["my-slow-or-network-step"]
  * }
  * ```
  */
@@ -27,8 +28,10 @@ export interface LandHooksConfig {
   readonly before: readonly string[]
   /** Commands that run after rebase and before push ONLY when the base commit changed; a failure refuses the push. */
   readonly afterRebase?: readonly string[]
-  /** The commands that run after the landing; a failure warns and the landing stands. */
+  /** The commands that run after the landing while holding the landing lock; a failure warns and the landing stands. */
   readonly after: readonly string[]
+  /** Commands that run after the landing and after releasing the landing lock; a failure warns and the landing stands. */
+  readonly afterUnlocked?: readonly string[]
 }
 
 /** A configuration file that cannot be read as the configuration of the commands of a landing. */
@@ -75,11 +78,18 @@ export function readLandHooksConfig(repoRoot: string): LandHooksConfig | undefin
       `${file} defines both "after_rebase" and "afterRebase"; keep only "after_rebase".`,
     )
   }
+  if (table["after_unlocked"] !== undefined && table["afterUnlocked"] !== undefined) {
+    throw new LandHooksConfigError(
+      `${file} defines both "after_unlocked" and "afterUnlocked"; keep only "after_unlocked".`,
+    )
+  }
   const afterRebaseKey = table["after_rebase"] !== undefined ? "after_rebase" : "afterRebase"
+  const afterUnlockedKey = table["after_unlocked"] !== undefined ? "after_unlocked" : "afterUnlocked"
   return {
     source: file,
     before: commandsOf(table["before"], "before", file),
     afterRebase: commandsOf(table[afterRebaseKey], afterRebaseKey, file),
     after: commandsOf(table["after"], "after", file),
+    afterUnlocked: commandsOf(table[afterUnlockedKey], afterUnlockedKey, file),
   }
 }

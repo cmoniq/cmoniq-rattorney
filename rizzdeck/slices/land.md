@@ -10,7 +10,9 @@ rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <
 
 The landing refuses the primary checkout, uncommitted work and merge commits. Non-dry-run landings
 acquire a repository-wide landing lock (`rattorney-land.lock`) so concurrent worktrees serialize
-fetch, rebase, push, primary fast-forward, and post-land hooks into one linear history. It saves the
+fetch, rebase, push, primary fast-forward, and in-lock `after` hooks into one linear history;
+`after_unlocked` hooks and optional pipeline waiting run after the lock is released so concurrent
+landings do not queue behind slow or network steps. It saves the
 original tip in a temporary backup ref, rebases onto the base and aborts the rebase on conflict.
 After resolving a conflict manually with `git rebase <upstream>`, re-running `rattorney land`
 recovers ledger attribution from the approved backup ref and clears it cleanly on success. If the

@@ -282,3 +282,85 @@ test("lock wait timeout refuses loudly naming the holding PID, branch, and way-o
   assert.match(text, new RegExp(`ps -p ${process.pid}`))
   assert.match(text, /rattorney land/)
 })
+
+test("after_unlocked hooks run after rattorney-land.lock is released so a concurrent landing proceeds without waiting", async (t) => {
+  const fx = makeParallelFixture(t)
+  commitFile(fx.wt1, "one.txt", "from wt1\n", "work one")
+  commitFile(fx.wt2, "two.txt", "from wt2\n", "work two")
+
+  const lockPath = join(gitCommonDir(fx.repo), LAND_LOCK_FILE)
+  const startedFlag = join(fx.root, "wt1-unlocked-started")
+  const wt2DoneFlag = join(fx.root, "wt2-landed")
+  const lockStateFile = join(fx.root, "lock-state-inside-unlocked.txt")
+  const unlockedScript = join(fx.root, "wait-for-wt2.mjs")
+  // wt1's after_unlocked records whether the lock file exists, signals wt2 to land, and waits
+  // for wt2 to finish. If rattorney-land.lock were still held, wt2 would time out and deadlock.
+  writeFileSync(
+    unlockedScript,
+    [
+      "import { existsSync, writeFileSync } from 'node:fs'",
+      `writeFileSync(${JSON.stringify(lockStateFile)}, existsSync(${JSON.stringify(lockPath)}) ? 'LOCKED' : 'UNLOCKED')`,
+      `writeFileSync(${JSON.stringify(startedFlag)}, 'go')`,
+      "const deadline = Date.now() + 10_000",
+      `while (!existsSync(${JSON.stringify(wt2DoneFlag)}) && Date.now() < deadline) {`,
+      "  await new Promise((r) => setTimeout(r, 25))",
+      "}",
+      `if (!existsSync(${JSON.stringify(wt2DoneFlag)})) process.exit(2)`,
+    ].join("\n"),
+    "utf8",
+  )
+
+  const land1 = landBranch({
+    repoRoot: fx.wt1,
+    primaryRoot: fx.repo,
+    worktreePath: fx.wt1,
+    branch: "session/wt-1",
+    base: "main",
+    remote: "origin",
+    dryRun: false,
+    keepWorktree: false,
+    isPrimaryCheckout: false,
+    commitFormatEnabled: false,
+    commitGateEnabled: false,
+    documentationWarningEnabled: false,
+    checkCommitFormat: () => [],
+    checkLedger: () => [],
+    hooks: { before: [], after: [], afterUnlocked: [`node ${JSON.stringify(unlockedScript)}`], source: ".rattorney/land.json" },
+    stamp: "2026-12-22T12-04-01-000Z",
+  })
+
+  // Wait until wt1 has released the lock and entered after_unlocked.
+  const waitStart = Date.now()
+  while (!existsSync(startedFlag) && Date.now() - waitStart < 10_000) {
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.equal(existsSync(startedFlag), true, "wt1 entered after_unlocked")
+
+  const res2 = await landBranch({
+    repoRoot: fx.wt2,
+    primaryRoot: fx.repo,
+    worktreePath: fx.wt2,
+    branch: "session/wt-2",
+    base: "main",
+    remote: "origin",
+    dryRun: false,
+    keepWorktree: false,
+    isPrimaryCheckout: false,
+    commitFormatEnabled: false,
+    commitGateEnabled: false,
+    documentationWarningEnabled: false,
+    checkCommitFormat: () => [],
+    checkLedger: () => [],
+    lockWaitMs: 500,
+    stamp: "2026-12-22T12-04-02-000Z",
+  })
+  assert.equal(res2.ok, true, `wt2 landed while wt1 after_unlocked was running: ${res2.problems.join("\n")}`)
+  writeFileSync(wt2DoneFlag, "done")
+
+  const res1 = await land1
+  assert.equal(res1.ok, true, res1.problems.join("\n"))
+  assert.equal(res1.afterRuns.length, 1)
+  assert.equal(res1.afterRuns[0]?.ok, true, res1.afterRuns[0]?.output)
+  assert.equal(readFileSync(lockStateFile, "utf8"), "UNLOCKED")
+  assert.equal(existsSync(lockPath), false)
+})

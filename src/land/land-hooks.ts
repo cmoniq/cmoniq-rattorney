@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 
 /**
  * The commands that run around a landing (SRQ-RAT-153, SRQ-RAT-161).
@@ -60,6 +60,37 @@ export function runLandBeforeHooks(
   return { ok: true, runs }
 }
 
+/** Run one command asynchronously and read what it answered without blocking the event loop. */
+function runHookAsync(command: string, options: LandHookOptions): Promise<LandHookRun> {
+  return new Promise((resolve) => {
+    const child = spawn("/bin/sh", ["-c", command], {
+      cwd: options.cwd,
+      env: { ...process.env, ...options.env } as NodeJS.ProcessEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const stderrChunks: string[] = []
+    const stdoutChunks: string[] = []
+    let bytes = 0
+    const MAX_BYTES = 8 * 1024 * 1024
+    const collect = (bucket: string[]) => (chunk: Buffer) => {
+      if (bytes >= MAX_BYTES) return
+      const slice = chunk.subarray(0, Math.max(0, MAX_BYTES - bytes))
+      bytes += slice.length
+      bucket.push(slice.toString("utf8"))
+    }
+    child.stderr?.on("data", collect(stderrChunks))
+    child.stdout?.on("data", collect(stdoutChunks))
+    child.on("error", (err) => {
+      resolve({ command, ok: false, code: 1, output: err.message })
+    })
+    child.on("close", (status) => {
+      const code = status ?? 1
+      const output = `${stderrChunks.join("")}${stdoutChunks.join("")}`.trim()
+      resolve({ command, ok: code === 0, code, output })
+    })
+  })
+}
+
 /**
  * Run the commands that run after the landing.
  *
@@ -71,6 +102,60 @@ export function runLandAfterHooks(
   options: LandHookOptions,
 ): readonly LandHookRun[] {
   return commands.map((command) => runHook(command, options))
+}
+
+/** Run post-landing commands sequentially without blocking the event loop (for unlocked hooks). */
+export async function runLandAfterHooksAsync(
+  commands: readonly string[],
+  options: LandHookOptions,
+): Promise<readonly LandHookRun[]> {
+  const runs: LandHookRun[] = []
+  for (const command of commands) {
+    runs.push(await runHookAsync(command, options))
+  }
+  return runs
+}
+
+/** Context needed to execute or skip post-landing hooks (`land.after` and `land.after_unlocked`). */
+export interface LandAfterContext {
+  readonly cwd: string
+  readonly baseSha: string
+  readonly landedSha: string
+  readonly pushed: boolean
+  readonly changedPaths: readonly string[]
+  readonly primarySynced: boolean
+  readonly primarySyncWarning: string
+}
+
+function skipReasonForUnsyncedPrimary(context: LandAfterContext): string {
+  return (
+    `skipped because the primary checkout did not advance to ${context.landedSha.slice(0, 9)}` +
+    (context.primarySyncWarning ? `: ${context.primarySyncWarning}` : "")
+  )
+}
+
+/** Execute locked `land.after` hooks synchronously, respecting the primary-sync skip guard. */
+export function executeLandAfterPhase(
+  commands: readonly string[] | undefined,
+  context: LandAfterContext,
+): readonly LandHookRun[] {
+  if (!commands || commands.length === 0) return []
+  if (context.pushed && !context.primarySynced) {
+    return skipLandAfterHooks(commands, skipReasonForUnsyncedPrimary(context))
+  }
+  return runLandAfterHooks(commands, { cwd: context.cwd, env: landHookEnvironment(context) })
+}
+
+/** Execute unlocked `land.after_unlocked` hooks after releasing `rattorney-land.lock`. */
+export async function executeLandAfterPhaseAsync(
+  commands: readonly string[] | undefined,
+  context: LandAfterContext,
+): Promise<readonly LandHookRun[]> {
+  if (!commands || commands.length === 0) return []
+  if (context.pushed && !context.primarySynced) {
+    return skipLandAfterHooks(commands, skipReasonForUnsyncedPrimary(context))
+  }
+  return await runLandAfterHooksAsync(commands, { cwd: context.cwd, env: landHookEnvironment(context) })
 }
 
 /**

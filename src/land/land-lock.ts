@@ -7,8 +7,9 @@ import { gitCommonDir } from "../hooks/git-checkout.js"
  * Repo-wide advisory lock serializing concurrent `rattorney land` runs across worktrees.
  *
  * Lives in `<git-common-dir>/rattorney-land.lock` so every linked worktree of a repository
- * shares one lock. Wraps fetch -> rebase -> ledger -> push -> primary sync -> after-hooks so
- * two parallel sessions never race on `origin/main`, primary `main`, or post-land rebuilds.
+ * shares one lock. Wraps fetch -> rebase -> ledger -> push -> primary sync -> in-lock `after`
+ * hooks so two parallel sessions never race on `origin/main` or primary `main`; `after_unlocked`
+ * hooks and remote CI pipeline waiting run after the lock is released.
  */
 
 /** Lock file name inside the shared git common directory. */

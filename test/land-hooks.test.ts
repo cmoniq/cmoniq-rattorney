@@ -106,12 +106,18 @@ function remoteBaseOf(fixture: Fixture): string {
 
 test("the configuration of the commands of the landings is read from the repository", () => {
   const fixture = makeFixture()
-  writeHooks(fixture, { before: ["first"], after_rebase: ["recheck"], after: ["second", "third"] })
+  writeHooks(fixture, {
+    before: ["first"],
+    after_rebase: ["recheck"],
+    after: ["second", "third"],
+    after_unlocked: ["fourth"],
+  })
   const hooks = readLandHooksConfig(fixture.worktree)
   assert.ok(hooks)
   assert.deepEqual([...hooks.before], ["first"])
   assert.deepEqual([...(hooks.afterRebase ?? [])], ["recheck"])
   assert.deepEqual([...hooks.after], ["second", "third"])
+  assert.deepEqual([...(hooks.afterUnlocked ?? [])], ["fourth"])
 })
 
 test("a repository without the file runs no command of its own", () => {
@@ -272,4 +278,38 @@ test("declaring both after_rebase and afterRebase is refused loudly", () => {
   const fixture = makeFixture()
   writeHooks(fixture, { after_rebase: ["one"], afterRebase: ["two"] })
   assert.throws(() => readLandHooksConfig(fixture.worktree), /keep only "after_rebase"/)
+})
+
+test("declaring both after_unlocked and afterUnlocked is refused loudly", () => {
+  const fixture = makeFixture()
+  writeHooks(fixture, { after_unlocked: ["one"], afterUnlocked: ["two"] })
+  assert.throws(() => readLandHooksConfig(fixture.worktree), /keep only "after_unlocked"/)
+})
+
+test("after_unlocked commands run with the landing environment after lock release and report failures as warnings", async () => {
+  const fixture = makeFixture()
+  const before = baseOf(fixture)
+  const marker = join(fixture.root, "unlocked-env.txt")
+  writeHooks(fixture, {
+    before: [],
+    after: [],
+    after_unlocked: [
+      `printf '%s\\n%s\\n%s\\n%s\\n' "$RATTORNEY_BASE_SHA" "$RATTORNEY_LANDED_SHA" "$RATTORNEY_PUSHED" "$RATTORNEY_CHANGED_PATHS" > ${marker}`,
+      "exit 5",
+    ],
+  })
+  const result = await land(fixture, {
+    primaryRoot: fixture.repo,
+    hooks: readLandHooksConfig(fixture.worktree),
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.afterRuns.length, 2)
+  assert.equal(result.afterRuns[0]?.ok, true)
+  assert.equal(result.afterRuns[1]?.ok, false)
+  assert.equal(result.afterRuns[1]?.code, 5)
+  const values = readFileSync(marker, "utf8").split("\n")
+  assert.equal(values[0], before)
+  assert.equal(values[1], result.landedSha)
+  assert.equal(values[2], "true")
+  assert.match(values.slice(3).join("\n"), /feature\.txt/)
 })
