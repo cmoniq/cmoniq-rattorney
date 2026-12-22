@@ -17,9 +17,9 @@ import {
   type ParkedConflict,
 } from "./outbox.js"
 import type { OfflineCache } from "./cache.js"
-import type { SnapshotDoc } from "./snapshot.js"
 import { isSameRecord } from "./records.js"
 import { finishApplied } from "./finish-applied.js"
+import { pullLedgers, pullSnapshot } from "./pull.js"
 
 /** One queued write paired with the checkout cache that owns its outbox. */
 type QueuedItem = { cache: OfflineCache; entry: OutboxEntry }
@@ -70,22 +70,27 @@ export class OfflineSync {
   constructor(private readonly ctx: SyncContext) {}
 
   /**
-   * Pull the board and replay the outbox.
+   * Replay the outbox and refresh the board snapshot.
    *
-   * The pull replaces the snapshot (the board is the only authority), the replay hands the
-   * queued writes over in the order they were made. A write the board refuses is parked
-   * with both versions - never overwritten, never lost.
+   * Replaying queued writes first guarantees that outbox entries drain even when a large
+   * full-database snapshot pull later times out. Passing `replayOnly: true` drains pending
+   * writes and refreshes only `repoKeys` ledgers without pulling all four document databases.
    */
-  async sync(options: { repoKeys?: string[]; dryRun?: boolean } = {}): Promise<SyncReport> {
+  async sync(
+    options: { repoKeys?: string[]; dryRun?: boolean; replayOnly?: boolean } = {},
+  ): Promise<SyncReport> {
     const report: SyncReport = { pulled: [], outcomes: [], pending: 0, parked: 0, rejected: 0 }
-    if (!options.dryRun) {
-      report.pulled = await this.pull(options.repoKeys ?? [])
-    }
     const outcomes = options.dryRun ? this.preview() : await this.replay()
     report.outcomes = outcomes
     report.pending = outcomes.filter((outcome) => outcome.state === "pending").length
     report.parked = outcomes.filter((outcome) => outcome.state === "parked").length
     report.rejected = outcomes.filter((outcome) => outcome.state === "rejected").length
+    if (!options.dryRun && report.pending === 0) {
+      const repoKeys = options.repoKeys ?? []
+      report.pulled = options.replayOnly
+        ? await pullLedgers(this.ctx, repoKeys)
+        : await pullSnapshot(this.ctx, repoKeys)
+    }
     return report
   }
 
@@ -104,88 +109,6 @@ export class OfflineSync {
   /** What the outboxes would hand over - the dry run of the sync. */
   private preview(): SyncOutcome[] {
     return this.collectPending().map(({ entry }) => ({ db: entry.db, recordId: entry.recordId, state: "pending" as const }))
-  }
-
-  /** Read the board and replace the snapshot with what it says. */
-  private async pull(repoKeys: string[]): Promise<{ db: string; count: number }[]> {
-    const pulledAt = this.ctx.now().toISOString()
-    const summary: { db: string; count: number }[] = []
-
-    const messages = await this.ctx.remote.listAllMessages({})
-    const known = this.ctx.cache.snapshot.readDocs<MessageRecord>("requests")
-    const docs = new Map<string, SnapshotDoc<MessageRecord>>()
-    for (const record of messages) {
-      const prev = known.get(record.id)
-      const keepRev = prev?.rev !== undefined && isSameRecord(prev.value, record)
-      docs.set(record.id, keepRev ? { value: record, rev: prev.rev } : { value: record })
-    }
-    await this.fillRevisions(docs)
-    this.ctx.cache.snapshot.replaceDocs("requests", docs, pulledAt)
-    summary.push({ db: "requests", count: docs.size })
-
-    const tasks = await this.ctx.remote.listTasks()
-    this.ctx.cache.snapshot.replaceDocs(
-      "tasks",
-      new Map(tasks.map((doc) => [doc.value.id, doc] as const)),
-      pulledAt,
-    )
-    summary.push({ db: "tasks", count: tasks.length })
-
-    const incidents = await this.ctx.remote.listIncidents()
-    this.ctx.cache.snapshot.replaceDocs(
-      "incidents",
-      new Map(incidents.map((doc) => [doc.value.id, doc] as const)),
-      pulledAt,
-    )
-    summary.push({ db: "incidents", count: incidents.length })
-
-    const memories = await this.ctx.remote.listMemories()
-    this.ctx.cache.snapshot.replaceDocs(
-      "memories",
-      new Map(memories.map((doc) => [doc.value.id, doc] as const)),
-      pulledAt,
-    )
-    summary.push({ db: "memories", count: memories.length })
-
-    for (const repoKey of repoKeys) {
-      const entries = await this.ctx.remote.listApprovedCommits(repoKey)
-      this.ctx.cache.snapshot.writeLedger(repoKey, entries)
-      summary.push({ db: `approvals:${repoKey}`, count: entries.length })
-    }
-
-    // The pull answered: the board is back. The latch is released, so the store talks to
-    // it again instead of waiting out the timeout of the offline state.
-    this.ctx.releaseOffline()
-    return summary
-  }
-
-  /**
-   * Learn the revision of the documents of the requests database.
-   *
-   * A listing of the board does not carry the revisions, and the revision is what the next
-   * write rests on - so the pull asks for the ones it does not know yet.
-   */
-  private async fillRevisions(docs: Map<string, SnapshotDoc<MessageRecord>>): Promise<void> {
-    const missing: string[] = []
-    for (const [id, doc] of docs) {
-      if (!doc.rev) missing.push(id)
-    }
-    const concurrency = 8
-    for (let i = 0; i < missing.length; i += concurrency) {
-      const batch = missing.slice(i, i + concurrency)
-      const fetched = await Promise.all(
-        batch.map(async (id) => {
-          try {
-            return await this.ctx.remote.getMessage(id)
-          } catch {
-            return undefined
-          }
-        }),
-      )
-      for (const doc of fetched) {
-        if (doc) docs.set(doc.value.id, { value: doc.value, ...(doc.rev ? { rev: doc.rev } : {}) })
-      }
-    }
   }
 
   /** Hand the queued writes of every checkout to the board, in the order they were made. */

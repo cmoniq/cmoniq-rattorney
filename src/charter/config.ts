@@ -113,8 +113,27 @@ function readBool(raw: string | undefined, fallback: boolean): boolean {
   throw new Error(`"${raw}" is not a boolean - use true or false.`)
 }
 
+/**
+ * Read a positive millisecond timeout from the environment.
+ *
+ * An invalid value is a mistake and not a silent fallback: `NaN` or `<= 0` passed to
+ * `setTimeout` would abort every board call immediately.
+ */
+function readPositiveMs(raw: string | undefined, name: string): number | undefined {
+  const value = raw?.trim()
+  if (!value) return undefined
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`${name}="${raw}" is not a positive number of milliseconds.`)
+  }
+  return parsed
+}
+
 /** The address of a CouchDB database that the configuration does not name. */
 const DEFAULT_COUCHDB_URL = "http://127.0.0.1:5984"
+
+/** Default HTTP timeout for board store calls in milliseconds. */
+const DEFAULT_TIMEOUT_MS = 5000
 
 export function defaultConfig(env: NodeJS.ProcessEnv = process.env): AttorneyConfig {
   return {
@@ -128,7 +147,7 @@ export function defaultConfig(env: NodeJS.ProcessEnv = process.env): AttorneyCon
       tasks_db: env.RATTORNEY_TASKS_DB?.trim() || "rattorney_tasks",
       incidents_db: env.RATTORNEY_INCIDENTS_DB?.trim() || "rattorney_incidents",
       memories_db: env.RATTORNEY_MEMORIES_DB?.trim() || "rattorney_memories",
-      timeout_ms: Number(env.RATTORNEY_STORE_TIMEOUT_MS || "5000"),
+      timeout_ms: readPositiveMs(env.RATTORNEY_STORE_TIMEOUT_MS, "RATTORNEY_STORE_TIMEOUT_MS") ?? DEFAULT_TIMEOUT_MS,
       ...(env.RATTORNEY_REMOTE_URL?.trim() ? { remote_url: env.RATTORNEY_REMOTE_URL.trim() } : {}),
       ...(env.RATTORNEY_API_TOKEN?.trim() ? { api_token: env.RATTORNEY_API_TOKEN.trim() } : {}),
       ...(env.RATTORNEY_SQLITE_PATH?.trim() ? { local_path: env.RATTORNEY_SQLITE_PATH.trim() } : {}),
@@ -166,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AttorneyConfig
   }
   const hasBatch = Object.keys(batchCheck.batch).length > 0
 
+  const envTimeout = readPositiveMs(env.RATTORNEY_STORE_TIMEOUT_MS, "RATTORNEY_STORE_TIMEOUT_MS")
   return {
     store: {
       backend: resolveBackend(env, store),
@@ -192,9 +212,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AttorneyConfig
         env.RATTORNEY_MEMORIES_DB?.trim() ||
         (typeof store.memories_db === "string" ? store.memories_db : defaults.store.memories_db),
       timeout_ms:
-        typeof store.timeout_ms === "number" && store.timeout_ms > 0
+        envTimeout ??
+        (typeof store.timeout_ms === "number" && Number.isFinite(store.timeout_ms) && store.timeout_ms > 0
           ? store.timeout_ms
-          : defaults.store.timeout_ms,
+          : defaults.store.timeout_ms),
       remote_url:
         env.RATTORNEY_REMOTE_URL?.trim() ||
         (typeof store.remote_url === "string" ? store.remote_url : defaults.store.remote_url),

@@ -233,3 +233,40 @@ test("the online landing hands the queued writes over to the board before it pub
   assert.equal(approvals.length, 1, "the board holds the approval the outbox held")
   assert.equal(approvals[0]?.requestId, "req-replay")
 })
+
+test("the online landing replays queued approvals without triggering bulk snapshot pulls", async (t) => {
+  const fixture = makeFixture(t)
+  const tip = tipOf(fixture)
+  const board = new MemoryStore()
+  const server = await startBoard(board)
+  const port = portOf(server.url)
+  const store = new CachedRemoteStore({
+    remote: new RemoteHttpStore({ url: server.url, token: SERVICE_TOKEN, timeoutMs: 2000 }),
+    cacheDir: join(fixture.root, "cache"),
+    sessionId: "ses_land_replay_only",
+  })
+
+  await server.close()
+  await gitRecordApprovedCommit(store, fixture.worktree, {
+    sha: tip,
+    requestId: "req-replay-only",
+    sessionId: "ses-replay-only",
+  })
+
+  // Bulk document list endpoints fail, simulating a huge board exceeding timeout_ms.
+  board.listAllMessages = async () => {
+    throw new Error("listAllMessages must not block online landing")
+  }
+  board.listTasks = async () => {
+    throw new Error("listTasks must not block online landing")
+  }
+
+  const back = await startBoard(board, port)
+  t.after(() => back.close())
+  const code = await land(fixture, store)
+
+  assert.equal(code, 0)
+  const approvals = await board.listApprovedCommits(gitCommonDir(fixture.repo))
+  assert.equal(approvals.length, 1)
+  assert.equal(approvals[0]?.requestId, "req-replay-only")
+})

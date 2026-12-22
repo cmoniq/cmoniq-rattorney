@@ -16,6 +16,13 @@ function git(cwd: string, ...args: string[]): string | undefined {
   return result.status === 0 ? result.stdout.trim() : undefined
 }
 
+/** Refs that count as landed main: local main and origin/main when tracked. */
+export const MAIN_REFS = ["refs/heads/main", "refs/remotes/origin/main"] as const
+
+function isOnMain(cwd: string, revision: string): boolean {
+  return MAIN_REFS.some((ref) => git(cwd, "merge-base", "--is-ancestor", revision, ref) === "")
+}
+
 export function taskRepo(task: Task): string {
   return [task.claim?.worktree, task.worktree].find(path => path && existsSync(path)) ?? process.cwd()
 }
@@ -37,7 +44,7 @@ export function verifiedRevision(task: Task, explicit?: string): string | undefi
   }
   const revision = d?.landedSha ?? explicit
   if (!revision || (explicit && explicit !== revision) || !fullCommit(cwd, revision)) return
-  return git(cwd, "merge-base", "--is-ancestor", revision, "refs/heads/main") === "" ? revision : undefined
+  return isOnMain(cwd, revision) ? revision : undefined
 }
 
 /** The largest diff the patch comparison reads: a patch above it counts as changed. */
@@ -94,7 +101,7 @@ export function replacementBlocker(task: Task, pair: SupersededAttempt): string 
     if (!fullCommit(cwd, sha) || !git(cwd, "show", "-s", "--format=%s", sha)?.includes(tag))
       return `Both full commit IDs must name commits tagged ${tag}.`
   }
-  if (git(cwd, "merge-base", "--is-ancestor", pair.replacement, "refs/heads/main") !== "")
+  if (!isOnMain(cwd, pair.replacement))
     return "The replacement must be on main."
   if (!task.verification.length || task.verification.some(v => v.status !== "passed" || v.revision !== pair.replacement))
     return "Every check must pass at the replacement revision."

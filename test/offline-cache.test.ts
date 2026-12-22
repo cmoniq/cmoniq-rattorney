@@ -331,3 +331,27 @@ test("sync writes the requests snapshot once, preserves revisions, and refreshes
   const updatedRev = snapshot.readDocs<MessageRecord>("requests").get("msg:bulk:3")?.rev
   assert.ok(updatedRev && updatedRev !== oldRev, "changed message gets the new board rev")
 })
+
+test("sync replays queued writes before bulk snapshot pull so a pull outage never strands the outbox", async (t) => {
+  const cacheDir = scratchDir(t)
+  const board = new MemoryStore()
+  const server = await startBoard(board)
+  const port = portOf(server.url)
+  const store = makeClient(server.url, cacheDir, { value: Date.now() })
+
+  await server.close()
+  await store.putTask(task("task:replay-first:1"))
+  assert.equal(store.outbox.list().length, 1)
+
+  // Board comes back for point writes, but bulk listTasks fails (e.g., 5s timeout on a huge DB).
+  board.listTasks = async () => {
+    throw new Error("simulated bulk listTasks timeout")
+  }
+  const server2 = await startBoard(board, port)
+  t.after(() => server2.close())
+
+  await assert.rejects(() => store.sync({ repoKeys: [] }), StoreUnavailableError)
+  // Despite the bulk pull failure, the queued task already drained to the board and left the outbox.
+  assert.ok(await board.getTask("task:replay-first:1"))
+  assert.equal(store.outbox.list().length, 0)
+})

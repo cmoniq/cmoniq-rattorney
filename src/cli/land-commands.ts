@@ -377,7 +377,7 @@ async function sendQueuedWrites(
   if (!(store instanceof CachedRemoteStore)) return { sent: 0 }
   if (store.offlineState().pendingWrites === 0) return { sent: 0 }
   try {
-    const report = await store.sync({ repoKeys: [gitCommonDir(repoRoot)] })
+    const report = await store.sync({ repoKeys: [gitCommonDir(repoRoot)], replayOnly: true })
     return { sent: report.outcomes.filter((outcome) => outcome.state === "written").length }
   } catch (err) {
     return { sent: 0, problem: err instanceof Error ? err.message : String(err) }

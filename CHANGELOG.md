@@ -4,6 +4,22 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.3.3 - 2026-12-22
+
+### changed
+
+- Require explicit `--local` for local-only landing on remote-tracked repositories so unreachable remotes refuse loudly instead of silently splitting local `main` from `origin/main`.
+- Serialize primary checkout synchronization after landing with automatic lossless realignment when local commits already exist upstream, and default new linked worktrees to `origin/main`.
+- Normalize the package `bin` path and link the README companion footer to `https://cmoniq.eu`.
+
+### fixed
+
+- Defer store initialization until after the `rattorney land` remote probe, surface sandbox store refusals clearly, and build compiled output atomically to avoid mid-build missing modules.
+
+### documentation
+
+- Document explicit `--local` landing, serialized primary checkout synchronization, and `origin/main` worktree base defaults in `docs/offline-mode.md` and `docs/reference.md`.
+
 ## 0.3.2 - 2026-12-22
 
 ### fixed

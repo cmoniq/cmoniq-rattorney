@@ -1,43 +1,24 @@
-# Build context: the root of the export of the release (the npm workspaces root and the
-# packages of 08_devOps_projects). The packages are workspaces of that root, so they are
-# installed together and the tools resolve each other through the root.
-# Only compiled dist/ and production dependencies cross into the runtime stage under /app.
+# Standalone container image for @cmoniq/cmoniq-rattorney.
+# Build context: this package directory (or the mirrored cmoniq/cmoniq-rattorney repository).
+# Only compiled dist/src and production dependencies cross into the runtime stage under /app.
 FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS builder
 
 WORKDIR /app
-COPY package.json package-lock.json /app/
-COPY 08_devOps_projects /app/08_devOps_projects
+COPY package.json tsconfig.json ./
+COPY src ./src
 
-RUN npm ci --ignore-scripts \
- && for pkg in cmoniq-config cmon-logging ide-adapter lockodile rizzler rattorney; do \
-      (cd "/app/08_devOps_projects/$pkg" && npx --no-install tsc); \
-    done \
+RUN npm install --ignore-scripts --no-audit --no-fund \
+ && npx --no-install tsc \
  && npm prune --omit=dev
 
 FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 
 ENV NODE_ENV=production
-WORKDIR /app/08_devOps_projects/rattorney
+WORKDIR /app
 
-COPY --from=builder /app/node_modules /app/node_modules
-RUN rm -rf /app/node_modules/@cmoniq && mkdir -p /app/node_modules/@cmoniq \
- && ln -s /app/08_devOps_projects/cmoniq-config /app/node_modules/@cmoniq/cmoniq-config \
- && ln -s /app/08_devOps_projects/cmon-logging /app/node_modules/@cmoniq/cmoniq-logging \
- && ln -s /app/08_devOps_projects/ide-adapter /app/node_modules/@cmoniq/cmoniq-ide-adapter \
- && ln -s /app/08_devOps_projects/lockodile /app/node_modules/@cmoniq/cmoniq-lockodile \
- && ln -s /app/08_devOps_projects/rizzler /app/node_modules/@cmoniq/cmoniq-rizzler
-COPY --from=builder /app/08_devOps_projects/cmoniq-config/package.json /app/08_devOps_projects/cmoniq-config/package.json
-COPY --from=builder /app/08_devOps_projects/cmoniq-config/dist /app/08_devOps_projects/cmoniq-config/dist
-COPY --from=builder /app/08_devOps_projects/cmon-logging/package.json /app/08_devOps_projects/cmon-logging/package.json
-COPY --from=builder /app/08_devOps_projects/cmon-logging/dist /app/08_devOps_projects/cmon-logging/dist
-COPY --from=builder /app/08_devOps_projects/ide-adapter/package.json /app/08_devOps_projects/ide-adapter/package.json
-COPY --from=builder /app/08_devOps_projects/ide-adapter/dist /app/08_devOps_projects/ide-adapter/dist
-COPY --from=builder /app/08_devOps_projects/lockodile/package.json /app/08_devOps_projects/lockodile/package.json
-COPY --from=builder /app/08_devOps_projects/lockodile/dist /app/08_devOps_projects/lockodile/dist
-COPY --from=builder /app/08_devOps_projects/rizzler/package.json /app/08_devOps_projects/rizzler/package.json
-COPY --from=builder /app/08_devOps_projects/rizzler/dist /app/08_devOps_projects/rizzler/dist
-COPY --from=builder /app/08_devOps_projects/rattorney/package.json /app/08_devOps_projects/rattorney/package.json
-COPY --from=builder /app/08_devOps_projects/rattorney/dist/src /app/08_devOps_projects/rattorney/dist/src
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist/src ./dist/src
 
 ARG VERSION=0.0.0
 ARG REVISION=unknown

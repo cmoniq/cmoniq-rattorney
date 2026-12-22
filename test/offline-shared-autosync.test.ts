@@ -167,3 +167,83 @@ test("sync lock prevents concurrent auto-sync from double-replaying while anothe
   assert.equal(synced?.pending, 0)
   assert.ok(await board.getTask("task:locked:1"))
 })
+
+test("auto-sync replays pending writes without bulk multi-db pull and backs off after failures", async (t) => {
+  const cacheDir = scratchDir(t)
+  const primary = scratchRepo(t)
+  const board = new MemoryStore()
+  let activeServer: Awaited<ReturnType<typeof startBoard>> | undefined = await startBoard(board)
+  t.after(async () => {
+    if (activeServer) await activeServer.close()
+  })
+  const port = portOf(activeServer.url)
+  const url = activeServer.url
+  const clock = { value: Date.now() }
+  const store = makeStore(url, cacheDir, clock, true)
+
+  await activeServer.close()
+  activeServer = undefined
+  await runInCheckout(primary, () => store.putTask(task("task:replay-only:1")))
+
+  // Board comes back, but bulk listTasks/listAllMessages fail (simulating a slow/large board).
+  const bulkCalls: string[] = []
+  board.listAllMessages = async () => {
+    bulkCalls.push("listAllMessages")
+    throw new Error("bulk listAllMessages must not run during auto-sync")
+  }
+  board.listTasks = async () => {
+    bulkCalls.push("listTasks")
+    throw new Error("bulk listTasks must not run during auto-sync")
+  }
+
+  activeServer = await startBoard(board, port)
+  clock.value += 60_000
+
+  const report = await runInCheckout(primary, () => store.tryAutoSync())
+  assert.equal(report?.pending, 0)
+  assert.deepEqual(bulkCalls, [], "tryAutoSync must replay pending writes without bulk snapshot pull")
+  assert.ok(await board.getTask("task:replay-only:1"), "queued task still drained to board")
+
+  // Queue another task, then make putTaskIfMatch fail once to verify failure cooldown.
+  await activeServer.close()
+  activeServer = undefined
+  await runInCheckout(primary, () => store.putTask(task("task:cooldown:1")))
+  let pushAttempts = 0
+  let onSecondPush: (() => void) | undefined
+  const secondPushDone = new Promise<void>((resolve) => {
+    onSecondPush = resolve
+  })
+  const origPutTaskIfMatch = board.putTaskIfMatch.bind(board)
+  board.putTaskIfMatch = async (doc, rev) => {
+    pushAttempts += 1
+    if (pushAttempts === 1) throw new Error("transient write timeout")
+    const res = await origPutTaskIfMatch(doc, rev)
+    onSecondPush?.()
+    return res
+  }
+  activeServer = await startBoard(board, port)
+  clock.value += 60_000
+
+  // First tryAutoSync hits the transient failure, leaves pending=1, and starts the 30s cooldown.
+  const failed = await runInCheckout(primary, () => store.tryAutoSync())
+  assert.equal(failed?.pending, 1)
+  assert.equal(pushAttempts, 1)
+
+  // Another client clears the shared outage marker so this client talks to the board again 5s later.
+  const peer = makeStore(url, cacheDir, clock, false)
+  clock.value += 5_000
+  assert.equal((await peer.health()).ok, true)
+
+  // Board call succeeds, but onBoardAnswered respects cooldown and does not spin-loop auto-sync.
+  assert.equal((await runInCheckout(primary, () => store.health())).ok, true)
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.equal(pushAttempts, 1, "onBoardAnswered respects cooldown after a failed auto-sync")
+
+  // Once the 30s cooldown elapses, the next board call triggers background auto-sync and drains cleanly.
+  clock.value += 31_000
+  assert.equal((await runInCheckout(primary, () => store.health())).ok, true)
+  await secondPushDone
+  await store.tryAutoSync()
+  assert.equal(pushAttempts, 2)
+  assert.ok(await board.getTask("task:cooldown:1"))
+})

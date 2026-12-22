@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { deliveryBlocker, replacementBlocker, taskRepo } from "./task-revision.js"
+import { deliveryBlocker, MAIN_REFS, replacementBlocker, taskRepo } from "./task-revision.js"
 import { deriveShortTaskId } from "./task-short-id.js"
 import type { Task } from "./work-model.js"
 
@@ -9,16 +9,26 @@ export function landingBlocker(task: Task): string | undefined {
   if (pending) return pending
   const cwd = taskRepo(task)
   const run = (...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 10000 })
-  const base = "refs/heads/main"
-  const probe = run("rev-parse", "--verify", "--quiet", base)
-  if (probe.status === 1 || probe.stderr?.includes("not a git repository"))
-    return task.supersededAttempts?.length ? "Cannot confirm replacement commits without main." : undefined
   const id = deriveShortTaskId(task.id)
   const failure = `Cannot verify the landing of ${id} on main in ${cwd}.`
-  if (probe.status !== 0) return failure
-  const main = probe.stdout.trim()
+  const targets: string[] = []
+  for (const ref of MAIN_REFS) {
+    const probe = run("rev-parse", "--verify", "--quiet", ref)
+    if (probe.stderr?.includes("not a git repository")) {
+      return task.supersededAttempts?.length ? "Cannot confirm replacement commits without main." : undefined
+    }
+    if (probe.status === 0) {
+      const sha = probe.stdout.trim()
+      if (sha && !targets.includes(sha)) targets.push(sha)
+    } else if (probe.status !== 1) {
+      return failure
+    }
+  }
+  if (targets.length === 0) {
+    return task.supersededAttempts?.length ? "Cannot confirm replacement commits without main." : undefined
+  }
   const tagged = run("log", "--format=%H", "--fixed-strings", "--grep={" + id + "}",
-    "--branches", "HEAD", "--not", main, "--")
+    "--branches", "HEAD", "--not", ...targets, "--")
   if (tagged.status !== 0) return failure
   const commits = new Set(tagged.stdout.split("\n").filter(Boolean))
   for (const ref of task.commits) {
@@ -30,10 +40,17 @@ export function landingBlocker(task: Task): string | undefined {
   for (const sha of commits) {
     const pair = task.supersededAttempts?.find(p => p.commit === sha)
     if (pair && !replacementBlocker(task, pair)) continue
-    // Compare the named patch even when a rebase changed its hash.
-    const result = run("-c", "core.abbrev=no", "cherry", main, sha)
-    if (result.status !== 0) return failure
-    if (result.stdout.split("\n").includes("+ " + sha)) {
+    // Compare the named patch even when a rebase changed its hash, against local main or origin/main.
+    let landed = false
+    for (const target of targets) {
+      const result = run("-c", "core.abbrev=no", "cherry", target, sha)
+      if (result.status !== 0) return failure
+      if (!result.stdout.split("\n").includes("+ " + sha)) {
+        landed = true
+        break
+      }
+    }
+    if (!landed) {
       return `Land ${sha.slice(0, 12)} on main before completing ${id}.`
     }
   }

@@ -31,9 +31,13 @@ export type CachedRemoteStoreOptions = CachedStoreOptions
  * cache - the latch, the snapshot, the outbox - live in the base class; this class is the
  * shape of the records and what happens to them when the board is unreachable.
  */
+/** Backoff before background auto-sync retries after a failed or incomplete attempt. */
+const AUTO_SYNC_COOLDOWN_MS = 30_000
+
 export class CachedRemoteStore extends CachedStoreBase implements Store {
   private readonly syncEngine: OfflineSync
   private autoSyncInFlight: Promise<SyncReport | undefined> | undefined
+  private autoSyncCooldownUntil = 0
 
   constructor(options: CachedRemoteStoreOptions) {
     super(options)
@@ -265,18 +269,26 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
 
   // --- The sync ---
 
-  /** Trigger a single-flight background sync whenever the board answers with pending writes queued. */
+  /** Trigger a single-flight background replay whenever the board answers with pending writes queued. */
   protected override onBoardAnswered(): void {
-    if (!this.autoSyncEnabled || this.autoSyncInFlight || !this.hasPendingWrites()) return
+    if (
+      !this.autoSyncEnabled ||
+      this.autoSyncInFlight ||
+      this.now().getTime() < this.autoSyncCooldownUntil ||
+      !this.hasPendingWrites()
+    ) {
+      return
+    }
     void this.tryAutoSync()
   }
 
   /**
-   * Best-effort automatic sync on reconnect.
+   * Best-effort automatic outbox drain on reconnect.
    *
    * Single-flight within this process and lockfile-guarded across processes so concurrent
-   * calls never double-replay. Collects repository keys from pending ledger entries so
-   * ledger snapshots refresh automatically; never throws if the board drops out again.
+   * calls never double-replay. Uses `replayOnly: true` so background sync drains pending
+   * writes and refreshes affected repository ledgers without downloading full multi-database
+   * snapshots; backs off after failures so callers never spin-loop against a slow board.
    */
   async tryAutoSync(): Promise<SyncReport | undefined> {
     if (this.autoSyncInFlight) return await this.autoSyncInFlight
@@ -293,10 +305,13 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
               .filter((repo): repo is string => Boolean(repo)),
           ),
         ]
-        const report = await this.syncEngine.sync({ repoKeys })
+        const report = await this.syncEngine.sync({ repoKeys, replayOnly: true })
         this.pruneEmptyCheckouts()
+        this.autoSyncCooldownUntil =
+          report.pending > 0 ? this.now().getTime() + AUTO_SYNC_COOLDOWN_MS : 0
         return report
       } catch {
+        this.autoSyncCooldownUntil = this.now().getTime() + AUTO_SYNC_COOLDOWN_MS
         return undefined
       } finally {
         release()
@@ -310,8 +325,10 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     }
   }
 
-  /** Pull the board and replay the outbox. */
-  async sync(options: { repoKeys?: string[]; dryRun?: boolean } = {}): Promise<SyncReport> {
+  /** Replay the outbox and refresh the snapshot (or ledgers only with `replayOnly: true`). */
+  async sync(
+    options: { repoKeys?: string[]; dryRun?: boolean; replayOnly?: boolean } = {},
+  ): Promise<SyncReport> {
     if (this.autoSyncInFlight) await this.autoSyncInFlight
     const report = await this.syncEngine.sync(options)
     if (!options.dryRun) this.pruneEmptyCheckouts()

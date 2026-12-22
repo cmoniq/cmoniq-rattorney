@@ -1,4 +1,4 @@
-name: Publish to npm
+name: Publish to npm and GHCR
 
 on:
   push:
@@ -20,3 +20,93 @@ jobs:
       - uses: cmoniq/.github/actions/npm-publish@main
         with:
           smoke-cmd: "rattorney --version && rattorney --help"
+
+  publish-container:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/cmoniq/cmoniq-rattorney
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches package.json version
+        id: meta
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          TAG_VERSION="${TAG_NAME#v}"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "ERROR: tag ${TAG_NAME} does not match package.json version ${PKG_VERSION}" >&2
+            exit 1
+          fi
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_CRED: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_CRED" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Check whether image version already exists on GHCR
+        id: check
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"')" && [ -n "$DIGEST" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "${IMAGE}:${VERSION}@${DIGEST} is already published on GHCR; skipping push."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and smoke-test linux/amd64 container image
+        if: steps.check.outputs.exists != 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --build-arg "VERSION=${VERSION}" \
+            --build-arg "REVISION=${GITHUB_SHA}" \
+            --build-arg "SOURCE_URL=https://github.com/${GITHUB_REPOSITORY}" \
+            -t "${IMAGE}:${VERSION}" \
+            .
+          docker run --rm "${IMAGE}:${VERSION}" --version
+          docker run --rm "${IMAGE}:${VERSION}" --help
+
+      - name: Push linux/amd64 image to GHCR
+        id: push
+        if: steps.check.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE_URL=https://github.com/${{ github.repository }}
+
+      - name: Record digest pin in job summary
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIGEST: ${{ steps.check.outputs.exists == 'true' && steps.check.outputs.digest || steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### GHCR Image Pin"
+            echo ""
+            echo "\`${IMAGE}:${VERSION}@${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

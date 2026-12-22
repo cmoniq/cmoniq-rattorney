@@ -245,3 +245,41 @@ test("TST-RAT-154: the config commands refuse what they cannot do", async (t) =>
   assert.notEqual(unknownFeature.code, 0)
   assert.match(unknownFeature.err, /bogus/)
 })
+
+test("TST-RAT-154: RATTORNEY_STORE_TIMEOUT_MS obeys env > config > default and rejects invalid values", (t) => {
+  const dir = tempConfigDir(t)
+  writeFileSync(
+    join(dir, "config.json"),
+    JSON.stringify({ store: { backend: "local", timeout_ms: 12000 } }),
+    "utf8",
+  )
+
+  // Env beats config.json.
+  assert.equal(
+    loadConfig({ RATTORNEY_CONFIG_DIR: dir, RATTORNEY_STORE_TIMEOUT_MS: "25000" }).store.timeout_ms,
+    25000,
+  )
+
+  // Config.json beats default when env is absent or blank.
+  assert.equal(loadConfig({ RATTORNEY_CONFIG_DIR: dir }).store.timeout_ms, 12000)
+  assert.equal(
+    loadConfig({ RATTORNEY_CONFIG_DIR: dir, RATTORNEY_STORE_TIMEOUT_MS: "   " }).store.timeout_ms,
+    12000,
+  )
+
+  // Default applies when neither env nor config.json specifies timeout_ms.
+  const emptyDir = tempConfigDir(t)
+  assert.equal(loadConfig({ RATTORNEY_CONFIG_DIR: emptyDir }).store.timeout_ms, 5000)
+
+  // Invalid env values throw explicitly rather than producing NaN or falling back silently.
+  for (const bad of ["abc", "0", "-500", "Infinity"]) {
+    assert.throws(
+      () => loadConfig({ RATTORNEY_CONFIG_DIR: dir, RATTORNEY_STORE_TIMEOUT_MS: bad }),
+      /RATTORNEY_STORE_TIMEOUT_MS/,
+    )
+    assert.throws(
+      () => loadConfig({ RATTORNEY_CONFIG_DIR: emptyDir, RATTORNEY_STORE_TIMEOUT_MS: bad }),
+      /RATTORNEY_STORE_TIMEOUT_MS/,
+    )
+  }
+})
