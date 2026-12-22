@@ -185,4 +185,60 @@ test("the texts of the messages do not leave the service", async () => {
 test("the view names the time of the data", async () => {
   const view = await buildOngoingView(new MemoryStore())
   assert.match(view.generatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  assert.deepEqual(view.tasks, [])
+})
+
+test("SRQ-RAT-003: ongoing view includes unfinished non-audit-plans tasks without exposing bodies", async () => {
+  const store = new MemoryStore()
+  const baseTask = {
+    schemaVersion: 1 as const,
+    type: "task" as const,
+    blockedBy: [],
+    verification: [],
+    notes: [{ at: "2026-12-22T10:00:00.000Z", text: "private handoff note" }],
+    commits: [],
+    requestIds: [],
+    createdAt: "2026-12-22T10:00:00.000Z",
+    updatedAt: "2026-12-22T10:00:00.000Z",
+  }
+  await store.putTask({
+    ...baseTask,
+    id: "task:open-feature",
+    title: "Secret title that stays in service",
+    body: "Secret task body that must never leave /read/ongoing",
+    project: "alpha",
+    status: "open",
+    requirements: [{ project: "alpha", prqs: ["PRQ-ALP-001"], ucs: [], srqs: ["SRQ-ALP-002"] }],
+  })
+  await store.putTask({
+    ...baseTask,
+    id: "task:audit-plan-ignored",
+    title: "audit SRQ-ALP-003 · 1000 tokens · deadbeef",
+    body: "audit body",
+    project: "alpha",
+    chain: "audit-plans",
+    status: "open",
+    requirements: [{ project: "alpha", prqs: [], ucs: [], srqs: ["SRQ-ALP-003"] }],
+  })
+  await store.putTask({
+    ...baseTask,
+    id: "task:resolved-ignored",
+    title: "Resolved task",
+    body: "done",
+    project: "alpha",
+    status: "resolved",
+    requirements: [{ project: "alpha", prqs: [], ucs: [], srqs: ["SRQ-ALP-004"] }],
+  })
+  const view = await buildOngoingView(store)
+  assert.equal(view.tasks.length, 1)
+  assert.deepEqual(view.tasks[0], {
+    id: "task:open-feature",
+    project: "alpha",
+    status: "open",
+    requirements: [{ project: "alpha", prqs: ["PRQ-ALP-001"], ucs: [], srqs: ["SRQ-ALP-002"] }],
+  })
+  const serialized = JSON.stringify(view)
+  assert.ok(!serialized.includes("Secret task body"))
+  assert.ok(!serialized.includes("Secret title"))
+  assert.ok(!serialized.includes("private handoff note"))
 })

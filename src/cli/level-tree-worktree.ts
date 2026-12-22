@@ -40,9 +40,9 @@ export const WORKTREE_LEVEL: LevelNode = levelOf(
     ),
     levelOf(
       "clean",
-      "remove landed, untouched session, and empty taskybara worktrees that are safe to reclaim",
-      "[--apply] [--untouched-age <seconds>] [--path <dir>] [--json]",
-      ["--apply", "--untouched-age", "--path", "--json"],
+      "remove landed, merged-in-base, untouched session, and empty taskybara worktrees that are safe to reclaim",
+      "[--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json]",
+      ["--apply", "--untouched-age", "--attention-age", "--fail-on-attention", "--path", "--json"],
     ),
   ],
 )

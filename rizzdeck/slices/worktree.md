@@ -4,7 +4,7 @@ Change files in a linked worktree of your own, never in the primary checkout:
 rattorney worktree create <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]   # the branch, the worktree and its bootstrap
 rattorney worktree bootstrap [path] [--json]                                # copy what the repository lists into a worktree
 rattorney worktree list [--base <branch>] [--json]                         # the linked worktrees, their session and their work
-rattorney worktree clean [--apply] [--untouched-age <seconds>] [--path <dir>] [--json] # remove landed, untouched session, and empty taskybara worktrees (dry run without --apply)
+rattorney worktree clean [--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json] # remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply); report stale dirty/unlanded worktrees in needsAttention
 ```
 
 The bootstrap copies the ignored files the repository lists in `.worktreeinclude` and the directories

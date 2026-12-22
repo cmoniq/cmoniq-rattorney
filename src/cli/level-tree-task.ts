@@ -43,8 +43,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "list",
       "the tasks of a project",
-      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>]",
-      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain"],
+      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>] [--all]",
+      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain", "--all"],
     ),
     levelOf(
       "maintenance",
@@ -109,10 +109,14 @@ export const TASK_LEVEL: LevelNode = levelOf(
     ),
     levelOf(
       "update",
-      "move a task to another state",
-      "<id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked]",
+      "move a task to another state or update its content",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked]",
       [
         ...TASK_GROUP_FLAGS,
+        "--title",
+        "--body",
+        "--body-file",
+        "--stdin",
         "--project",
         "--chain",
         "--clear-chain",

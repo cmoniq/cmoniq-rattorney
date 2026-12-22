@@ -146,3 +146,105 @@ test("CLI worktree clean supports --untouched-age, --path scoping, and rejects i
   assert.equal(existsSync(targetA), false, "--path targetA was removed")
   assert.equal(existsSync(targetB), true, "non-targeted targetB stays intact")
 })
+
+test("SRQ-RAT-152: cleanWorktrees reclaims merged-in-base (ancestor and patch-equivalent) while protecting genuine + commits", (t) => {
+  const { repo, git } = initRepo(t)
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+
+  // 1. Clean session worktree with a commit merged into main without any refs/landed/* mark (ancestor of main).
+  const ancestorWt = join(repo, ".worktrees", "merged-ancestor")
+  git(["worktree", "add", "-q", "-b", "session/merged-ancestor", ancestorWt])
+  writeFileSync(join(ancestorWt, "anc.txt"), "ancestor work\n")
+  git(["add", "anc.txt"], ancestorWt)
+  git(["commit", "-q", "-m", "anc commit"], ancestorWt)
+  git(["merge", "--ff-only", "session/merged-ancestor"])
+
+  // 2. Clean session worktree whose commit was cherry-picked onto main (different SHA, identical patch-ID -> zero `+` in git cherry).
+  const patchWt = join(repo, ".worktrees", "merged-patch")
+  git(["worktree", "add", "-q", "-b", "session/merged-patch", patchWt])
+  writeFileSync(join(patchWt, "patch.txt"), "rebased work\n")
+  git(["add", "patch.txt"], patchWt)
+  git(["commit", "-q", "-m", "patch commit"], patchWt)
+  // Advance main with another commit first so cherry-pick produces a distinct SHA.
+  writeFileSync(join(repo, "main-step.txt"), "main moved\n")
+  git(["add", "main-step.txt"])
+  git(["commit", "-q", "-m", "main moved"])
+  git(["cherry-pick", "session/merged-patch"])
+
+  // 3. Clean session worktree with a genuinely unmerged commit (+ in git cherry).
+  const unmergedWt = join(repo, ".worktrees", "genuinely-unmerged")
+  git(["worktree", "add", "-q", "-b", "session/genuinely-unmerged", unmergedWt])
+  writeFileSync(join(unmergedWt, "wip.txt"), "real unmerged work\n")
+  git(["add", "wip.txt"], unmergedWt)
+  git(["commit", "-q", "-m", "real unmerged"], unmergedWt)
+
+  const futureNow = Date.now() + 8 * 3_600_000
+  const dry = cleanWorktrees({
+    repoRoot: repo,
+    apply: false,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: () => undefined,
+  })
+  assert.equal(dry.entries.find((e) => e.path === ancestorWt)?.category, "merged-in-base")
+  assert.equal(dry.entries.find((e) => e.path === patchWt)?.category, "merged-in-base")
+  assert.equal(dry.entries.find((e) => e.path === unmergedWt)?.category, undefined)
+  assert.equal(dry.needsAttention.length, 1)
+  assert.equal(dry.needsAttention[0]?.path, unmergedWt)
+  assert.equal(dry.needsAttention[0]?.kind, "stale-unlanded")
+
+  const applied = cleanWorktrees({
+    repoRoot: repo,
+    apply: true,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: () => undefined,
+  })
+  assert.deepEqual([...applied.removed].sort(), [ancestorWt, patchWt].sort())
+  assert.equal(existsSync(unmergedWt), true, "genuinely unmerged worktree stays protected")
+})
+
+test("SRQ-RAT-152: fast-forward base refresh does not reset untouched age, and --fail-on-attention reports stale dirty worktrees", async (t) => {
+  const { repo, git } = initRepo(t)
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  const refreshedWt = join(repo, ".worktrees", "ff-refreshed")
+  git(["worktree", "add", "-q", "-b", "session/ff-refreshed", refreshedWt])
+
+  // Advance main and fast-forward refresh the untouched worktree at a later timestamp.
+  writeFileSync(join(repo, "later.txt"), "later\n")
+  git(["add", "later.txt"])
+  git(["commit", "-q", "-m", "advance main"])
+  git(["merge", "--ff-only", "main"], refreshedWt)
+
+  // Add a dirty worktree and verify --fail-on-attention exits 1 once past --attention-age.
+  const dirtyWt = join(repo, ".worktrees", "stale-dirty")
+  git(["worktree", "add", "-q", "-b", "session/stale-dirty", dirtyWt])
+  writeFileSync(join(dirtyWt, "draft.txt"), "unsaved\n")
+
+  const store = new MemoryStore()
+  const before = process.cwd()
+  process.chdir(repo)
+  try {
+    assert.equal(await runCli(["worktree", "clean", "--attention-age", "bad"], store), 2)
+    // Attention threshold 0s triggers non-zero exit with --fail-on-attention on dirty worktree.
+    assert.equal(
+      await runCli(["worktree", "clean", "--attention-age", "0", "--fail-on-attention", "--json"], store),
+      1,
+    )
+    // Without --fail-on-attention, exit code stays 0.
+    assert.equal(await runCli(["worktree", "clean", "--attention-age", "0", "--json"], store), 0)
+  } finally {
+    process.chdir(before)
+  }
+
+  // With futureNow 2h after creation, untouched worktree is reclaimed even after FF refresh.
+  const futureNow = Date.now() + 2 * 3_600_000
+  const cleaned = cleanWorktrees({
+    repoRoot: repo,
+    apply: false,
+    isClaimed: () => false,
+    nowMs: futureNow,
+    findProcessInside: () => undefined,
+  })
+  assert.equal(cleaned.entries.find((e) => e.path === refreshedWt)?.category, "untouched")
+})

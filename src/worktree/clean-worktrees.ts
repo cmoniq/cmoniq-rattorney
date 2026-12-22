@@ -5,31 +5,48 @@ import { listWorktrees, type WorktreeEntry } from "./list-worktrees.js"
 import { removeWorktreeAtomically } from "./remove-worktree-atomically.js"
 import {
   canVerifyParentDir,
+  DEFAULT_ATTENTION_AGE_MS,
   DEFAULT_UNTOUCHED_AGE_MS,
   deleteMatchingLandedMarks,
   findLandedMark,
   hasOperationInProgress,
   inspectHeadReflog,
   isHeadInBase,
+  isPatchEquivalentInBase,
   isSessionBranch,
   isTaskybaraBranch,
   LANDED_REF,
   processInsideWorktree,
 } from "./worktree-safety.js"
-import { isWorktreeDirty } from "./worktree-state.js"
+import { isWorktreeDirty, newestDirtyActivityMs } from "./worktree-state.js"
 
 /**
  * Unified cleanup of linked worktrees for a repository (SRQ-RAT-152, SRQ-HRN-040, SRQ-HRN-059).
  *
- * Reclaims three safe categories — landed-marked worktrees, untouched `session/*` worktrees,
- * and clean zero-commit failed `taskybara` attempt worktrees — while protecting dirty trees,
- * unlanded commits, active task claims, live processes, git operations, and sandbox-hidden paths.
+ * Reclaims four safe categories — landed-marked worktrees, `merged-in-base` clean `session/*`
+ * worktrees (exact ancestor or patch-equivalent via `git cherry` with zero `+` commits),
+ * untouched `session/*` worktrees, and clean zero-commit `taskybara` worktrees — using
+ * non-refresh reflog activity timestamps while protecting dirty trees, unlanded `+` commits,
+ * active task claims, live processes, git operations, and sandbox-hidden paths, and surfacing
+ * stale dirty or unlanded worktrees in `needsAttention`.
  */
 
-export { DEFAULT_UNTOUCHED_AGE_MS, LANDED_REF } from "./worktree-safety.js"
+export { DEFAULT_ATTENTION_AGE_MS, DEFAULT_UNTOUCHED_AGE_MS, LANDED_REF } from "./worktree-safety.js"
 
 /** Why a linked worktree qualifies for removal. */
-export type CleanWorktreeCategory = "landed" | "untouched" | "empty-taskybara"
+export type CleanWorktreeCategory = "landed" | "merged-in-base" | "untouched" | "empty-taskybara"
+
+/** Why a protected linked worktree is surfaced for human attention. */
+export type WorktreeAttentionKind = "stale-dirty" | "stale-unlanded"
+
+/** One protected linked worktree idle beyond `attentionMinAgeMs`. */
+export interface WorktreeAttentionEntry {
+  readonly path: string
+  readonly branch: string
+  readonly kind: WorktreeAttentionKind
+  readonly idleSeconds: number
+  readonly reason: string
+}
 
 /** What the clean of the worktrees needs to know. */
 export interface CleanWorktreesOptions {
@@ -39,8 +56,10 @@ export interface CleanWorktreesOptions {
   readonly apply: boolean
   /** Whether a task claims the worktree at that path. */
   readonly isClaimed: (path: string) => boolean
-  /** Minimum inactivity age (ms) for untouched/empty session worktrees (default 1 hour). */
+  /** Minimum inactivity age (ms) for untouched/merged-in-base/empty session worktrees (default 1 hour). */
   readonly untouchedMinAgeMs?: number
+  /** Minimum inactivity age (ms) before a protected dirty or unlanded worktree enters `needsAttention` (default 6 hours). */
+  readonly attentionMinAgeMs?: number
   /** Current wall-clock time in ms (defaults to `Date.now()`). */
   readonly nowMs?: number
   /** Worktree path the cleanup command itself runs in (never removed). */
@@ -75,6 +94,8 @@ export interface CleanWorktreesResult {
   readonly entries: readonly CleanWorktreeEntry[]
   /** The worktrees that were removed. */
   readonly removed: readonly string[]
+  /** Protected worktrees idle beyond `attentionMinAgeMs` (`stale-dirty` or `stale-unlanded`). */
+  readonly needsAttention: readonly WorktreeAttentionEntry[]
 }
 
 /** The first landed ref naming `branch`, or empty string when none exists. */
@@ -93,6 +114,7 @@ interface Assessment {
   readonly category?: CleanWorktreeCategory
   readonly headSha: string
   readonly reason: string
+  readonly attention?: WorktreeAttentionEntry
 }
 
 function headShaOf(entry: WorktreeEntry): string {
@@ -104,12 +126,33 @@ function headShaOf(entry: WorktreeEntry): string {
   }
 }
 
+function staleAttentionFor(
+  entry: WorktreeEntry,
+  kind: WorktreeAttentionKind,
+  lastActivityMs: number | undefined,
+  nowMs: number,
+  attentionMinAgeMs: number,
+  reason: string,
+): WorktreeAttentionEntry | undefined {
+  if (lastActivityMs === undefined || lastActivityMs > nowMs) return undefined
+  const idleMs = nowMs - lastActivityMs
+  if (idleMs < attentionMinAgeMs) return undefined
+  return {
+    path: entry.path,
+    branch: entry.branch,
+    kind,
+    idleSeconds: Math.floor(idleMs / 1000),
+    reason,
+  }
+}
+
 function assessEntry(
   repoRoot: string,
   entry: WorktreeEntry,
   options: {
     readonly isClaimed: (path: string) => boolean
     readonly untouchedMinAgeMs: number
+    readonly attentionMinAgeMs: number
     readonly nowMs: number
     readonly currentWorktree?: string
     readonly findProcessInside: (path: string) => string | undefined
@@ -134,39 +177,85 @@ function assessEntry(
   const headSha = headShaOf(entry)
   if (!headSha) return { headSha: "", reason: "its HEAD commit could not be read" }
 
-  if (isWorktreeDirty(entry.path)) return { headSha, reason: "the working tree carries a change" }
   if (hasOperationInProgress(entry.path)) return { headSha, reason: "a git operation is in progress" }
   const pid = options.findProcessInside(entry.path)
   if (pid !== undefined) return { headSha, reason: `process ${pid} works inside it` }
   if (options.isClaimed(entry.path)) return { headSha, reason: "a task claims it" }
 
+  if (isWorktreeDirty(entry.path)) {
+    const reflog = inspectHeadReflog(entry.path)
+    const dirtyMtime = newestDirtyActivityMs(entry.path)
+    const lastActivityMs =
+      reflog.ok && dirtyMtime !== undefined
+        ? Math.max(reflog.latestActivityMs, dirtyMtime)
+        : (dirtyMtime ?? (reflog.ok ? reflog.latestActivityMs : undefined))
+    const reason = "the working tree carries a change"
+    const attention = staleAttentionFor(
+      entry,
+      "stale-dirty",
+      lastActivityMs,
+      options.nowMs,
+      options.attentionMinAgeMs,
+      reason,
+    )
+    return { headSha, reason, ...(attention ? { attention } : {}) }
+  }
+
   let category: CleanWorktreeCategory | undefined
   if (findLandedMark(repoRoot, entry.branch, headSha, options.nowMs)) {
     category = "landed"
-  } else if (isSessionBranch(entry.branch) && isHeadInBase(repoRoot, headSha)) {
+  } else if (isSessionBranch(entry.branch)) {
     const reflog = inspectHeadReflog(entry.path)
     if (!reflog.ok) {
       return { headSha, reason: "no landing has marked it as landed (reflog missing or unreadable)" }
     }
-    if (reflog.latestMs > options.nowMs) {
+    if (reflog.latestActivityMs > options.nowMs) {
       return { headSha, reason: "its reflog timestamp lies in the future" }
     }
-    const ageMs = options.nowMs - reflog.latestMs
-    if (isTaskybaraBranch(entry.branch)) {
+    const ageMs = options.nowMs - reflog.latestActivityMs
+    const inBase = isHeadInBase(repoRoot, headSha)
+    const patchMerged = !inBase && isPatchEquivalentInBase(repoRoot, entry.path)
+    if (isTaskybaraBranch(entry.branch) && inBase) {
       if (ageMs < options.untouchedMinAgeMs) {
         return { headSha, reason: `empty taskybara worktree is younger than ${Math.ceil(options.untouchedMinAgeMs / 60_000)} minute(s)` }
       }
       category = "empty-taskybara"
-    } else if (reflog.onlyCreation) {
+    } else if (inBase && reflog.onlyCreation) {
       if (ageMs < options.untouchedMinAgeMs) {
         return { headSha, reason: `untouched session worktree is younger than ${Math.ceil(options.untouchedMinAgeMs / 60_000)} minute(s)` }
       }
       category = "untouched"
+    } else if (inBase || patchMerged) {
+      if (ageMs < options.untouchedMinAgeMs) {
+        return { headSha, reason: `merged-in-base session worktree is younger than ${Math.ceil(options.untouchedMinAgeMs / 60_000)} minute(s)` }
+      }
+      category = "merged-in-base"
     } else {
-      return { headSha, reason: "no landing has marked it as landed" }
+      const reason = "no landing has marked it as landed"
+      const attention = staleAttentionFor(
+        entry,
+        "stale-unlanded",
+        reflog.latestActivityMs,
+        options.nowMs,
+        options.attentionMinAgeMs,
+        reason,
+      )
+      return { headSha, reason, ...(attention ? { attention } : {}) }
     }
   } else {
-    return { headSha, reason: "no landing has marked it as landed" }
+    const reflog = inspectHeadReflog(entry.path)
+    const reason = "no landing has marked it as landed"
+    const attention = reflog.ok
+      ? staleAttentionFor(
+          entry,
+          "stale-unlanded",
+          reflog.latestActivityMs,
+          options.nowMs,
+          options.attentionMinAgeMs,
+          reason,
+        )
+      : undefined
+    return { headSha, reason, ...(attention ? { attention } : {}) }
   }
 
   return { category, headSha, reason: "" }
@@ -184,7 +273,9 @@ function branchInUse(repoRoot: string, branch: string): boolean {
 export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesResult {
   const entries: CleanWorktreeEntry[] = []
   const removed: string[] = []
+  const needsAttention: WorktreeAttentionEntry[] = []
   const untouchedMinAgeMs = options.untouchedMinAgeMs ?? DEFAULT_UNTOUCHED_AGE_MS
+  const attentionMinAgeMs = options.attentionMinAgeMs ?? DEFAULT_ATTENTION_AGE_MS
   const nowMs = options.nowMs ?? Date.now()
   const findProcessInside = options.findProcessInside ?? processInsideWorktree
   const canVerifyParent = options.canVerifyParent ?? canVerifyParentDir
@@ -198,11 +289,13 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
     const assessed = assessEntry(options.repoRoot, entry, {
       isClaimed: options.isClaimed,
       untouchedMinAgeMs,
+      attentionMinAgeMs,
       nowMs,
       currentWorktree: options.currentWorktree,
       findProcessInside,
       canVerifyParent,
     })
+    if (assessed.attention) needsAttention.push(assessed.attention)
     if (assessed.reason !== "" || !assessed.category) {
       entries.push({ path: entry.path, branch: entry.branch, removed: false, reason: assessed.reason })
       continue
@@ -233,5 +326,5 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
     })
     if (options.apply) removed.push(entry.path)
   }
-  return { entries, removed }
+  return { entries, removed, needsAttention }
 }

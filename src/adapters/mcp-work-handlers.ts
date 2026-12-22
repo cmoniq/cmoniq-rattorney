@@ -52,16 +52,21 @@ function requirementOptionsOf(
     session: typeof args.session === "string" ? args.session : undefined,
   }
 }
+const AUDIT_PLANS_CHAIN = "audit-plans"
+
 async function runListTasks(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
-  const tasks = await work.listTasks({
+  const explicitChain = typeof args.chain === "string" && args.chain.length > 0 ? args.chain : undefined
+  const includeAll = args.includeAll === true
+  const rawTasks = await work.listTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
-    ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(explicitChain ? { chain: explicitChain } : {}),
     ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
   })
+  const tasks = explicitChain || includeAll ? rawTasks : rawTasks.filter((t) => t.chain !== AUDIT_PLANS_CHAIN)
   return jsonResult(tasks.map(summarizeTask))
 }
 

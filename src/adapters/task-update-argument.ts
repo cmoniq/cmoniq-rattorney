@@ -54,6 +54,8 @@ export const FOCUS_STEP_ARGUMENT_SCHEMA = {
 export const TASK_UPDATE_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
+    title: { type: "string" },
+    body: { type: "string" },
     status: { type: "string", enum: [...UNFINISHED_STATUSES] },
     blockedBy: { type: "array", items: { type: "string" } },
     project: { type: "string" },
@@ -80,6 +82,10 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
 
 /** The arguments of an update of a task, as they come from a caller. */
 export interface TaskUpdateArguments {
+  /** The new headline of the task. */
+  title?: string
+  /** The replacement Markdown body of the task. */
+  body?: string
   /** The new status of the task. */
   status?: TaskStatus
   /** The predecessors of the task - the whole set, an empty list clears it. */
@@ -138,6 +144,8 @@ export async function readTaskUpdateArguments(
       : undefined
   const focusStep = parseFocusStepArgument(args.focusStep)
   return {
+    ...(typeof args.title === "string" ? { title: args.title } : {}),
+    ...(typeof args.body === "string" ? { body: args.body } : {}),
     ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
     ...(blockers !== undefined
       ? { blockedBy: blockers.filter((b): b is string => typeof b === "string") }
@@ -199,6 +207,8 @@ export async function applyTaskUpdateArguments(
     return { ok: false, reason: "invalid-target", detail: requirements.detail }
   }
   const patch = {
+    ...(args.title !== undefined ? { title: args.title } : {}),
+    ...(args.body !== undefined ? { body: args.body } : {}),
     ...(args.status !== undefined ? { status: args.status } : {}),
     ...(args.blockedBy !== undefined ? { blockedBy: args.blockedBy } : {}),
     ...(args.project !== undefined ? { project: args.project } : {}),

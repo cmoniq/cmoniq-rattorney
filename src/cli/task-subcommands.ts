@@ -25,7 +25,7 @@ import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { runMaintenanceCommand } from "./task-maintenance.js"
 import { runTaskPlan } from "./task-plan.js"
 import { renderTaskDiffMarkdown, renderTaskExport, renderTaskHistoryMarkdown, renderTaskMarkdown } from "./task-render.js"
-import { runTaskUpdate } from "./task-update.js"
+import { readOptionalBody, runTaskUpdate } from "./task-update.js"
 import { readTaskFocusFlag, runTaskFocusStep } from "./task-focus-step.js"
 import { runTaskRenameCheck, runTaskVerify } from "./task-verification.js"
 import { printResult, reportRefusal, causeOf } from "../logging/output.js"
@@ -49,15 +49,8 @@ export interface TaskCommandArgs {
 
 const TASK_STATUSES: readonly TaskStatus[] = ALL_TASK_STATUSES
 const NOTE_KINDS: TaskNoteKind[] = ["handoff", "problem", "info"]
-
-
-/** Read the body of a task from the flag, the file or stdin - in that order of precedence. */
-function readBody(flags: Record<string, string | boolean>): string {
-  const bodyFile = strFlag(flags, "body-file")
-  if (bodyFile) return readFileSync(bodyFile, "utf8")
-  if (boolFlag(flags, "stdin")) return readStdin()
-  return strFlag(flags, "body") ?? ""
-}
+/** Machine-generated chain omitted from default `task list` unless requested via `--chain` or `--all`. */
+const AUDIT_PLANS_CHAIN = "audit-plans"
 
 /** Refuse a missing task id with the nearest match and the exact command to re-run. */
 async function reportTaskNotFound(
@@ -116,7 +109,7 @@ export async function runTaskSubcommand(
     const res = await applyTaskCreateArguments(engine, {
       project,
       title,
-      body: readBody(flags),
+      body: readOptionalBody(flags) ?? "",
       ...(initialStatus !== undefined ? { status: initialStatus as TaskStatus } : {}),
       ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
       blockedBy: listFlag(flags, "blocked-by"),
@@ -145,12 +138,15 @@ export async function runTaskSubcommand(
         return 2
       }
     }
-    const tasks = await engine.listTasks({
+    const explicitChain = strFlag(flags, "chain")
+    const includeAll = boolFlag(flags, "all")
+    const rawTasks = await engine.listTasks({
       ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
-      ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
+      ...(explicitChain ? { chain: explicitChain } : {}),
       ...(statuses.length === 1 ? { status: statuses[0] as TaskStatus } : {}),
       ...(statuses.length > 1 ? { statuses: statuses as TaskStatus[] } : {}),
     })
+    const tasks = explicitChain || includeAll ? rawTasks : rawTasks.filter((t) => t.chain !== AUDIT_PLANS_CHAIN)
     printResult(JSON.stringify(tasks.map(summarizeTask), null, 2))
     return 0
   }

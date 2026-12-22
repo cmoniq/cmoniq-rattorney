@@ -12,6 +12,9 @@ import { git, gitInCheckout } from "../hooks/git-commands.js"
 /** Default minimum inactivity age before an untouched session worktree is reclaimed by periodic sweeps (1 hour). */
 export const DEFAULT_UNTOUCHED_AGE_MS = 3_600_000
 
+/** Default inactivity age before a protected dirty or unlanded worktree is surfaced in `needsAttention` (6 hours). */
+export const DEFAULT_ATTENTION_AGE_MS = 6 * 3_600_000
+
 /** The unified ref namespace of a landed branch. */
 export const LANDED_REF = "refs/landed"
 
@@ -57,6 +60,28 @@ export function isHeadInBase(repoRoot: string, sha: string): boolean {
     isAncestorOfRef(repoRoot, sha, "refs/remotes/origin/main")
 }
 
+/**
+ * Whether every commit in `worktreePath` ahead of `origin/main` (or `main`) already has a
+ * patch-equivalent commit in that base branch (`git cherry <base> HEAD` returns zero `+` entries).
+ *
+ * Fails closed: returns `false` on any git error, missing base ref, or single `+` commit.
+ */
+export function isPatchEquivalentInBase(repoRoot: string, worktreePath: string): boolean {
+  const baseRef = refExists(repoRoot, "refs/remotes/origin/main")
+    ? "refs/remotes/origin/main"
+    : refExists(repoRoot, "refs/heads/main")
+      ? "refs/heads/main"
+      : undefined
+  if (!baseRef) return false
+  try {
+    const out = gitInCheckout(worktreePath, ["cherry", baseRef, "HEAD"])
+    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean)
+    return lines.every((line) => line.startsWith("- "))
+  } catch {
+    return false
+  }
+}
+
 /** Parse a landing mark timestamp suffix (epoch seconds, YYYY-MM-DD, or UTC stamp with dashes). */
 function parseMarkTimeMs(raw: string): number | undefined {
   if (/^\d+$/.test(raw)) return Number(raw) * 1000
@@ -65,12 +90,17 @@ function parseMarkTimeMs(raw: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+/** Whether a `logs/HEAD` reflog message is a lossless fast-forward base refresh. */
+function isFastForwardRefreshMessage(message: string): boolean {
+  return /^merge (?:origin\/)?main: Fast-forward$/.test(message)
+}
+
 /** Whether a `logs/HEAD` reflog message reflects only worktree creation or lossless base fast-forward. */
 function isCreationOrRefreshMessage(message: string): boolean {
   return (
     message === "" ||
     message === "reset: moving to HEAD" ||
-    /^merge (?:origin\/)?main: Fast-forward$/.test(message)
+    isFastForwardRefreshMessage(message)
   )
 }
 
@@ -183,15 +213,18 @@ export function canVerifyParentDir(worktreePath: string): boolean {
 /** Parsed summary of a worktree's `logs/HEAD` reflog. */
 export interface ReflogSummary {
   readonly ok: boolean
-  /** True when every reflog entry is only creation or `reset: moving to HEAD`. */
+  /** True when every reflog entry is only creation or `reset: moving to HEAD` or fast-forward refresh. */
   readonly onlyCreation: boolean
+  /** Latest timestamp of any reflog entry. */
   readonly latestMs: number
+  /** Latest timestamp of a non-refresh reflog entry (ignoring `merge (origin/)?main: Fast-forward`). */
+  readonly latestActivityMs: number
   readonly oldestMs: number
 }
 
 /** Inspect a worktree's `logs/HEAD` reflog timestamps and messages. */
 export function inspectHeadReflog(worktreePath: string): ReflogSummary {
-  const empty: ReflogSummary = { ok: false, onlyCreation: false, latestMs: 0, oldestMs: 0 }
+  const empty: ReflogSummary = { ok: false, onlyCreation: false, latestMs: 0, latestActivityMs: 0, oldestMs: 0 }
   let logPath = ""
   try {
     logPath = gitInCheckout(worktreePath, ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]).trim()
@@ -209,6 +242,7 @@ export function inspectHeadReflog(worktreePath: string): ReflogSummary {
 
   let onlyCreation = true
   let latestMs = -1
+  let latestActivityMs = -1
   let oldestMs = Number.POSITIVE_INFINITY
   for (const line of lines) {
     const tab = line.indexOf("\t")
@@ -220,9 +254,11 @@ export function inspectHeadReflog(worktreePath: string): ReflogSummary {
     if (!/^\d+$/.test(rawEpoch)) return empty
     const tsMs = Number(rawEpoch) * 1000
     if (tsMs > latestMs) latestMs = tsMs
+    if (!isFastForwardRefreshMessage(msg) && tsMs > latestActivityMs) latestActivityMs = tsMs
     if (tsMs < oldestMs) oldestMs = tsMs
   }
-  return { ok: true, onlyCreation, latestMs, oldestMs }
+  const resolvedActivityMs = latestActivityMs >= 0 ? latestActivityMs : oldestMs
+  return { ok: true, onlyCreation, latestMs, latestActivityMs: resolvedActivityMs, oldestMs }
 }
 
 /** Delete any landed marks for `branch` that still point at `headSha` using CAS. */

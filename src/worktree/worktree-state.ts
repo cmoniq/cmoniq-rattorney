@@ -1,3 +1,5 @@
+import { statSync } from "node:fs"
+import { join } from "node:path"
 import { gitInCheckout } from "../hooks/git-commands.js"
 
 /**
@@ -17,6 +19,41 @@ export function isWorktreeDirty(worktreePath: string): boolean {
     return gitInCheckout(worktreePath, ["status", "--porcelain"]).trim() !== ""
   } catch {
     return false
+  }
+}
+
+/**
+ * Return the newest modification timestamp (epoch ms) among dirty paths in `worktreePath`,
+ * or `undefined` when no dirty file mtime can be inspected.
+ */
+export function newestDirtyActivityMs(worktreePath: string): number | undefined {
+  let raw = ""
+  try {
+    raw = gitInCheckout(worktreePath, ["status", "--porcelain", "-z"])
+  } catch {
+    return undefined
+  }
+  if (!raw) return undefined
+  let newest: number | undefined
+  for (const entry of raw.split("\0")) {
+    if (entry.length < 4) continue
+    const relPath = entry.slice(3)
+    if (!relPath) continue
+    try {
+      const mtimeMs = statSync(join(worktreePath, relPath)).mtimeMs
+      if (Number.isFinite(mtimeMs) && (newest === undefined || mtimeMs > newest)) {
+        newest = mtimeMs
+      }
+    } catch {
+      // Deleted file: fall back to worktree directory mtime below.
+    }
+  }
+  if (newest !== undefined) return newest
+  try {
+    const dirMtime = statSync(worktreePath).mtimeMs
+    return Number.isFinite(dirMtime) ? dirMtime : undefined
+  } catch {
+    return undefined
   }
 }
 

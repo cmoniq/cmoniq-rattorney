@@ -6,15 +6,37 @@ import { printResult, reportRefusal } from "../logging/output.js"
 import { refusalMessage } from "../logging/refusal-message.js"
 import { primaryCheckoutOf as primaryCheckoutPath } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
-import { cleanWorktrees, DEFAULT_UNTOUCHED_AGE_MS } from "../worktree/clean-worktrees.js"
+import {
+  cleanWorktrees,
+  DEFAULT_ATTENTION_AGE_MS,
+  DEFAULT_UNTOUCHED_AGE_MS,
+} from "../worktree/clean-worktrees.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
+
+/** Parse a non-negative integer seconds flag into milliseconds, returning undefined on invalid input. */
+function parseSecondsFlag(flagName: string, raw: string | undefined, defaultMs: number): number | undefined {
+  if (raw === undefined) return defaultMs
+  if (!/^\d+$/.test(raw)) {
+    reportRefusal(
+      refusalMessage({
+        verdict: `REFUSED: ${flagName} expects a non-negative integer number of seconds, got "${raw}".`,
+        cause: `Only whole seconds (0 or greater) are accepted for ${flagName}.`,
+        wayOut: "  rattorney worktree clean [--apply] [--untouched-age 3600] [--attention-age 21600] [--fail-on-attention] [--path <dir>] [--json]",
+      }),
+      CLI_REFUSED,
+    )
+    return undefined
+  }
+  return Number(raw) * 1000
+}
 
 /**
  * The `rattorney worktree clean` subcommand (SRQ-RAT-152, SRQ-HRN-040).
  *
- * Dry run by default; `--apply` removes safe landed, untouched session, and empty taskybara
- * worktrees while protecting dirty, ahead, claimed, active-process, and sandbox-hidden entries.
+ * Dry run by default; `--apply` removes safe landed, merged-in-base, untouched session,
+ * and empty taskybara worktrees while protecting dirty, ahead, claimed, active-process,
+ * and sandbox-hidden entries and surfacing stale protected entries in `needsAttention`.
  */
 export async function runWorktreeCleanCommand(
   repoRoot: string,
@@ -24,22 +46,11 @@ export async function runWorktreeCleanCommand(
   const { json, argv: rest } = splitJsonFlag(argv)
   const { flags } = parseArgs(rest)
   const apply = flags["apply"] === true
-  const rawAge = strFlag(flags, "untouched-age")
-  let untouchedMinAgeMs = DEFAULT_UNTOUCHED_AGE_MS
-  if (rawAge !== undefined) {
-    if (!/^\d+$/.test(rawAge)) {
-      reportRefusal(
-        refusalMessage({
-          verdict: `REFUSED: --untouched-age expects a non-negative integer number of seconds, got "${rawAge}".`,
-          cause: "Only whole seconds (0 or greater) are accepted for the untouched worktree age threshold.",
-          wayOut: "  rattorney worktree clean [--apply] [--untouched-age 3600] [--path <dir>] [--json]",
-        }),
-        CLI_REFUSED,
-      )
-      return 2
-    }
-    untouchedMinAgeMs = Number(rawAge) * 1000
-  }
+  const failOnAttention = flags["fail-on-attention"] === true
+  const untouchedMinAgeMs = parseSecondsFlag("--untouched-age", strFlag(flags, "untouched-age"), DEFAULT_UNTOUCHED_AGE_MS)
+  if (untouchedMinAgeMs === undefined) return 2
+  const attentionMinAgeMs = parseSecondsFlag("--attention-age", strFlag(flags, "attention-age"), DEFAULT_ATTENTION_AGE_MS)
+  if (attentionMinAgeMs === undefined) return 2
   const targetPath = strFlag(flags, "path")
   if (store === undefined) {
     reportRefusal(
@@ -59,6 +70,7 @@ export async function runWorktreeCleanCommand(
     apply,
     isClaimed: (path) => claimed.has(resolve(path)),
     untouchedMinAgeMs,
+    attentionMinAgeMs,
     currentWorktree: repoRoot,
     ...(targetPath ? { targetPaths: new Set([resolve(targetPath)]) } : {}),
   })
@@ -71,12 +83,14 @@ export async function runWorktreeCleanCommand(
     apply,
     removed: removedPaths.length,
     kept: keptEntries.length,
+    needsAttention: result.needsAttention.length,
     removedPaths,
     keptEntries,
   })
+  const exitCode = failOnAttention && result.needsAttention.length > 0 ? 1 : 0
   if (json) {
     printResult(JSON.stringify({ apply, ...result }, null, 2))
-    return 0
+    return exitCode
   }
   const lines = result.entries.map((entry) =>
     entry.removed
@@ -85,12 +99,17 @@ export async function runWorktreeCleanCommand(
         ? `Would remove [${entry.category ?? "landed"}]: ${entry.path} (branch ${entry.branch})`
         : `Kept: ${entry.path} (branch ${entry.branch || "detached HEAD"}) - ${entry.reason}`,
   )
+  for (const attn of result.needsAttention) {
+    lines.push(
+      `Attention [${attn.kind}]: ${attn.path} (branch ${attn.branch}, idle ${Math.round(attn.idleSeconds / 60)}m) - ${attn.reason}`,
+    )
+  }
   printResult(
     lines.length > 0
       ? `${apply ? "Cleaned" : "Dry run of"} the linked worktrees:\n${lines.join("\n")}`
       : "There is no linked worktree to inspect.",
   )
-  return 0
+  return exitCode
 }
 
 /** The resolved paths of worktrees actively claimed by a task. */

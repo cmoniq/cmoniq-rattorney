@@ -67,7 +67,7 @@ Usage:
                    may read the ongoing work and nothing else.
 
   rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>]
-  rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
+  rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
   rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
   rattorney task ready    [--project <id>] [--chain <name>]                        (unblocked ready queue)
   rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
@@ -77,7 +77,7 @@ Usage:
   rattorney task confirm-delivery <id> --reason <text> --session <id>   (the post-landing steps of a landed task were repaired by hand)
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
-  rattorney task update  <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]
+  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]
   rattorney task plan    <id> --json '<room plan>' | --batch [--json '<array>']       (room plan(s) of batch tasks, written by quotapus)
   rattorney task verify   <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
   rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
@@ -126,8 +126,8 @@ Usage:
   rattorney worktree bootstrap [path] [--json]       copy the files of the primary checkout into a linked worktree
   rattorney worktree create <branch> [--path <dir>] [--from <ref>] [--session <id>] [--json]
   rattorney worktree list [--base <branch>] [--json]  list the linked worktrees, their session and their work
-  rattorney worktree clean [--apply] [--untouched-age <seconds>] [--path <dir>] [--json]
-                          remove landed, untouched session, and empty taskybara worktrees (dry run without --apply)
+  rattorney worktree clean [--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json]
+                          remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply)
 
   rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <id>]
                  [--dry-run] [--finish] [--keep-worktree] [--json]   land the branch of this checkout into its base branch

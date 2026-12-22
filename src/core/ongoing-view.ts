@@ -1,4 +1,5 @@
 import { verdictOfRequest, type MessageRecord, type RequestEntry } from "./model.js"
+import type { Task, TaskStatus } from "./work-model.js"
 import type { Store } from "../store/types.js"
 
 /**
@@ -52,12 +53,28 @@ export interface OngoingRecord {
   readonly requests: readonly OngoingRequest[]
 }
 
+/** Unfinished task statuses included in the read-only ongoing view (SRQ-RAT-003). */
+const ACTIVE_ONGOING_TASK_STATUSES: readonly TaskStatus[] = ["open", "ongoing", "blocked"]
+
+/** Machine-generated audit chain excluded from unfinished tracked task summaries. */
+const AUDIT_PLANS_CHAIN = "audit-plans"
+
+/** One unfinished non-`audit-plans` task of `rattorney`, reduced to project, status, and requirement IDs. */
+export interface OngoingTask {
+  readonly id: string
+  readonly project: string
+  readonly status: TaskStatus
+  readonly requirements: readonly OngoingRequirements[]
+}
+
 /** The ongoing work of `rattorney`, as the service gives it away. */
 export interface OngoingView {
   /** When the service read the records - the time of the data. */
   readonly generatedAt: string
   /** The records that carry work in flight. */
   readonly records: readonly OngoingRecord[]
+  /** Unfinished non-`audit-plans` tasks reduced strictly to id, project, status, and requirement IDs. */
+  readonly tasks: readonly OngoingTask[]
 }
 
 /** A string that carries something, read defensively. */
@@ -155,18 +172,38 @@ function reduceRecord(message: MessageRecord): OngoingRecord | undefined {
   }
 }
 
+/** Reduce one unfinished non-`audit-plans` task to id, project, status, and cited requirements. */
+function reduceTask(task: Task): OngoingTask | undefined {
+  if (task.chain === AUDIT_PLANS_CHAIN) return undefined
+  return {
+    id: task.id,
+    project: task.project,
+    status: task.status,
+    requirements: readRequirements(task.requirements),
+  }
+}
+
 /**
  * Read the ongoing work out of the store.
  *
  * The service reads its own store: no client gets the database, and no client reads it
- * either. The view carries the work in flight and the time it was read.
+ * either. The view carries the work in flight, reduced unfinished non-`audit-plans` tasks,
+ * and the time the data was read.
  */
 export async function buildOngoingView(store: Store): Promise<OngoingView> {
-  const messages = await store.listAllMessages({ openOnly: true })
+  const [messages, storedTasks] = await Promise.all([
+    store.listAllMessages({ openOnly: true }),
+    store.listTasks({ statuses: ACTIVE_ONGOING_TASK_STATUSES }),
+  ])
   const records: OngoingRecord[] = []
   for (const message of messages) {
     const record = reduceRecord(message)
     if (record) records.push(record)
   }
-  return { generatedAt: new Date().toISOString(), records }
+  const tasks: OngoingTask[] = []
+  for (const stored of storedTasks) {
+    const reduced = reduceTask(stored.value)
+    if (reduced) tasks.push(reduced)
+  }
+  return { generatedAt: new Date().toISOString(), records, tasks }
 }

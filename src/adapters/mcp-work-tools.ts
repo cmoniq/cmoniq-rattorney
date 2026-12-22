@@ -22,7 +22,7 @@ export const WORK_TOOL_DEFINITIONS = [
   FOCUS_WORK_TOOL,
   {
     name: "list_tasks",
-    description: "List compact task summaries (call get_task for full record).",
+    description: "List compact task summaries (omits audit-plans chain unless chain or includeAll is set; call get_task for full record).",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,6 +30,7 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         status: { type: "string", description: ALL_TASK_STATUSES.join(", ") },
         chain: { type: "string" },
+        includeAll: { type: "boolean", description: "Include machine-generated audit-plans tasks." },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },

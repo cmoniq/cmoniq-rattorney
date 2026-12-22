@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import type { WorkEngine } from "../core/work-engine.js"
 import { isTerminalStatus, UNFINISHED_STATUSES, type TaskStatus } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
@@ -6,7 +7,7 @@ import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { createRequirementLookup } from "../adapters/requirement-lookup.js"
 import type { TaskRequirementOptions } from "../adapters/task-create-argument.js"
 import { taskPlan } from "../core/context-plans.js"
-import { boolFlag, listFlag, strFlag } from "./args.js"
+import { boolFlag, listFlag, readStdin, strFlag } from "./args.js"
 import { printJsonWithMarks } from "./context-output.js"
 import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { readTaskFocusFlag } from "./task-focus-step.js"
@@ -167,16 +168,26 @@ function requirementOptionsOf(): TaskRequirementOptions {
   }
 }
 
-/** Move a task: its project, its chain, its status or its predecessors. */
+/** Read an optional replacement task body from `--body-file`, `--stdin`, or `--body`. */
+export function readOptionalBody(flags: Record<string, string | boolean>): string | undefined {
+  const bodyFile = strFlag(flags, "body-file")
+  if (bodyFile !== undefined) return readFileSync(bodyFile, "utf8")
+  if (boolFlag(flags, "stdin")) return readStdin()
+  return strFlag(flags, "body")
+}
+
+/** Move a task or update its title, body, chain, status, predecessors, batch marking, or focus. */
 export async function runTaskUpdate(
   id: string | undefined,
   flags: Record<string, string | boolean>,
   deps: TaskUpdateDeps,
 ): Promise<number> {
   if (!id) {
-    reportRefusal(usageRefusal("task update", "rattorney task update <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task update", "rattorney task update <id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]"), TASK_REFUSED)
     return 2
   }
+  const title = strFlag(flags, "title")
+  const body = readOptionalBody(flags)
   const project = strFlag(flags, "project")
   const chain = strFlag(flags, "chain")
   const clearChain = boolFlag(flags, "clear-chain")
@@ -223,23 +234,29 @@ export async function runTaskUpdate(
     reportRefusal(taskFocusFlag.error, TASK_REFUSED)
     return 2
   }
+  const requirements = listFlag(flags, "requirements")
   if (
+    title === undefined &&
+    body === undefined &&
     project === undefined &&
     chain === undefined &&
     !clearChain &&
     status === undefined &&
     blockedBy === undefined &&
     batch === undefined &&
-    !taskFocusFlag.provided
+    !taskFocusFlag.provided &&
+    requirements.length === 0
   ) {
     reportRefusal(
-      missingFlagRefusal("task update", "a change to name", "Name what changes: --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --status backlog|open|ongoing|blocked or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
+      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
     return 2
   }
   const res = await applyTaskUpdateArguments(
     deps.engine,
     id,
     {
+      ...(title !== undefined ? { title } : {}),
+      ...(body !== undefined ? { body } : {}),
       ...(project !== undefined ? { project } : {}),
       ...(chain !== undefined ? { chain } : {}),
       ...(clearChain ? { chain: null } : {}),
@@ -248,9 +265,7 @@ export async function runTaskUpdate(
       ...(expectBlockedBy !== undefined ? { expectBlockedBy } : {}),
       ...(batch !== undefined ? { batch } : {}),
       ...(taskFocusFlag.provided && taskFocusFlag.ok ? { taskFocus: taskFocusFlag.steps } : {}),
-      ...(listFlag(flags, "requirements").length > 0
-        ? { requirements: listFlag(flags, "requirements") }
-        : {}),
+      ...(requirements.length > 0 ? { requirements } : {}),
     },
     deps.session,
     requirementOptionsOf(),
