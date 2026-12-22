@@ -8,6 +8,7 @@ import {
   CONFLICT_LEVEL,
   HELP_LEVEL,
   HOOK_LEVEL,
+  IDE_LEVEL,
   MCP_LEVEL,
   SERVE_LEVEL,
   SYNC_LEVEL,
@@ -43,6 +44,7 @@ const COMMANDS: readonly LevelNode[] = [
   UPDATE_LEVEL,
   DOCTOR_LEVEL,
   UNINSTALL_LEVEL,
+  IDE_LEVEL,
   HELP_LEVEL,
 ]
 

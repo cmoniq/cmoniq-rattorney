@@ -107,6 +107,9 @@ test("the install writes the configuration, the store, the charter and the skill
     assert.ok(entry.pushFunction)
     assert.deepEqual(entry.configFiles, [configPath(machine.env), charterPath(machine.env)])
     assert.ok(entry.inputsHash, "the delivery through rizzler did not write the hash of the inputs")
+    assert.equal(entry.mcpServer?.command, "rattorney")
+    assert.deepEqual(entry.mcpServer?.args, ["mcp"])
+    assert.deepEqual(entry.mcpServer?.ideOverrides?.["codex"]?.args, ["mcp", "--require-session"])
     assert.equal(entry.ideHooks?.[0]?.create, "createDefaultSessionContractTool")
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "Claude Code plugin slot was not installed")
   } finally {
@@ -283,6 +286,24 @@ test("the uninstall preserves shared IDE plugin slots when another hooked tool r
     const code = await withMachine(machine, async () => await runCli(["uninstall", "--json"]))
     assert.equal(code, 0)
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "shared plugin slot should stay for rizzstructions")
+  } finally {
+    rmSync(machine.root, { recursive: true, force: true })
+  }
+})
+
+test("rattorney ide delegates tools and mcp commands to @cmoniq/cmoniq-ide-adapter", async () => {
+  const machine = newMachine()
+  try {
+    await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
+    const capture = captureStreams()
+    try {
+      const code = await withMachine(machine, async () => await runCli(["ide", "tools", "status", "--json"]))
+      assert.equal(code, 0)
+      const doc = JSON.parse(capture.stdout.join("")) as { tools: Array<{ name: string; hasMcpServer: boolean }> }
+      assert.equal(doc.tools.some((t) => t.name === "rattorney" && t.hasMcpServer), true)
+    } finally {
+      capture.restore()
+    }
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }

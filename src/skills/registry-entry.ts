@@ -13,6 +13,7 @@ import {
   upsertCmoniqToolEntry,
   type AgentPermissions,
   type CmoniqIdeHook,
+  type CmoniqMcpServer,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
 import { resolve } from "node:path"
@@ -43,6 +44,25 @@ const RATTORNEY_HOOK_MODULE_REL = "../dist/src/adapters/create-default-session-c
 export const RATTORNEY_AGENT_PERMISSIONS: AgentPermissions = [
   { kind: "mcp", resource: "rattorney/*", effect: "allow" },
 ]
+
+/** Neutral MCP server declaration for `ide-adapter mcp` wiring. */
+export const RATTORNEY_MCP_SERVER: CmoniqMcpServer = {
+  command: "rattorney",
+  args: ["mcp"],
+  ideOverrides: {
+    codex: {
+      args: ["mcp", "--require-session"],
+      enabledTools: [
+        "read_request",
+        "clarify_request",
+        "validate_request",
+        "list_session_requests",
+        "get_request_thread",
+      ],
+      approvalMode: "approve",
+    },
+  },
+}
 
 /**
  * Record the permissions of rattorney in its entry of the registry of the tools of the machine.
@@ -107,6 +127,11 @@ export function rattorneyDefaultIdeHooks(rizzdeck: string = rattorneyRizzdeckDir
   ]
 }
 
+/** Whether the entry of rattorney already declares the expected MCP server. */
+function namesMcpServer(entry: CmoniqToolEntry): boolean {
+  return JSON.stringify(entry.mcpServer) === JSON.stringify(RATTORNEY_MCP_SERVER)
+}
+
 /** Whether the entry of rattorney already declares the expected IDE hooks. */
 function namesIdeHooks(entry: CmoniqToolEntry, expected: readonly CmoniqIdeHook[]): boolean {
   const named = entry.ideHooks
@@ -155,6 +180,7 @@ export function registerRattorney(
     entry.pushFunction?.entry === pushFunction.entry &&
     entry.pushFunction.push === pushFunction.push &&
     namesAgentPermissions(entry) &&
+    namesMcpServer(entry) &&
     namesIdeHooks(entry, ideHooks)
   ) {
     return false
@@ -166,6 +192,7 @@ export function registerRattorney(
     configFiles,
     pushFunction,
     agentPermissions: RATTORNEY_AGENT_PERMISSIONS,
+    mcpServer: RATTORNEY_MCP_SERVER,
     ideHooks,
   })
   return true

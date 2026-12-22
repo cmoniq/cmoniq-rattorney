@@ -154,6 +154,10 @@ function commandNameOf(argv: readonly string[]): string {
 
 /** The command line, inside the context of the session that runs it. */
 async function runCliInSession(argv: string[], storeOverride?: Store): Promise<number> {
+  if (argv[0] === "ide") {
+    const { runIdeAdapterCli } = await import("@cmoniq/cmoniq-ide-adapter")
+    return runIdeAdapterCli(argv.slice(1))
+  }
   const tokens = tokenize(argv, RATTORNEY_VALUE_FLAGS)
   const { path, level, unknownCommand } = resolveLevel(RATTORNEY_LEVELS, tokens)
   if (unknownCommand !== undefined) {

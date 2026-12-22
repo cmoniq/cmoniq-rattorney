@@ -149,6 +149,7 @@ Usage:
   rattorney doctor [--repo <dir>] [--json]                 one entry per check, the command that repairs each one
   rattorney uninstall [--repo <dir>] [--purge] [--json]    take rattorney off the machine
                                                           (the store and the configuration stay without --purge)
+  rattorney ide <mcp|tools|settings> <command> [options]   manage IDE MCP wiring, registry toggles, and permissions
 
 Notes:
   rattorney request validation --repo <dir>  the checkout that will hold the commit. Name it when

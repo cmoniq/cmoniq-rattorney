@@ -162,5 +162,13 @@ export const SERVE_LEVEL: LevelNode = levelOf(
   ["--host", "--port", "--base-path", "--read-token", "--token", "--repo"],
 )
 
+/** The level of IDE adapter delegation (`mcp`, `tools`, `settings`). */
+export const IDE_LEVEL: LevelNode = levelOf(
+  "ide",
+  "manage IDE MCP wiring, permissions, and Cmoniq registry toggles",
+  "<mcp|tools|settings> <command> [options]",
+  [],
+)
+
 /** The level of the help of the tool. */
 export const HELP_LEVEL: LevelNode = levelOf("help", "the help of the tool", "", [])
