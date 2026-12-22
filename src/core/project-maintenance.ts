@@ -141,6 +141,8 @@ export interface MaintenanceFacts {
   readonly root?: string
   /** Whether the root of the project is a checkout of git - a directory without git holds no commits. */
   readonly checkout: boolean
+  /** Whether the project's git checkout belongs to a separate repository outside the workspace repository. */
+  readonly externalRepo?: boolean
   /** The number of commits of the project since its last closed maintenance pass. */
   readonly commitsSince: number
   /** The moment of the last closed maintenance pass - undefined when the project was never maintained. */
@@ -161,6 +163,8 @@ export type MaintenanceRefusal =
   | "no-root"
   /** The root of the project is no checkout of git. */
   | "no-checkout"
+  /** The project lives in a separate git repository outside the workspace repository. */
+  | "external-repo"
   /** A maintenance task of the project is still open. */
   | "open-task"
   /** The project has not changed since its last maintenance pass. */
@@ -227,6 +231,14 @@ function judgeMaintenance(project: MaintenanceFacts): MaintenanceVerdict {
       eligible: false,
       refusal: "no-checkout",
       reason: "the root of the project is no checkout of git",
+    }
+  }
+  if (project.externalRepo) {
+    return {
+      ...base,
+      eligible: false,
+      refusal: "external-repo",
+      reason: "the project lives in a separate git repository outside the workspace repository",
     }
   }
   if (project.openMaintenanceTasks > 0) {

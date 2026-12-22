@@ -150,16 +150,25 @@ export async function runMaintenanceCommand(
   const activeReasons = activeProjectReasonsOf(tasks, messages, Date.now())
   const changes = new Map<string, { count: number; subjects: string[] }>()
 
+  const workspaceRepoRoot = runGit(workspace, ["rev-parse", "--show-toplevel"])
+  const resolvedWorkspaceRepoRoot = workspaceRepoRoot ? realPath(workspaceRepoRoot) : undefined
+
   const facts: MaintenanceFacts[] = selected.map((project) => {
     const lastPassAt = lastMaintenancePassAt(tasks, project.id)
     const checkout = project.root ? readCheckout(project.root) : undefined
-    const commits = checkout ? readCommits(checkout, lastPassAt) : { count: 0, subjects: [] as string[] }
+    const externalRepo =
+      checkout !== undefined &&
+      resolvedWorkspaceRepoRoot !== undefined &&
+      realPath(checkout.repoRoot) !== resolvedWorkspaceRepoRoot
+    const commits =
+      checkout && !externalRepo ? readCommits(checkout, lastPassAt) : { count: 0, subjects: [] as string[] }
     changes.set(project.id, commits)
     const activeReason = activeReasons.get(project.id)
     return {
       project: project.id,
       ...(project.root ? { root: project.root } : {}),
       checkout: checkout !== undefined,
+      ...(externalRepo ? { externalRepo: true } : {}),
       commitsSince: commits.count,
       ...(lastPassAt ? { lastPassAt } : {}),
       openMaintenanceTasks: openMaintenanceTasksOf(tasks, project.id),

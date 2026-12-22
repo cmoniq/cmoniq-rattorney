@@ -251,6 +251,15 @@ test("a project whose root is no checkout of git is not eligible", () => {
   assert.equal(verdicts[0].refusal, "no-checkout")
 })
 
+test("a project in a separate git repository outside the workspace repository is not eligible", () => {
+  const verdicts = evaluateMaintenanceEligibility([
+    facts({ project: "board", checkout: true, externalRepo: true, commitsSince: 0 }),
+  ])
+  assert.equal(verdicts[0].eligible, false)
+  assert.equal(verdicts[0].refusal, "external-repo")
+  assert.match(verdicts[0].reason, /separate git repository/)
+})
+
 test("the order of the verdicts is the order of the plan: eligible first, the most changed first", () => {
   const verdicts = evaluateMaintenanceEligibility([
     facts({ project: "small", commitsSince: 1 }),

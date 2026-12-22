@@ -215,3 +215,64 @@ test("the maintenance command holds a project that the reader names", async (t) 
   assert.equal(res.status, 1)
   assert.match(res.stdout + res.stderr, /unknown/)
 })
+
+test("the maintenance command skips projects in a separate nested git repository", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "rattorney-maintenance-ext-"))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+
+  const workspace = join(base, "workspace")
+  const inRepo = join(workspace, "packages", "in-repo")
+  const externalRepo = join(workspace, "external", "board-repo")
+  const store = join(base, "store.sqlite")
+  mkdirSync(join(workspace, ".reqcoon", "projects"), { recursive: true })
+  mkdirSync(inRepo, { recursive: true })
+  mkdirSync(externalRepo, { recursive: true })
+  writeFileSync(
+    join(workspace, ".reqcoon", "projects", "in-repo.json"),
+    JSON.stringify({ system: { id: "in-repo", prefix: "INR", name: "in-repo", root: "../../packages/in-repo" } }, null, 2),
+    "utf8",
+  )
+  writeFileSync(
+    join(workspace, ".reqcoon", "projects", "board.json"),
+    JSON.stringify({ system: { id: "board", prefix: "BRD", name: "board", root: "../../external/board-repo" } }, null, 2),
+    "utf8",
+  )
+
+  const env = gitEnvironment()
+  // Initialize workspace as a git repository tracking packages/in-repo and ignoring external/.
+  execFileSync("git", ["init", "-b", "main"], { cwd: workspace, env, stdio: "ignore" })
+  execFileSync("git", ["config", "user.name", "E2E Tester"], { cwd: workspace, env, stdio: "ignore" })
+  execFileSync("git", ["config", "user.email", "e2e@localhost"], { cwd: workspace, env, stdio: "ignore" })
+  execFileSync("git", ["config", "core.hooksPath", "/dev/null"], { cwd: workspace, env, stdio: "ignore" })
+  writeFileSync(join(workspace, ".gitignore"), "external/\n", "utf8")
+  writeFileSync(join(inRepo, "README.md"), "# in-repo\n", "utf8")
+  execFileSync("git", ["add", ".gitignore", ".reqcoon", "packages/in-repo/README.md"], { cwd: workspace, env, stdio: "ignore" })
+  execFileSync("git", ["commit", "-m", "initial workspace commit"], { cwd: workspace, env, stdio: "ignore" })
+
+  // Initialize nested external git repository with its own history.
+  execFileSync("git", ["init", "-b", "main"], { cwd: externalRepo, env, stdio: "ignore" })
+  execFileSync("git", ["config", "user.name", "E2E Tester"], { cwd: externalRepo, env, stdio: "ignore" })
+  execFileSync("git", ["config", "user.email", "e2e@localhost"], { cwd: externalRepo, env, stdio: "ignore" })
+  execFileSync("git", ["config", "core.hooksPath", "/dev/null"], { cwd: externalRepo, env, stdio: "ignore" })
+  writeFileSync(join(externalRepo, "README.md"), "# external board repo\n", "utf8")
+  execFileSync("git", ["add", "README.md"], { cwd: externalRepo, env, stdio: "ignore" })
+  execFileSync("git", ["commit", "-m", "initial board commit"], { cwd: externalRepo, env, stdio: "ignore" })
+
+  const res = runCli({ workspace, store }, ["task", "maintenance", "--create"])
+  assert.equal(res.status, 0, res.stderr)
+  const plan = readPlan(res.stdout)
+  const inRepoReport = plan.projects.find((p) => p.project === "in-repo")
+  const boardReport = plan.projects.find((p) => p.project === "board")
+  assert.equal(inRepoReport?.eligible, true)
+  assert.equal(boardReport?.eligible, false)
+  assert.equal(boardReport?.refusal, "external-repo")
+  assert.equal(boardReport?.commitsSince, 0)
+  assert.deepEqual(
+    plan.created.map((task) => task.project),
+    ["in-repo"],
+  )
+  assert.deepEqual(
+    (await tasksOf(store)).map((task) => task.project),
+    ["in-repo"],
+  )
+})

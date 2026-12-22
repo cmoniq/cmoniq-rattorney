@@ -197,8 +197,10 @@ the facts and they decide, so that the command line, a tool and a test decide al
 
 The projects are the ones that reqcoon registers in `.reqcoon/projects/*.json`, and the
 root of a project is the `system.root` of its manifest, relative to the directory of the
-manifest. A root that leaves the workspace is refused, so that the scan never walks out
-of the workspace.
+manifest. A root that leaves the workspace is refused (`no-root`), so that the scan never
+walks out of the workspace, and a project whose checkout belongs to a separate Git
+repository outside the workspace repository is skipped (`external-repo`), because batch
+runners land only the workspace repository.
 
 The pass of a project is a task of the chain `project-maintenance`, marked as batch work:
 `--model` names the model that runs it (the model of quotapus by default) and
