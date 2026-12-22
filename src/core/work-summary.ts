@@ -1,3 +1,4 @@
+import type { TaskDelivery } from "./task-delivery.js"
 import { deriveShortTaskId } from "./task-short-id.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
@@ -76,6 +77,8 @@ export interface TaskSummary {
   claim?: TaskClaimSummary
   /** The batch marking - only for a task that quotapus runs. */
   batch?: TaskBatchSummary
+  /** Saved delivery checkpoint when present, allowing worker hosts to check host affinity on ready listings. */
+  delivery?: TaskDelivery
   /** Compact summary of ordered focus steps, when present. */
   taskFocusSummary?: TaskFocusSummary
   verificationSummary: TaskVerificationSummary
@@ -159,6 +162,7 @@ export function summarizeTask(task: Task): TaskSummary {
           },
         }
       : {}),
+    ...(task.delivery ? { delivery: { ...task.delivery } } : {}),
     ...(task.taskFocus && task.taskFocus.length > 0
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
       : {}),

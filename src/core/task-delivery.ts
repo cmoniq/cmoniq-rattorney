@@ -6,6 +6,8 @@ export interface TaskDelivery {
   next: "implement" | "verify" | "land" | "activate" | "close"
   branch: string
   worktree: string
+  /** Optional worker host identifier owning host-bound delivery stages (SRQ-RAT-185). */
+  host?: string
   headSha?: string
   landedSha?: string
   /** Only a failed Wotter refresh can be replayed automatically. */
@@ -24,6 +26,8 @@ export function deliveryRefusal(task: Task, d: TaskDelivery, opts: WriteOptions 
     return "Delivery needs a branch and worktree."
   if (d.branch !== claim.branch || d.worktree !== claim.worktree)
     return "Delivery must refer to the claimed branch and worktree."
+  if (d.host !== undefined && (typeof d.host !== "string" || !d.host.trim()))
+    return "Delivery host must be a non-empty string."
   const sha = (v: unknown) => typeof v === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v)
   if ((d.next !== "implement" || d.headSha !== undefined) && !sha(d.headSha))
     return "Delivery needs a full head SHA."
