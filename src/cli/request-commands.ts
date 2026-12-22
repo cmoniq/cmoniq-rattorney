@@ -17,7 +17,7 @@ import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
 import { REQUEST_REFUSED } from "../logging/events.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /**
  * The request group of the CLI: the commands that write to the contract of a session.

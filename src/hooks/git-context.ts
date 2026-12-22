@@ -3,7 +3,7 @@ import { join } from "node:path"
 import type { WorktreeFacts } from "../core/main-guard.js"
 import { canonical, git, gitInCheckout } from "./git-commands.js"
 import { gitCommonDir, gitDir, gitRepoRoot } from "./git-checkout.js"
-import { isAgentEnvironment } from "../core/agent-session.js"
+import { isAgentEnvironment } from "@cmoniq/cmoniq-ide-adapter"
 
 /**
  * The facts about the checkout a hook runs in: its identity, its configuration and the

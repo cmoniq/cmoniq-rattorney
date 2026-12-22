@@ -11,7 +11,7 @@
 import type { ApprovalToken, Store } from "../store/types.js"
 import { gitDir, gitRepoRoot, gitWorktreeList } from "./git-checkout.js"
 import { BOARD_DOWN_PROCEDURE, formatStoreUnavailableRefusal } from "./refusal-text.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /** One checkout of the repository, with the key of its approval slot. */
 export interface CheckoutRef {

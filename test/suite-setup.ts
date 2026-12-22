@@ -8,7 +8,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "../src/core/agent-session.js"
+import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "@cmoniq/cmoniq-ide-adapter"
 
 // The commit gate reads "agent or owner" from these variables. A test run inherits them from the
 // session that starts it, so a test that needs an agent session passes its own env - and the run

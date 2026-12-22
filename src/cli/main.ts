@@ -41,7 +41,7 @@ import { printResult, reportRefusal, reportWarning, causeOf } from "../logging/o
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
 import { failedRefusal, refusalMessage, warningMessage } from "../logging/refusal-message.js"
 import { CLI_REFUSED, MCP_INIT_WARNED, MCP_WARNED, SKILLS_WARNED } from "../logging/events.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /** Session the MCP server falls back to when neither the caller nor the environment names one. */
 const DEFAULT_MCP_SESSION = "antigravity"

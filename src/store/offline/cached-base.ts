@@ -5,7 +5,7 @@ import { SnapshotCache, type DocumentDb } from "./snapshot.js"
 import { OfflineCache } from "./cache.js"
 import { OutageGate, outageCauseFromError, type OutageCause, type OutageListener } from "./outage-marker.js"
 import { defaultCacheRoot, fingerprint, resolveLayout, type CacheLayout } from "./paths.js"
-import { agentSessionOf } from "../../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 export interface CachedStoreOptions {
   /** The store of the board - the cache wraps it and never hides it. */

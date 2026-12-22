@@ -13,7 +13,7 @@ import { commitPlan } from "../core/context-plans.js"
 import { printResult, reportRefusal, causeOf } from "../logging/output.js"
 import { failedRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
 import { COMMIT_REFUSED } from "../logging/events.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /**
  * The `rattorney commit` command group.

@@ -21,7 +21,7 @@ import { recordWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
 import { runWorktreeCleanCommand } from "./worktree-clean-command.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /**
  * The `rattorney worktree` command group (SRQ-RAT-151, SRQ-RAT-152, SRQ-RAT-169).

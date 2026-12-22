@@ -10,7 +10,7 @@ import { isOwnerCommit } from "./git-context.js"
 import type { HookOutcome } from "./hook-outcome.js"
 import { formatNoApprovalRefusal, formatPreCommitOutageRefusal } from "./offline-recovery.js"
 import { formatStoreUnavailableRefusal } from "./refusal-text.js"
-import { agentSessionOf } from "../core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 /**
  * `pre-commit` hook (P1 + P3 fusion, D14):

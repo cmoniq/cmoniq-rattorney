@@ -3,7 +3,7 @@ import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { git, initScratchRepo } from "./cli-helpers.js"
-import { agentSessionOf } from "../src/core/agent-session.js"
+import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 import { isOwnerCommit } from "../src/hooks/git-context.js"
 import { MemoryStore, RequestContractEngine, runPreCommitHook } from "../src/index.js"
 
