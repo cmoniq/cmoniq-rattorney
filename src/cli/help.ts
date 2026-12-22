@@ -78,7 +78,7 @@ Usage:
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
   rattorney task update  <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]
-  rattorney task plan    <id> --json '<room plan>'                                    (the room plan of a batch task, written by quotapus)
+  rattorney task plan    <id> --json '<room plan>' | --batch [--json '<array>']       (room plan(s) of batch tasks, written by quotapus)
   rattorney task verify   <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
   rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
   rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)

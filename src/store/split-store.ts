@@ -3,15 +3,16 @@ import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import { CachedRemoteStore } from "./cached-remote.js"
 import { migrateLegacyLocalState } from "./offline/legacy-migration.js"
-import type {
-  ApprovalToken,
-  CommitLedgerEntry,
-  IncidentFilter,
-  MessageFilter,
-  Store,
-  StoreHealth,
-  StoredDoc,
-  TaskFilter,
+import {
+  ConflictError,
+  type ApprovalToken,
+  type CommitLedgerEntry,
+  type IncidentFilter,
+  type MessageFilter,
+  type Store,
+  type StoreHealth,
+  type StoredDoc,
+  type TaskFilter,
 } from "./types.js"
 
 /** Inputs for building a split workstation store. */
@@ -202,6 +203,35 @@ export class SplitStore implements Store {
 
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     await this.shared.putTaskIfMatch(task, expectedRev)
+  }
+
+  async putTasksIfMatch(
+    entries: ReadonlyArray<{ readonly task: Task; readonly expectedRev: string | undefined }>,
+  ): Promise<
+    Array<{ readonly id: string; readonly ok: boolean; readonly conflict?: boolean; readonly detail?: string }>
+  > {
+    if (this.shared.putTasksIfMatch) {
+      return await this.shared.putTasksIfMatch(entries)
+    }
+    const results: Array<{
+      readonly id: string
+      readonly ok: boolean
+      readonly conflict?: boolean
+      readonly detail?: string
+    }> = []
+    for (const entry of entries) {
+      try {
+        await this.shared.putTaskIfMatch(entry.task, entry.expectedRev)
+        results.push({ id: entry.task.id, ok: true })
+      } catch (err) {
+        if (err instanceof ConflictError) {
+          results.push({ id: entry.task.id, ok: false, conflict: true, detail: err.message })
+        } else {
+          throw err
+        }
+      }
+    }
+    return results
   }
 
   async putIncident(incident: Incident): Promise<Incident> {

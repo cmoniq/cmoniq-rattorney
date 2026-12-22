@@ -133,9 +133,9 @@ export const TASK_LEVEL: LevelNode = levelOf(
     ),
     levelOf(
       "plan",
-      "write the room plan of a batch task",
-      "<id> --json '<room plan>'",
-      [...TASK_GROUP_FLAGS, "--json"],
+      "write the room plan of one or more batch tasks",
+      "<id> --json '<room plan>' | --batch [--json '<array>']",
+      [...TASK_GROUP_FLAGS, "--json", "--batch"],
     ),
     levelOf(
       "verify",

@@ -50,6 +50,8 @@ export interface TaskBatchSummary {
   roomEstimate: number
   /** The kind of the room plan of the task. */
   roomPlanKind?: RoomPlan["kind"]
+  /** The stored room plan of the task, when planned by quotapus. */
+  roomPlan?: RoomPlan
   /** Whether the room plan of the task holds the current 5-hour window. */
   readyNow?: boolean
 }
@@ -82,6 +84,8 @@ export interface TaskSummary {
   /** Compact summary of ordered focus steps, when present. */
   taskFocusSummary?: TaskFocusSummary
   verificationSummary: TaskVerificationSummary
+  /** ISO-8601 timestamp when the task was created. */
+  createdAt: string
 }
 
 /** An incident without its free text. */
@@ -157,7 +161,9 @@ export function summarizeTask(task: Task): TaskSummary {
           batch: {
             model: task.batch.model,
             roomEstimate: task.batch.roomEstimate,
-            ...(task.batch.roomPlan ? { roomPlanKind: task.batch.roomPlan.kind } : {}),
+            ...(task.batch.roomPlan
+              ? { roomPlanKind: task.batch.roomPlan.kind, roomPlan: task.batch.roomPlan }
+              : {}),
             readyNow: roomPlanIncludesNow(task.batch.roomPlan, Date.now()),
           },
         }
@@ -167,6 +173,7 @@ export function summarizeTask(task: Task): TaskSummary {
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
       : {}),
     verificationSummary: summarizeVerification(task.verification),
+    createdAt: task.createdAt,
   }
 }
 

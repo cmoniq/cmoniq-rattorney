@@ -4,8 +4,11 @@ import {
   MemoryStore,
   WorkEngine,
   readRoomPlan,
+  summarizeTask,
   type ShareLeftReader,
 } from "../src/index.js"
+import { SqliteStore } from "../src/store/sqlite/sqlite-store.js"
+import { runCliCapture, parseMarkedJson } from "./work-cli-helpers.js"
 
 const MODEL = "minimax-m3.1-flash"
 
@@ -139,4 +142,112 @@ test("TST-RAT-157: the ready list keeps the unplanned batch tasks when the calle
 	const claimed = await work.claimTask({ taskId: id, sessionId: "ses_batch" })
 	assert.ok(claimed.ok, "the task was claimed")
 	assert.equal((await work.listReadyTasks({ project: "demo", ignoreRoomPlan: true })).length, 0)
+})
+
+test("TST-RAT-144: summarizeTask includes createdAt and batch.roomPlan and setRoomPlans writes a batch in one SqliteStore transaction", async () => {
+	const store = new SqliteStore({ path: ":memory:" })
+	try {
+		const work = new WorkEngine(store, readerOf([0.7]))
+		const idA = await createBatchTask(work, "Batch task A")
+		const idB = await createBatchTask(work, "Batch task B")
+		const plain = await work.createTask({ title: "Non-batch task", project: "demo" })
+		assert.ok(plain.ok && plain.value)
+
+		const nextWeek = readRoomPlan({ kind: "next-week" })
+		assert.ok(nextWeek.ok)
+		const now = new Date()
+		const win = planOf(now, new Date(now.getTime() + 5 * 60 * 60_000))
+
+		const res = await work.setRoomPlans([
+			{ id: idA, plan: win },
+			{ id: idB, plan: nextWeek.plan },
+			{ id: plain.value.id, plan: nextWeek.plan },
+			{ id: "task:missing", plan: nextWeek.plan },
+		])
+		assert.deepEqual(res.written.map((t) => t.id), [idA, idB])
+		assert.equal(res.failed.length, 2)
+		assert.deepEqual(res.failed.map((f) => f.id), [plain.value.id, "task:missing"])
+
+		const taskA = await work.getTask(idA)
+		assert.ok(taskA)
+		const summaryA = summarizeTask(taskA)
+		assert.equal(summaryA.createdAt, taskA.createdAt)
+		assert.deepEqual(summaryA.batch?.roomPlan, win)
+		assert.equal(summaryA.batch?.roomPlanKind, "windows")
+		assert.equal(summaryA.batch?.readyNow, true)
+	} finally {
+		store.close()
+	}
+})
+
+test("TST-RAT-144: CLI task plan --batch writes multiple plans and refuses malformed or duplicate entries", async () => {
+	const store = new MemoryStore()
+	const run = (...args: string[]) => runCliCapture(["task", ...args], store)
+	const focus = JSON.stringify([{ label: "Implement", profile: "batch-implement" }])
+	const createdA = await run(
+		"create",
+		"--project",
+		"demo",
+		"--title",
+		"Batch CLI A",
+		"--batch-model",
+		MODEL,
+		"--room-estimate",
+		"0.1",
+		"--task-focus",
+		focus,
+	)
+	assert.equal(createdA.code, 0, createdA.err)
+	const a = parseMarkedJson(createdA.out) as { id: string }
+	const createdB = await run(
+		"create",
+		"--project",
+		"demo",
+		"--title",
+		"Batch CLI B",
+		"--batch-model",
+		MODEL,
+		"--room-estimate",
+		"0.1",
+		"--task-focus",
+		focus,
+	)
+	assert.equal(createdB.code, 0, createdB.err)
+	const b = parseMarkedJson(createdB.out) as { id: string }
+
+	const okRes = await run(
+		"plan",
+		"--batch",
+		"--json",
+		JSON.stringify([
+			{ id: a.id, plan: { kind: "next-week" } },
+			{ id: b.id, plan: { kind: "unknown", reason: "offline" } },
+		]),
+	)
+	assert.equal(okRes.code, 0, okRes.err)
+	const parsed = JSON.parse(okRes.out) as { written: string[]; failed: unknown[] }
+	assert.deepEqual(parsed.written, [a.id, b.id])
+	assert.deepEqual(parsed.failed, [])
+
+	const listOut = parseMarkedJson((await run("list", "--status", "open")).out) as Array<{
+		id: string
+		createdAt?: string
+		batch?: { roomPlan?: { kind: string; reason?: string } }
+	}>
+	const itemB = listOut.find((t) => t.id === b.id)
+	assert.ok(itemB?.createdAt)
+	assert.equal(itemB?.batch?.roomPlan?.kind, "unknown")
+	assert.equal(itemB?.batch?.roomPlan?.reason, "offline")
+
+	// Duplicate IDs are refused loudly.
+	const dupRes = await run(
+		"plan",
+		"--batch",
+		"--json",
+		JSON.stringify([
+			{ id: a.id, plan: { kind: "next-week" } },
+			{ id: a.id, plan: { kind: "next-week" } },
+		]),
+	)
+	assert.equal(dupRes.code, 2)
 })

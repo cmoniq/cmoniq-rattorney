@@ -270,7 +270,7 @@ export async function runTaskSubcommand(
   }
 
   if (sub === "plan") {
-    return await runTaskPlan(positional[0], flags, { engine, session })
+    return await runTaskPlan(positional[0], flags, { engine, store: deps.store, session })
   }
 
   if (sub === "verify") {

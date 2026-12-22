@@ -294,6 +294,16 @@ export interface Store {
    * revision cannot both land, the second one gets a `ConflictError`.
    */
   putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void>
+  /**
+   * Optional batched guarded write of tasks: persists every matching entry inside one atomic
+   * backend transaction when supported (such as local SQLite), returning per-entry outcomes so
+   * one conflicted entry does not block the rest.
+   */
+  putTasksIfMatch?(
+    entries: ReadonlyArray<{ readonly task: Task; readonly expectedRev: string | undefined }>,
+  ): Promise<
+    Array<{ readonly id: string; readonly ok: boolean; readonly conflict?: boolean; readonly detail?: string }>
+  >
 
   /** Unguarded write of an incident (an upsert). Prefer `putIncidentIfMatch` for concurrent work. */
   putIncident(incident: Incident): Promise<Incident>

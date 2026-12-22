@@ -23,6 +23,7 @@ export const BOOLEAN_FLAGS = new Set([
   "print-conclusion",
   "md",
   "ignore-room-plan",
+  "batch",
   // Boolean flags that would otherwise swallow the next path as their value:
   // `approve --allow-unvalidated file.txt` would approve the whole index.
   "allow-unvalidated",

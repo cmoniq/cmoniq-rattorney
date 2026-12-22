@@ -18,8 +18,11 @@ import {
   createTaskRecord,
   listReadyTaskRecords,
   setTaskRoomPlan,
+  setTaskRoomPlans,
   updateTaskRecord,
   type CreateTaskInput,
+  type RoomPlanBatchEntry,
+  type RoomPlanBatchResult,
 } from "./task-mutations.js"
 import * as incidents from "./work-incident-engine.js"
 import type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
@@ -29,7 +32,7 @@ export type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.
 export type { ClaimParams } from "./task-lease.js"
 export type { PublishedFocusState, WorkEngineFocusOptions } from "./task-focus.js"
 export type { UpdateFocusStepParams } from "./task-focus-engine.js"
-export type { CreateTaskInput } from "./task-mutations.js"
+export type { CreateTaskInput, RoomPlanBatchEntry, RoomPlanBatchFailure, RoomPlanBatchResult } from "./task-mutations.js"
 export type { WorkOutcome, WorkRefusal, WriteGuard, WriteOptions } from "./work-outcome.js"
 export type { TaskPatch } from "./work-model.js"
 
@@ -90,6 +93,14 @@ export class WorkEngine {
   /** Write the room plan of a batch task. */
   async setRoomPlan(taskId: string, plan: RoomPlan, opts?: WriteOptions): Promise<WorkOutcome<Task>> {
     return await setTaskRoomPlan(this.store, taskId, plan, opts)
+  }
+
+  /** Write room plans for a batch of tasks in one bulk read and batched store write. */
+  async setRoomPlans(
+    entries: readonly RoomPlanBatchEntry[],
+    opts?: WriteOptions,
+  ): Promise<RoomPlanBatchResult> {
+    return await setTaskRoomPlans(this.store, entries, opts)
   }
 
   /** Claim a task for a session: the lease is 30 minutes, the attempt is the fence. */

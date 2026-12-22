@@ -89,6 +89,63 @@ export function writeRecordIfMatch<T>(
   })
 }
 
+/** Per-entry outcome of a single-transaction batched guarded write. */
+export interface BatchWriteEntryResult {
+  readonly id: string
+  readonly ok: boolean
+  readonly conflict?: boolean
+  readonly detail?: string
+}
+
+/**
+ * Write a batch of guarded documents inside one SQLite transaction.
+ *
+ * Each entry checks its expected revision independently: mismatched entries report conflict
+ * without rolling back valid sibling writes in the same transaction.
+ */
+export function writeRecordsIfMatch<T>(
+  table: DocumentTable,
+  kind: string,
+  entries: ReadonlyArray<{
+    readonly id: string
+    readonly value: T
+    readonly columns: ColumnValues
+    readonly expectedRev: string | undefined
+  }>,
+  label: string,
+): BatchWriteEntryResult[] {
+  return table.transaction(() => {
+    const results: BatchWriteEntryResult[] = []
+    for (const entry of entries) {
+      const row = table.fetch(kind, entry.id)
+      if (entry.expectedRev === undefined) {
+        if (row) {
+          results.push({
+            id: entry.id,
+            ok: false,
+            conflict: true,
+            detail: `${label} ${entry.id} already exists - the guarded write expected a document that is not there.`,
+          })
+          continue
+        }
+      } else if (!row || revisionOf(entry.id, row.rev) !== entry.expectedRev) {
+        const stored = row ? revisionOf(entry.id, row.rev) : "none"
+        results.push({
+          id: entry.id,
+          ok: false,
+          conflict: true,
+          detail: `${label} ${entry.id} changed before the write landed (expected revision ${entry.expectedRev}, stored revision ${stored}).`,
+        })
+        continue
+      }
+      const rev = (row?.rev ?? 0) + 1
+      table.upsert(kind, entry.id, rev, JSON.stringify(entry.value), entry.columns)
+      results.push({ id: entry.id, ok: true })
+    }
+    return results
+  })
+}
+
 /** The documents of the kind that match the filter, in the given order. */
 export function listRecords<T = unknown>(
   table: DocumentTable,

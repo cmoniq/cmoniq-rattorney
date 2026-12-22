@@ -33,7 +33,14 @@ import {
   messageColumns,
   taskColumns,
 } from "./index-columns.js"
-import { listRecords, readRecord, writeNewRecord, writeRecord, writeRecordIfMatch } from "./records.js"
+import {
+  listRecords,
+  readRecord,
+  writeNewRecord,
+  writeRecord,
+  writeRecordIfMatch,
+  writeRecordsIfMatch,
+} from "./records.js"
 import { SqliteLedger } from "./sqlite-ledger.js"
 
 export interface SqliteStoreOptions {
@@ -266,6 +273,25 @@ export class SqliteStore implements Store {
       task,
       taskColumns(task),
       expectedRev,
+      "Task",
+    )
+  }
+
+  async putTasksIfMatch(
+    entries: ReadonlyArray<{ readonly task: Task; readonly expectedRev: string | undefined }>,
+  ): Promise<
+    Array<{ readonly id: string; readonly ok: boolean; readonly conflict?: boolean; readonly detail?: string }>
+  > {
+    for (const entry of entries) assertWorkSchema(entry.task, entry.task.id)
+    return writeRecordsIfMatch(
+      this.table,
+      KIND_TASK,
+      entries.map((entry) => ({
+        id: entry.task.id,
+        value: entry.task,
+        columns: taskColumns(entry.task),
+        expectedRev: entry.expectedRev,
+      })),
       "Task",
     )
   }

@@ -272,6 +272,7 @@ test("the two-tier tools keep the body and the notes out of the listings", async
 	const entry = listed[0]
 	assert.deepEqual(Object.keys(entry).sort(), [
 		"blockedBy",
+		"createdAt",
 		"id",
 		"project",
 		"shortId",
