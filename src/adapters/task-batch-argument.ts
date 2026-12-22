@@ -24,15 +24,8 @@ import {
 export const BATCH_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
-    model: {
-      type: "string",
-      description:
-        "The quotapus model that runs the batch task. Without it the rules of the configuration choose the model.",
-    },
-    roomEstimate: {
-      type: "number",
-      description: "The share of the weekly window the batch task is expected to use (0 < x <= 1).",
-    },
+    model: { type: "string", description: "Optional quotapus model." },
+    roomEstimate: { type: "number", description: "Weekly share (0 < x <= 1)." },
   },
   required: ["roomEstimate"],
   additionalProperties: false,

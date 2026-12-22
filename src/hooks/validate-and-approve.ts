@@ -5,7 +5,14 @@ import {
   gitApprovedPaths,
   gitBuildApprovedTree,
   gitCommitApprove,
+  gitDir,
 } from "./git.js"
+
+/** Cached approved paths, tree hash, and gitDir shared across items of a single batch validation call. */
+export type ValidationTreeCache = Map<
+  string,
+  { readonly paths: string[]; readonly tree?: string; readonly tokenKey?: string }
+>
 
 /**
  * The approval of a request and the approval of a commit are one thing.
@@ -48,6 +55,7 @@ export async function bindValidatedApproval(
     requestId: params.requestId,
     sessionId: params.sessionId,
     source: "agent",
+    precomputed: { tree: currentTree },
   })
   return { approved: true, tree: currentTree }
 }
@@ -62,6 +70,8 @@ export interface ValidateAndApproveParams {
   repoRoot?: string
   /** Optional explicit paths (e.g. CLI `--paths`); when omitted/empty, uses git-approved paths of the record. */
   paths?: string[]
+  /** Optional per-batch cache so multi-item `validate_request` computes the git tree once. */
+  treeCache?: ValidationTreeCache
 }
 
 export interface ValidateAndApproveResult {
@@ -91,20 +101,31 @@ export async function validateAndApproveRequest(
     : await engine.currentRecord(params.session)
   const repoRoot = params.repoRoot || current?.repo || ""
   const explicit = params.paths ?? []
-  const paths =
-    explicit.length > 0
-      ? explicit
-      : repoRoot
-        ? gitApprovedPaths(repoRoot, current?.paths ?? [])
-        : (current?.paths ?? [])
+  const rawPaths = explicit.length > 0 ? explicit : (current?.paths ?? [])
+  const cacheKey = repoRoot ? `${repoRoot}\0${explicit.length > 0 ? "1" : "0"}\0${rawPaths.join("\0")}` : undefined
+  const cached = cacheKey ? params.treeCache?.get(cacheKey) : undefined
+  let paths: string[]
   let validatedTree: string | undefined
   let validatedPaths: string[] | undefined
-  if (repoRoot && paths.length > 0) {
-    try {
-      validatedTree = gitBuildApprovedTree(repoRoot, paths)
-      validatedPaths = paths
-    } catch {
-      // Non-git repo or unstageable path: validation still records normally without a tree snapshot.
+  let tokenKey: string | undefined
+  if (cached) {
+    paths = cached.paths
+    validatedTree = cached.tree
+    validatedPaths = cached.tree && paths.length > 0 ? paths : undefined
+    tokenKey = cached.tokenKey
+  } else {
+    paths = explicit.length > 0 ? explicit : repoRoot ? gitApprovedPaths(repoRoot, rawPaths) : rawPaths
+    if (repoRoot && paths.length > 0) {
+      try {
+        validatedTree = gitBuildApprovedTree(repoRoot, paths)
+        validatedPaths = paths
+        tokenKey = gitDir(repoRoot)
+      } catch {
+        // Non-git repo or unstageable path: validation still records normally without a tree snapshot.
+      }
+    }
+    if (cacheKey && params.treeCache) {
+      params.treeCache.set(cacheKey, { paths, tree: validatedTree, tokenKey })
     }
   }
   const res = await engine.recordValidation({
@@ -119,18 +140,20 @@ export async function validateAndApproveRequest(
   const validatedRequestId =
     res.requestId ?? params.requestId ?? res.record?.requests.find((r) => r.validation)?.id
   if (res.ok && validatedRequestId && repoRoot && validatedTree && validatedPaths && validatedPaths.length > 0) {
-    const bound = await bindValidatedApproval(store, repoRoot, {
-      requestId: validatedRequestId,
-      sessionId: params.session,
-      paths: validatedPaths,
-      validatedTree,
-    })
-    if (bound.approved) {
+    try {
+      await gitCommitApprove(store, repoRoot, validatedPaths, {
+        requestId: validatedRequestId,
+        sessionId: params.session,
+        source: "agent",
+        precomputed: { tree: validatedTree, tokenKey },
+      })
       return {
         ...res,
         approved: true,
         approvalNote: `Commit approval bound for validated request ${validatedRequestId} (${validatedPaths.length} path(s)).`,
       }
+    } catch {
+      // Fall through cleanly if approval binding cannot complete.
     }
   }
   return { ...res, approved: false }

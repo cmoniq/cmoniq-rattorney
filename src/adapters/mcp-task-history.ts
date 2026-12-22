@@ -12,13 +12,12 @@ import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
  */
 export const GET_TASK_HISTORY_TOOL = {
   name: "get_task_history",
-  description:
-    "Read the history of a task: every earlier version of it in the order of the changes, with the time and the session of each change, and the state it has now.",
+  description: "Read the version history of a task.",
   inputSchema: {
     type: "object",
     properties: {
       session: SESSION_PROPERTY,
-      id: { type: "string", description: "The task id, e.g. task:2026-11-27-example." },
+      id: { type: "string" },
     },
     required: ["id"],
   },

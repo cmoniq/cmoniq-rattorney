@@ -16,7 +16,7 @@ import { coerceJsonArray } from "./json-array.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { describeArgumentShape, describeReadingParts } from "./opencode-format.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
-import { validateAndApproveRequest } from "../hooks/validate-and-approve.js"
+import { validateAndApproveRequest, type ValidationTreeCache } from "../hooks/validate-and-approve.js"
 import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
 import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordReadingInput } from "../core/engine.js"
 import type { Store } from "../store/types.js"
@@ -243,6 +243,7 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     }
     const lines: string[] = []
     const validatedIds: string[] = []
+    const treeCache: ValidationTreeCache = new Map()
     let lastRecord: MessageRecord | undefined
     for (const item of batch) {
       const requestId = typeof item?.request === "string" && item.request.trim() ? item.request.trim() : undefined
@@ -260,6 +261,7 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
         expectedResult: typeof item["expected-result"] === "string" ? item["expected-result"] : undefined,
         evidence: typeof item.evidence === "string" ? item.evidence : undefined,
         repoRoot,
+        treeCache,
       })
       if (res.record) lastRecord = res.record
       if (res.ok && res.requestId) validatedIds.push(res.requestId)

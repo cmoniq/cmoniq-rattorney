@@ -6,7 +6,7 @@
  */
 
 import { existsSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import {
   checkoutGuardVerdict,
   findPrimaryCheckoutWrite,
@@ -35,9 +35,9 @@ export interface PrimaryCheckoutGuardContext {
 function primaryRootOf(facts: WorktreeFacts | undefined): string | undefined {
   if (!facts) return undefined
   if (facts.isPrimaryCheckout) return facts.repoRoot
+  if (basename(facts.repoCommon) === ".git") return dirname(facts.repoCommon)
   const listed = primaryCheckoutOf(facts.repoRoot)
   if (listed) return listed
-  if (basename(facts.repoCommon) === ".git") return dirname(facts.repoCommon)
   return undefined
 }
 
@@ -98,6 +98,7 @@ function evaluateForPrimaryRoot(
 ): CheckoutGuardVerdict {
   const worktreeDeclared = declaresWorktreeDiscipline(primaryRoot)
   const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
+  const ownWorktreeRoot = ctx.facts && !ctx.facts.isPrimaryCheckout ? resolve(ctx.facts.repoRoot) : undefined
   const write = findPrimaryCheckoutWrite({
     tool: ctx.tool,
     input: ctx.input,
@@ -106,7 +107,13 @@ function evaluateForPrimaryRoot(
     linkDirs,
     safeCommands,
     rawWrittenPaths: ctx.rawWrittenPaths,
-    isNestedGitRepo: isInsideNestedGitRepo,
+    isNestedGitRepo: (absPath, root) => {
+      if (ownWorktreeRoot) {
+        const resolved = resolve(absPath)
+        if (resolved === ownWorktreeRoot || resolved.startsWith(`${ownWorktreeRoot}${sep}`)) return true
+      }
+      return isInsideNestedGitRepo(absPath, root)
+    },
   })
   if (!write) return { action: "allow" }
 
@@ -141,8 +148,17 @@ export function evaluatePrimaryCheckoutGuard(ctx: PrimaryCheckoutGuardContext): 
     if (verdict.action !== "allow") return verdict
   }
 
+  const ownRepoRoot = ctx.facts ? resolve(ctx.facts.repoRoot) : undefined
   for (const raw of ctx.rawWrittenPaths) {
     if (!isAbsolute(raw)) continue
+    const absRaw = resolve(raw)
+    if (
+      ownRepoRoot &&
+      (absRaw === ownRepoRoot || absRaw.startsWith(`${ownRepoRoot}${sep}`)) &&
+      !isInsideNestedGitRepo(absRaw, ownRepoRoot)
+    ) {
+      continue
+    }
     const ancestor = nearestExistingDir(raw)
     if (!ancestor) continue
     const targetFacts = ctx.resolveFacts(ancestor)

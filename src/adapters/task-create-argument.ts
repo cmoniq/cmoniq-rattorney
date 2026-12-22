@@ -20,24 +20,18 @@ import type { RequirementProjects } from "../core/requirement-projects.js"
  */
 
 /** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
-export const TASK_CREATE_DESCRIPTION =
-  "Create a task with its project, its optional chain and its done-when checklist."
+export const TASK_CREATE_DESCRIPTION = "Create a task with project, optional chain, and checklist."
 
 /** The schema of a taskFocus argument - shared across create_task and update_task. */
 export const TASK_FOCUS_ARGUMENT_SCHEMA = {
   type: "array",
-  description:
-    "Ordered sequence of 1+ focus steps ({ label, profile?, abilities? }). Required on batch and audit-plans tasks.",
+  description: "Ordered focus steps ({label, profile?, abilities?}); required for batch/audit-plans.",
   items: {
     type: "object",
     properties: {
-      label: { type: "string", description: "Short human label for this focus step." },
-      profile: { type: "string", description: "Optional named focus profile from the machine ability catalog." },
-      abilities: {
-        type: "array",
-        items: { type: "string" },
-        description: "Optional inline abilities (<kind>:<id>) for this focus step.",
-      },
+      label: { type: "string" },
+      profile: { type: "string" },
+      abilities: { type: "array", items: { type: "string" } },
     },
     required: ["label"],
   },
@@ -47,34 +41,16 @@ export const TASK_FOCUS_ARGUMENT_SCHEMA = {
 export const TASK_CREATE_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
-    title: { type: "string", description: "Concise headline of the task (<= 65 chars)." },
-    project: { type: "string", description: "Reqcoon project id the task belongs to." },
-    body: { type: "string", description: "The Markdown plan of the task." },
-    status: {
-      type: "string",
-      enum: [...UNFINISHED_STATUSES],
-      description: "Initial status of the task (default: open). Use backlog for unscheduled tickets.",
-    },
-    chain: {
-      type: "string",
-      pattern: CHAIN_RULE.source,
-      description: "Chain label of a multi-step group of tasks.",
-    },
-    blockedBy: {
-      type: "array",
-      items: { type: "string" },
-      description: "Ids of the predecessor tasks that must be resolved first.",
-    },
-    verification: {
-      type: "array",
-      items: { type: "string" },
-      description: "The done-when checks of the task; each starts as pending.",
-    },
+    title: { type: "string", description: "Headline (<=65 chars)." },
+    project: { type: "string" },
+    body: { type: "string", description: "Markdown plan." },
+    status: { type: "string", enum: [...UNFINISHED_STATUSES], description: "Default: open." },
+    chain: { type: "string", pattern: CHAIN_RULE.source },
+    blockedBy: { type: "array", items: { type: "string" } },
+    verification: { type: "array", items: { type: "string" }, description: "Done-when checks." },
     requirements: {
       type: "array",
       items: { type: "string", pattern: REQUIREMENT_ID_RULE.source },
-      description:
-        'Requirement ids that govern the task, e.g. ["SRQ-RAT-140", "UC-RAT-001"]. Only the ones that really apply.',
     },
     batch: BATCH_ARGUMENT_SCHEMA,
     taskFocus: TASK_FOCUS_ARGUMENT_SCHEMA,

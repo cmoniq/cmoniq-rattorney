@@ -9,25 +9,13 @@ import { SESSION_PROPERTY } from "./mcp-session.js"
  */
 export const CREATE_SESSION_WORKTREE_TOOL = {
   name: "create_session_worktree",
-  description:
-    "Create the worktree of a session and name it: the path, the branch and the session that owns it. " +
-    "The call is idempotent - a worktree that exists already is returned as it is. " +
-    "A repository that does not declare the discipline of the worktree (.rattorney/worktree.json) " +
-    "gets no worktree, and the answer says why.",
+  description: "Idempotently create and return the session worktree (requires .rattorney/worktree.json).",
   inputSchema: {
     type: "object",
     properties: {
       session: SESSION_PROPERTY,
-      cwd: {
-        type: "string",
-        description:
-          "Optional directory inside the repository to create the worktree for. " +
-          "Defaults to the session's recorded checkout, then the MCP server's working directory.",
-      },
-      from: {
-        type: "string",
-        description: "The revision the branch of the worktree starts at. The default is the head of the checkout.",
-      },
+      cwd: { type: "string", description: "Optional repo directory." },
+      from: { type: "string", description: "Base revision (default HEAD)." },
     },
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },

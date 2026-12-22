@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { WorktreeFacts } from "../core/main-guard.js"
-import { git, gitInCheckout } from "./git-commands.js"
+import { canonical, git, gitInCheckout } from "./git-commands.js"
 import { gitCommonDir, gitDir, gitRepoRoot } from "./git-checkout.js"
 import { isAgentEnvironment } from "../core/agent-session.js"
 
@@ -13,10 +13,38 @@ import { isAgentEnvironment } from "../core/agent-session.js"
 /**
  * Facts about the checkout a session works in; `undefined` when the path is no git checkout.
  *
+ * Queries git dir, common dir, toplevel, and branch in a single `git rev-parse` subprocess
+ * (falling back to individual calls on older git versions without `--path-format=absolute`).
  * The branch of a linked worktree of OpenCode is the literal `HEAD` - such a worktree is a
  * detached HEAD and names no branch at all.
  */
 export function readWorktreeFacts(cwd: string): WorktreeFacts | undefined {
+  try {
+    const raw = gitInCheckout(cwd, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-dir",
+      "--git-common-dir",
+      "--show-toplevel",
+      "--abbrev-ref",
+      "HEAD",
+    ])
+    const lines = raw.trimEnd().split("\n")
+    if (lines.length === 4 && lines.every((line) => line.length > 0)) {
+      const gitDirectory = canonical(lines[0])
+      const commonDir = canonical(lines[1])
+      return {
+        repoRoot: canonical(lines[2]),
+        repoCommon: commonDir,
+        gitDir: gitDirectory,
+        branch: lines[3].trim(),
+        // In the primary checkout both directories are the same; a linked worktree has its own.
+        isPrimaryCheckout: gitDirectory === commonDir,
+      }
+    }
+  } catch {
+    // Fall back to separate calls for older git builds without `--path-format=absolute`.
+  }
   try {
     const gitDirectory = gitDir(cwd)
     const commonDir = gitCommonDir(cwd)
@@ -25,7 +53,6 @@ export function readWorktreeFacts(cwd: string): WorktreeFacts | undefined {
       repoCommon: commonDir,
       gitDir: gitDirectory,
       branch: gitInCheckout(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
-      // In the primary checkout both directories are the same; a linked worktree has its own.
       isPrimaryCheckout: gitDirectory === commonDir,
     }
   } catch {

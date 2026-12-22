@@ -35,22 +35,17 @@ import {
 
 /** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
 export const TASK_UPDATE_DESCRIPTION =
-  "Update a task: set its status or its predecessors, move it to another project or chain, record one done-when check, or append a note."
+  "Update task status, predecessors, project, chain, check result, or note."
 
 /** The schema of a focusStep advancement argument on update_task. */
 export const FOCUS_STEP_ARGUMENT_SCHEMA = {
   type: "object",
-  description:
-    'Conclude or skip the active focus step in strict order. Example: {"action": "conclude", "evidence": "explored files"} or {"action": "skip", "reason": "not applicable"}.',
+  description: 'Advance active focus step: {"action":"conclude","evidence":"..."} or {"action":"skip","reason":"..."}.',
   properties: {
-    step: { type: "integer", description: "Optional 1-based step guard; refused if != active step." },
-    action: {
-      type: "string",
-      enum: ["conclude", "skip"],
-      description: "Whether to conclude or skip the active focus step.",
-    },
-    evidence: { type: "string", description: "Required non-empty evidence note when action is conclude." },
-    reason: { type: "string", description: "Required non-empty skip reason when action is skip." },
+    step: { type: "integer", description: "Optional 1-based step guard." },
+    action: { type: "string", enum: ["conclude", "skip"] },
+    evidence: { type: "string" },
+    reason: { type: "string" },
   },
   required: ["action"],
 }
@@ -59,25 +54,13 @@ export const FOCUS_STEP_ARGUMENT_SCHEMA = {
 export const TASK_UPDATE_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
-    status: { type: "string", enum: [...UNFINISHED_STATUSES], description: "The new status of the task." },
-    blockedBy: {
-      type: "array",
-      items: { type: "string" },
-      description: "The predecessor task ids that must be resolved first.",
-    },
-    project: {
-      type: "string",
-      description: "The Reqcoon project the task belongs to. An empty project is refused.",
-    },
-    chain: {
-      type: ["string", "null"],
-      pattern: CHAIN_RULE.source,
-      description: "The chain label of the task; null clears the chain.",
-    },
+    status: { type: "string", enum: [...UNFINISHED_STATUSES] },
+    blockedBy: { type: "array", items: { type: "string" } },
+    project: { type: "string" },
+    chain: { type: ["string", "null"], pattern: CHAIN_RULE.source, description: "null clears." },
     note: {
       type: "object",
-      description:
-        'An object, not a string. Example: {"text": "stage 1 landed", "kind": "handoff"}',
+      description: 'Object, not string: {"text":"...","kind":"handoff|problem|info"}.',
       properties: {
         text: { type: "string" },
         kind: { type: "string", enum: ["handoff", "problem", "info"] },
@@ -87,8 +70,6 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
     requirements: {
       type: "array",
       items: { type: "string", pattern: REQUIREMENT_ID_RULE.source },
-      description:
-        'Requirement ids that govern the task, e.g. ["SRQ-RAT-140", "UC-RAT-001"]. Only the ones that really apply.',
     },
     verification: VERIFICATION_ARGUMENT_SCHEMA,
     batch: BATCH_ARGUMENT_SCHEMA,

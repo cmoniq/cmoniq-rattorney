@@ -180,7 +180,7 @@ export function isRizzstructionsActive(env: NodeJS.ProcessEnv = process.env): bo
 
 /** Concise 1-line UserPromptSubmit cue emitted only in standalone mode without rizzstructions. */
 export function standaloneContractCueText(sessionId: string): string {
-  return `Request contract active (session ${sessionId}): call read_request before editing and validate_request before finishing (omit prompt unless asked).`
+  return `Request contract active (session ${sessionId}): call read_request before editing (omit prompt; concise fields) and validate_request before finishing (batch via validations[]; omit expected-result unless refining).`
 }
 
 /**

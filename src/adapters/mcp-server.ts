@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { readAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
+import { listRegisteredProjects } from "../core/requirement-search.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
 import { causeOf } from "../logging/output.js"
@@ -80,6 +81,12 @@ function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
   return readAbilityCatalog(env ?? process.env) !== undefined
 }
 
+function reqcoonPropertiesActive(features: FeaturesConfig, repoRoot?: string): boolean {
+  if (!features.reqcoonLookup) return false
+  if (typeof repoRoot !== "string" || repoRoot.length === 0) return true
+  return listRegisteredProjects(repoRoot).length > 0
+}
+
 function filterMcpTools(
   features: FeaturesConfig,
   deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env"> = {},
@@ -87,32 +94,47 @@ function filterMcpTools(
   const requireSession = deps.requireSession === true
   const showWorktree = worktreeToolAvailable(features, deps.repoRoot)
   const showFocusWork = focusWorkToolAvailable(deps.env)
+  const showReqcoon = reqcoonPropertiesActive(features, deps.repoRoot)
   return RATTORNEY_MCP_TOOLS.filter((tool) => {
     if (tool.name === "create_session_worktree") return showWorktree
     if (tool.name === "focus_work") return showFocusWork
     const feature = featureForTool(tool.name)
     return !feature || features[feature]
   }).map((tool) => {
-    if (tool.name !== "read_request") return tool
-    if (features.reqcoonLookup && features.tasks && features.incidents) return tool
-    const cloned = structuredClone(tool) as {
-      name: string
-      inputSchema?: {
-        properties?: {
-          requests?: { items?: { properties?: Record<string, unknown> } }
+    if (tool.name === "read_request") {
+      if (showReqcoon && features.tasks && features.incidents) return tool
+      const cloned = structuredClone(tool) as {
+        name: string
+        inputSchema?: { properties?: { requests?: { items?: { properties?: Record<string, unknown> } } } }
+      }
+      const reqProps = cloned.inputSchema?.properties?.requests?.items?.properties
+      if (reqProps) {
+        if (!showReqcoon) {
+          delete reqProps.requirements
+          delete reqProps.concepts
+        }
+        if (!features.tasks) delete reqProps.taskId
+        if (!features.incidents) delete reqProps.incidentId
+      }
+      return cloned
+    }
+    if (tool.name === "create_task" || tool.name === "update_task") {
+      if (showReqcoon && showFocusWork) return tool
+      const cloned = structuredClone(tool) as {
+        name: string
+        inputSchema?: { properties?: Record<string, unknown> }
+      }
+      const props = cloned.inputSchema?.properties
+      if (props) {
+        if (!showReqcoon) delete props.requirements
+        if (!showFocusWork) {
+          delete props.taskFocus
+          delete props.focusStep
         }
       }
+      return cloned
     }
-    const reqProps = cloned.inputSchema?.properties?.requests?.items?.properties
-    if (reqProps) {
-      if (!features.reqcoonLookup) {
-        delete reqProps.requirements
-        delete reqProps.concepts
-      }
-      if (!features.tasks) delete reqProps.taskId
-      if (!features.incidents) delete reqProps.incidentId
-    }
-    return cloned
+    return tool
   }).map(tool => {
     if (!requireSession || !SESSION_SCOPED_REQUEST_TOOLS.has(tool.name)) return tool
     const schema = tool.inputSchema as Record<string, unknown>

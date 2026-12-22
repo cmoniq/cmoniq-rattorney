@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
@@ -29,35 +30,87 @@ export const NULL_SHA = "0000000000000000000000000000000000000000"
  * A file that is gone from the working tree still counts when git knows it - the commit may
  * delete it.
  */
-export function gitApprovedPaths(cwd: string, paths: string[]): string[] {
-  const root = resolve(cwd)
-  return paths.filter((p) => {
-    const abs = resolve(root, p)
-    const rel = relative(root, abs)
-    if (rel.startsWith("..") || isAbsolute(rel)) return false
-    if (rel === "") return true
+/** Batch `git check-ignore --stdin -z` for in-repo paths; falls back per-path on unexpected git errors. */
+function ignoredRepoPaths(cwd: string, relPaths: readonly string[]): Set<string> {
+  if (relPaths.length === 0) return new Set()
+  const res = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
+    cwd,
+    input: relPaths.join("\0"),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  if (!res.error && (res.status === 0 || res.status === 1)) {
+    const out = res.stdout ?? ""
+    if (!out) return new Set()
+    return new Set(out.split("\0").filter((entry) => entry.length > 0))
+  }
+  const ignored = new Set<string>()
+  for (const rel of relPaths) {
     try {
-      // An ignored path cannot be staged: `git add` refuses it.
       git(cwd, ["check-ignore", "-q", "--", rel])
-      return false
+      ignored.add(rel)
     } catch {
       // Not ignored.
     }
-    if (existsSync(abs)) return true
+  }
+  return ignored
+}
+
+/** Batch `git ls-files -z -- ...paths` to identify tracked files that were deleted from disk. */
+function trackedMissingPaths(cwd: string, missingRels: readonly string[]): Set<string> {
+  if (missingRels.length === 0) return new Set()
+  const tracked = new Set<string>()
+  for (let i = 0; i < missingRels.length; i += 200) {
+    const chunk = missingRels.slice(i, i + 200)
     try {
-      git(cwd, ["ls-files", "--error-unmatch", "--", rel])
-      return true
+      const out = git(cwd, ["ls-files", "-z", "--", ...chunk])
+      for (const entry of out.split("\0")) {
+        if (entry.length > 0) tracked.add(entry)
+      }
     } catch {
-      return false
+      for (const rel of chunk) {
+        try {
+          git(cwd, ["ls-files", "--error-unmatch", "--", rel])
+          tracked.add(rel)
+        } catch {
+          // Untracked and absent from disk.
+        }
+      }
     }
+  }
+  return tracked
+}
+
+export function gitApprovedPaths(cwd: string, paths: string[]): string[] {
+  const root = resolve(cwd)
+  const candidates: Array<{ readonly raw: string; readonly abs: string; readonly rel: string }> = []
+  for (const p of paths) {
+    const abs = resolve(root, p)
+    const rel = relative(root, abs)
+    if (rel.startsWith("..") || isAbsolute(rel)) continue
+    candidates.push({ raw: p, abs, rel })
+  }
+  const nonEmptyRels = [...new Set(candidates.map((c) => c.rel).filter((r) => r.length > 0))]
+  const ignored = ignoredRepoPaths(cwd, nonEmptyRels)
+  const missingRels: string[] = []
+  const surviving = candidates.filter((c) => {
+    if (c.rel === "") return true
+    if (ignored.has(c.rel)) return false
+    if (!existsSync(c.abs)) missingRels.push(c.rel)
+    return true
   })
+  const trackedMissing = trackedMissingPaths(cwd, [...new Set(missingRels)])
+  return surviving
+    .filter((c) => c.rel === "" || existsSync(c.abs) || trackedMissing.has(c.rel))
+    .map((c) => c.raw)
 }
 
 /**
  * Compute the exact tree hash a commit of `paths` would record (HEAD + working tree for `paths`,
  * or current index when `paths` is empty). Handles unborn repositories without HEAD.
  *
- * Adds paths one by one so a path that matches nothing fails naming that exact path.
+ * Stages paths in batches for speed and falls back to per-path staging on failure so a path
+ * that matches nothing fails naming that exact path.
  */
 export function gitBuildApprovedTree(cwd: string, paths: string[]): string {
   if (paths.length === 0) {
@@ -72,11 +125,18 @@ export function gitBuildApprovedTree(cwd: string, paths: string[]): string {
     } catch {
       git(cwd, ["read-tree", "--empty"], env)
     }
-    for (const p of paths) {
+    for (let i = 0; i < paths.length; i += 200) {
+      const chunk = paths.slice(i, i + 200)
       try {
-        git(cwd, ["add", "-A", "--", p], env)
+        git(cwd, ["add", "-A", "--", ...chunk], env)
       } catch {
-        throw new Error(`the path cannot be approved: ${p}`)
+        for (const p of chunk) {
+          try {
+            git(cwd, ["add", "-A", "--", p], env)
+          } catch {
+            throw new Error(`the path cannot be approved: ${p}`)
+          }
+        }
       }
     }
     return git(cwd, ["write-tree"], env).trim()
@@ -119,6 +179,8 @@ export async function gitCommitApprove(
     /** Approve the tree of an existing commit - the landing of a branch names a commit, not a checkout. */
     fromSha?: string
     source?: ApprovalSource
+    /** Precomputed tree hash & token key from the same validation call to avoid redundant git forks. */
+    precomputed?: { readonly tree: string; readonly tokenKey?: string }
   },
 ): Promise<{ repo: string; tree: string; paths: string[] }> {
   if (opts?.requestId && !opts.allowUnvalidated) {
@@ -130,10 +192,10 @@ export async function gitCommitApprove(
       )
     }
   }
-  const tokenKey = gitDir(cwd)
+  const tokenKey = opts?.precomputed?.tokenKey ?? gitDir(cwd)
   const tree = opts?.fromSha
     ? git(cwd, ["rev-parse", `${opts.fromSha}^{tree}`]).trim()
-    : gitBuildApprovedTree(cwd, paths)
+    : (opts?.precomputed?.tree ?? gitBuildApprovedTree(cwd, paths))
   await store.putApprovalToken({
     id: "",
     schemaVersion: RECORD_SCHEMA_VERSION,

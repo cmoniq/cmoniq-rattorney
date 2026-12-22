@@ -69,6 +69,8 @@ test("standalone UserPromptSubmit cue fires only on user prompts when rizzstruct
   assert.match(standaloneContractCueText("ses_cue_1"), /read_request/)
   assert.match(standaloneContractCueText("ses_cue_1"), /validate_request/)
   assert.match(standaloneContractCueText("ses_cue_1"), /omit prompt/i)
+  assert.match(standaloneContractCueText("ses_cue_1"), /validations\[\]/i)
+  assert.match(standaloneContractCueText("ses_cue_1"), /omit expected-result/i)
 
   // Program prompts never emit the standalone cue.
   const progActions = await standalone.handle({
@@ -244,10 +246,90 @@ test("validate_request supports batch validations[] in one call while keeping si
   }
   assert.equal(singlePayload.state, "validated")
 
-  // read_request schema tells agents to omit prompt when IDE hooks are active.
+  // read_request schema tells agents to omit prompt when IDE hooks are active, and validate_request omits expected-result.
   const list = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 6, method: "tools/list" }, deps)
-  const readTool = (list?.result as { tools: Array<{ name: string; inputSchema: { properties: Record<string, { description: string }> } }> }).tools.find(
-    (t) => t.name === "read_request",
-  )!
-  assert.match(readTool.inputSchema.properties.prompt.description, /Optional when IDE hooks are active/i)
+  const listedTools = (
+    list?.result as {
+      tools: Array<{ name: string; description: string; inputSchema: { properties: Record<string, { description?: string }> } }>
+    }
+  ).tools
+  const readTool = listedTools.find((t) => t.name === "read_request")!
+  const validateTool = listedTools.find((t) => t.name === "validate_request")!
+  assert.match(readTool.inputSchema.properties.prompt.description ?? "", /Optional when IDE hooks are active/i)
+  assert.match(validateTool.description, /omit expected-result/i)
+  assert.match(validateTool.description, /validations/)
+})
+
+test("MCP tools/list keeps tasks/incidents/memories while compressing schema and pruning inactive repo/catalog fields", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "rat-mcp-compact-"))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const plainRepo = join(scratch, "plain-repo")
+  const reqRepo = join(scratch, "req-repo")
+  const catalogDir = join(scratch, "focus-state")
+  mkdirSync(plainRepo, { recursive: true })
+  mkdirSync(join(reqRepo, ".reqcoon", "projects"), { recursive: true })
+  writeFileSync(join(reqRepo, ".reqcoon", "projects", "demo.json"), JSON.stringify({ id: "demo" }), "utf8")
+
+  const envWithoutCatalog = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+
+  // Plain repo without .reqcoon or ability catalog keeps all 24 task/incident/memory/request tools while pruning inactive properties.
+  const plainRes = await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    makeDeps({ repoRoot: plainRepo, env: envWithoutCatalog }),
+  )
+  const plainTools = (
+    plainRes?.result as {
+      tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>
+    }
+  ).tools
+  const plainNames = plainTools.map((tool) => tool.name)
+  assert.equal(plainNames.includes("list_tasks"), true)
+  assert.equal(plainNames.includes("list_incidents"), true)
+  assert.equal(plainNames.includes("list_memories"), true)
+
+  const readItemProps = (
+    (plainTools.find((tool) => tool.name === "read_request")!.inputSchema.properties.requests as {
+      items: { properties: Record<string, unknown> }
+    }).items.properties
+  )
+  assert.equal("requirements" in readItemProps, false)
+  assert.equal("concepts" in readItemProps, false)
+  const createProps = plainTools.find((tool) => tool.name === "create_task")!.inputSchema.properties
+  assert.equal("requirements" in createProps, false)
+  assert.equal("taskFocus" in createProps, false)
+  const updateProps = plainTools.find((tool) => tool.name === "update_task")!.inputSchema.properties
+  assert.equal("requirements" in updateProps, false)
+  assert.equal("taskFocus" in updateProps, false)
+  assert.equal("focusStep" in updateProps, false)
+
+  // Compact total size stays nearly half the previous ~29.2 KB payload.
+  const totalBytes = JSON.stringify(plainTools).length
+  assert.ok(totalBytes < 16_000, `expected compact tools/list < 16000B, got ${totalBytes}B`)
+  const coreBytes =
+    JSON.stringify(plainTools.find((tool) => tool.name === "read_request")).length +
+    JSON.stringify(plainTools.find((tool) => tool.name === "validate_request")).length
+  assert.ok(coreBytes < 4_200, `expected read_request+validate_request < 4200B, got ${coreBytes}B`)
+
+  // Repo with .reqcoon manifest and ability catalog exposes requirements, concepts, taskFocus, and focusStep.
+  writeAbilityCatalog(["domain:general-development"], envWithoutCatalog)
+  const fullRes = await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    makeDeps({ repoRoot: reqRepo, env: envWithoutCatalog }),
+  )
+  const fullTools = (
+    fullRes?.result as {
+      tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>
+    }
+  ).tools
+  const fullReadItemProps = (
+    (fullTools.find((tool) => tool.name === "read_request")!.inputSchema.properties.requests as {
+      items: { properties: Record<string, unknown> }
+    }).items.properties
+  )
+  assert.equal("requirements" in fullReadItemProps, true)
+  assert.equal("concepts" in fullReadItemProps, true)
+  const fullUpdateProps = fullTools.find((tool) => tool.name === "update_task")!.inputSchema.properties
+  assert.equal("requirements" in fullUpdateProps, true)
+  assert.equal("taskFocus" in fullUpdateProps, true)
+  assert.equal("focusStep" in fullUpdateProps, true)
 })

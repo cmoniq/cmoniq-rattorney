@@ -16,15 +16,11 @@ const VERIFICATION_STATUSES: VerificationStatus[] = ["pending", "passed", "faile
 /** The schema of the argument - the same words in both tools. */
 export const VERIFICATION_ARGUMENT_SCHEMA = {
   type: "object",
-  description:
-    'One done-when check of the task, addressed by its 1-based index or by its exact text. A new text renames the check and keeps its status and its comment. Example of recording a result: {"index": 2, "status": "passed", "comment": "<the command and what it printed>"}. The schema does not require a status; the service refuses a check without one.',
+  description: 'Check update by 1-based index or exact text, e.g. {"index":2,"status":"passed","comment":"..."}.',
   properties: {
-    index: { type: "number", description: "The 1-based index of the check." },
-    check: { type: "string", description: "The exact text of the check." },
-    newCheck: {
-      type: "string",
-      description: "The new text of the check - the rename keeps its status and its comment.",
-    },
+    index: { type: "number" },
+    check: { type: "string" },
+    newCheck: { type: "string", description: "Rename check preserving status/comment." },
     status: { type: "string", enum: ["pending", "passed", "failed", "skipped"] },
     comment: { type: "string" },
   },

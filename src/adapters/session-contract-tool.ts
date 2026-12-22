@@ -6,6 +6,7 @@
  * so OpenCode, Claude Code, and Antigravity share one implementation (SRQ-RAT-002, 017, 072, 075, 139).
  */
 
+import { resolve } from "node:path"
 import type { Action, AgenticIde, Event, PromptEvent, Tool, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
@@ -14,7 +15,8 @@ import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } fr
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch, readRequirementQuery } from "../core/requirement-search.js"
 import { extractWrittenPaths, toolChangesSomething } from "../core/write-detect.js"
-import { gitConfigGet, gitConfigGetGlobal, readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
+import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
+import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
 import type { Store } from "../store/types.js"
 import type { ContractPublicationInput } from "./contract-publisher.js"
 import { standaloneContractCueText } from "./contract-publisher.js"
@@ -82,14 +84,15 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
   // session works.
   let host: ToolHost | undefined
 
-  const resolveFacts = deps.resolveFacts ?? readWorktreeFacts
+  const resolveFacts = deps.resolveFacts ?? createWorktreeFactsCache(readWorktreeFacts)
+  const gitConfig = createGitConfigCache()
   const guardModeOf =
     deps.guardMode ??
-    ((repoRoot: string) =>
+    ((repoRoot: string, repoCommon?: string) =>
       resolveGuardMode({
         env: process.env.RATTORNEY_GUARD_MAIN,
-        local: gitConfigGet(repoRoot, "rattorney.guardMainBranch"),
-        global: gitConfigGetGlobal("rattorney.guardMainBranch"),
+        local: gitConfig.getLocal(repoRoot, repoCommon, "rattorney.guardMainBranch"),
+        global: gitConfig.getGlobal("rattorney.guardMainBranch"),
       }))
   const checkoutGuardModeOf =
     deps.checkoutGuardMode ??
@@ -97,7 +100,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       resolveCheckoutGuardMode({
         env: process.env.RATTORNEY_GUARD_CHECKOUT,
         perCheckout: facts ? readCheckoutGuardMode(facts.gitDir) : "",
-        config: facts ? gitConfigGet(facts.repoRoot, "rattorney.guardCheckout") : "",
+        config: facts ? gitConfig.getLocal(facts.repoRoot, facts.repoCommon, "rattorney.guardCheckout") : "",
         worktreeDeclared,
       }))
 
@@ -241,9 +244,9 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           const rawWritten = extractWrittenPaths(tool, input, dir)
           const written = rawWritten.map((p) => toRepoRelative(p, dir, repoRoot))
 
-          const mode = guardModeOf(repoRoot)
+          const mode = guardModeOf(repoRoot, facts?.repoCommon)
           if (mode !== "off") {
-            const guardFacts = resolveFacts(repoRoot) ?? facts
+            const guardFacts = facts && resolve(facts.repoRoot) === resolve(repoRoot) ? facts : (resolveFacts(repoRoot) ?? facts)
             if (guardFacts) {
               const verdict = guardVerdict(guardFacts, mode)
               if (verdict.action === "block") {
@@ -311,6 +314,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           ...(event.path ? { path: event.path } : {}),
           ...(event.command ? { command: event.command } : {}),
         }
+        if (!toolChangesSomething(tool, input)) return []
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
           const rawPaths = extractWrittenPaths(tool, input, checkout.dir)

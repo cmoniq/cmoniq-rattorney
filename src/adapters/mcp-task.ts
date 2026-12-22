@@ -15,15 +15,14 @@ import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
  */
 export const GET_TASK_TOOL = {
   name: "get_task",
-  description:
-    "Read one task in full: the body, the verification checklist, the notes, the commits and the linked requests. With `diff` and `since` it shows only what changed in the task after that time.",
+  description: "Read one task in full (pass diff=true and since to see only changes after that time).",
   inputSchema: {
     type: "object",
     properties: {
       session: SESSION_PROPERTY,
-      id: { type: "string", description: "The task id, e.g. task:2026-11-27-example." },
-      diff: { type: "boolean", description: "Show only what changed after `since`." },
-      since: { type: "string", description: "The time the diff is measured against." },
+      id: { type: "string" },
+      diff: { type: "boolean" },
+      since: { type: "string" },
     },
     required: ["id"],
   },

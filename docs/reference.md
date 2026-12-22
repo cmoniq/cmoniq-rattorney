@@ -169,14 +169,14 @@ rattorney help
 
 ## MCP Server (26 Tools)
 
-`rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools to match active `features` toggles and automatically enforces a required `session` parameter when started with `--require-session`.
+`rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools and inactive schema properties (`requirements`/`concepts` without reqcoon projects; `taskFocus`/`focusStep` without an ability catalog) to match active `features` and workspace capabilities, and automatically enforces a required `session` parameter when started with `--require-session`.
 
 <details>
 <summary><strong>All 26 MCP tools by domain</strong></summary>
 
 | Domain | Tools |
 | :--- | :--- |
-| Request contract (7) | `read_request`, `clarify_request`, `validate_request` (single item or batch `validations[]`), `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
+| Request contract (7) | `read_request`, `clarify_request`, `validate_request` (single item or batch `validations[]`; `expected-result` optional), `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
 | Worktree &amp; focus (2) | `create_session_worktree` (exposed when `worktrees` is enabled or `.rattorney/worktree.json` exists), `focus_work` (exposed when an ability catalog exists) |
 | Tasks (9) | `create_task`, `list_tasks`, `list_ready_tasks`, `get_task`, `get_task_history`, `claim_task`, `release_task`, `update_task`, `close_task` |
 | Incidents (4) | `report_incident`, `list_incidents`, `get_incident`, `update_incident` |
