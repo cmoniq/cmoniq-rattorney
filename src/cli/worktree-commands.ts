@@ -1,12 +1,16 @@
 import { resolve } from "node:path"
 import { git } from "../hooks/git-commands.js"
 import { gitRepoRoot } from "../hooks/git-checkout.js"
-import { CLI_REFUSED } from "../logging/events.js"
-import { printResult, reportRefusal } from "../logging/output.js"
-import { refusalMessage, usageRefusal } from "../logging/refusal-message.js"
+import { CLI_REFUSED, WORKTREE_WARNED } from "../logging/events.js"
+import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
+import { refusalMessage, usageRefusal, warningMessage } from "../logging/refusal-message.js"
 import { primaryCheckoutOf as primaryCheckoutPath } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
-import { bootstrapWorktree } from "../worktree/bootstrap-worktree.js"
+import { bootstrapWorktree, type BootstrapResult } from "../worktree/bootstrap-worktree.js"
+import {
+  formatMissingRootStoreRefusal,
+  isRootNodeModulesEntry,
+} from "../worktree/root-store.js"
 import {
   createSessionWorktree,
   SESSION_WORKTREE_MARKER,
@@ -17,6 +21,7 @@ import { recordWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
 import { runWorktreeCleanCommand } from "./worktree-clean-command.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /**
  * The `rattorney worktree` command group (SRQ-RAT-151, SRQ-RAT-152, SRQ-RAT-169).
@@ -41,12 +46,7 @@ function branchOf(path: string): string {
  * another session can name it.
  */
 function sessionOf(flags: Record<string, string | boolean>): string {
-  return (
-    strFlag(flags, "session") ||
-    process.env.RATTORNEY_SESSION_ID ||
-    process.env.OPENCODE_SESSION_ID ||
-    ""
-  )
+  return strFlag(flags, "session") || agentSessionOf()
 }
 
 /** The branches of a repository. */
@@ -141,6 +141,12 @@ function bootstrapCommand(repoRoot: string, argv: readonly string[]): number {
     branch: branchOf(target),
     excludeFile: excludeFileOf(target),
   })
+  const missingRefusal = checkMissingBootstrapDirs(primary, target, result, json)
+  if (missingRefusal !== undefined) {
+    if (json) printResult(JSON.stringify({ ok: false, worktree: target, ...result, error: missingRefusal }, null, 2))
+    else reportRefusal(missingRefusal, CLI_REFUSED)
+    return 1
+  }
   if (json) {
     printResult(JSON.stringify({ worktree: target, ...result }, null, 2))
     return 0
@@ -189,6 +195,12 @@ function createCommand(repoRoot: string, argv: readonly string[]): number {
       branch: created.branch,
       excludeFile: excludeFileOf(created.path),
     })
+    const missingRefusal = checkMissingBootstrapDirs(primary, created.path, bootstrap, json)
+    if (missingRefusal !== undefined) {
+      if (json) printResult(JSON.stringify({ ok: false, ...created, session, bootstrap, error: missingRefusal }, null, 2))
+      else reportRefusal(missingRefusal, CLI_REFUSED)
+      return 1
+    }
     if (json) {
       printResult(JSON.stringify({ ...created, session, bootstrap }, null, 2))
       return 0
@@ -332,4 +344,34 @@ function textOfWorktreeStates(states: readonly WorktreeState[], base: string): s
     ].join(" — "),
   )
   return [`The linked worktrees of ${base}:`, ...lines].join("\n")
+}
+
+/**
+ * Inspect `missingCopyDirs` after bootstrap: refuse when the configured root `node_modules` store
+ * is absent in the primary checkout, and warn on stderr for other missing optional `copy_dirs`.
+ */
+function checkMissingBootstrapDirs(
+  primary: string,
+  target: string,
+  result: BootstrapResult,
+  json: boolean,
+): string | undefined {
+  if (result.missingCopyDirs.some(isRootNodeModulesEntry)) {
+    return formatMissingRootStoreRefusal({
+      primaryRoot: primary,
+      targetRoot: target,
+      missingInPrimary: true,
+      context: "bootstrap",
+    })
+  }
+  if (!json && result.missingCopyDirs.length > 0) {
+    reportWarning(
+      warningMessage(
+        "configured copy_dirs missing in the primary checkout",
+        `Missing in ${primary}: ${result.missingCopyDirs.join(", ")}`,
+      ),
+      WORKTREE_WARNED,
+    )
+  }
+  return undefined
 }

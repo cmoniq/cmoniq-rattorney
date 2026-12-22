@@ -117,7 +117,7 @@ export async function validateAndApproveRequest(
     ...(paths.length > 0 ? { validatedPaths: paths } : {}),
   })
   const validatedRequestId =
-    params.requestId ?? res.record?.requests.find((r) => r.validation)?.id
+    res.requestId ?? params.requestId ?? res.record?.requests.find((r) => r.validation)?.id
   if (res.ok && validatedRequestId && repoRoot && validatedTree && validatedPaths && validatedPaths.length > 0) {
     const bound = await bindValidatedApproval(store, repoRoot, {
       requestId: validatedRequestId,

@@ -66,7 +66,9 @@ function splitShellParts(command: string): string[] {
     const ch = command[i]
     if (quote) {
       current += ch
-      if (ch === quote) quote = ""
+      // In double quotes a backslash keeps the next quote from closing them.
+      if (ch === "\\" && quote === '"' && i + 1 < command.length) current += command[++i]
+      else if (ch === quote) quote = ""
       continue
     }
     if (ch === "\\" && i + 1 < command.length) {
@@ -105,9 +107,11 @@ export function shellWords(command: string): string[] {
   const words: string[] = []
   let current = ""
   let quote = ""
-  for (const ch of command) {
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
     if (quote) {
-      if (ch === quote) quote = ""
+      if (ch === "\\" && quote === '"' && /["\\$`]/.test(command[i + 1] ?? "")) current += command[++i]
+      else if (ch === quote) quote = ""
       else current += ch
       continue
     }
@@ -216,8 +220,10 @@ function knownDirectory(base: string | undefined, argument: string | undefined):
  *
  * A group `( ... )` has the directory it was opened with; a change of directory inside it is
  * the change of the group, and the shell outside keeps the directory it had.
+ *
+ * @param prepare Changes the text of a part before its directory is read, in the order of the parts.
  */
-export function partsWithDirectory(command: string, cwd?: string): ShellPart[] {
+export function partsWithDirectory(command: string, cwd?: string, prepare?: (text: string) => string): ShellPart[] {
   const parts: ShellPart[] = []
   let dir = cwd
   const groups: Array<string | undefined> = []
@@ -228,6 +234,7 @@ export function partsWithDirectory(command: string, cwd?: string): ShellPart[] {
     const closesGroup = text.endsWith(")")
     if (opensGroup) text = text.slice(1)
     if (closesGroup) text = text.slice(0, -1)
+    if (prepare) text = prepare(text.trim())
     const scope = commandScope(shellWords(text))
     const base = dir
     if (opensGroup) groups.push(base)

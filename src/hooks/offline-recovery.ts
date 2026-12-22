@@ -11,6 +11,7 @@
 import type { ApprovalToken, Store } from "../store/types.js"
 import { gitDir, gitRepoRoot, gitWorktreeList } from "./git-checkout.js"
 import { BOARD_DOWN_PROCEDURE, formatStoreUnavailableRefusal } from "./refusal-text.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /** One checkout of the repository, with the key of its approval slot. */
 export interface CheckoutRef {
@@ -138,16 +139,6 @@ export function formatRecoveryAdvice(
 }
 
 /**
- * The session that runs the gate, as the environment names it.
- *
- * The two variables are the two ways a session reaches the tool: the one the harness sets
- * and the one the shell of the session carries.
- */
-export function gateSessionId(env: NodeJS.ProcessEnv): string {
-  return env.RATTORNEY_SESSION_ID?.trim() || env.OPENCODE_SESSION_ID?.trim() || ""
-}
-
-/**
  * The refusal of a commit whose approval store could not be reached, with the way out that
  * the other checkouts of the repository offer.
  */
@@ -158,7 +149,7 @@ export async function formatPreCommitOutageRefusal(
   env: NodeJS.ProcessEnv,
   stagedPaths: string[],
 ): Promise<string> {
-  const sessionId = gateSessionId(env)
+  const sessionId = agentSessionOf(env)
   const approvals = await findRecoverableApprovals(store, cwd, { sessionId, stagedPaths })
   const advice = formatRecoveryAdvice(approvals, { cwd, stagedPaths, sessionId })
   const detail = err instanceof Error ? err.message : String(err)
@@ -182,7 +173,7 @@ export async function formatNoApprovalRefusal(
   env: NodeJS.ProcessEnv,
   stagedPaths: string[],
 ): Promise<string> {
-  const sessionId = gateSessionId(env)
+  const sessionId = agentSessionOf(env)
   const approvals = await findRecoverableApprovals(store, cwd, { sessionId, stagedPaths })
   const advice = formatRecoveryAdvice(approvals, { cwd, stagedPaths, sessionId })
   return [

@@ -8,13 +8,12 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "../src/core/agent-session.js"
 
 // The commit gate reads "agent or owner" from these variables. A test run inherits them from the
-// session that starts it (OpenCode sets one, Claude Code sets none), so a test that needs an
-// agent session passes its own env - and the run itself carries neither.
-delete process.env.RATTORNEY_SESSION_ID
-delete process.env.OPENCODE_SESSION_ID
-delete process.env.CODEX_THREAD_ID
+// session that starts it, so a test that needs an agent session passes its own env - and the run
+// itself carries none of them.
+for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES]) delete process.env[name]
 
 // The configuration of the user belongs to the person who runs the tests, not to the tests: a
 // test run reads the configuration of an empty directory, so it never reads the real one and

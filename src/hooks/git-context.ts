@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { WorktreeFacts } from "../core/main-guard.js"
 import { git, gitInCheckout } from "./git-commands.js"
 import { gitCommonDir, gitDir, gitRepoRoot } from "./git-checkout.js"
+import { isAgentEnvironment } from "../core/agent-session.js"
 
 /**
  * The facts about the checkout a hook runs in: its identity, its configuration and the
@@ -85,13 +86,12 @@ export function gitPushRemotes(cwd: string): string {
 /**
  * Whether the commit in flight comes from the owner at the keyboard rather than from an agent.
  *
- * An agent commits inside a session, and the session id is in the environment of the hook.
+ * An agent commits inside a session, and its IDE marks the environment of the hook.
  * An agent identity in the git config marks the commit as the agent's as well - whoever ran
  * git. The owner is the reviewer of his own commit, so the owner's commit needs no token.
  */
 export function isOwnerCommit(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const sessionId = env.RATTORNEY_SESSION_ID?.trim() || env.OPENCODE_SESSION_ID?.trim()
-  if (sessionId) return false
+  if (isAgentEnvironment(env)) return false
   let author = ""
   try {
     author = (git(cwd, ["var", "GIT_AUTHOR_IDENT"]).match(/<([^>]*)>/)?.[1] ?? "").trim().toLowerCase()

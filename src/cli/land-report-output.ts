@@ -2,11 +2,13 @@ import {
   wayOutOfDeferredPush,
   wayOutOfFailedAfterHook,
   wayOutOfLocalOnlyCommits,
+  wayOutOfOpenTasks,
   wayOutOfPrimarySync,
   wayOutOfQueuedWrites,
   wayOutOfUncommittedEntries,
 } from "../land/land-way-out.js"
 import type { LandResult } from "../land/land-branch.js"
+import type { LandOpenTaskWarning } from "../land/land-open-tasks.js"
 import { pipelineLines } from "./land-pipeline.js"
 
 /**
@@ -37,11 +39,28 @@ export interface LandReportFacts {
   readonly releaseLines: readonly string[]
   /** The refusal of the release status, when the command of the status did not answer. */
   readonly releaseRefusal?: string
+  /** Open or ongoing tasks referenced by landed commits or still claimed by the landing session. */
+  readonly openTasks?: readonly LandOpenTaskWarning[]
+}
+
+/** Deduplicated way-out commands across open tasks, preserving encounter order. */
+function uniqueWayOuts(tasks: readonly LandOpenTaskWarning[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const task of tasks) {
+    for (const command of task.wayOut) {
+      if (!seen.has(command)) {
+        seen.add(command)
+        out.push(command)
+      }
+    }
+  }
+  return out
 }
 
 /** The lines of the report of a landed branch. */
 export function landReportLines(facts: LandReportFacts): string[] {
-  const { branch, base, result, replay, remote, candidate, primary, releaseLines, releaseRefusal } = facts
+  const { branch, base, result, replay, remote, candidate, primary, releaseLines, releaseRefusal, openTasks } = facts
   return [
     `The branch ${branch} landed in ${base}.`,
     `Commits: ${result.commits.length > 0 ? result.commits.join(", ") : "none"}`,
@@ -103,5 +122,16 @@ export function landReportLines(facts: LandReportFacts): string[] {
     // nothing (SRQ-RAT-183).
     ...releaseLines.map((line) => `The published tool with unreleased changes: ${line}`),
     ...(releaseRefusal !== undefined ? [`WARNING: the release status could not be read: ${releaseRefusal}`] : []),
+    // Open or ongoing tasks referenced by landed commits or claimed by the landing session (SRQ-RAT-168).
+    ...(openTasks && openTasks.length > 0
+      ? [
+          `WARNING: ${openTasks.length} linked or claimed task(s) remain open after landing:`,
+          ...openTasks.map((task) => {
+            const v = task.verificationSummary
+            return `  - ${task.shortId} [${task.status}] (${v.passed}/${v.total} checks passed; via ${task.matchedBy.join("+")}) ${task.title}`
+          }),
+          wayOutOfOpenTasks(uniqueWayOuts(openTasks)),
+        ]
+      : []),
   ]
 }

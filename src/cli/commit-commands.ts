@@ -14,6 +14,7 @@ import { commitPlan } from "../core/context-plans.js"
 import { printResult, reportRefusal, causeOf } from "../logging/output.js"
 import { failedRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
 import { COMMIT_REFUSED } from "../logging/events.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /**
  * The `rattorney commit` command group.
@@ -64,7 +65,7 @@ async function runCommitSubcommand(
     const res = await gitCommitApprove(deps.store, cwd, positional, {
       requestId,
       sessionId:
-        strFlag(flags, "session") || process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID,
+        strFlag(flags, "session") || agentSessionOf() || undefined,
       allowUnvalidated: Boolean(flags["allow-unvalidated"]),
       fromSha,
     })
@@ -84,7 +85,7 @@ async function runCommitSubcommand(
       sha: strFlag(flags, "sha"),
       requestId: strFlag(flags, "request"),
       sessionId:
-        strFlag(flags, "session") || process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID,
+        strFlag(flags, "session") || agentSessionOf() || undefined,
     })
     printResult(`Recorded commit ${res.sha.slice(0, 8)} (tree ${res.tree.slice(0, 8)}) in ledger for ${res.repo}`)
     return 0

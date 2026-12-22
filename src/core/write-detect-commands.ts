@@ -77,7 +77,7 @@ export function isRattorneySelfCommand(command: string): boolean {
 }
 
 /** A command with the arguments that follow it. */
-interface Invocation {
+export interface Invocation {
   /** The name of the command, without the path that leads to it. */
   name: string
   /** The arguments of the command, without the name. */
@@ -91,7 +91,7 @@ interface Invocation {
  * command they wrap decides whether the line writes. `command -v` asks where a command is and
  * changes nothing.
  */
-function unwrapInvocation(words: string[]): Invocation | undefined {
+export function unwrapInvocation(words: string[]): Invocation | undefined {
   let i = 0
   while (i < words.length && ASSIGNMENT.test(words[i])) i++
   while (i < words.length) {
@@ -176,7 +176,7 @@ function reqcoonWrites(args: string[]): boolean {
  *
  * `sed -i` edits the file it reads; `-f` / `--file` runs a script the check cannot inspect.
  */
-function sedWrites(args: string[]): boolean {
+export function sedWrites(args: string[]): boolean {
   return args.some(
     (a) =>
       a === "-i" ||

@@ -11,17 +11,10 @@
  * lives in `hooks/git.ts` and `adapters/primary-checkout-guard.ts`.
  */
 
-import { basename, isAbsolute, relative, resolve } from "node:path"
-import { commandScope, partsWithDirectory, shellWords } from "./command-scope.js"
+import { isAbsolute, relative, resolve } from "node:path"
+import { shellEffects } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
-import { extractWrittenPaths, FILE_WRITE_TOOLS, SHELL_TOOLS, shellCommandOf } from "./write-detect.js"
-import {
-  commandWrites,
-  hasCommandSubstitution,
-  isRattorneySelfCommand,
-  redirectsToFile,
-  stripClosedHeredocs,
-} from "./write-detect-commands.js"
+import { FILE_WRITE_TOOLS, SHELL_TOOLS, shellCommandOf } from "./write-detect.js"
 
 /** The modes of the checkout guard; they are the modes of the main guard. */
 export type CheckoutGuardMode = GuardMode
@@ -69,6 +62,23 @@ export interface CheckoutGuardVerdict {
 export interface CheckoutGuardOptions {
   /** Existing linked worktree path owned by the current session, if known. */
   readonly sessionWorktree?: string | undefined
+  /** The write that the verdict is about, so the text can name it. */
+  readonly write?: PrimaryCheckoutWrite | undefined
+}
+
+/** The longest piece of a command a refusal quotes. */
+const QUOTED_PART_LENGTH = 80
+
+/** The sentence that names the part of a command that tripped the guard. */
+function describeWrite(write: PrimaryCheckoutWrite | undefined, sessionWorktree: string | undefined): string {
+  if (!write?.part) return ""
+  const line = write.part.replace(/\s+/g, " ")
+  const quoted = line.length > QUOTED_PART_LENGTH ? `${line.slice(0, QUOTED_PART_LENGTH)}…` : line
+  if (!write.opaque) return ` The part that writes there: \`${quoted}\`.`
+  return (
+    ` The guard cannot see what \`${quoted}\` writes, and it runs in the primary checkout. If it only reads, ` +
+    `run the same command from another directory: \`cd ${sessionWorktree ?? "<your worktree>"} && …\`.`
+  )
 }
 
 /**
@@ -93,7 +103,8 @@ export function checkoutGuardVerdict(
     "checkout shares the git index, the bytes of the files and the one approval token of the " +
     "checkout, so a second session here interferes with the first. " +
     whereToWork +
-    " The landing of a finished branch (`rattorney land --request <request-id>`) stays allowed."
+    " The landing of a finished branch (`rattorney land --request <request-id>`) stays allowed." +
+    describeWrite(options?.write, options?.sessionWorktree)
   if (mode === "block") {
     return {
       action: "block",
@@ -152,58 +163,41 @@ function hitsPrimary(
   )
 }
 
-function isCheckoutSafePart(partText: string, safeCommands: readonly string[]): boolean {
-  if (isRattorneySelfCommand(partText)) return true
-  if (hasCommandSubstitution(partText) || redirectsToFile(partText)) return false
-  const name = commandScope(shellWords(partText)).name
-  if (!name) return false
-  if (name === "rattorney") return true
-  if (safeCommands.length === 0) return false
-  const base = basename(name)
-  return safeCommands.includes(name) || safeCommands.includes(base)
+/** The write that targets a primary checkout. */
+export interface PrimaryCheckoutWrite {
+  /** The part of a shell command that writes there; undefined for a file tool. */
+  readonly part?: string
+  /** Whether the check cannot see what the part writes: it runs in the checkout, no more is known. */
+  readonly opaque: boolean
 }
 
 /**
- * Whether a detected write targets `primaryRoot` outside any exempt `linkDirs` or `safeCommands`.
+ * The first write that targets `primaryRoot` outside any exempt `linkDirs` or `safeCommands`.
  *
- * Handles both explicit file targets (including cross-checkout absolute paths) and mutating
- * shell commands whose written file paths cannot be extracted statically.
+ * A file tool is judged by the paths it names (including cross-checkout absolute paths), a shell
+ * command by the places its parts write to.
  */
-export function targetsPrimaryCheckout(params: PrimaryCheckoutTargetInput): boolean {
+export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): PrimaryCheckoutWrite | undefined {
   const { tool, input, cwd, primaryRoot, linkDirs, rawWrittenPaths, isNestedGitRepo } = params
-  const safeCommands = params.safeCommands ?? []
-  for (const raw of rawWrittenPaths) {
-    const abs = isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)
-    if (hitsPrimary(abs, primaryRoot, linkDirs, isNestedGitRepo)) return true
-  }
-
+  const hits = (path: string) => hitsPrimary(path, primaryRoot, linkDirs, isNestedGitRepo)
   const normalized = tool.trim().toLowerCase()
   if (SHELL_TOOLS.has(normalized)) {
-    const rawCommand = shellCommandOf(input)
-    if (!rawCommand.trim()) return false
-    const stripped = stripClosedHeredocs(rawCommand, { failOnUnquotedSubst: true })
-    const command = stripped.ok ? stripped.headerOnly : rawCommand
-    for (const part of partsWithDirectory(command, cwd)) {
-      if (isCheckoutSafePart(part.text, safeCommands) || !commandWrites(part.text)) continue
-      const partPaths = extractWrittenPaths("shell", { command: part.text }, part.dir)
-      if (partPaths.length > 0) {
-        for (const p of partPaths) {
-          const abs = isAbsolute(p) ? resolve(p) : resolve(part.dir ?? cwd, p)
-          if (hitsPrimary(abs, primaryRoot, linkDirs, isNestedGitRepo)) return true
-        }
-        continue
-      }
-      const effectiveDir = part.dir ?? cwd
-      if (hitsPrimary(effectiveDir, primaryRoot, linkDirs, isNestedGitRepo)) return true
-    }
-    return false
+    const effect = shellEffects(shellCommandOf(input), cwd, params.safeCommands).find((candidate) => {
+      const path = candidate.path ?? cwd
+      return hits(path) || (candidate.beginning && isInsideDir(primaryRoot, path))
+    })
+    return effect && { part: effect.part, opaque: effect.opaque }
   }
+  if (rawWrittenPaths.some((raw) => hits(isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)))) return { opaque: false }
 
   // File-write tool without an extractable path argument (for example `apply_patch`): judge
   // by the session directory. Non-filesystem MCP/UI tools (such as `update_task`, `create_task`,
   // or `update_steps`) carry no file path and do not modify the checkout.
-  if (rawWrittenPaths.length === 0 && FILE_WRITE_TOOLS.has(normalized)) {
-    return hitsPrimary(cwd, primaryRoot, linkDirs, isNestedGitRepo)
-  }
-  return false
+  if (rawWrittenPaths.length === 0 && FILE_WRITE_TOOLS.has(normalized) && hits(cwd)) return { opaque: true }
+  return undefined
+}
+
+/** Whether a detected write targets `primaryRoot`; {@link findPrimaryCheckoutWrite} names it. */
+export function targetsPrimaryCheckout(params: PrimaryCheckoutTargetInput): boolean {
+  return findPrimaryCheckoutWrite(params) !== undefined
 }

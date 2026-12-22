@@ -171,6 +171,7 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
 
   const preflight = checkLandPreflight({
     repoRoot: options.repoRoot,
+    ...(options.primaryRoot ? { primaryRoot: options.primaryRoot } : {}),
     branch: options.branch,
     base: options.base,
     upstream,

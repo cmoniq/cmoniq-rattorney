@@ -41,6 +41,7 @@ import { printResult, reportRefusal, reportWarning, causeOf } from "../logging/o
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
 import { failedRefusal, refusalMessage, warningMessage } from "../logging/refusal-message.js"
 import { CLI_REFUSED, MCP_INIT_WARNED, MCP_WARNED, SKILLS_WARNED } from "../logging/events.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /** Session the MCP server falls back to when neither the caller nor the environment names one. */
 const DEFAULT_MCP_SESSION = "antigravity"
@@ -120,7 +121,7 @@ function refuseDisabledFeature(group: string, feature: FeatureKey): number {
 
 export async function runCli(argv: string[], storeOverride?: Store): Promise<number> {
   return withSessionContext(
-    process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID,
+    agentSessionOf() || undefined,
     () => {
       getLogger()
       const call = openCallLine(commandNameOf(argv), "cli")
@@ -305,7 +306,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     return await runTaskCommand(sub, rest, {
       engine: work,
       store,
-      session: process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID || "cli",
+      session: agentSessionOf() || "cli",
     })
   }
 

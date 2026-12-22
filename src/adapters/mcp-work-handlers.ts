@@ -2,6 +2,7 @@ import * as plans from "../core/context-plans.js"
 import { MemoryEngine } from "../core/memory-engine.js"
 import { summarizeMemory } from "../core/memory-summary.js"
 import type { IncidentSeverity, IncidentStatus, TaskResolution } from "../core/work-model.js"
+import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
 import { coerceJsonArray } from "./json-array.js"
@@ -249,7 +250,9 @@ async function runUpdateIncident(
     }
     incident = linked
   }
-  return jsonResult(summarizeIncident(incident.value!))
+  const openTasks =
+    args.status === "resolved" ? await work.findOpenRemediationTasks(incident.value!) : []
+  return jsonResult(summarizeIncidentWithWarnings(incident.value!, openTasks))
 }
 
 /** The memory engine of the call - the deps may carry one, otherwise it is built from the store. */

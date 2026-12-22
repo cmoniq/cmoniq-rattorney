@@ -10,6 +10,7 @@ import { isOwnerCommit } from "./git-context.js"
 import type { HookOutcome } from "./hook-outcome.js"
 import { formatNoApprovalRefusal, formatPreCommitOutageRefusal } from "./offline-recovery.js"
 import { formatStoreUnavailableRefusal } from "./refusal-text.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /**
  * `pre-commit` hook (P1 + P3 fusion, D14):
@@ -129,8 +130,7 @@ export async function runPreCommitHook(
   }
 
   // Cross-session scope check (fails OPEN with warning per D14).
-  let sessionId =
-    approvalToken.sessionId || env.RATTORNEY_SESSION_ID?.trim() || env.OPENCODE_SESSION_ID?.trim() || ""
+  let sessionId = approvalToken.sessionId || agentSessionOf(env)
   try {
     if (!sessionId && approvalToken.requestId) {
       const rec = await store.findMessageByRequestId(approvalToken.requestId)

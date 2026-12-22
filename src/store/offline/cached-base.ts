@@ -23,6 +23,7 @@ import {
   resolveLayout,
   type CacheLayout,
 } from "./paths.js"
+import { agentSessionOf } from "../../core/agent-session.js"
 
 /** How long the store keeps answering from the cache before it tries the board again. */
 const RETRY_MS = 30_000
@@ -100,8 +101,7 @@ export abstract class CachedStoreBase {
     )
     this.sessionId =
       options.sessionId?.trim() ||
-      process.env.RATTORNEY_SESSION_ID?.trim() ||
-      process.env.OPENCODE_SESSION_ID?.trim() ||
+      agentSessionOf() ||
       "unknown"
     this.now = options.now ?? (() => new Date())
     this.autoSyncEnabled = options.autoSync !== false
@@ -252,6 +252,7 @@ export abstract class CachedStoreBase {
   protected async call<T>(
     fn: () => Promise<T>,
     answered: (value: T) => boolean = () => true,
+    triggerAutoSync = true,
   ): Promise<{ ok: true; value: T } | { ok: false }> {
     if (this.degraded) return { ok: false }
     try {
@@ -264,7 +265,7 @@ export abstract class CachedStoreBase {
       this.offlineUntil = 0
       const since = this.outageMarker.end()
       if (since !== undefined) this.outageListener?.ended(since)
-      this.onBoardAnswered()
+      if (triggerAutoSync) this.onBoardAnswered()
       return { ok: true, value }
     } catch (err) {
       if (err instanceof StoreUnavailableError) {
@@ -328,15 +329,10 @@ export abstract class CachedStoreBase {
     }
     if (res.value) this.snapshot.putDoc(db as DocumentDb, recordId, res.value.value, res.value.rev)
     else this.snapshot.removeDoc(db as DocumentDb, recordId)
-    return res.value
+    return this.cache.overlayDoc(db, recordId, res.value)
   }
 
-  /**
-   * One write of one document: through the board, or into the outbox.
-   *
-   * The queued write keeps the revision it started from, so the replay can state the
-   * precondition it rests on - a missing revision never means overwrite (§10.1).
-   */
+  /** One write of one document: through the board, or into the outbox (keeps base rev, §10.1). */
   protected async write<T>(
     db: OfflineDb,
     recordId: string,
@@ -345,9 +341,11 @@ export abstract class CachedStoreBase {
     value: unknown,
     send: () => Promise<T>,
   ): Promise<T | undefined> {
-    const res = await this.call(send)
+    const res = await this.call(send, undefined, false)
     if (res.ok) {
+      this.cache.clearPendingIfUnsent(db, recordId)
       await this.cache.learnRevision(this.remote, db, recordId)
+      this.onBoardAnswered()
       return res.value
     }
     this.cache.queue(db, recordId, op, base, value, this.now().toISOString())

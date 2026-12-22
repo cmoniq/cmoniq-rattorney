@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
 import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
-import { isolatedIdeEnv, pluginAreaDir, skillAreaDir } from "@cmoniq/cmoniq-ide-adapter"
+import { isolatedIdeEnv, skillAreaDir } from "@cmoniq/cmoniq-ide-adapter"
 import {
   checkRattorneySkills,
   fillRattorneySkills,
@@ -46,7 +46,8 @@ function newMachine(registry?: Record<string, unknown>): Machine {
     RATTORNEY_CONFIG_DIR: join(root, "rattorney"),
     CMONIQ_TOOLS_FILE: join(ideEnv.XDG_CONFIG_HOME, "cmoniq", "cmoniq-tools.json"),
   }
-  mkdirSync(pluginAreaDir("claude-code", env), { recursive: true })
+  // The folder that Claude Code creates on its first run, and by which it is recognised.
+  mkdirSync(join(ideEnv.HOME, ".claude", "plugins"), { recursive: true })
   if (registry !== undefined) {
     mkdirSync(dirname(env.CMONIQ_TOOLS_FILE!), { recursive: true })
     writeFileSync(env.CMONIQ_TOOLS_FILE!, JSON.stringify({ version: 1, tools: registry }), "utf8")

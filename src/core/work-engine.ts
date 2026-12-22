@@ -23,6 +23,7 @@ import {
 } from "./task-mutations.js"
 import * as incidents from "./work-incident-engine.js"
 import type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
+import { findOpenRemediationTasks, type OpenRemediationTaskWarning } from "./incident-open-tasks.js"
 
 export type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
 export type { ClaimParams } from "./task-lease.js"
@@ -179,5 +180,10 @@ export class WorkEngine {
     now?: Date
   }): Promise<WorkOutcome<Incident>> {
     return await incidents.resolveIncident(this.store, params)
+  }
+
+  /** Return unfinished linked remediation tasks (`open`, `ongoing`, `blocked`) for an incident. */
+  async findOpenRemediationTasks(incident: Incident): Promise<OpenRemediationTaskWarning[]> {
+    return await findOpenRemediationTasks(this.store, incident)
   }
 }

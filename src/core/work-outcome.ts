@@ -1,5 +1,6 @@
 import { isClaimActive, type Task, type VerificationStatus } from "./work-model.js"
 import type { InputViolation } from "./input-patterns.js"
+import type { OpenRemediationTaskWarning } from "./incident-open-tasks.js"
 
 /**
  * The outcome of a write of the work engine and the guard that fences it.
@@ -40,6 +41,10 @@ export interface WorkOutcome<T> {
   blocking?: Array<{ index: number; check: string; status: VerificationStatus }>
   /** The values that broke a rule of the input specification. */
   violations?: InputViolation[]
+  /** Non-blocking warning surfaced alongside a successful write (e.g. open remediation tasks). */
+  warning?: string
+  /** Unfinished remediation tasks still linked to a resolved incident. */
+  openRemediationTasks?: readonly OpenRemediationTaskWarning[]
 }
 
 /** The identity of a writer, used to fence writes against a stale claim. */

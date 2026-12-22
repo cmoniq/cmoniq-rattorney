@@ -22,6 +22,8 @@ const RESOLVING_COMMANDS = [
   "rattorney sync",
   "rattorney primary realign",
   "rattorney commit attest",
+  "rattorney task verify",
+  "rattorney task close",
   "git commit",
   "git stash",
   "git fetch",

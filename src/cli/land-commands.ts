@@ -7,6 +7,7 @@ import type { LedgerAttribution } from "../land/land-attribution.js"
 import { approvalEntryOf, queuedApprovalOf, queuedApprovals } from "../land/land-approval.js"
 import { isDocumentationWarningEnabled } from "../land/land-documentation.js"
 import { decideLandMode, type LandMode } from "../land/land-mode.js"
+import { collectLandOpenTasks } from "../land/land-open-tasks.js"
 import { wayOutOfUnreachableRemote } from "../land/land-way-out.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { releaseStatusReport } from "../core/release-command.js"
@@ -233,10 +234,17 @@ export async function runLandCommand(
     }),
   )
 
+  const openTasks =
+    result.ok && !result.dryRun && !result.unknown
+      ? await runInCheckout(primary ?? repoRoot, () =>
+          collectLandOpenTasks({ store, gitRoot: primary ?? repoRoot, result, sessionId, branch }),
+        )
+      : []
+
   if (json) {
     printResult(
       JSON.stringify(
-        { branch, base, remote, mode: decision.mode, replayedWrites: replay.sent, ...result },
+        { branch, base, remote, mode: decision.mode, replayedWrites: replay.sent, ...result, openTasks },
         null,
         2,
       ),
@@ -276,7 +284,7 @@ export async function runLandCommand(
     return 1
   }
   printResult(
-    landReportLines({ branch, base, result, replay, remote, candidate: configuredRemote, primary, ...release }).join("\n"),
+    landReportLines({ branch, base, result, replay, remote, candidate: configuredRemote, primary, openTasks, ...release }).join("\n"),
   )
   return 0
 }

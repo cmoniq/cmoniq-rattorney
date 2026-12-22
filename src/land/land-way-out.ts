@@ -173,3 +173,11 @@ export function wayOutOfFailedAfterHook(command: string): string {
     `  ${command}`,
   ].join("\n")
 }
+
+/** The way out of a landing that left open or ongoing tasks behind. */
+export function wayOutOfOpenTasks(commands: readonly string[]): string {
+  return [
+    "The way out: verify any remaining checks and close each finished task:",
+    ...commands.map((command) => `  ${command}`),
+  ].join("\n")
+}

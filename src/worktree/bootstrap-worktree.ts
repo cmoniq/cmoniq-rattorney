@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { copyPath } from "./copy-path.js"
 import { appendExcludePaths, ensureExcludeFile } from "./exclude-paths.js"
@@ -38,6 +39,8 @@ export interface BootstrapResult {
   readonly excluded: readonly string[]
   /** The paths that the worktree already held, or that the primary checkout does not have. */
   readonly skipped: readonly string[]
+  /** Configured `copy_dirs` entries absent from both the primary checkout and the worktree. */
+  readonly missingCopyDirs: readonly string[]
   /** Whether the branch is an isolated one, a branch whose worktree holds no secret. */
   readonly isolated: boolean
 }
@@ -55,6 +58,7 @@ export function bootstrapWorktree(options: BootstrapOptions): BootstrapResult {
   const copiedDirs: string[] = []
   const linkedDirs: string[] = []
   const skipped: string[] = []
+  const missingCopyDirs: string[] = []
 
   const entries = isolated ? [] : readIncludeEntries(options.primaryRoot)
   for (const entry of entries) {
@@ -64,9 +68,18 @@ export function bootstrapWorktree(options: BootstrapOptions): BootstrapResult {
   }
 
   for (const dir of config.copyDirs) {
-    const copied = copyPath(join(options.primaryRoot, dir), join(options.targetRoot, dir))
-    if (copied) copiedDirs.push(dir)
-    else skipped.push(dir)
+    const source = join(options.primaryRoot, dir)
+    const destination = join(options.targetRoot, dir)
+    if (existsSync(destination)) {
+      skipped.push(dir)
+    } else if (!existsSync(source)) {
+      missingCopyDirs.push(dir)
+      skipped.push(dir)
+    } else if (copyPath(source, destination)) {
+      copiedDirs.push(dir)
+    } else {
+      skipped.push(dir)
+    }
   }
 
   for (const dir of isolated ? [] : config.linkDirs) {
@@ -80,5 +93,5 @@ export function bootstrapWorktree(options: BootstrapOptions): BootstrapResult {
     [...copiedFiles, ...copiedDirs, ...linkedDirs],
   )
 
-  return { copiedFiles, copiedDirs, linkedDirs, excluded, skipped, isolated }
+  return { copiedFiles, copiedDirs, linkedDirs, excluded, skipped, missingCopyDirs, isolated }
 }

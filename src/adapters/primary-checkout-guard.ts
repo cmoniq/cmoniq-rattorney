@@ -9,7 +9,7 @@ import { existsSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import {
   checkoutGuardVerdict,
-  targetsPrimaryCheckout,
+  findPrimaryCheckoutWrite,
   type CheckoutGuardMode,
   type CheckoutGuardVerdict,
 } from "../core/checkout-guard.js"
@@ -98,20 +98,17 @@ function evaluateForPrimaryRoot(
 ): CheckoutGuardVerdict {
   const worktreeDeclared = declaresWorktreeDiscipline(primaryRoot)
   const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
-  if (
-    !targetsPrimaryCheckout({
-      tool: ctx.tool,
-      input: ctx.input,
-      cwd: ctx.dir,
-      primaryRoot,
-      linkDirs,
-      safeCommands,
-      rawWrittenPaths: ctx.rawWrittenPaths,
-      isNestedGitRepo: isInsideNestedGitRepo,
-    })
-  ) {
-    return { action: "allow" }
-  }
+  const write = findPrimaryCheckoutWrite({
+    tool: ctx.tool,
+    input: ctx.input,
+    cwd: ctx.dir,
+    primaryRoot,
+    linkDirs,
+    safeCommands,
+    rawWrittenPaths: ctx.rawWrittenPaths,
+    isNestedGitRepo: isInsideNestedGitRepo,
+  })
+  if (!write) return { action: "allow" }
 
   const primaryFacts: WorktreeFacts =
     knownPrimaryFacts ??
@@ -125,7 +122,7 @@ function evaluateForPrimaryRoot(
   const mode = ctx.checkoutGuardModeOf(primaryFacts, worktreeDeclared)
   if (mode === "off") return { action: "allow" }
   const sessionWorktree = findSessionWorktree(primaryRoot, ctx.sessionId, ctx.facts)
-  return checkoutGuardVerdict(primaryFacts, mode, { sessionWorktree })
+  return checkoutGuardVerdict(primaryFacts, mode, { sessionWorktree, write })
 }
 
 /**

@@ -84,10 +84,10 @@ export function toolChangesSomething(tool: string, input: Record<string, unknown
   return false
 }
 
-const COMMANDS_WITH_ALL_PATHS = new Set([
+export const COMMANDS_WITH_ALL_PATHS = new Set([
   "touch", "mkdir", "rmdir", "rm", "truncate", "tee", "shred", "chmod", "chown", "mv",
 ])
-const COMMANDS_WITH_LAST_PATH = new Set(["cp", "install", "ln", "patch"])
+export const COMMANDS_WITH_LAST_PATH = new Set(["cp", "install", "ln", "patch"])
 const GIT_COMMANDS_WITH_PATHS = new Set(["checkout", "restore"])
 
 /**

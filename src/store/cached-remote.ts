@@ -87,7 +87,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     const res = await this.call(() => this.remote.listMessagesBySession(sessionId))
     if (!res.ok) return this.cache.readMessages((record) => record.session === sessionId)
     this.cache.rememberMessages(res.value)
-    return res.value
+    return this.cache.overlayMessages(res.value, (record) => record.session === sessionId)
   }
 
   async listAllMessages(filter?: {
@@ -98,14 +98,17 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     const res = await this.call(() => this.remote.listAllMessages(filter))
     if (!res.ok) return this.cache.readMessages((record) => matchesMessage(record, filter))
     this.cache.rememberMessages(res.value)
-    return res.value
+    return this.cache.overlayMessages(res.value, (record) => matchesMessage(record, filter))
   }
 
   async findMessageByRequestId(requestId: string): Promise<MessageRecord | undefined> {
     const res = await this.call(() => this.remote.findMessageByRequestId(requestId))
     if (res.ok) {
       if (res.value) this.snapshot.putDoc("requests", res.value.id, res.value)
-      return res.value
+      return this.cache.overlayMessages(
+        res.value ? [res.value] : [],
+        (record) => record.requests?.some((request) => request.id === requestId) === true,
+      )[0]
     }
     const records = this.cache.readMessages(() => true)
     return records.find((record) => record.requests?.some((request) => request.id === requestId))
@@ -210,7 +213,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     const res = await this.call(() => this.remote.listTasks(filter))
     if (!res.ok) return this.cache.readDocs<Task>("tasks", (task) => matchesTask(task, filter))
     this.snapshot.mergeDocs("tasks", new Map(res.value.map((doc) => [doc.value.id, doc] as const)))
-    return res.value
+    return this.cache.overlayDocs("tasks", res.value, (task) => matchesTask(task, filter))
   }
 
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
@@ -236,7 +239,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
       return this.cache.readDocs<Incident>("incidents", (incident) => matchesIncident(incident, filter))
     }
     this.snapshot.mergeDocs("incidents", new Map(res.value.map((doc) => [doc.value.id, doc] as const)))
-    return res.value
+    return this.cache.overlayDocs("incidents", res.value, (incident) => matchesIncident(incident, filter))
   }
 
   async putIncidentIfMatch(incident: Incident, expectedRev: string | undefined): Promise<void> {
@@ -264,7 +267,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
       return this.cache.readDocs<Memory>("memories", (memory) => matchesMemory(memory, filter))
     }
     this.snapshot.mergeDocs("memories", new Map(res.value.map((doc) => [doc.value.id, doc] as const)))
-    return res.value
+    return this.cache.overlayDocs("memories", res.value, (memory) => matchesMemory(memory, filter))
   }
 
   // --- The sync ---

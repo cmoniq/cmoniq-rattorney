@@ -66,6 +66,62 @@ export class OfflineCache {
       .sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
   }
 
+  /** Overlay a pending outbox write for `recordId` on top of an online board read. */
+  overlayDoc<T>(
+    db: OfflineDb,
+    recordId: string,
+    remoteDoc: StoredDoc<T> | undefined,
+  ): StoredDoc<T> | undefined {
+    const queued = this.queued(db, recordId)
+    if (!queued) return remoteDoc
+    const rev = queued.base === "new" ? undefined : queued.base
+    return { value: queued.latest as T, ...(rev ? { rev } : {}) }
+  }
+
+  /** Overlay pending outbox writes for `db` on top of an online board listing. */
+  overlayDocs<T extends { id: string }>(
+    db: OfflineDb,
+    remoteDocs: StoredDoc<T>[],
+    filter: (value: T) => boolean,
+  ): StoredDoc<T>[] {
+    const pending = this.outbox.list({ dbs: [db] }).filter((entry) => entry.state === "pending")
+    if (pending.length === 0) return remoteDocs
+    const merged = new Map<string, StoredDoc<T>>()
+    for (const doc of remoteDocs) merged.set(doc.value.id, doc)
+    for (const entry of pending) {
+      const rev = entry.base === "new" ? undefined : entry.base
+      const value = entry.latest as T
+      if (filter(value)) merged.set(entry.recordId, { value, ...(rev ? { rev } : {}) })
+      else merged.delete(entry.recordId)
+    }
+    return [...merged.values()]
+  }
+
+  /** Overlay pending request outbox writes on top of an online board message listing. */
+  overlayMessages(
+    remoteRecords: MessageRecord[],
+    filter: (record: MessageRecord) => boolean,
+  ): MessageRecord[] {
+    const pending = this.outbox.list({ dbs: ["requests"] }).filter((entry) => entry.state === "pending")
+    if (pending.length === 0) return remoteRecords
+    const merged = new Map<string, MessageRecord>()
+    for (const record of remoteRecords) merged.set(record.id, record)
+    for (const entry of pending) {
+      const value = entry.latest as MessageRecord
+      if (filter(value)) merged.set(entry.recordId, value)
+      else merged.delete(entry.recordId)
+    }
+    return [...merged.values()].sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
+  }
+
+  /** Drop an unsent pending outbox entry once a direct online write has superseded it on the board. */
+  clearPendingIfUnsent(db: OfflineDb, recordId: string): void {
+    const pending = this.queued(db, recordId)
+    if (pending && pending.sent === undefined) {
+      this.outbox.remove(db, recordId)
+    }
+  }
+
   /** The ledger of one repository - the board's answer, never a queued one. */
   readLedger(repo: string): CommitLedgerEntry[] {
     return this.snapshot.readLedger(repo)

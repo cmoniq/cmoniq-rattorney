@@ -1,10 +1,11 @@
 import type { WorkEngine } from "../core/work-engine.js"
+import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import type { IncidentSeverity, IncidentStatus } from "../core/work-model.js"
 import { summarizeIncident } from "../core/work-summary.js"
 import { listFlag, parseArgs, strFlag } from "./args.js"
-import { printResult, reportRefusal } from "../logging/output.js"
+import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
 import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, missingFlagRefusal, nearestId } from "../logging/refusal-message.js"
-import { INCIDENT_REFUSED } from "../logging/events.js"
+import { INCIDENT_REFUSED, INCIDENT_WARNED } from "../logging/events.js"
 
 /**
  * The `rattorney incident` command group.
@@ -160,7 +161,10 @@ export async function runIncidentCommand(
       }
       incident = linked.value
     }
-    printResult(JSON.stringify(summarizeIncident(incident), null, 2))
+    const openTasks = status === "resolved" ? await engine.findOpenRemediationTasks(incident) : []
+    const payload = summarizeIncidentWithWarnings(incident, openTasks)
+    if (payload.warning) reportWarning(payload.warning, INCIDENT_WARNED)
+    printResult(JSON.stringify(payload, null, 2))
     return 0
   }
 

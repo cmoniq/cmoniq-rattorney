@@ -17,6 +17,7 @@ import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
 import { REQUEST_REFUSED } from "../logging/events.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
+import { agentSessionOf } from "../core/agent-session.js"
 
 /**
  * The request group of the CLI: the commands that write to the contract of a session.
@@ -82,7 +83,7 @@ async function runRequestSubcommand(
   deps: RequestCommandDeps,
 ): Promise<number> {
   const { flags, multi } = args
-  const session = strFlag(flags, "session") || process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID || ""
+  const session = strFlag(flags, "session") || agentSessionOf()
   if (sub === undefined) {
     reportRefusal(usageRefusal("request", "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close> [options]"), REQUEST_REFUSED)
     return 2

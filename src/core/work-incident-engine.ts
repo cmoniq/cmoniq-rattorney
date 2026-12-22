@@ -1,5 +1,9 @@
 import type { Store } from "../store/types.js"
 import {
+  findOpenRemediationTasks,
+  formatOpenRemediationTasksWarning,
+} from "./incident-open-tasks.js"
+import {
   WORK_SCHEMA_VERSION,
   makeIncidentId,
   type Incident,
@@ -119,7 +123,8 @@ export async function updateIncident(
   if (patch.status === "resolved" && incident.status !== "resolved") {
     next.resolvedAt = next.updatedAt
   }
-  return await writeIncident(store, next, stored.rev)
+  const outcome = await writeIncident(store, next, stored.rev)
+  return patch.status === "resolved" ? await withOpenRemediationWarnings(store, outcome) : outcome
 }
 
 /** Name the task that remediates an incident (the link is added once). */
@@ -163,5 +168,18 @@ export async function resolveIncident(
     resolvedAt: stamp,
     updatedAt: stamp,
   }
-  return await writeIncident(store, next, stored.rev)
+  const outcome = await writeIncident(store, next, stored.rev)
+  return await withOpenRemediationWarnings(store, outcome)
+}
+
+/** Attach non-blocking warnings when a resolved incident still links unfinished remediation tasks. */
+async function withOpenRemediationWarnings(
+  store: Store,
+  outcome: WorkOutcome<Incident>,
+): Promise<WorkOutcome<Incident>> {
+  if (!outcome.ok || !outcome.value) return outcome
+  const openRemediationTasks = await findOpenRemediationTasks(store, outcome.value)
+  const warning = formatOpenRemediationTasksWarning(outcome.value.id, openRemediationTasks)
+  if (!warning) return outcome
+  return { ...outcome, openRemediationTasks, warning }
 }

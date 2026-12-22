@@ -9,6 +9,12 @@ export function hasCommandSubstitution(command: string): boolean {
   return withoutSingleQuotes.includes("`") || withoutSingleQuotes.includes("$(")
 }
 
+/** The body of a heredoc; the shell expands it unless its delimiter was quoted. */
+export interface HeredocBody {
+  readonly quoted: boolean
+  readonly text: string
+}
+
 interface PendingHeredoc {
   readonly delimiter: string
   readonly stripTabs: boolean
@@ -37,7 +43,12 @@ function extractLineHeredocs(line: string): { ok: true; specs: PendingHeredoc[] 
       quote = ch
       continue
     }
-    if (ch === "<" && line[i + 1] === "<" && line[i + 2] !== "<") {
+    if (line.startsWith("<<<", i)) {
+      // A here-string carries its text on the line itself.
+      i += 2
+      continue
+    }
+    if (ch === "<" && line[i + 1] === "<") {
       const rest = line.slice(i + 2)
       const match = rest.match(/^(-?)\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))/)
       if (!match) return { ok: false }
@@ -60,11 +71,12 @@ function extractLineHeredocs(line: string): { ok: true; specs: PendingHeredoc[] 
 export function stripClosedHeredocs(
   command: string,
   options: { readonly failOnUnquotedSubst?: boolean } = {},
-): { ok: true; headerOnly: string } | { ok: false } {
-  if (!command.includes("<<")) return { ok: true, headerOnly: command }
+): { ok: true; headerOnly: string; bodies: readonly HeredocBody[] } | { ok: false } {
+  if (!command.includes("<<")) return { ok: true, headerOnly: command, bodies: [] }
   const failOnUnquotedSubst = options.failOnUnquotedSubst ?? true
   const lines = command.split(/\r?\n/)
   const kept: string[] = []
+  const bodies: HeredocBody[] = []
   let i = 0
   while (i < lines.length) {
     const line = lines[i]
@@ -74,6 +86,7 @@ export function stripClosedHeredocs(
     i++
     for (const hd of extracted.specs) {
       let closed = false
+      const body: string[] = []
       while (i < lines.length) {
         const bodyLine = lines[i]
         i++
@@ -83,9 +96,11 @@ export function stripClosedHeredocs(
           break
         }
         if (failOnUnquotedSubst && !hd.quoted && hasCommandSubstitution(bodyLine)) return { ok: false }
+        body.push(candidate)
       }
       if (!closed) return { ok: false }
+      bodies.push({ quoted: hd.quoted, text: body.join("\n") })
     }
   }
-  return { ok: true, headerOnly: kept.join("\n") }
+  return { ok: true, headerOnly: kept.join("\n"), bodies }
 }

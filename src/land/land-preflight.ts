@@ -1,4 +1,5 @@
 import { git } from "../hooks/git-commands.js"
+import { checkWorktreeRootStore } from "../worktree/root-store.js"
 import { wayOutInWorktreeOfBranch, wayOutOfDirtyWorktree, wayOutOfMergeCommits } from "./land-way-out.js"
 
 /**
@@ -15,6 +16,8 @@ import { wayOutInWorktreeOfBranch, wayOutOfDirtyWorktree, wayOutOfMergeCommits }
 export interface LandPreflightOptions {
   /** The root of the repository. */
   readonly repoRoot: string
+  /** The primary checkout holding shared workspace configuration and stores, when known. */
+  readonly primaryRoot?: string
   /** The branch that is landed. */
   readonly branch: string
   /** The branch the work lands in. */
@@ -45,6 +48,12 @@ export function checkLandPreflight(options: LandPreflightOptions): LandPreflight
     problems.push(
       `the landing runs in a linked worktree; ${options.repoRoot} is the primary checkout of the repository\n${wayOutInWorktreeOfBranch()}`,
     )
+  } else {
+    const missingRootStore = checkWorktreeRootStore({
+      primaryRoot: options.primaryRoot ?? options.repoRoot,
+      worktreeRoot: options.repoRoot,
+    })
+    if (missingRootStore !== undefined) problems.push(missingRootStore)
   }
   if (options.branch === options.base) {
     problems.push(
