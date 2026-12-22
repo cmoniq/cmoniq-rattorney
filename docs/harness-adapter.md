@@ -39,7 +39,7 @@ import {
 6. **Turn idle / interruption:** capture the final assistant answer with `engine.recordResponse(...)`, call `engine.markUnconfirmed(session)` if unanswered, or `engine.markInterrupted(...)` on aborted/failed turns.
 7. **UI status (optional):** publish session phase counts (`phaseOfRequest`) to the harness UI (e.g. OpenCode's `lib/harness-status.ts`).
 
-See the reference OpenCode V2 adapter in [src/adapters/opencode.ts](../src/adapters/opencode.ts).
+The earlier OpenCode V2 reference adapter (`src/adapters/opencode.ts`) has been retired in favour of `08_devOps_projects/ide-adapter`.
 
 ## The switch of OpenCode onto the ide adapter
 
