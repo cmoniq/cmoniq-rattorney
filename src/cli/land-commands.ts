@@ -6,6 +6,7 @@ import type { LedgerAttribution } from "../land/land-attribution.js"
 import { approvalEntryOf, queuedApprovalOf, queuedApprovals } from "../land/land-approval.js"
 import { isDocumentationWarningEnabled } from "../land/land-documentation.js"
 import { decideLandMode, type LandMode } from "../land/land-mode.js"
+import { wayOutOfUnreachableRemote } from "../land/land-way-out.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { releaseStatusReport } from "../core/release-command.js"
 import { landHooksOf } from "./land-hooks.js"
@@ -93,11 +94,13 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
   const local = flags["local"] === true
   const named = typeof flags["remote"] === "string" ? flags["remote"] : ""
   const remotes = remotesOf(repoRoot)
-  const candidate = local ? "" : named !== "" ? named : remotes.includes(DEFAULT_REMOTE) ? DEFAULT_REMOTE : ""
+  const configuredRemote = named !== "" ? named : remotes.includes(DEFAULT_REMOTE) ? DEFAULT_REMOTE : ""
+  const candidate = local ? "" : configuredRemote
 
   const ledgerBin = process.env["RATTORNEY_LEDGER_BIN"]?.trim() || ""
+  const offlineCacheEnabled = holdsApprovalsOffline(store, ledgerBin !== "")
 
-  // The caller may name the mode; when it names none, the remote is asked (SRQ-RAT-161).
+  // A configured remote must answer unless `--local` is explicitly passed (SRQ-RAT-161).
   const decision =
     local || named !== ""
       ? { mode: (candidate === "" ? "local" : "online") as LandMode, remote: candidate, problems: [] }
@@ -105,20 +108,14 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
           repoRoot,
           remote: candidate,
           base,
-          offlineCacheEnabled: holdsApprovalsOffline(store, ledgerBin !== ""),
+          offlineCacheEnabled,
         })
   if (decision.problems.length > 0) {
     reportRefusal(
       refusalMessage({
-        verdict: "REFUSED: the landing needs a remote that answers or the offline cache of rattorney.",
+        verdict: `REFUSED: the remote ${configuredRemote} did not answer for ${base}; nothing was changed.`,
         cause: decision.problems.join("\n"),
-        wayOut: [
-          "  The offline cache is not enabled - the approval of a commit has nowhere to wait:",
-          "    rattorney config set store.offline_cache true",
-          "    RATTORNEY_OFFLINE_CACHE=1          (for this run)",
-          "  Then run the command again, or land on the local base branch with:",
-          `    rattorney land --base ${base} --local`,
-        ].join("\n"),
+        wayOut: wayOutOfUnreachableRemote(configuredRemote, base, offlineCacheEnabled),
       }),
       CLI_REFUSED,
     )
@@ -269,7 +266,7 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
     return 1
   }
   printResult(
-    landReportLines({ branch, base, result, replay, remote, candidate, primary, ...release }).join("\n"),
+    landReportLines({ branch, base, result, replay, remote, candidate: configuredRemote, primary, ...release }).join("\n"),
   )
   return 0
 }

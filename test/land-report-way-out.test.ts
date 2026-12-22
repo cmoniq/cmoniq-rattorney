@@ -50,19 +50,37 @@ test("the report of a landing names the command that commits or stashes the work
   assert.match(run.stdout, /git stash/)
 })
 
+test("the refusal when a configured remote does not answer names both retry and --local way-outs", async (t) => {
+  const fixture = makeFixture()
+  t.after(() => removeFixture(fixture))
+  const env = fixtureEnv()
+  withoutCommitGate(fixture.repo)
+  execFileSync("git", ["remote", "set-url", "origin", join(fixture.root, "gone.git")], { cwd: fixture.repo, env })
+  const store = new CachedRemoteStore({
+    remote: new RemoteHttpStore({ url: "http://127.0.0.1:1", token: "t", timeoutMs: 300 }),
+    cacheDir: join(fixture.root, "cache"),
+    sessionId: "ses_land_way_out_unreachable",
+  })
+  const run = await landCli(fixture, ["land"], store)
+  assert.equal(run.code, 1)
+  assertNamesCommand(run.stderr)
+  assert.match(run.stderr, /rattorney land --base main --remote origin/)
+  assert.match(run.stderr, /rattorney land --base main --local/)
+})
+
 test("the report of a landing whose push waits names the sync and the push", async (t) => {
   const fixture = makeFixture()
   t.after(() => removeFixture(fixture))
   const env = fixtureEnv()
   withoutCommitGate(fixture.repo)
-  // The remote does not answer, so the landing stays on this machine and the push waits.
+  // Explicit --local on a remote-tracked repo lands locally and names the deferred push.
   execFileSync("git", ["remote", "set-url", "origin", join(fixture.root, "gone.git")], { cwd: fixture.repo, env })
   const store = new CachedRemoteStore({
     remote: new RemoteHttpStore({ url: "http://127.0.0.1:1", token: "t", timeoutMs: 300 }),
     cacheDir: join(fixture.root, "cache"),
     sessionId: "ses_land_way_out",
   })
-  const run = await landCli(fixture, ["land"], store)
+  const run = await landCli(fixture, ["land", "--local"], store)
   assert.equal(run.code, 0)
   assertNamesCommand(run.stdout)
   assert.match(run.stdout, /rattorney sync/)

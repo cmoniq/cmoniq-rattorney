@@ -4,7 +4,7 @@ import { REPO_WORKTREE_FILE } from "../charter/repo-config.js"
 import { git } from "../hooks/git-commands.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { bootstrapWorktree } from "./bootstrap-worktree.js"
-import { createWorktree, excludeWorktreesDir, WORKTREES_DIR } from "./create-worktree.js"
+import { createWorktree, excludeWorktreesDir, resolveWorktreeBase, WORKTREES_DIR } from "./create-worktree.js"
 import { listWorktrees } from "./list-worktrees.js"
 import {
   deleteStagedDirectory,
@@ -90,20 +90,9 @@ function excludeFileOf(path: string): string {
   return resolve(path, git(path, ["rev-parse", "--git-path", "info/exclude"]).trim())
 }
 
-/** Default remote base ref preferred when creating or recreating a session worktree. */
-const DEFAULT_ORIGIN_MAIN_REF = "refs/remotes/origin/main"
-const DEFAULT_ORIGIN_MAIN_NAME = "origin/main"
-
 /** Whether a local branch already exists in the repository. */
 function branchExists(repoRoot: string, branch: string): boolean {
   return refExists(repoRoot, `refs/heads/${branch}`)
-}
-
-/** Resolve the base revision for a new or recreated session worktree. */
-function resolveSessionBase(primary: string, explicitFrom?: string): string | undefined {
-  if (explicitFrom) return explicitFrom
-  if (refExists(primary, DEFAULT_ORIGIN_MAIN_REF)) return DEFAULT_ORIGIN_MAIN_NAME
-  return undefined
 }
 
 /** Read the commit SHA of a local branch, or empty string if unreadable. */
@@ -193,7 +182,7 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
   }
 
   excludeWorktreesDir(primary)
-  const baseFrom = resolveSessionBase(primary, options.from)
+  const baseFrom = resolveWorktreeBase(primary, options.from)
   let reattachBranch = false
   if (branchExists(primary, branch)) {
     const sha = branchHeadSha(primary, branch)

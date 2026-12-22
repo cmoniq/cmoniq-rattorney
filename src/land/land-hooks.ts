@@ -74,6 +74,17 @@ export function runLandAfterHooks(
 }
 
 /**
+ * Record skipped `land.after` hooks when the primary checkout could not advance to the landed
+ * commit, preventing post-land rebuilds from running against a stale or diverged checkout.
+ */
+export function skipLandAfterHooks(
+  commands: readonly string[],
+  reason: string,
+): readonly LandHookRun[] {
+  return commands.map((command) => ({ command, ok: false, code: 1, output: reason }))
+}
+
+/**
  * The values the commands of a landing read from the environment (SRQ-RAT-161).
  *
  * The base commit is the commit the landing was rebased onto, the landed commit is the

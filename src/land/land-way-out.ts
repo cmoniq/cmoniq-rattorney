@@ -85,6 +85,43 @@ export function wayOutOfUnknownPush(remote: string, base: string): string {
   ].join("\n")
 }
 
+/** The way out of a landing whose configured remote could not be reached. */
+export function wayOutOfUnreachableRemote(
+  remote: string,
+  base: string,
+  offlineCacheEnabled: boolean,
+): string {
+  const lines = [
+    "The way out:",
+    "  1. If this command ran inside a network-isolated sandbox or hit a transient network error, retry with network access:",
+    `       rattorney land --base ${base} --remote ${remote}`,
+    "  2. If the remote or board is genuinely offline, land explicitly on the local base branch:",
+    `       rattorney land --base ${base} --local`,
+  ]
+  if (!offlineCacheEnabled) {
+    lines.push(
+      "     (Enable the offline cache first if commits need local offline approvals:",
+      "       rattorney config set store.offline_cache true",
+      "       RATTORNEY_OFFLINE_CACHE=1)",
+    )
+  }
+  return lines.join("\n")
+}
+
+/** The way out of an online landing whose primary checkout could not advance to the landed commit. */
+export function wayOutOfPrimarySync(
+  primary: string | undefined,
+  remote: string,
+  base: string,
+): string {
+  return [
+    "The way out: inspect the primary checkout, settle any local-only commits or overlapping dirty files, and realign it:",
+    ...(primary === undefined ? [] : [`  git -C ${primary} status --short --branch`]),
+    "  rattorney primary realign --apply",
+    `  git fetch ${remote} ${base}`,
+  ].join("\n")
+}
+
 /** The way out of a landing whose push waits for the board. */
 export function wayOutOfDeferredPush(remote: string, base: string): string {
   return [

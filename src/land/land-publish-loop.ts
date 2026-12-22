@@ -1,4 +1,5 @@
 import { git } from "../hooks/git-commands.js"
+import { syncPrimaryCheckout, type PrimarySyncResult } from "../primary/sync-primary-checkout.js"
 import { recordRebasedCommits } from "./land-attribution.js"
 import type { LandOptions } from "./land-options.js"
 import { confirmRemotePush, fastForwardLocalBase, pushToRemote } from "./land-publish.js"
@@ -24,6 +25,7 @@ export interface PublishLoopOutcome {
   readonly headSha: string
   readonly baseSha: string
   readonly message: string
+  readonly primarySync?: PrimarySyncResult
 }
 
 /** Record rebased commits into the ledger when commitGate and recorder are active. */
@@ -70,16 +72,36 @@ export async function publishWithRetries(
     if (confirmed.status === "landed") {
       // Bring the local base branch (and primary checkout) forward after a confirmed push so
       // post-land rebuilds and subsequent session worktrees see the newly landed commits.
-      // If dirty/diverged local primary prevents fast-forward, the remote landing still stands
-      // and the landing report surfaces the primary state (SRQ-RAT-161, SRQ-RAT-163).
+      // Failures are returned explicitly so after-hooks do not rebuild stale primary code and
+      // the landing report surfaces the primary state loudly (SRQ-RAT-161, SRQ-RAT-163, SRQ-RAT-164).
+      let primarySync: PrimarySyncResult | undefined
       if (!options.skipFfBase) {
         try {
-          fastForwardLocalBase(options)
-        } catch {
-          // Non-fatal on online landing: origin/<base> already holds the commits.
+          primarySync = syncPrimaryCheckout({
+            repoRoot: options.repoRoot,
+            base: options.base,
+            remote: options.remote,
+            tip: confirmed.headSha,
+          })
+        } catch (cause) {
+          primarySync = {
+            ok: false,
+            action: "failed",
+            backupRef: "",
+            warning: cause instanceof Error ? cause.message : String(cause),
+          }
         }
       }
-      return { ok: true, unknown: false, conflict: false, retries, headSha: confirmed.headSha, baseSha: baseShaBefore, message: pushResult.message }
+      return {
+        ok: true,
+        unknown: false,
+        conflict: false,
+        retries,
+        headSha: confirmed.headSha,
+        baseSha: baseShaBefore,
+        message: pushResult.message,
+        ...(primarySync ? { primarySync } : {}),
+      }
     }
     if (confirmed.status === "unknown") {
       return { ok: false, unknown: true, conflict: false, retries, headSha: confirmed.headSha, baseSha: baseShaBefore, message: confirmed.message }

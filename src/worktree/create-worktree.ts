@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path"
 import { git } from "../hooks/git-commands.js"
 import { appendExcludePaths, ensureExcludeFile } from "./exclude-paths.js"
+import { refExists } from "./worktree-safety.js"
 
 /**
  * The creation of a linked worktree.
@@ -12,6 +13,17 @@ import { appendExcludePaths, ensureExcludeFile } from "./exclude-paths.js"
 
 /** Directory inside the primary checkout holding linked worktrees (excluded via `.git/info/exclude`). */
 export const WORKTREES_DIR = ".worktrees"
+
+/** Default remote base ref preferred when creating a linked worktree without explicit `--from`. */
+export const DEFAULT_ORIGIN_MAIN_REF = "refs/remotes/origin/main"
+export const DEFAULT_ORIGIN_MAIN_NAME = "origin/main"
+
+/** Resolve the base revision for a new linked worktree, preferring `origin/main` over local `HEAD`. */
+export function resolveWorktreeBase(repoRoot: string, explicitFrom?: string): string | undefined {
+  if (explicitFrom) return explicitFrom
+  if (refExists(repoRoot, DEFAULT_ORIGIN_MAIN_REF)) return DEFAULT_ORIGIN_MAIN_NAME
+  return undefined
+}
 
 /** What the creation of a worktree needs to know. */
 export interface CreateWorktreeOptions {
@@ -61,8 +73,9 @@ export function createWorktree(options: CreateWorktreeOptions): CreatedWorktree 
   if (resolve(path).startsWith(`${resolve(options.repoRoot, WORKTREES_DIR)}/`)) {
     excludeWorktreesDir(options.repoRoot)
   }
+  const baseFrom = resolveWorktreeBase(options.repoRoot, options.from)
   const args = ["worktree", "add", "-b", options.branch, path]
-  if (options.from) args.push(options.from)
+  if (baseFrom) args.push(baseFrom)
   git(options.repoRoot, args)
   return { path, branch: options.branch }
 }

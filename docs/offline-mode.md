@@ -493,6 +493,11 @@ without manual toggles or workarounds:
   `rattorney conflict list/resolve` operate across the shared outbox and every `checkouts/*`
   directory, honoring conclusion → ledger dependencies even across checkouts. Worktrees deleted
   after offline landing (D62) therefore never strand queued writes or parked conflicts.
+- **Explicit local landing during outages:** While the remote or board is genuinely unreachable,
+  run `rattorney land --local` explicitly so local `main` advances using queued outbox approvals.
+  Plain `rattorney land` on a remote-tracked repository refuses unreachable remotes loudly instead
+  of silently falling back to local `main` (preventing network-isolated IDE sandboxes from splitting
+  local `main` from `origin/main`).
 - **Automatic reconnect sync (manual git push):** whenever any board call succeeds while pending
   writes exist, `CachedRemoteStore` runs a single-flight, lockfile-guarded (`snapshots/<service>/.sync.lock`)
   background `tryAutoSync()` that drains every outbox and refreshes ledger snapshots. Online

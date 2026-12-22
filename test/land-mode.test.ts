@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnvironment } from "../src/core/git-environment.js"
 import { runCli } from "../src/cli/main.js"
-import { decideLandMode, remoteAnswers } from "../src/land/land-mode.js"
+import { decideLandMode, probeRemote, remoteAnswers } from "../src/land/land-mode.js"
 import { gitRecordApprovedCommit } from "../src/hooks/git-approval.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { CachedRemoteStore, RemoteHttpStore } from "../src/index.js"
@@ -93,11 +93,15 @@ function offlineStore(fixture: Fixture): CachedRemoteStore {
 }
 
 /** Run the command line in the worktree of a fixture. */
-async function land(fixture: Fixture, store: MemoryStore | CachedRemoteStore): Promise<number> {
+async function land(
+  fixture: Fixture,
+  store: MemoryStore | CachedRemoteStore,
+  extraArgs: string[] = [],
+): Promise<number> {
   const before = process.cwd()
   process.chdir(fixture.worktree)
   try {
-    return await runCli(["land", "--json"], store)
+    return await runCli(["land", ...extraArgs, "--json"], store)
   } finally {
     process.chdir(before)
   }
@@ -107,6 +111,7 @@ test("the remote that answers carries the landing", () => {
   const fixture = makeFixture({ after: () => {} })
 
   assert.equal(remoteAnswers(fixture.repo, "origin", "main"), true)
+  assert.equal(probeRemote(fixture.repo, "origin", "main").ok, true)
 
   const decision = decideLandMode({
     repoRoot: fixture.repo,
@@ -119,11 +124,14 @@ test("the remote that answers carries the landing", () => {
   assert.deepEqual(decision.problems, [])
 })
 
-test("a remote that does not answer leaves the landing on the local base branch", () => {
+test("a remote that does not answer refuses silently falling back to local even with offline cache on", () => {
   const fixture = makeFixture({ after: () => {} })
   breakRemote(fixture)
 
   assert.equal(remoteAnswers(fixture.repo, "origin", "main"), false)
+  const probe = probeRemote(fixture.repo, "origin", "main")
+  assert.equal(probe.ok, false)
+  assert.notEqual(probe.detail, "")
 
   const decision = decideLandMode({
     repoRoot: fixture.repo,
@@ -131,9 +139,10 @@ test("a remote that does not answer leaves the landing on the local base branch"
     base: "main",
     offlineCacheEnabled: true,
   })
-  assert.equal(decision.mode, "local")
-  assert.equal(decision.remote, "")
-  assert.deepEqual(decision.problems, [])
+  assert.equal(decision.mode, "online")
+  assert.equal(decision.remote, "origin")
+  assert.equal(decision.problems.length, 1)
+  assert.match(decision.problems[0] ?? "", /does not answer/)
 })
 
 test("a remote that does not answer and no cache refuses the landing", () => {
@@ -188,7 +197,30 @@ test("the command line publishes in the remote that answers", async (t) => {
   assert.equal(published, tip)
 })
 
-test("the command line lands on the local main when the remote does not answer", async (t) => {
+test("the command line refuses silently landing locally when the remote does not answer", async (t) => {
+  const fixture = makeFixture(t)
+  const tip = tipOf(fixture)
+  breakRemote(fixture)
+  const store = offlineStore(fixture)
+  await gitRecordApprovedCommit(store, fixture.worktree, {
+    sha: tip,
+    requestId: "req-offline",
+    sessionId: "ses-offline",
+  })
+
+  const code = await land(fixture, store)
+
+  assert.equal(code, 1)
+  const local = execFileSync("git", ["rev-parse", "main"], {
+    cwd: fixture.repo,
+    env: gitEnvironment(),
+    encoding: "utf8",
+  }).trim()
+  assert.notEqual(local, tip)
+  assert.equal(landedRefs(fixture), "")
+})
+
+test("the command line lands on local main when --local is passed explicitly", async (t) => {
   const fixture = makeFixture(t)
   const tip = tipOf(fixture)
   breakRemote(fixture)
@@ -200,7 +232,7 @@ test("the command line lands on the local main when the remote does not answer",
     sessionId: "ses-offline",
   })
 
-  const code = await land(fixture, store)
+  const code = await land(fixture, store, ["--local"])
 
   assert.equal(code, 0)
   const local = execFileSync("git", ["rev-parse", "main"], {

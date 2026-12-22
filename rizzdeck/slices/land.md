@@ -8,6 +8,9 @@ rattorney land [--base <branch>] [--remote <name>] [--local] [--request <id>] [-
 ```
 
 The landing refuses the primary checkout, uncommitted work and merge commits. It saves the original
-tip in a temporary backup ref, rebases onto the base and aborts the rebase on conflict. It pushes
-without force or, with `--local`, fast-forwards the local base. Successful cleanup records the landed
-tip in a landed ref and deletes the backup ref, even with `--keep-worktree`.
+tip in a temporary backup ref, rebases onto the base and aborts the rebase on conflict. When a
+remote is configured, it requires network access to push without force and fails loudly if the
+remote cannot be reached — in a network-isolated sandbox, run it with network access instead of
+falling back to `--local`. Pass `--local` explicitly only when landing offline onto the local
+base branch. Successful cleanup records the landed tip in a landed ref and deletes the backup ref,
+even with `--keep-worktree`.

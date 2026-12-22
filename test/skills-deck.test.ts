@@ -224,7 +224,7 @@ test("the offline cache brings the replay, the offline approval and the offline 
   const { text } = compile({ backend: "remote", offline: true })
   assert.match(text, /rattorney sync/)
   assert.match(text, /local outbox/)
-  assert.match(text, /asks the remote/)
+  assert.match(text, /rattorney land --local/)
   assert.ok(!text.includes("fails closed"))
 })
 

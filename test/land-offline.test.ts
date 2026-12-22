@@ -87,11 +87,15 @@ function offlineStore(fixture: Fixture): CachedRemoteStore {
 }
 
 /** Run the command line in the worktree of a fixture. */
-async function land(fixture: Fixture, store: MemoryStore | CachedRemoteStore): Promise<number> {
+async function land(
+  fixture: Fixture,
+  store: MemoryStore | CachedRemoteStore,
+  extraArgs: string[] = [],
+): Promise<number> {
   const before = process.cwd()
   process.chdir(fixture.worktree)
   try {
-    return await runCli(["land", "--json"], store)
+    return await runCli(["land", ...extraArgs, "--json"], store)
   } finally {
     process.chdir(before)
   }
@@ -109,7 +113,7 @@ test("the approval in the outbox of rattorney is enough for the landing", async 
     sessionId: "ses-local",
   })
 
-  const code = await land(fixture, store)
+  const code = await land(fixture, store, ["--local"])
 
   assert.equal(code, 0)
   const local = execFileSync("git", ["rev-parse", "main"], {
@@ -126,7 +130,7 @@ test("a commit without an approval is not landed", async (t) => {
   breakRemote(fixture)
   const store = offlineStore(fixture)
 
-  const code = await land(fixture, store)
+  const code = await land(fixture, store, ["--local"])
 
   assert.equal(code, 1)
   const local = execFileSync("git", ["rev-parse", "main"], {
@@ -155,7 +159,7 @@ test("the attribution of a rewritten commit is carried over by rattorney itself"
     env: gitEnvironment(),
   })
 
-  const code = await land(fixture, store)
+  const code = await land(fixture, store, ["--local"])
 
   assert.equal(code, 0)
   const landed = execFileSync("git", ["rev-parse", "main"], {
@@ -181,7 +185,7 @@ test("a conflict stops the landing and keeps the backup ref", async (t) => {
   const tip = tipOf(fixture)
   await gitRecordApprovedCommit(store, fixture.worktree, { sha: tip })
 
-  const code = await land(fixture, store)
+  const code = await land(fixture, store, ["--local"])
 
   assert.equal(code, 1)
   const refs = execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/land-backup"], {

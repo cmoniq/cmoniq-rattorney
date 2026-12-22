@@ -4,7 +4,7 @@ import { REPO_LAND_FILE } from "../charter/repo-config.js"
 import { captureOriginalPatches } from "./land-attribution.js"
 import { cleanUpLanding, type LandCleanupResult } from "./land-cleanup.js"
 import { landingDocumentationWarning } from "./land-documentation.js"
-import { landHookEnvironment, runLandAfterHooks, runLandBeforeHooks, type LandHookRun } from "./land-hooks.js"
+import { landHookEnvironment, runLandAfterHooks, runLandBeforeHooks, skipLandAfterHooks, type LandHookRun } from "./land-hooks.js"
 import type { LandOptions } from "./land-options.js"
 import type { PipelineOutcome } from "./land-pipeline.js"
 import { publishWithRetries, recordRebasedIfNeeded } from "./land-publish-loop.js"
@@ -74,6 +74,12 @@ export interface LandResult {
   readonly pipeline: readonly PipelineOutcome[]
   /** The commands that ran after the landing; a failed one is a warning, not a refusal. */
   readonly afterRuns: readonly LandHookRun[]
+  /** Whether the primary checkout's local base branch was synced to the landed commit. */
+  readonly primarySynced: boolean
+  /** Detailed warning when the primary checkout could not advance, empty when synced. */
+  readonly primarySyncWarning: string
+  /** Backup ref written when automatic lossless realignment ran, empty otherwise. */
+  readonly primaryRealignBackupRef: string
   /** Whether the landing only told what it would do. */
   readonly dryRun: boolean
 }
@@ -147,6 +153,9 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
     documentationWarning: "",
     pipeline: [] as PipelineOutcome[],
     afterRuns: [] as LandHookRun[],
+    primarySynced: true,
+    primarySyncWarning: "",
+    primaryRealignBackupRef: "",
     dryRun: options.dryRun,
   }
 
@@ -291,6 +300,9 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
       documentationWarning,
       pipeline,
       afterRuns,
+      primarySynced: false,
+      primarySyncWarning: "",
+      primaryRealignBackupRef: "",
       dryRun: false,
     }
   }
@@ -336,6 +348,9 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
     documentationWarning,
     pipeline,
     afterRuns,
+    primarySynced: published.primarySync?.ok ?? true,
+    primarySyncWarning: published.primarySync?.warning ?? "",
+    primaryRealignBackupRef: published.primarySync?.backupRef ?? "",
     dryRun: false,
   }
 }
@@ -345,14 +360,25 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
  *
  * The commands read the landed commit, the commit it was rebased onto, whether the work
  * reached a remote and the paths the landed commits touch. A command that fails is a
- * warning that names the command - the landing stands.
+ * warning that names the command - the landing stands. When an online landing could not
+ * advance the primary checkout, the after-hooks are skipped rather than rebuilding stale code.
  */
 function runAfterHooks(
   options: LandOptions,
-  published: { readonly headSha: string; readonly baseSha: string },
+  published: {
+    readonly headSha: string
+    readonly baseSha: string
+    readonly primarySync?: { readonly ok: boolean; readonly warning: string }
+  },
 ): readonly LandHookRun[] {
   const hooks = options.hooks
   if (!hooks || hooks.after.length === 0) return []
+  if (options.remote !== "" && published.primarySync && !published.primarySync.ok) {
+    const reason =
+      `skipped because the primary checkout did not advance to ${published.headSha.slice(0, 9)}` +
+      (published.primarySync.warning ? `: ${published.primarySync.warning}` : "")
+    return skipLandAfterHooks(hooks.after, reason)
+  }
   const root = options.primaryRoot ?? options.repoRoot
   return runLandAfterHooks(hooks.after, {
     cwd: root,

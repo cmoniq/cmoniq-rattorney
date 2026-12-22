@@ -2,6 +2,7 @@ import {
   wayOutOfDeferredPush,
   wayOutOfFailedAfterHook,
   wayOutOfLocalOnlyCommits,
+  wayOutOfPrimarySync,
   wayOutOfQueuedWrites,
   wayOutOfUncommittedEntries,
 } from "../land/land-way-out.js"
@@ -53,7 +54,21 @@ export function landReportLines(facts: LandReportFacts): string[] {
     ...(remote === "" && candidate !== ""
       ? ["The push waits for the board.", wayOutOfDeferredPush(candidate, base)]
       : []),
-    // What the landing left in the primary checkout (SRQ-RAT-163).
+    // What the landing did to the primary checkout (SRQ-RAT-163, SRQ-RAT-164).
+    ...(result.primaryRealignBackupRef !== ""
+      ? [
+          `The local ${base} was automatically realigned onto ${remote}/${base} (backup: ${result.primaryRealignBackupRef}).`,
+        ]
+      : []),
+    ...(!result.primarySynced && result.primarySyncWarning !== ""
+      ? [
+          `WARNING: the primary checkout did not advance to ${result.landedSha.slice(0, 9)}:`,
+          result.primarySyncWarning,
+          ...(result.localOnlyCommits.length === 0 && remote !== ""
+            ? [wayOutOfPrimarySync(primary, remote, base)]
+            : []),
+        ]
+      : []),
     ...(result.localOnlyCommits.length > 0
       ? [
           `The local ${base} holds ${result.localOnlyCommits.length} commit(s) that the landing did not carry:`,
