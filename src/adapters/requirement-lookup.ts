@@ -6,7 +6,7 @@ import type { RequirementLookup } from "../core/requirement-context.js"
 import { readRequirementOntology, type RequirementOntology } from "../core/requirement-ontology.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { listRegisteredProjects } from "../core/requirement-search.js"
-import { readRequirementTextHashes } from "../core/requirement-hashes.js"
+import { readRequirementTextHashesAsync } from "../core/requirement-hashes.js"
 import type { Store } from "../store/types.js"
 import { defaultRequirementTurnDir, requirementSearchesOfTurn } from "./requirement-turn.js"
 
@@ -40,7 +40,7 @@ export function createRequirementLookup(
       _session: string,
       ids: readonly string[],
     ): Promise<ReadonlyMap<string, string> | undefined> {
-      return readRequirementTextHashes(options.root, ids)
+      return await readRequirementTextHashesAsync(options.root, ids)
     },
     async ontologyOf(_session: string): Promise<RequirementOntology> {
       return readRequirementOntology(options.root)
