@@ -176,8 +176,8 @@ rattorney help
 
 | Domain | Tools |
 | :--- | :--- |
-| Request contract (7) | `read_request`, `clarify_request`, `validate_request`, `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
-| Worktree &amp; focus (2) | `create_session_worktree`, `focus_work` |
+| Request contract (7) | `read_request`, `clarify_request`, `validate_request` (single item or batch `validations[]`), `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
+| Worktree &amp; focus (2) | `create_session_worktree` (exposed when `worktrees` is enabled or `.rattorney/worktree.json` exists), `focus_work` (exposed when an ability catalog exists) |
 | Tasks (9) | `create_task`, `list_tasks`, `list_ready_tasks`, `get_task`, `get_task_history`, `claim_task`, `release_task`, `update_task`, `close_task` |
 | Incidents (4) | `report_incident`, `list_incidents`, `get_incident`, `update_incident` |
 | Memories (4) | `add_memory`, `list_memories`, `get_memory`, `search_memories` |

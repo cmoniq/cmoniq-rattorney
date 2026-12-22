@@ -45,7 +45,7 @@ export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   clarify_request:
     "Record one or more blocking clarification questions awaiting the user's answer on a request.",
   validate_request:
-    'Record your validation of a request against its expected-result before answering, including observed evidence. Example: {"request": "<id>", "verdict": "completed", "expected-result": "…", "evidence": "<what you observed>"}',
+    'Record validation of one request (top-level request/verdict/expected-result/evidence) or multiple requests in one call via validations: [{"request": "<id>", "verdict": "completed", "expected-result": "…", "evidence": "<observed>"}] before answering.',
   list_session_requests:
     "Read the messages of a session: the full text of the governing message. Each CLI flag adds a part - fields (index, origin, IDE, fields), sources (the fields with their sources), reading (message reading and requests), history (the earlier messages of origin user or unknown), all-origins (the program messages from the first message shown on), full (every part).",
   get_request_thread: "Read a request and its full continuation chain across messages/sessions.",
@@ -186,7 +186,7 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           prompt: {
             type: "string",
             description:
-              "The user message you are answering. Required when the session has no open record yet - the record is opened from it.",
+              "Optional when IDE hooks are active (the hook already recorded the message). Pass the user message only if the server reports no open record.",
           },
           facts: {
             type: "string",
@@ -258,8 +258,26 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
             description:
               '"completed" when expected-result is fulfilled and verified; "judgement-needed" when incomplete or user judgement is needed.',
           },
+          validations: {
+            type: "array",
+            minItems: 1,
+            description: "Batch form: validate multiple requests in a single tool call.",
+            items: {
+              type: "object",
+              properties: {
+                request: { type: "string" },
+                "expected-result": { type: "string" },
+                evidence: { type: "string" },
+                verdict: {
+                  type: "string",
+                  enum: ["completed", "judgement-needed"],
+                },
+              },
+              required: ["request", "verdict"],
+              additionalProperties: false,
+            },
+          },
         },
-        required: ["verdict"],
         additionalProperties: false,
       }
     case "list_session_requests":

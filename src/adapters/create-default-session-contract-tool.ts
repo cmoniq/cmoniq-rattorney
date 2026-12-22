@@ -12,7 +12,7 @@ import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { WorkEngine } from "../core/work-engine.js"
 import { resolveDefaultStore } from "../store/default-store.js"
-import { createContractPublisher } from "./contract-publisher.js"
+import { createContractPublisher, isRizzstructionsActive } from "./contract-publisher.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import { createSessionContractTool } from "./session-contract-tool.js"
 
@@ -37,6 +37,7 @@ export function createDefaultSessionContractTool(): Tool {
     store,
     enabled: features.requests,
     features,
+    standaloneContractCue: () => !isRizzstructionsActive(),
     publishContract: async (ide, sessionId, input) => {
       let pub = publishers.get(ide)
       if (!pub) {

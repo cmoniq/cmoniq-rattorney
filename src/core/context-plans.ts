@@ -49,6 +49,18 @@ export function verdictPlan(res: { readonly requestId?: string }): ContextPlan |
   return { landmarks: [{ kind: "rattorney.validation", origin: res.requestId, id: newMarkId() }] }
 }
 
+/** One validation landmark per validated request in a batch validate_request call. */
+export function batchVerdictPlan(requestIds: readonly string[]): ContextPlan | undefined {
+  if (requestIds.length === 0) return undefined
+  return {
+    landmarks: requestIds.map((requestId) => ({
+      kind: "rattorney.validation",
+      origin: requestId,
+      id: newMarkId(),
+    })),
+  }
+}
+
 /** The plan of the closing of requests: a landmark of the kind `rattorney.decision` per request. */
 export function decisionPlan(requestIds: readonly string[]): ContextPlan {
   const landmarks: ContextLandmarkSpec[] = requestIds.map((requestId) => ({

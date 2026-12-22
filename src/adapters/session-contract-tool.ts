@@ -18,23 +18,14 @@ import { extractWrittenPaths, toolChangesSomething } from "../core/write-detect.
 import { gitConfigGet, gitConfigGetGlobal, readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import type { Store } from "../store/types.js"
 import type { ContractPublicationInput } from "./contract-publisher.js"
+import { standaloneContractCueText } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
 import { requirementFactsOf } from "./contract-requirement-facts.js"
 import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-end.js"
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
-import {
-  clearRequirementSearches,
-  readMatchCount,
-  recordRequirementMatches,
-  recordRequirementSearch,
-} from "./requirement-turn.js"
-import {
-  CONTAINER_TOOLS,
-  MEMORY_TOOLS,
-  REQUEST_TOOLS,
-  bareAttorneyToolName,
-} from "./opencode-tool-names.js"
+import { clearRequirementSearches, readMatchCount, recordRequirementMatches, recordRequirementSearch } from "./requirement-turn.js"
+import { CONTAINER_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 
 /** Resolved checkout directory, repository root, and git worktree facts for one session step. */
 export interface ResolvedSessionCheckout {
@@ -49,6 +40,8 @@ export interface SessionContractToolDeps {
   readonly store: Store
   /** Whether request-contract hooks are active (defaults to `true`). */
   readonly enabled?: boolean
+  /** Emit a 1-line prompt cue when rizzstructions is not active to prevent Turn 1 blind write blocks. */
+  readonly standaloneContractCue?: boolean | (() => boolean)
   /** The features of the charter - the facts about the requirements follow them. */
   readonly features?: FeaturesConfig
   readonly defaultCwd?: string
@@ -165,12 +158,9 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       if (event.kind === "prompt") {
         const prompt = event.prompt.trim()
         if (!prompt) return []
-        // A prompt that a program sent is on record, and the session state stays as it was:
-        // no new turn, no new phase, no new contract state (SRQ-RAT-177).
         const fromProgram = event.origin === "program"
-        // A new message of Simon starts the question over: the proof that the agent looked
-        // at the requirements belongs to the turn that is over.
         if (!fromProgram) clearRequirementSearches(event.sessionId)
+        let recordedUserPrompt = false
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
           if (!fromProgram) await capturePriorAssistantReply(deps.engine, host, event.sessionId)
@@ -184,16 +174,17 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             ...messageFieldsOf(event, deps.features?.promptProvenance ?? DEFAULT_FEATURES.promptProvenance),
           })
           if (fromProgram) return []
+          recordedUserPrompt = true
           await deps.onPromptRecorded?.(event.sessionId, saved, hadPrior)
           await deps.publishContract?.(event.ide, event.sessionId, {
             current: saved,
             requirements: await requirementFacts(event.sessionId, checkout),
           })
         } catch (err) {
-          // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("prompt", err)
         }
-        return []
+        const cueActive = typeof deps.standaloneContractCue === "function" ? deps.standaloneContractCue() : deps.standaloneContractCue === true
+        return recordedUserPrompt && cueActive ? [{ kind: "say", text: standaloneContractCueText(event.sessionId) }] : []
       }
 
       if (event.kind === "tool.before") {

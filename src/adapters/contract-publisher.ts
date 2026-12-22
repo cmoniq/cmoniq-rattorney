@@ -169,6 +169,21 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
 }
 
 /**
+ * Whether the rizzstructions service is active on this machine and publication is enabled.
+ *
+ * When rizzstructions is active, it delivers contract instructions on its own; standalone
+ * rattorney sessions without rizzstructions fall back to a concise 1-line prompt cue.
+ */
+export function isRizzstructionsActive(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !isPublicationSilent(env) && serviceUrl(env) !== undefined
+}
+
+/** Concise 1-line UserPromptSubmit cue emitted only in standalone mode without rizzstructions. */
+export function standaloneContractCueText(sessionId: string): string {
+  return `Request contract active (session ${sessionId}): call read_request before editing and validate_request before finishing (omit prompt unless asked).`
+}
+
+/**
  * Whether the publication is switched off.
  *
  * The switch is the way out for a machine that does not want its contract state published:

@@ -1,7 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Readable } from "node:stream"
+import { writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
 import { parseMarkedJson } from "./work-cli-helpers.js"
 import {
   CouchDBStore,
@@ -59,8 +62,12 @@ function toolPayload(res: JsonRpcResponse): unknown {
   return parseMarkedJson(toolText(res))
 }
 
-test("initialize and tools/list expose the request-contract tools and the work tools", async () => {
-  const deps = makeDeps()
+test("initialize and tools/list expose the request-contract tools and the work tools", async (t) => {
+  const catalogDir = mkdtempSync(join(tmpdir(), "mcp-test-catalog-"))
+  t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
+  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+  writeAbilityCatalog(["domain:general-development"], env)
+  const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
 
   const init = await request(deps, "initialize")
   assert.ok(init)
@@ -275,8 +282,12 @@ test("a notification is answered with nothing", async () => {
   assert.equal(res, null)
 })
 
-test("the stdio server answers a tools/list frame with a single JSON-RPC response", async () => {
-  const deps = makeDeps()
+test("the stdio server answers a tools/list frame with a single JSON-RPC response", async (t) => {
+  const catalogDir = mkdtempSync(join(tmpdir(), "mcp-stdio-catalog-"))
+  t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
+  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+  writeAbilityCatalog(["domain:general-development"], env)
+  const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
   const chunks: string[] = []
   const input = Readable.from([`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`])
 

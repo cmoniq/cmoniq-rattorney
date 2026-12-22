@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { readAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
@@ -68,8 +71,25 @@ const FEATURE_ENABLE_FLAGS: Readonly<Record<FeatureKey, string>> = {
   promptProvenance: "--prompt-provenance",
 }
 
-function filterMcpTools(features: FeaturesConfig, requireSession = false): readonly unknown[] {
+function worktreeToolAvailable(features: FeaturesConfig, repoRoot?: string): boolean {
+  if (features.worktrees) return true
+  return typeof repoRoot === "string" && repoRoot.length > 0 && existsSync(join(repoRoot, ".rattorney", "worktree.json"))
+}
+
+function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
+  return readAbilityCatalog(env ?? process.env) !== undefined
+}
+
+function filterMcpTools(
+  features: FeaturesConfig,
+  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env"> = {},
+): readonly unknown[] {
+  const requireSession = deps.requireSession === true
+  const showWorktree = worktreeToolAvailable(features, deps.repoRoot)
+  const showFocusWork = focusWorkToolAvailable(deps.env)
   return RATTORNEY_MCP_TOOLS.filter((tool) => {
+    if (tool.name === "create_session_worktree") return showWorktree
+    if (tool.name === "focus_work") return showFocusWork
     const feature = featureForTool(tool.name)
     return !feature || features[feature]
   }).map((tool) => {
@@ -138,7 +158,7 @@ export async function handleRattorneyMcpRequest(
     return {
       jsonrpc: "2.0",
       id,
-      result: { tools: filterMcpTools(features, deps.requireSession) },
+      result: { tools: filterMcpTools(features, deps) },
     }
   }
 
@@ -225,7 +245,11 @@ async function answerToolCall(
         } }
       }
       const session = await resolveSession(args, deps)
-      const requestId = typeof args.request === "string" ? args.request : undefined
+      const firstBatchRequest =
+        Array.isArray(args.validations) && typeof (args.validations[0] as { request?: unknown })?.request === "string"
+          ? ((args.validations[0] as { request: string }).request)
+          : undefined
+      const requestId = typeof args.request === "string" ? args.request : firstBatchRequest
       result = await withMcpSessionCheckout(deps, session, requestId, async (scoped) => {
         const res = await requestHandler(args, scoped, session)
         if (MUTATING_REQUEST_TOOLS.has(toolName)) {
@@ -280,7 +304,7 @@ export async function runRattorneyMcpServer(
   reloadOverride?: McpSelfReloadController | null,
 ): Promise<void> {
   const features = mergeFeatures(deps.features)
-  const toolsHash = hashMcpTools(filterMcpTools(features, deps.requireSession))
+  const toolsHash = hashMcpTools(filterMcpTools(features, deps))
   const reload =
     reloadOverride === null
       ? undefined

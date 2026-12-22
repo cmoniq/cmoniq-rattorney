@@ -39,6 +39,8 @@ export interface RattorneyMcpDeps {
   ensureSessionWorktree?: (session: string) => string | undefined
   /** Optional feature toggles (defaults to all core features enabled). */
   features?: Partial<FeaturesConfig>
+  /** Optional environment map for checking machine capabilities (e.g., ability catalog). */
+  env?: NodeJS.ProcessEnv
   /** Diagnostics sink - stderr in CLI mode, a collector in tests. */
   warn?: (message: string) => void
 }

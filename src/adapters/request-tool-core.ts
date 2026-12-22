@@ -229,17 +229,55 @@ async function clarifyRequest(args: Record<string, unknown>, host: RequestToolHo
   return renderMarkedOutput(plans.questionPlan(res), toolAcknowledgement(res.message, res.record))
 }
 
-/** Tool 3: record the validation of a request against its expected result. */
+/** Tool 3: record validation of one request or a batch (`validations[]`) against expected results. */
 async function validateRequest(args: Record<string, unknown>, host: RequestToolHost): Promise<string> {
   const session = host.session
+  const resolvedRoot = host.resolveRepoRoot ? await host.resolveRepoRoot(session) : host.repoRoot
+  if (args.validations !== undefined) {
+    if (args.verdict !== undefined || args.request !== undefined) {
+      return 'Validation rejected: pass either top-level request/verdict OR "validations" array, not both.'
+    }
+    const batch = coerceJsonArray<Record<string, unknown>>(args.validations)
+    if (!batch || batch.length === 0) {
+      return 'Validation rejected: "validations" must be a non-empty array of { request, verdict, expected-result, evidence } entries.'
+    }
+    const lines: string[] = []
+    const validatedIds: string[] = []
+    let lastRecord: MessageRecord | undefined
+    for (const item of batch) {
+      const requestId = typeof item?.request === "string" && item.request.trim() ? item.request.trim() : undefined
+      const verdict = typeof item?.verdict === "string" ? (item.verdict as AnyValidationVerdict) : undefined
+      if (!requestId || !verdict) {
+        lines.push('Validation rejected: each entry in "validations" requires non-empty "request" and "verdict".')
+        continue
+      }
+      const current = (await host.store.findMessageByRequestId(requestId)) ?? (await host.engine.currentRecord(session))
+      const repoRoot = resolvedRoot || current?.repo || undefined
+      const res = await validateAndApproveRequest(host.engine, host.store, {
+        session,
+        requestId,
+        verdict,
+        expectedResult: typeof item["expected-result"] === "string" ? item["expected-result"] : undefined,
+        evidence: typeof item.evidence === "string" ? item.evidence : undefined,
+        repoRoot,
+      })
+      if (res.record) lastRecord = res.record
+      if (res.ok && res.requestId) validatedIds.push(res.requestId)
+      lines.push(res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message)
+    }
+    if (lastRecord) await host.publish?.(session, lastRecord)
+    host.log?.(`rattorney: validation-batch session_id=${session} count=${batch.length} ok=${validatedIds.length}`)
+    return renderMarkedOutput(plans.batchVerdictPlan(validatedIds), toolAcknowledgement(lines.join("\n"), lastRecord))
+  }
+
+  if (typeof args.verdict !== "string" || !args.verdict.trim()) {
+    return 'Validation rejected: pass "verdict" ("completed" or "judgement-needed") or a "validations" batch.'
+  }
   const requestId = typeof args.request === "string" ? args.request : undefined
   const current = requestId
     ? ((await host.store.findMessageByRequestId(requestId)) ?? (await host.engine.currentRecord(session)))
     : await host.engine.currentRecord(session)
-  const repoRoot =
-    (host.resolveRepoRoot ? await host.resolveRepoRoot(session) : host.repoRoot) ||
-    current?.repo ||
-    undefined
+  const repoRoot = resolvedRoot || current?.repo || undefined
   const res = await validateAndApproveRequest(host.engine, host.store, {
     session,
     requestId,

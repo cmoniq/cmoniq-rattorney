@@ -42,7 +42,9 @@ function toolText(res: JsonRpcResponse): string {
   return first.text ?? ""
 }
 
-test("the server offers the tool that names the work of the session", async () => {
+test("the server offers the tool that names the work of the session when a catalog exists", async () => {
+  const dir = useTempStateDir()
+  writeAbilityCatalog(["domain:general-development"], { CMONIQ_WORK_FOCUS_STATE_DIR: dir })
   const deps = makeDeps()
   const list = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps)
   assert.ok(list)
