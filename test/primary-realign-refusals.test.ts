@@ -239,3 +239,96 @@ test("the realignment refuses when the base branch moves between the checks and 
   assert.equal(unchanged.ok, false)
   assert.match(unchanged.line, /they moved/)
 })
+
+test("the realignment refuses when a context-shifted local commit also carries unlanded changes", async (t) => {
+  const fixture = makeFixture(t)
+  const env = gitEnvironment()
+  const git = (args: string[], cwd: string): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.repo)
+  git(["commit", "-q", "-m", "add pkg.json"], fixture.repo)
+  git(["push", "-q", "origin", "main"], fixture.repo)
+
+  // Local main updates files AND adds an extra unlanded file.
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md",\n    "assets"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  writeFileSync(join(fixture.repo, "unlanded.txt"), "only on local main\n")
+  git(["add", "-A"], fixture.repo)
+  git(["commit", "-q", "-m", "local change with extra file"], fixture.repo)
+  const before = shaOf(fixture.repo, "main")
+
+  // Upstream modifies adjacent scripts.build and lands ONLY the pkg.json edit (not unlanded.txt).
+  git(["clone", "-q", fixture.remote, fixture.other], fixture.root)
+  git(["config", "user.email", "other@test"], fixture.other)
+  git(["config", "user.name", "Other Test"], fixture.other)
+  git(["config", "core.hooksPath", "/dev/null"], fixture.other)
+  writeFileSync(
+    join(fixture.other, "pkg.json"),
+    '{\n  "files": [\n    "README.md",\n    "assets"\n  ],\n  "scripts": {\n    "build": "tsc && chmod +x dist/cli.js"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.other)
+  git(["commit", "-q", "-m", "upstream partial"], fixture.other)
+  git(["push", "-q", "origin", "main"], fixture.other)
+
+  const { code, errors } = await realign(fixture, ["primary", "realign", "--apply"])
+
+  assert.equal(code, 1)
+  assert.match(errors, /equivalent upstream/)
+  assert.equal(shaOf(fixture.repo, "main"), before)
+})
+
+test("the realignment refuses when a local commit conflicts with upstream", async (t) => {
+  const fixture = makeFixture(t)
+  const env = gitEnvironment()
+  const git = (args: string[], cwd: string): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+
+  writeFileSync(join(fixture.repo, "base.txt"), "local version\n")
+  git(["add", "base.txt"], fixture.repo)
+  git(["commit", "-q", "-m", "local edit"], fixture.repo)
+  const before = shaOf(fixture.repo, "main")
+
+  git(["clone", "-q", fixture.remote, fixture.other], fixture.root)
+  git(["config", "user.email", "other@test"], fixture.other)
+  git(["config", "user.name", "Other Test"], fixture.other)
+  git(["config", "core.hooksPath", "/dev/null"], fixture.other)
+  writeFileSync(join(fixture.other, "base.txt"), "upstream conflicting version\n")
+  git(["add", "base.txt"], fixture.other)
+  git(["commit", "-q", "-m", "upstream conflicting edit"], fixture.other)
+  git(["push", "-q", "origin", "main"], fixture.other)
+
+  const { code, errors } = await realign(fixture, ["primary", "realign", "--apply"])
+
+  assert.equal(code, 1)
+  assert.match(errors, /equivalent upstream/)
+  assert.equal(shaOf(fixture.repo, "main"), before)
+})
+
+test("the realignment refuses an empty local commit without an upstream equivalent", async (t) => {
+  const fixture = makeFixture(t)
+  const env = gitEnvironment()
+  const git = (args: string[], cwd: string): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+
+  git(["commit", "-q", "--allow-empty", "-m", "empty local commit"], fixture.repo)
+  const before = shaOf(fixture.repo, "main")
+
+  git(["clone", "-q", fixture.remote, fixture.other], fixture.root)
+  git(["config", "user.email", "other@test"], fixture.other)
+  git(["config", "user.name", "Other Test"], fixture.other)
+  git(["config", "core.hooksPath", "/dev/null"], fixture.other)
+  pushFile(fixture, "upstream.txt", "upstream work\n")
+
+  const { code, errors } = await realign(fixture, ["primary", "realign", "--apply"])
+
+  assert.equal(code, 1)
+  assert.match(errors, /equivalent upstream/)
+  assert.equal(shaOf(fixture.repo, "main"), before)
+})

@@ -141,6 +141,12 @@ function checkCherry(options: RealignCheckOptions, ahead: number): RealignCheck 
   }
   const without = lines.filter((line) => line.startsWith("+"))
   if (without.length > 0) {
+    if (isTreeEquivalentUpstream(options, without)) {
+      return passed(
+        "cherry",
+        "every local commit has an equivalent upstream (verified by merge-tree).",
+      )
+    }
     return failed(
       "cherry",
       `every local commit has an equivalent upstream: ${without.length} commit(s) have none.\n` +
@@ -148,6 +154,58 @@ function checkCherry(options: RealignCheckOptions, ahead: number): RealignCheck 
     )
   }
   return passed("cherry", "every local commit has an equivalent upstream.")
+}
+
+/**
+ * Prove that local commits whose patch-ids shifted (for example because an upstream commit
+ * changed a neighboring context line before a rebase) are still completely present upstream.
+ *
+ * Fails closed on empty/root commits, missing merge-bases, conflicts, differing merged trees,
+ * or read-only/unsupported git environments.
+ */
+function isTreeEquivalentUpstream(
+  options: RealignCheckOptions,
+  unmatchedLines: readonly string[],
+): boolean {
+  const shas = unmatchedLines
+    .map((line) => line.replace(/^\+\s+/, "").trim())
+    .filter((sha) => sha !== "")
+  if (shas.length === 0 || shas.length !== unmatchedLines.length) return false
+
+  for (const sha of shas) {
+    const commitTree = shaOf(options.checkoutPath, `${sha}^{tree}`)
+    const parentTree = shaOf(options.checkoutPath, `${sha}^^{tree}`)
+    if (commitTree === "" || parentTree === "" || commitTree === parentTree) return false
+  }
+
+  const upstreamTree = shaOf(options.checkoutPath, `${options.upstream}^{tree}`)
+  const baseTree = shaOf(options.checkoutPath, `${options.base}^{tree}`)
+  if (upstreamTree === "" || baseTree === "") return false
+
+  let mergeBase = ""
+  try {
+    mergeBase = git(options.checkoutPath, ["merge-base", options.upstream, options.base]).trim()
+  } catch {
+    return false
+  }
+  const mergeBaseTree = mergeBase === "" ? "" : shaOf(options.checkoutPath, `${mergeBase}^{tree}`)
+  if (mergeBaseTree === "" || baseTree === mergeBaseTree) return false
+
+  try {
+    const mergedTree = git(options.checkoutPath, [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      options.upstream,
+      options.base,
+    ])
+      .trim()
+      .split(/\r?\n/)[0]
+      ?.trim()
+    return mergedTree === upstreamTree
+  } catch {
+    return false
+  }
 }
 
 /** Nothing may be staged, unmerged or added with the intent to add. */

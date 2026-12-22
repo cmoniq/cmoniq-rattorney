@@ -229,3 +229,60 @@ test("createWorktree defaults to origin/main when present instead of diverged pr
   })
   assert.equal(shaOf(explicit.path, "HEAD"), localMain)
 })
+
+test("online landing auto-realigns primary when rebased local main commit had shifted context lines", async (t) => {
+  const fixture = makeFixture(t)
+  const env = gitEnvironment()
+  const git = (args: string[], cwd: string): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+
+  // Shared base file where upstream and local edit neighboring lines (2 lines apart -> shifted hunk context).
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.repo)
+  git(["commit", "-q", "-m", "add pkg.json"], fixture.repo)
+  git(["push", "-q", "origin", "main"], fixture.repo)
+
+  // Local main commits a change to `files`.
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md",\n    "assets"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.repo)
+  git(["commit", "-q", "-m", "add assets to files"], fixture.repo)
+  const localMainSha = shaOf(fixture.repo, "main")
+
+  // Upstream changes adjacent `scripts.build`, then rebases/lands the local `files` change on top.
+  const rescueWt = join(fixture.root, "rescue-shifted")
+  git(["worktree", "add", "-q", "-b", "rescue/shifted", rescueWt, "origin/main"], fixture.repo)
+  writeFileSync(
+    join(rescueWt, "pkg.json"),
+    '{\n  "files": [\n    "README.md"\n  ],\n  "scripts": {\n    "build": "tsc && chmod +x dist/cli.js"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], rescueWt)
+  git(["commit", "-q", "-m", "update build script"], rescueWt)
+  git(["cherry-pick", localMainSha], rescueWt)
+  git(["push", "-q", "origin", "rescue/shifted:refs/heads/main"], rescueWt)
+  git(["worktree", "remove", "--force", rescueWt], fixture.repo)
+
+  // Confirm git cherry itself reports `+` because the trailing context line shifted.
+  git(["fetch", "-q", "origin", "main"], fixture.repo)
+  assert.match(git(["cherry", "origin/main", "main"], fixture.repo), /^\+ /)
+
+  const afterMarker = join(fixture.root, "after-shifted.txt")
+  const result = await landBranch(
+    landOptions(fixture, {
+      hooks: { source: ".rattorney/land.json", before: [], after: [`git rev-parse HEAD > ${afterMarker}`] },
+    }),
+  )
+
+  assert.equal(result.ok, true)
+  assert.equal(result.primarySynced, true)
+  assert.equal(result.primarySyncWarning, "")
+  assert.match(result.primaryRealignBackupRef, /^refs\/main-backup\//)
+  assert.equal(shaOf(fixture.repo, "main"), result.landedSha)
+  assert.equal(result.afterRuns[0]?.ok, true)
+  assert.equal(readFileSync(afterMarker, "utf8").trim(), result.landedSha)
+})

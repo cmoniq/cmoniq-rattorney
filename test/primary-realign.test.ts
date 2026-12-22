@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { gitEnvironment } from "../src/core/git-environment.js"
 import {
   commitLocalWork,
   makeFixture,
@@ -113,4 +115,59 @@ test("the json output names every check", async (t) => {
     ["ahead", "cherry", "index", "operation"],
   )
   assert.ok(report.checks.every((check) => check.ok))
+})
+
+test("the realignment accepts a lossless rebased commit whose context lines shifted upstream", async (t) => {
+  const fixture = makeFixture(t)
+  const env = gitEnvironment()
+  const git = (args: string[], cwd: string): string =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.repo)
+  git(["commit", "-q", "-m", "add pkg.json"], fixture.repo)
+  git(["push", "-q", "origin", "main"], fixture.repo)
+
+  writeFileSync(
+    join(fixture.repo, "pkg.json"),
+    '{\n  "files": [\n    "README.md",\n    "assets"\n  ],\n  "scripts": {\n    "build": "tsc"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.repo)
+  git(["commit", "-q", "-m", "add assets to files"], fixture.repo)
+  const localSha = shaOf(fixture.repo, "main")
+
+  git(["clone", "-q", fixture.remote, fixture.other], fixture.root)
+  git(["config", "user.email", "other@test"], fixture.other)
+  git(["config", "user.name", "Other Test"], fixture.other)
+  git(["config", "core.hooksPath", "/dev/null"], fixture.other)
+  writeFileSync(
+    join(fixture.other, "pkg.json"),
+    '{\n  "files": [\n    "README.md"\n  ],\n  "scripts": {\n    "build": "tsc && chmod +x dist/cli.js"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.other)
+  git(["commit", "-q", "-m", "update build script"], fixture.other)
+  writeFileSync(
+    join(fixture.other, "pkg.json"),
+    '{\n  "files": [\n    "README.md",\n    "assets"\n  ],\n  "scripts": {\n    "build": "tsc && chmod +x dist/cli.js"\n  }\n}\n',
+  )
+  git(["add", "pkg.json"], fixture.other)
+  git(["commit", "-q", "-m", "rebased assets change"], fixture.other)
+  git(["push", "-q", "origin", "main"], fixture.other)
+
+  // Confirm git cherry itself marks the commit unmatched due to shifted trailing context.
+  git(["fetch", "-q", "origin", "main"], fixture.repo)
+  assert.match(git(["cherry", "origin/main", "main"], fixture.repo), /^\+ /)
+
+  const dry = await realign(fixture, ["primary", "realign"])
+  assert.equal(dry.code, 0)
+  assert.match(dry.output, /verified by merge-tree/)
+  assert.equal(shaOf(fixture.repo, "main"), localSha)
+
+  const applied = await realign(fixture, ["primary", "realign", "--apply"])
+  assert.equal(applied.code, 0)
+  assert.equal(shaOf(fixture.repo, "main"), shaOf(fixture.repo, "origin/main"))
+  assert.equal(refsOf(fixture.repo, "refs/main-backup").length, 1)
 })
