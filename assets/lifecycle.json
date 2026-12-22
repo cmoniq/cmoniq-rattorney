@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "theme": "ligne-claire",
+  "title": "rattorney Request-to-Landing Lifecycle",
+  "subtitle": "Explicit intent, isolated worktrees, observed evidence, and tree-bound landing",
+  "ariaLabel": "rattorney lifecycle: 01 Capture Intent -> 02 Worktree Edit -> 03 Prove Result -> 04 Approve and Land with validation return loop",
+  "footer": {
+    "label": "Local SQLite Store",
+    "detail": "Tasks, threads, memories & incidents stay on your machine",
+    "accent": "amber"
+  },
+  "archetype": "lifecycle",
+  "steps": [
+    {
+      "id": "read",
+      "number": "01",
+      "title": "Capture Intent",
+      "lines": [
+        "read_request splits",
+        "atomic expected results"
+      ],
+      "accent": "cobalt"
+    },
+    {
+      "id": "work",
+      "number": "02",
+      "title": "Worktree Edit",
+      "lines": [
+        "Linked session branch",
+        "tasks & memories in DB"
+      ],
+      "accent": "teal"
+    },
+    {
+      "id": "validate",
+      "number": "03",
+      "title": "Prove Result",
+      "lines": [
+        "validate_request checks",
+        "observed test evidence"
+      ],
+      "accent": "emerald"
+    },
+    {
+      "id": "land",
+      "number": "04",
+      "title": "Approve & Land",
+      "lines": [
+        "Tree-bound pre-commit",
+        "rattorney land to main"
+      ],
+      "accent": "violet"
+    }
+  ],
+  "feedback": {
+    "from": "validate",
+    "to": "work",
+    "label": "missing evidence or drift -> return to worktree",
+    "accent": "coral"
+  }
+}

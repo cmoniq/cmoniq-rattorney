@@ -39,6 +39,11 @@
 - **Surface** — `rattorney mcp` · `rattorney <command>` · `rattorney hook install` → [Interface Surface](#interface-surface)
 <!-- /generated -->
 
+<!-- diagram-spec: ./assets/lifecycle.json -->
+<p align="center">
+  <img src="./assets/lifecycle.svg" alt="rattorney lifecycle: 01 Capture Intent -> 02 Worktree Edit -> 03 Prove Result -> 04 Approve and Land with validation return loop" width="840" />
+</p>
+
 ```text
 WITHOUT rattorney — agent starts editing immediately, drifts across turns, commits unverified files:
   prompt -> edits files in primary checkout -> forgets second half of prompt -> git commit

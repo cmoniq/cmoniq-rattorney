@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 352" width="920" height="352" role="img" aria-label="rattorney lifecycle: 01 Capture Intent -> 02 Worktree Edit -> 03 Prove Result -> 04 Approve and Land with validation return loop">
+  <defs>
+    <pattern id="kd-bg-pat" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="3.5" cy="3.5" r="1.2" fill="rgba(244, 238, 225, 0.06)" />
+    </pattern>
+    <linearGradient id="kd-spectrum" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="50%" stop-color="#0EB39C" />
+      <stop offset="100%" stop-color="#22D399" />
+    </linearGradient>
+    <marker id="kd-arrow-cobalt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="kd-arrow-cobalt-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="kd-arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#0EB39C" />
+    </marker>
+    <marker id="kd-arrow-teal-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#0EB39C" />
+    </marker>
+    <marker id="kd-arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#22D399" />
+    </marker>
+    <marker id="kd-arrow-emerald-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#22D399" />
+    </marker>
+    <marker id="kd-arrow-ocean" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#6AA9DC" />
+    </marker>
+    <marker id="kd-arrow-ocean-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#6AA9DC" />
+    </marker>
+    <marker id="kd-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#D1A662" />
+    </marker>
+    <marker id="kd-arrow-amber-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#D1A662" />
+    </marker>
+    <marker id="kd-arrow-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#F07A6E" />
+    </marker>
+    <marker id="kd-arrow-coral-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#F07A6E" />
+    </marker>
+    <marker id="kd-arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#C2ADE8" />
+    </marker>
+    <marker id="kd-arrow-violet-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#C2ADE8" />
+    </marker>
+    <marker id="kd-arrow-neutral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#544E44" />
+    </marker>
+    <marker id="kd-arrow-neutral-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#544E44" />
+    </marker>
+  </defs>
+  <rect x="8" y="9" width="904" height="336" rx="18" fill="#0B0A09" />
+  <rect x="3" y="3" width="904" height="336" rx="18" fill="#1C1A18" stroke="#0B0A09" stroke-width="3" />
+  <rect x="6" y="14" width="898" height="322" rx="14" fill="url(#kd-bg-pat)" />
+  <path d="M 21 4.5 H 889 Q 905.5 4.5 905.5 21 V 14 H 4.5 V 21 Q 4.5 4.5 21 4.5 Z" fill="url(#kd-spectrum)" />
+  <line x1="4.5" y1="14" x2="905.5" y2="14" stroke="#0B0A09" stroke-width="2.2" />
+  <text x="28" y="44" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" font-weight="700" fill="#F4EEE1">rattorney Request-to-Landing Lifecycle</text>
+  <text x="28" y="64" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="500" fill="#B0A899">Explicit intent, isolated worktrees, observed evidence, and tree-bound landing</text>
+  <rect x="32" y="99" width="195" height="116" rx="12" fill="#0B0A09" />
+  <rect x="28" y="94" width="195" height="116" rx="12" fill="#24211D" stroke="#2563EB" stroke-width="2" />
+  <rect x="31" y="97" width="189" height="110" rx="9" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <rect x="40" y="106" width="32" height="20" rx="5" fill="#1C1A18" stroke="#2563EB" stroke-width="1.2" />
+  <text x="56" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#2563EB">01</text>
+  <text x="40" y="148" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" font-weight="700" fill="#F4EEE1">Capture Intent</text>
+  <text x="40" y="170" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">read_request splits</text>
+  <text x="40" y="186" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">atomic expected results</text>
+  <line x1="226" y1="152" x2="246" y2="152" stroke="#0EB39C" stroke-width="2.2" marker-end="url(#kd-arrow-teal)" />
+  <rect x="255" y="99" width="195" height="116" rx="12" fill="#0B0A09" />
+  <rect x="251" y="94" width="195" height="116" rx="12" fill="#24211D" stroke="#0EB39C" stroke-width="2" />
+  <rect x="254" y="97" width="189" height="110" rx="9" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <rect x="263" y="106" width="32" height="20" rx="5" fill="#1C1A18" stroke="#0EB39C" stroke-width="1.2" />
+  <text x="279" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#0EB39C">02</text>
+  <text x="263" y="148" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" font-weight="700" fill="#F4EEE1">Worktree Edit</text>
+  <text x="263" y="170" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">Linked session branch</text>
+  <text x="263" y="186" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">tasks &amp; memories in DB</text>
+  <line x1="449" y1="152" x2="469" y2="152" stroke="#0EB39C" stroke-width="2.2" marker-end="url(#kd-arrow-teal)" />
+  <rect x="478" y="99" width="195" height="116" rx="12" fill="#0B0A09" />
+  <rect x="474" y="94" width="195" height="116" rx="12" fill="#24211D" stroke="#22D399" stroke-width="2" />
+  <rect x="477" y="97" width="189" height="110" rx="9" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <rect x="486" y="106" width="32" height="20" rx="5" fill="#1C1A18" stroke="#22D399" stroke-width="1.2" />
+  <text x="502" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#22D399">03</text>
+  <text x="486" y="148" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" font-weight="700" fill="#F4EEE1">Prove Result</text>
+  <text x="486" y="170" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">validate_request checks</text>
+  <text x="486" y="186" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">observed test evidence</text>
+  <line x1="672" y1="152" x2="692" y2="152" stroke="#0EB39C" stroke-width="2.2" marker-end="url(#kd-arrow-teal)" />
+  <rect x="701" y="99" width="195" height="116" rx="12" fill="#0B0A09" />
+  <rect x="697" y="94" width="195" height="116" rx="12" fill="#24211D" stroke="#C2ADE8" stroke-width="2" />
+  <rect x="700" y="97" width="189" height="110" rx="9" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <rect x="709" y="106" width="32" height="20" rx="5" fill="#1C1A18" stroke="#C2ADE8" stroke-width="1.2" />
+  <text x="725" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#C2ADE8">04</text>
+  <text x="709" y="148" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" font-weight="700" fill="#F4EEE1">Approve &amp; Land</text>
+  <text x="709" y="170" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">Tree-bound pre-commit</text>
+  <text x="709" y="186" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#B0A899">rattorney land to main</text>
+  <path d="M 572 214 L 572 244 L 349 244 L 349 218" fill="none" stroke="#F07A6E" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#kd-arrow-coral)" />
+  <text x="461" y="262" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#F07A6E">missing evidence or drift -&gt; return to worktree</text>
+  <rect x="154" y="292" width="620" height="38" rx="10" fill="#0B0A09" />
+  <rect x="150" y="288" width="620" height="38" rx="10" fill="#24211D" stroke="#D1A662" stroke-width="1.8" />
+  <circle cx="168" cy="307" r="4.5" fill="#D1A662" />
+  <text x="180" y="311.5" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700" fill="#F4EEE1">Local SQLite Store</text>
+  <text x="754" y="311.5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#B0A899">Tasks, threads, memories &amp; incidents stay on your machine</text>
+</svg>
