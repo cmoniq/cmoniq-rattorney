@@ -16,7 +16,7 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cmoniq/.github/actions/npm-publish@main
         with:
           smoke-cmd: "rattorney --version && rattorney --help"
@@ -30,7 +30,7 @@ jobs:
     env:
       IMAGE: ghcr.io/cmoniq/cmoniq-rattorney
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify tag matches package.json version
         id: meta
@@ -47,7 +47,7 @@ jobs:
           echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
         env:
@@ -88,7 +88,7 @@ jobs:
       - name: Push linux/amd64 image to GHCR
         id: push
         if: steps.check.outputs.exists != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
