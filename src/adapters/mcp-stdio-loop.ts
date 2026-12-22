@@ -42,6 +42,7 @@ export async function runStdioJsonRpcLoop(options: StdioJsonRpcLoopOptions): Pro
   let remainder = ""
   let ended = false
   let draining = false
+  let pendingWatchCheck = false
   let inFlight = 0
   let resolveDone!: () => void
   let rejectDone!: (err: unknown) => void
@@ -114,6 +115,9 @@ export async function runStdioJsonRpcLoop(options: StdioJsonRpcLoopOptions): Pro
       draining = false
       if (queue.length > 0 || (ended && remainder.length > 0)) {
         void drain()
+      } else if (pendingWatchCheck && !ended && !hasBufferedInput()) {
+        pendingWatchCheck = false
+        void maybeSwap()
       } else {
         finishIfDone()
       }
@@ -149,7 +153,11 @@ export async function runStdioJsonRpcLoop(options: StdioJsonRpcLoopOptions): Pro
   })
 
   reload?.startWatch(() => {
-    if (draining || inFlight > 0 || ended || hasBufferedInput()) return
+    if (ended) return
+    if (draining || inFlight > 0 || hasBufferedInput()) {
+      pendingWatchCheck = true
+      return
+    }
     void maybeSwap()
   })
 

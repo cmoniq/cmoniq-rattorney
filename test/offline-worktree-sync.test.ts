@@ -30,7 +30,7 @@ import {
   startBoard,
   task,
 } from "./offline-fixtures.js"
-import { startFakeService } from "./service-fixtures.js"
+import { serviceEnv, startFakeService } from "./service-fixtures.js"
 
 /**
  * Proves TST-RAT-130, TST-RAT-131, TST-RAT-132 — under SplitStore, session contracts,
@@ -252,15 +252,15 @@ test("the contract state publishes offline=true while the board is down and clea
 
   const stateDir = scratchDir(t)
   const service = await startFakeService(t, stateDir)
-  const before = process.env.RIZZSTRUCTIONS_STATE_DIR
-  process.env.RIZZSTRUCTIONS_STATE_DIR = stateDir
-  t.after(() => {
-    if (before === undefined) delete process.env.RIZZSTRUCTIONS_STATE_DIR
-    else process.env.RIZZSTRUCTIONS_STATE_DIR = before
-  })
 
   const engine = new RequestContractEngine(store)
-  const publisher = createContractPublisher({ engine, store, program: "opencode" })
+  const publisher = createContractPublisher({
+    engine,
+    store,
+    program: "opencode",
+    env: serviceEnv(stateDir),
+    timeoutMs: 10_000,
+  })
   const tool = createSessionContractTool({
     engine,
     store,
@@ -280,6 +280,8 @@ test("the contract state publishes offline=true while the board is down and clea
     ideDetails: {},
     sources: {},
   })
+  const onlineCount = service.publications.length
+  assert.ok(onlineCount >= 1)
   assert.equal(service.publications.at(-1)?.value.offline, undefined)
   assert.equal(service.publications.at(-1)?.value.offlineSince, undefined)
 
@@ -287,6 +289,8 @@ test("the contract state publishes offline=true while the board is down and clea
   await server.close()
   await store.listTasks()
   await publisher.publish(SESSION)
+  const offlineCount = service.publications.length
+  assert.ok(offlineCount > onlineCount, `expected offline publish to reach service (count=${offlineCount})`)
   assert.equal(service.publications.at(-1)?.value.offline, true)
   assert.equal(typeof service.publications.at(-1)?.value.offlineSince, "string")
 
@@ -296,6 +300,8 @@ test("the contract state publishes offline=true while the board is down and clea
   clock.value += 60_000
   await store.listTasks()
   await publisher.publish(SESSION)
+  const reconnectedCount = service.publications.length
+  assert.ok(reconnectedCount > offlineCount, `expected reconnect publish to reach service (count=${reconnectedCount})`)
   assert.equal(service.publications.at(-1)?.value.offline, undefined)
   assert.equal(service.publications.at(-1)?.value.offlineSince, undefined)
 })

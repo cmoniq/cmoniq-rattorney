@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { connect, createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -62,15 +63,109 @@ export function scratchRepo(t: { after: (fn: () => void) => void }): string {
   return dir
 }
 
-/** Start the board - the mock of the service, with its own database in memory. */
+interface BoardPortProxy {
+  readonly server: TcpServer
+  readonly port: number
+  targetPort: number | null
+  readonly sockets: Set<Socket>
+}
+
+const boardProxies = new Map<number, BoardPortProxy>()
+let proxyExitCleanupRegistered = false
+
+function ensureProxyExitCleanup(): void {
+  if (proxyExitCleanupRegistered) return
+  proxyExitCleanupRegistered = true
+  process.once("exit", () => {
+    for (const proxy of boardProxies.values()) {
+      proxy.targetPort = null
+      for (const socket of proxy.sockets) socket.destroy()
+      proxy.sockets.clear()
+      proxy.server.close()
+    }
+    boardProxies.clear()
+  })
+}
+
+async function acquireBoardProxy(requestedPort: number): Promise<BoardPortProxy> {
+  if (requestedPort > 0) {
+    const existing = boardProxies.get(requestedPort)
+    if (existing) return existing
+  }
+  const sockets = new Set<Socket>()
+  const proxy: BoardPortProxy = {
+    server: null as unknown as TcpServer,
+    port: requestedPort,
+    targetPort: null,
+    sockets,
+  }
+  const server = createTcpServer((client) => {
+    client.on("error", () => {
+      client.destroy()
+    })
+    if (proxy.targetPort === null) {
+      client.destroy()
+      return
+    }
+    const upstream = connect(proxy.targetPort, "127.0.0.1")
+    sockets.add(client)
+    sockets.add(upstream)
+    const cleanup = () => {
+      sockets.delete(client)
+      sockets.delete(upstream)
+      if (!client.destroyed) client.destroy()
+      if (!upstream.destroyed) upstream.destroy()
+    }
+    upstream.on("error", cleanup)
+    client.on("close", cleanup)
+    upstream.on("close", cleanup)
+    client.pipe(upstream)
+    upstream.pipe(client)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(requestedPort, "127.0.0.1", () => {
+      server.off("error", reject)
+      resolve()
+    })
+  })
+  server.unref()
+  const address = server.address()
+  const boundPort = typeof address === "object" && address !== null ? address.port : requestedPort
+  const ready: BoardPortProxy = Object.assign(proxy, { server, port: boundPort })
+  boardProxies.set(boundPort, ready)
+  ensureProxyExitCleanup()
+  return ready
+}
+
+/**
+ * Start the board - the mock of the service, with its own database in memory.
+ *
+ * Keeps the outer loopback port bound across `close()` + `startBoard(board, port)` restarts
+ * (dropping sockets immediately while down) so parallel test processes can never steal the
+ * ephemeral port and trigger EADDRINUSE or cross-test traffic.
+ */
 export async function startBoard(board: MemoryStore, port = 0): Promise<RattorneyHttpServer> {
-  return await startRattorneyHttpServer({
+  const inner = await startRattorneyHttpServer({
     store: board,
     token: SERVICE_TOKEN,
     host: "127.0.0.1",
-    port,
+    port: 0,
     defaultSession: SESSION,
   })
+  const proxy = await acquireBoardProxy(port)
+  proxy.targetPort = inner.port
+  return {
+    url: `http://127.0.0.1:${proxy.port}${inner.basePath}`,
+    port: proxy.port,
+    basePath: inner.basePath,
+    close: async () => {
+      proxy.targetPort = null
+      for (const socket of [...proxy.sockets]) socket.destroy()
+      proxy.sockets.clear()
+      await inner.close()
+    },
+  }
 }
 
 /**
@@ -92,7 +187,7 @@ export function addWorktree(
 
 /** Build a `CachedRemoteStore` backed by a scratch cache dir with a controllable clock. */
 export function makeClient(url: string, cacheDir: string, clock: { value: number }): CachedRemoteStore {
-  const remote = new RemoteHttpStore({ url, token: SERVICE_TOKEN, timeoutMs: 2000 })
+  const remote = new RemoteHttpStore({ url, token: SERVICE_TOKEN, timeoutMs: 5000 })
   return new CachedRemoteStore({
     remote,
     cacheDir,

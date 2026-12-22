@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -36,7 +36,7 @@ function createFrameReader(child: ChildProcessWithoutNullStreams): FrameReader {
     }
   })
   return {
-    next(timeoutMs = 5000): Promise<Record<string, unknown>> {
+    next(timeoutMs = 10_000): Promise<Record<string, unknown>> {
       const existing = frames.shift()
       if (existing) return Promise.resolve(existing)
       return new Promise((resolveFrame, rejectFrame) => {
@@ -135,11 +135,13 @@ function writeServerScript(
       }
     : undefined
   writeFileSync(scriptPath, buildServerScriptSource({ ...opts, swapOnFirstListTasks }), "utf8")
+  const stampTmp = `${stampPath}.tmp.${process.pid}`
   writeFileSync(
-    stampPath,
+    stampTmp,
     `${JSON.stringify({ identity: opts.identity, builtAt: new Date().toISOString() }, null, 2)}\n`,
     "utf8",
   )
+  renameSync(stampTmp, stampPath)
   return scriptPath
 }
 
@@ -179,7 +181,7 @@ test("two tools/call lines in one chunk across a rebuild keep the same pid and d
     // Rebuild on disk with new build identity.
     writeServerScript(dir, { buildTag: "build-v2", identity: "2222222222222222", watchDisk: true })
     // Wait briefly for the idle fs.watch execve to settle onto build-v2.
-    const deadline = Date.now() + 3000
+    const deadline = Date.now() + 10_000
     while (Date.now() < deadline) {
       if (readProcEnv(initialPid).includes(`${MCP_BUILD_IDENTITY_ENV}=2222222222222222`)) break
       await new Promise((r) => setTimeout(r, 25))

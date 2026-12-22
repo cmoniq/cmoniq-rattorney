@@ -126,6 +126,10 @@ export function readBuildFingerprint(entryPath: string | undefined): BuildFinger
         watchFile: BUILD_IDENTITY_FILE,
       }
     }
+    // Stamp exists on disk but is momentarily truncated/mid-write: never fall back to
+    // content hashing, which would differ from an initial identity fingerprint and execve
+    // without CMONIQ_MCP_BUILD_IDENTITY.
+    return null
   }
   try {
     const digest = createHash("sha256").update(readFileSync(realEntry)).digest("hex").slice(0, DIGEST_HEX_LENGTH)
@@ -175,8 +179,16 @@ export function createMcpSelfReloadController(
   let initialized = alreadyInitialized
   let currentToolsHash = previousToolsHash
   let watcher: FSWatcher | null = null
+  let stampRetryTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearStampRetry = (): void => {
+    if (!stampRetryTimer) return
+    clearTimeout(stampRetryTimer)
+    stampRetryTimer = null
+  }
 
   const closeWatcher = (): void => {
+    clearStampRetry()
     if (!watcher) return
     try {
       watcher.close()
@@ -228,6 +240,16 @@ export function createMcpSelfReloadController(
         watcher = watch(initialFingerprint.watchDir, (_eventType, filename) => {
           if (filename && filename.toString() !== initialFingerprint.watchFile) return
           if (!initialized) return
+          if (readBuildFingerprint(entryPath) === null) {
+            clearStampRetry()
+            stampRetryTimer = setTimeout(() => {
+              stampRetryTimer = null
+              if (initialized) onChange()
+            }, 25)
+            stampRetryTimer.unref()
+            return
+          }
+          clearStampRetry()
           onChange()
         })
         watcher.unref()
