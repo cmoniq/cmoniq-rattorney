@@ -1,0 +1,78 @@
+---
+name: "manage-tasks"
+description: "Find, create, claim, verify and close rattorney tasks: the queue of the work with a done-when checklist, leases and predecessors."
+license: "Apache-2.0"
+---
+
+# The tasks
+
+## The commands
+
+A task is a piece of work with a done-when checklist. A claim holds a lease, and the lease fences the
+writes of another session.
+
+```bash
+rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \
+  [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin]
+rattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now
+rattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>]
+rattorney task show <id> [--md] [--diff --since <time>]
+rattorney task history <id> [--md]
+
+rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task verify <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
+rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task update <id> [--project <id>] [--chain <name> | --clear-chain] \
+  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
+rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]   # a landed task whose post-landing step was repaired by hand
+rattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]
+rattorney task release <id> [--session <id>] [--force]
+rattorney task export [--dir <out-dir>] [--status <...>]
+
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
+```
+
+A task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.
+
+The commands take the session with `--session`; `RATTORNEY_SESSION_ID` in the environment is the
+default. Use one session id for the whole conversation.
+
+## The rules
+
+- **The checklist is the definition of done.** A task closed as `completed` may carry no check that is
+  pending or failed; `--force` overrides that only when the developer says so.
+- **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`
+  note.
+- **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does
+  not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a
+  change never overwrites one that nobody looked at.
+- **A landed task stopped at `activate`** - a post-landing step such as the mirror sync or the service
+  refresh failed - closes only after the repair: repair the failed step by hand, check that
+  `wotter status` shows every target current, then run
+  `rattorney task confirm-delivery <id> --reason "<what was repaired>"` and `rattorney task close <id>`.
+  `--force` does not close it, and the delivery record is never written by hand.
+- **The status** (`open`, `ongoing`, `blocked`) is set with `task update`; a task is closed only with
+  `task close`, which checks the checklist.
+- **The history** keeps every earlier state; a note changes no state and adds no version.
+- **A note that repeats the last note** of the task - the same kind and the same text - counts on
+  that note instead of joining it: the note carries the count of the writings and the moment of
+  the latest one. Write the handoff once and change it when it changes.
+
+> [!NOTE]
+>
+> **Task management**: Claim the task, record every check with evidence, never mark an unrun check passed.
+
+> [!IMPORTANT]
+>
+> **The confirmation of a repaired delivery before the close**: A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason "<what was repaired>", then rattorney task close <id>.
+
+## Requests and the claim
+
+A request that the session records while it holds the claim of a task belongs to that task: the reading
+inherits the task id and its requirements, and the record says that they were inherited. Name
+`"taskId": null` in the request to opt out.
+
+## Where the records live
+
+The records live in the local database of this machine (`store.backend` is `local`). Nothing waits
+for a network, and nothing is shared with another machine.

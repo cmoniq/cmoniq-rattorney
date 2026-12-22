@@ -1228,6 +1228,51 @@
           ]
         }
       ]
+    },
+    {
+      "id": "install-rattorney",
+      "license": "Apache-2.0",
+      "title": "Install rattorney",
+      "description": {
+        "base": "Install, initialize, verify, update, or uninstall @cmoniq/cmoniq-rattorney on a developer machine using non-interactive CLI commands with --json output."
+      },
+      "rizzplay": {
+        "always": false,
+        "priority": "normal",
+        "triggers": [
+          {
+            "promptMatches": "(install|setup|bootstrap|uninstall|upgrade).*\\brattorney\\b|\\brattorney\\b.*(install|init|uninstall|doctor)"
+          }
+        ],
+        "forms": {
+          "brief": "Install and verify @cmoniq/cmoniq-rattorney with non-interactive --json lifecycle commands: check Node >= 22, preview init, run rattorney init --yes --json, verify with rattorney doctor --json, update via rattorney update --json, and remove cleanly with rattorney uninstall [--purge] --json.",
+          "nudge": "Use rattorney init --yes --json, doctor --json, update --json, and uninstall [--purge] --json."
+        }
+      },
+      "sections": [
+        {
+          "id": "bootstrap",
+          "slices": [
+            {
+              "file": "slices/install.md"
+            }
+          ]
+        },
+        {
+          "id": "optional-hooks",
+          "heading": "Optional repository hooks",
+          "when": {
+            "condition": {
+              "name": "commitGate"
+            }
+          },
+          "slices": [
+            {
+              "file": "slices/install-hooks.md"
+            }
+          ]
+        }
+      ]
     }
   ],
   "reminders": [

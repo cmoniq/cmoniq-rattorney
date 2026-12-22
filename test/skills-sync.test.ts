@@ -111,14 +111,15 @@ test("a delivery writes the compiled skills and records them in the registry, ke
   const machine = newMachine({ quotapus: { package: "@cmoniq/cmoniq-quotapus" }, rattorney: { ideHooks: [{ entry: "x.js", create: "y" }] } })
   try {
     const report = syncRattorneySkills({ env: machine.env, ides: ["claude-code"] })
-    assert.equal(report.ides[0]?.written.length, 7)
+    assert.equal(report.ides[0]?.written.length, 8)
     assert.ok(existsSync(join(machine.claudeSkills, "use-rattorney", "SKILL.md")))
+    assert.ok(existsSync(join(machine.claudeSkills, "install-rattorney", "SKILL.md")))
     assert.ok(!existsSync(join(machine.claudeSkills, "worktree-and-land")), "worktrees is off by default")
 
     const registry = readCmoniqToolsRegistry(machine.registryPath)
     const entry = registry.tools["rattorney"]!
     assert.equal(entry.governedBy, "self")
-    assert.equal(entry.nativeSkills?.length, 7)
+    assert.equal(entry.nativeSkills?.length, 8)
     // Both files the features come from, so that a change in either recompiles the rizzplay.
     assert.deepEqual(entry.configFiles, [
       join(machine.root, "rattorney", "config.json"),
@@ -130,7 +131,7 @@ test("a delivery writes the compiled skills and records them in the registry, ke
 
     const again = syncRattorneySkills({ env: machine.env, ides: ["claude-code"] })
     assert.equal(again.ides[0]?.written.length, 0)
-    assert.equal(again.ides[0]?.unchanged.length, 7)
+    assert.equal(again.ides[0]?.unchanged.length, 8)
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }
@@ -140,7 +141,7 @@ test("a dry run writes nothing and records nothing", () => {
   const machine = newMachine()
   try {
     const report = syncRattorneySkills({ env: machine.env, ides: ["claude-code"], dryRun: true })
-    assert.equal(report.ides[0]?.written.length, 7)
+    assert.equal(report.ides[0]?.written.length, 8)
     assert.ok(!existsSync(machine.claudeSkills))
     assert.ok(!existsSync(machine.registryPath))
   } finally {

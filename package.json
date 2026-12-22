@@ -20,13 +20,15 @@
   },
   "files": [
     "dist/src",
+    "skills",
+    "rizzdeck",
+    "rizzplay",
     "LICENSE",
     "README.md",
     "llms.txt",
     "docs",
     "assets",
-    "hooks",
-    "rizzdeck"
+    "hooks"
   ],
   "engines": {
     "node": ">=22.0.0"

@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "tool": "rattorney",
+  "version": "0.1.0",
+  "sourceRizzdeck": "rizzdeck/rizzdeck.json",
+  "inputHash": "efa58d146f17def11bff7e830024c673e5ac0329c920dfea00a54171a8d3b4ac",
+  "readOnly": true,
+  "skills": [
+    {
+      "id": "use-rattorney",
+      "title": "Using `rattorney`",
+      "description": "Use rattorney - the request-contract attorney - for its configuration, its charter, its store and the index of its skills.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "promptMatches": "rattorney (config|charter|store|setup|diagnos|help)|configure rattorney"
+        },
+        {
+          "commandMatches": "rattorney (config|charter|store|doctor)"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# Using `rattorney`\n\n## What rattorney does\n\n`rattorney` keeps the work of an agent bound to what the developer asked for. Its rules live in the\ncharter of the user; the skills of this tool show the commands. For machine-readable output, use\nthe flag shown for each command (`--json` or `--as-json`).\n\nThe configuration of the user is `config.json` in the config folder of `rattorney`\n(`~/.config/rattorney/` by default). Check which features are enabled before relying on them.\n\n```bash\nrattorney config show --json        # the store, the features and where the file lives\n```\n\n## The skills of this tool\n\n- **`use-request-contract`** - record the reading of a message before the work, ask the blocking questions, and validate every request with evidence before the answer.\n\n- **`commit-approval`** - a commit lands only when its approval covers the exact tree and paths; the hooks refuse the rest.\n\n- **`manage-tasks`** - the queue of the work: claim a task, record every check with its evidence, close it when the checklist holds.\n\n- **`manage-incidents`** - open an incident with its evidence and move it on until it is resolved.\n\n- **`memorize-information`** and **`remember-information`** - keep a lesson, a decision or a fact for the sessions that come after, and find it again before the work.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n\n## The configuration\n\n```bash\nrattorney config show [--json]\nrattorney config set <store.key> <value> [--json]       # one value of the store\nrattorney config feature <name> <true|false> [--json]   # one feature on or off\nrattorney config migrate [--apply] [--repo <dir>] [--json]\n```\n\nA feature that is off is refused by its command with the way to turn it on. Turn a feature on only\nwhen the developer asks for it.\n\n## Diagnostics\n\n```bash\nrattorney charter show              # the rules in use\nrattorney charter render --short    # the rules, one line each\nrattorney charter audit             # rules that no gate enforces\nrattorney store health              # whether the store answers\nrattorney skills check [--json]     # whether the skills of the IDE match the configuration\n```\n",
+        "brief": "rattorney binds the work to the request; read its configuration before you assume a feature.",
+        "nudge": "Check rattorney config show --json."
+      }
+    },
+    {
+      "id": "use-request-contract",
+      "title": "The request contract",
+      "description": "Record the reading of every message before the work, ask the blocking questions, and validate every request with observed evidence before the answer. The validation is also the approval of the commit.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "high",
+      "priorityWhen": {
+        "when": {
+          "condition": {
+            "name": "commitGate"
+          }
+        },
+        "priority": "high"
+      },
+      "triggers": [
+        {
+          "promptMatches": "request[ -]contract|rattorney request|read_request|validate_request|request reading"
+        }
+      ],
+      "emphasis": [
+        {
+          "slice": "slices/request-validation.md",
+          "prefix": "**The validation is the approval of the commit.**",
+          "callout": "important"
+        }
+      ],
+      "forms": {
+        "full": "# The request contract\n\n## The reading\n\n**Before you change anything**, record your reading of the message. Emit one `requests[]` entry per\ntask or deliverable - never merge two tasks into one entry - and give each a `title` of at most 65\ncharacters:\n\n```bash\nrattorney request reading --session \"$RATTORNEY_SESSION_ID\" --json '{\n  \"facts\": \"...\",\n  \"self-disclosure\": \"...\",\n  \"mood\": [{\"target\": \"...\", \"sentiment\": \"...\"}],\n  \"requests\": [{\n    \"title\": \"Short explicit headline\",\n    \"requested-action\": \"...\",\n    \"expected-result\": \"...\",\n    \"higher-goal\": \"...\",\n    \"ambiguity\": {\"text\": \"...\", \"verdict\": \"unimportant\"}\n  }]\n}'\n```\n\nHere `--json` takes the reading as input. Keep each four-ears field strictly distinct — never copy\nor paraphrase the same content into multiple fields:\n\n- `facts` (optional): ONLY objective situation, decisions, or constraints — never summarize what\n  the user asks for (omit `facts` on bare commands).\n- `self-disclosure` (optional, human prompts only — refused on origin `program`): ONLY what the\n  wording reveals about the speaker's values, priorities, or mental model — never a restated task\n  list.\n- `mood` (optional, human prompts only — refused on origin `program`): short observed attitude\n  labels (e.g. `frustrated`, `emphatic`, `appreciative`) — never `\"neutral\"` filler and never\n  desire phrases like `\"wants ...\"` (both are refused).\n- `requests[]`: every entry requires concrete `requested-action` and distinct, verifiable\n  `expected-result`; use `higher-goal` only for broader purpose beyond `expected-result`, and\n  `ambiguity` for genuine underspecification or factual misconceptions.\n\nOmit optional fields when not clearly observed (filler like `\"None.\"` or `\"neutral\"` is refused).\n\nA message that asks for no change - a question, a read-only look - takes the chat shortcut, which\nneeds no validation:\n\n```bash\nrattorney request reading --session \"$RATTORNEY_SESSION_ID\" --chat \"no task - read-only\" --facts \"...\"\n```\n\n## The session\n\nThe commands take the session with `--session`; `RATTORNEY_SESSION_ID` in the environment is the\ndefault. Use one session id for the whole conversation.\n\n## Blocking questions\n\nFor a **blocking** ambiguity (`\"verdict\": \"blocking\"`), record the question and wait for the\ndeveloper's answer.\n\n```bash\nrattorney request clarify --session \"$RATTORNEY_SESSION_ID\" --request \"<request-id>\" \\\n  --question \"First clarifying question?\" --question \"Second clarifying question?\"\n```\n\nWhen the developer answers, put `continues` on the new request to link it to the earlier one.\nA continuation or an explicit decision resolves all open questions on that request. This reading\nshows how a clarified request replaces the original.\n\n```json\n{\n  \"requests\": [{\n    \"title\": \"Raise the server timeout\",\n    \"continues\": \"<request-id>\",\n    \"requested-action\": \"Set the server timeout to 30 seconds\",\n    \"expected-result\": \"The server timeout is 30 seconds\"\n  }],\n  \"decisions\": [{\"request\": \"<request-id>\", \"kind\": \"superseded\"}]\n}\n```\n\n## The validation\n\n> [!IMPORTANT]\n>\n> **The validation is the approval of the commit.**\n>\n> **Before you answer**, check every request against its `expected-result` and record the verdict with\n> the evidence you observed - a command output, a test result, or `unverified`:\n>\n> ```bash\n> rattorney request validation --session \"$RATTORNEY_SESSION_ID\" --request \"<request-id>\" \\\n>   --verdict completed|judgement-needed \\\n>   [--expected-result \"<the expected-result sentence>\"] \\\n>   --evidence \"<what was observed>\" [--paths <a,b>] [--repo <dir>]\n> ```\n>\n> Omit `--expected-result` unless refining the recorded `expected-result`. `--repo` names the\n> checkout that will hold the commit when it is not the one that holds the request. If the validated\n> paths touch source files inside a project that has `rizzdeck/rizzdeck.json` without updating its\n> `rizzdeck/`, the validation answer notes it before commit so you can check whether any slice or\n> trigger needs updating.\n\n## The records\n\n```bash\nrattorney request status  --session \"$RATTORNEY_SESSION_ID\"\nrattorney request session --session \"$RATTORNEY_SESSION_ID\" [--reading]\nrattorney request open\nrattorney request thread  --request \"<request-id>\"\nrattorney request close   --kind accepted|superseded --ids <id1,id2> [--reason \"...\"]\n```\n\nA new reading automatically accepts earlier requests left unmentioned, except those with an\nunanswered blocking question, an unasked `blocking` ambiguity, or a `judgement-needed` verdict. Leave these open until the developer\nanswers or decides. A carried `judgement-needed` request blocks validation of the new work until\nyou record the developer's decision in the reading's top-level `decisions` array or with\n`rattorney request close`.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Record the reading before the work, ask the blocking questions, validate with evidence before the answer.",
+        "nudge": "Record the reading first."
+      }
+    },
+    {
+      "id": "commit-approval",
+      "title": "The commit approval",
+      "description": "Approve and make a git commit through the rattorney gate: the approval covers the exact tree and paths, and the hooks refuse every other commit and every push the ledger does not hold.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "high",
+      "triggers": [
+        {
+          "commandMatches": "git commit"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# The commit approval\n\n## The approval\n\nThe approval is your validation of the request: `rattorney request validation` binds the tree and the\npaths of the request, and the `pre-commit` hook refuses a commit the validation does not cover.\n\n```bash\ngit add <paths...>\nrattorney commit show --request \"<request-id>\" -- <paths...>     # the exact diff the approval covers\nrattorney request validation --session \"$RATTORNEY_SESSION_ID\" --request \"<request-id>\" \\\n  --verdict completed --expected-result \"...\" --evidence \"<what was observed>\" --paths <a,b>\ngit commit -m \"<message>\" -- <paths...>\n```\n\nA request that is already validated covers a further commit of the same work with\n`rattorney commit approve --request \"<request-id>\" -- <paths...>`.\n\n## The rules of a commit\n\n**Always pass the paths.** The approval covers the paths it names, not the whole index - that keeps the\nwork of another session, staged in the same clone, out of the commit. A change after the approval is\ncaught, because the approval holds the tree.\n\n**Always pass the message.** A bare `git commit` opens an editor that fails after the hook has spent the\napproval; the next attempt is then refused with \"There is no approval for this commit\".\n\nNever bypass the hooks: `--no-verify` is not an option, and a refusal is not a reason to commit without\nthe approval.\n\n## The ledger and the push\n\nOnly content the approval ledger holds may be pushed; the `pre-push` hook refuses the rest.\nAttest an existing or manually rebased commit directly in the ledger (use `commit approve --from` only for a pre-merge approval token):\n\n```bash\nrattorney commit attest --sha \"<sha>\" --request \"<request-id>\" [--session \"<session-id>\"]\nrattorney commit approve --from \"<tip-sha>\" [--request \"<request-id>\"]\nrattorney commit check-ledger [--sha <sha>]\nrattorney commit check-tree --tree <sha>\n```\n\n## The hooks\n\n```bash\nrattorney hook install [--local] [--no-seed] [--commit-msg | --no-commit-msg]\n```\n\nThe hooks are `pre-commit`, `post-commit`, `pre-merge-commit` and `pre-push`; `--local` installs them\ninto the current repository only.\n",
+        "brief": "Approve the exact paths, then commit with the paths and the message - never --no-verify.",
+        "nudge": "The commit needs an approval."
+      }
+    },
+    {
+      "id": "manage-tasks",
+      "title": "The tasks",
+      "description": "Find, create, claim, verify and close rattorney tasks: the queue of the work with a done-when checklist, leases and predecessors.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "tools": [
+            "rattorney"
+          ],
+          "commandMatches": "rattorney task"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# The tasks\n\n## The commands\n\nA task is a piece of work with a done-when checklist. A claim holds a lease, and the lease fences the\nwrites of another session.\n\n```bash\nrattorney task create --project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \\\n  [--verify \"<check>\" ...] [--body \"<md>\" | --body-file <path> | --stdin]\nrattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now\nrattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>]\nrattorney task show <id> [--md] [--diff --since <time>]\nrattorney task history <id> [--md]\n\nrattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]\nrattorney task verify <id> (--index <1-based> | --check \"<exact>\") --status passed|failed|skipped|pending [--comment \"...\"]\nrattorney task note <id> --text \"<md>\" [--kind handoff|problem|info]\nrattorney task update <id> [--project <id>] [--chain <name> | --clear-chain] \\\n  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\" [--session <id>]   # a landed task whose post-landing step was repaired by hand\nrattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]\nrattorney task release <id> [--session <id>] [--force]\nrattorney task export [--dir <out-dir>] [--status <...>]\n\nrattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]\n```\n\nA task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.\n\nThe commands take the session with `--session`; `RATTORNEY_SESSION_ID` in the environment is the\ndefault. Use one session id for the whole conversation.\n\n## The rules\n\n- **The checklist is the definition of done.** A task closed as `completed` may carry no check that is\n  pending or failed; `--force` overrides that only when the developer says so.\n- **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`\n  note.\n- **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does\n  not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a\n  change never overwrites one that nobody looked at.\n- **A landed task stopped at `activate`** - a post-landing step such as the mirror sync or the service\n  refresh failed - closes only after the repair: repair the failed step by hand, check that\n  `wotter status` shows every target current, then run\n  `rattorney task confirm-delivery <id> --reason \"<what was repaired>\"` and `rattorney task close <id>`.\n  `--force` does not close it, and the delivery record is never written by hand.\n- **The status** (`open`, `ongoing`, `blocked`) is set with `task update`; a task is closed only with\n  `task close`, which checks the checklist.\n- **The history** keeps every earlier state; a note changes no state and adds no version.\n- **A note that repeats the last note** of the task - the same kind and the same text - counts on\n  that note instead of joining it: the note carries the count of the writings and the moment of\n  the latest one. Write the handoff once and change it when it changes.\n\n## Requests and the claim\n\nA request that the session records while it holds the claim of a task belongs to that task: the reading\ninherits the task id and its requirements, and the record says that they were inherited. Name\n`\"taskId\": null` in the request to opt out.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Claim the task, record every check with evidence, close it when the checklist holds.",
+        "nudge": "Claim the task first."
+      }
+    },
+    {
+      "id": "manage-incidents",
+      "title": "The incidents",
+      "description": "Open a rattorney incident with its evidence and move it on until it is resolved. Link the task that repairs it.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "tools": [
+            "rattorney"
+          ],
+          "commandMatches": "rattorney incident"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# The incidents\n\n## The commands\n\nAn incident is a problem under investigation. Open it with the evidence you saw, and move it on as the\ninvestigation goes:\n\n```bash\nrattorney incident open --project <id> --title \"<title>\" --severity low|medium|high|critical [--evidence \"<the log line>\"]\nrattorney incident list [--project <id>] [--status <...>]\nrattorney incident show <id>\nrattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence \"...\"] [--root-cause \"...\"]\n```\n\nRecord the root cause before an incident is resolved.\n\n## The repair\n\nThe repair of an incident is a task: create it, then link it with\n`rattorney incident update <id> --link-task <taskId>` (`remediationTaskIds` of the incident).\nResolving an incident (`--status resolved`) while linked remediation tasks remain `open`, `ongoing`,\nor `blocked` emits a non-blocking warning listing each unfinished task and its\n`rattorney task close <shortId>` way-out.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Open the incident with its evidence, move it on as you learn, and resolve it when the cause is fixed.",
+        "nudge": "Record the incident with evidence."
+      }
+    },
+    {
+      "id": "memorize-information",
+      "title": "Memorize information",
+      "description": "Keep a lesson, a decision or a fact as an immutable rattorney memory for the sessions that come after.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "promptMatches": "memorize|remember this"
+        },
+        {
+          "tools": [
+            "rattorney"
+          ],
+          "commandMatches": "rattorney memory (add|import)"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# Memorize information\n\n## Keep a memory\n\nA memory is immutable: it keeps a lesson, a decision or a fact for the sessions that come after. Keep a\nfact, not a plan - the next steps belong to a task.\n\n```bash\nrattorney memory add --title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) \\\n  [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]\n```\n\nA memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`.\n\n## Import a corpus\n\n```bash\nrattorney memory import --dir <folder> [--index <index.json>] [--dry-run]   # a Markdown corpus into the store\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Keep a durable lesson, decision or fact as an immutable rattorney memory - a fact, never a plan.",
+        "nudge": "Record durable lessons in rattorney memory."
+      }
+    },
+    {
+      "id": "remember-information",
+      "title": "Remember information",
+      "description": "Search and read the rattorney memories before the work, so the lessons of earlier sessions are not lost.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "promptMatches": "remember|recall"
+        },
+        {
+          "tools": [
+            "rattorney"
+          ],
+          "commandMatches": "rattorney memory (search|list|get|export)"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# Remember information\n\n## Find a memory\n\nLook for what earlier sessions learned **before** you start the work, and read the body of a memory\nbefore you rely on it:\n\n```bash\nrattorney memory search \"<text>\" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]\nrattorney memory list [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]\nrattorney memory show <id> [--as-json]      # the body, verbatim\n```\n\nA memory reflects what was true when it was written; a memory that another one supersedes is history.\n\n## Export the memories\n\n```bash\nrattorney memory export --out <folder>      # the store as a folder of Markdown\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Search and read rattorney memories before starting work so past lessons and machine facts are not rediscovered.",
+        "nudge": "Search rattorney memories before starting work."
+      }
+    },
+    {
+      "id": "install-rattorney",
+      "title": "Install rattorney",
+      "description": "Install, initialize, verify, update, or uninstall @cmoniq/cmoniq-rattorney on a developer machine using non-interactive CLI commands with --json output.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "promptMatches": "(install|setup|bootstrap|uninstall|upgrade).*\\brattorney\\b|\\brattorney\\b.*(install|init|uninstall|doctor)"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# Install rattorney\n\n## Bootstrap\n\nUse this skill when installing, initializing, diagnosing, updating, or removing `@cmoniq/cmoniq-rattorney`.\n\n## Safety Invariants\n\n- Always pass `--json` to lifecycle commands so machine-readable results stay on `stdout` and diagnostics stay on `stderr`.\n- Preview `rattorney init --json` before applying changes; without `--yes`, `init` performs a dry run and modifies nothing.\n- Never pass `--purge` to `rattorney uninstall` unless the user explicitly asks to delete `~/.config/rattorney/` and the local SQLite database.\n\n## 1. Install\n\nRequires **Node.js >= 22**.\n\n```bash\nnode --version\nnpm install -g @cmoniq/cmoniq-rattorney\nrattorney --version\n```\n\n## 2. Preview and Initialize\n\n```bash\n# Dry-run preview (writes nothing)\nrattorney init --json\n\n# Apply machine setup: config, local SQLite store, charter, tools registry, and IDE skills\nrattorney init --yes --json\n```\n\n## 3. Verify with Doctor\n\n```bash\nrattorney doctor --json\n```\n\nInspect every entry in `checks[]`. If any check reports `ok: false`, run its exact `remediation` command and re-run `rattorney doctor --json`. Pass `--repo <dir>` to also check repository-scoped wiring.\n\n## 4. Update\n\n```bash\nnpm update -g @cmoniq/cmoniq-rattorney\nrattorney update --json\nrattorney doctor --json\n```\n\n`update` migrates legacy configuration layouts and refreshes the tools registry, IDE plugin slots, and bundled skills without overwriting user settings or store data.\n\n## 5. Uninstall\n\n```bash\n# Remove IDE skills, plugin slots, and registry entry while preserving config and local SQLite store\nrattorney uninstall --json\n\n# Remove everything including config, charter, and local SQLite store\nrattorney uninstall --purge --json\n```\n\n## Optional repository hooks\n\nGit hooks are opt-in per repository and are not installed globally by `rattorney init`. Enable them in a specific repository only when requested:\n\n```bash\nrattorney hook install --local\n```\n\nWhen uninstalling from a repository that enabled local hooks, pass `--repo <dir>` to `rattorney uninstall --repo <dir> --json` so the repository hook wiring is cleanly removed as well.\n",
+        "brief": "Install and verify @cmoniq/cmoniq-rattorney with non-interactive --json lifecycle commands: check Node >= 22, preview init, run rattorney init --yes --json, verify with rattorney doctor --json, update via rattorney update --json, and remove cleanly with rattorney uninstall [--purge] --json.",
+        "nudge": "Use rattorney init --yes --json, doctor --json, update --json, and uninstall [--purge] --json."
+      }
+    }
+  ],
+  "reminders": [
+    {
+      "id": "request-contract",
+      "title": "The request contract",
+      "purpose": "Record the reading before the work and validate with evidence before the answer.",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "priority": "high",
+      "forms": {
+        "full": "Record a reading before the first change, with one request per task or deliverable. Ask blocking\nquestions and wait for answers. When an answer continues the work, set `continues` to the earlier\nrequest ID. Validate each request against its expected result with observed evidence before replying.",
+        "brief": "Record the reading before the first change; validate every request with evidence before the answer.",
+        "nudge": "Reading first, validation before the answer."
+      },
+      "standaloneFallback": {
+        "skill": "use-request-contract",
+        "section": "reading",
+        "callout": "important"
+      }
+    },
+    {
+      "id": "precise-changes",
+      "title": "Precise changes",
+      "purpose": "Do what was asked; every change needs the approval of the developer.",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "priority": "high",
+      "forms": {
+        "full": "Do what was asked. Every change needs the approval of the developer; reads may stray, and a further\nconsideration that matters is stated precisely instead of acted on.",
+        "brief": "Do what was asked; every change needs approval, and a further consideration is stated, not acted on.",
+        "nudge": "Do what was asked."
+      },
+      "standaloneFallback": {
+        "skill": "use-request-contract",
+        "section": "reading",
+        "callout": "note"
+      }
+    },
+    {
+      "id": "task-management",
+      "title": "Task management",
+      "purpose": "Work that spans sessions lives in a claimed task with an honest checklist.",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "priority": "normal",
+      "forms": {
+        "full": "Work that spans sessions lives in a task. Claim the task before you work on it, record every check with\nthe evidence you observed, leave a `handoff` note for what you could not verify, and close the task only\nwhen its checklist holds.",
+        "brief": "Claim the task, record every check with evidence, never mark an unrun check passed.",
+        "nudge": "Keep the task current."
+      },
+      "standaloneFallback": {
+        "skill": "manage-tasks",
+        "section": "rules",
+        "callout": "note"
+      }
+    },
+    {
+      "id": "memorization",
+      "title": "Memorization",
+      "purpose": "Search the memories before the work and keep what a later session needs.",
+      "when": {
+        "condition": {
+          "name": "memories"
+        }
+      },
+      "priority": "normal",
+      "forms": {
+        "full": "Search the memories before the work starts. When the work teaches a lesson, a decision or a fact that a\nlater session needs, keep it as a memory - a fact, never a plan.",
+        "brief": "Search the memories before the work; keep a lesson as a memory - a fact, never a plan.",
+        "nudge": "Search the memories first."
+      },
+      "standaloneFallback": {
+        "skill": "memorize-information",
+        "section": "add",
+        "callout": "note"
+      }
+    }
+  ],
+  "conditionalInstructions": [
+    {
+      "id": "rattorney-confirm-delivery-after-repair",
+      "title": "The confirmation of a repaired delivery before the close",
+      "purpose": "A landed task whose post-landing step failed and was repaired by hand is confirmed with rattorney task confirm-delivery, then closed.",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "on": [
+        "tool.after"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
+        },
+        "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
+      },
+      "until": "turn-end",
+      "forms": {
+        "full": "The close was refused because the delivery of the task is not at `close`. When the task landed and\nwaits for the delivery step `activate` because a post-landing step failed (`rattorney task show <id>`\nnames `delivery.next`), repair the failed step by hand and check that `wotter status` shows every\ntarget current. Then record the repair and close the task:\n\n```bash\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\"\nrattorney task close <id>\n```\n\n`--force` does not close such a task, and the delivery record is never written by hand. A task that\nwaits for an earlier step (`verify`, `land`) still needs that step.",
+        "brief": "A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason \"<what was repaired>\", then rattorney task close <id>.",
+        "nudge": "Repair, then rattorney task confirm-delivery and rattorney task close."
+      },
+      "standaloneFallback": {
+        "skill": "manage-tasks",
+        "section": "rules",
+        "callout": "important"
+      }
+    }
+  ]
+}

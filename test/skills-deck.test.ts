@@ -114,14 +114,9 @@ test("the deck holds one single-workflow skill per feature and the skill of the 
   assert.deepEqual(
     deck.skills.map((skill) => skill.id),
     [
-      "use-rattorney",
-      "use-request-contract",
-      "commit-approval",
-      "worktree-and-land",
-      "manage-tasks",
-      "manage-incidents",
-      "memorize-information",
-      "remember-information",
+      "use-rattorney", "use-request-contract", "commit-approval", "worktree-and-land",
+      "manage-tasks", "manage-incidents", "memorize-information", "remember-information",
+      "install-rattorney",
     ],
   )
 })
@@ -164,9 +159,9 @@ test("the defaults of the deck are the defaults of the features of rattorney", (
   assert.deepEqual((deck.configDefaults as { features: FeaturesConfig }).features, { ...DEFAULT_FEATURES })
 })
 
-test("every feature that is on carries its words, and with every feature on all eight skills are compiled", () => {
+test("every feature that is on carries its words, and with every feature on all nine skills are compiled", () => {
   const { text, ids } = compile({ ide: "opencode" })
-  assert.equal(ids.length, 8)
+  assert.equal(ids.length, 9)
   for (const feature of FEATURE_KEYS) {
     for (const marker of FEATURE_MARKERS[feature]) {
       assert.ok(text.includes(marker), `"${marker}" is missing while ${feature} is on`)
@@ -185,10 +180,10 @@ for (const feature of FEATURE_KEYS) {
   })
 }
 
-test("with every feature off only the skill of the tool is left", () => {
+test("with every feature off only the always-available tool skills are left", () => {
   const off = Object.fromEntries(FEATURE_KEYS.map((key) => [key, false])) as unknown as FeaturesConfig
   const { ids, text } = compile({ features: off })
-  assert.deepEqual(ids, ["use-rattorney"])
+  assert.deepEqual(ids, ["use-rattorney", "install-rattorney"])
   assert.ok(!text.includes("The skills of this tool"), "an empty index of the skills is left out")
 })
 
