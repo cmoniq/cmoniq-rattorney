@@ -118,9 +118,10 @@ been replaced.
 
 While the claim lives, every write of another session is refused (the fence), and a
 `task ready` does not offer the task. The claim is refused while the task waits for
-predecessors that are not closed: the work of a task that cannot start is not claimed.
-`rattorney task release` gives the task back and sets the status back to `open` when it
-was `ongoing`.
+predecessors that are not closed or while the task has status `backlog`, `blocked`, or a
+terminal status: a `backlog` or `blocked` task must be moved to `open` before a session can
+claim it (`SRQ-RAT-011`). `rattorney task release` gives the task back and sets the status
+back to `open` when it was `ongoing`.
 
 ### The checklist and the close
 
