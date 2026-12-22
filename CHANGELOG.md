@@ -4,6 +4,17 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.3.2 - 2026-12-22
+
+### fixed
+
+- Reclaim linked worktrees atomically (rename into `.worktrees/.trash/`, prune only the target worktree's git admin entry, delete its branch/landed marks with compare-and-swap, then remove the staged tree) so mid-delete interruptions never leave partial directories without `.git` or corrupt unrelated worktrees.
+- Detect and recover broken or prunable session worktree directories missing `.git` in `createSessionWorktree`, resetting stale zero-commit session branches onto `origin/main` (when available) while preserving unlanded session commits.
+
+### documentation
+
+- Document atomic worktree reclamation, partial-directory recovery, and `origin/main` recreation defaults in `docs/reference.md`.
+
 ## 0.3.1 - 2026-12-22
 
 ### fixed
