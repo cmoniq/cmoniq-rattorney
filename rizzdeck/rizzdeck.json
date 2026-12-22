@@ -216,7 +216,7 @@
   "skills": [
     {
       "id": "use-rattorney",
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "Using `rattorney`",
       "description": {
         "base": "Use rattorney - the request-contract attorney - for its configuration, its charter, its store and the index of its skills.",
@@ -415,7 +415,7 @@
           "name": "requests"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "The request contract",
       "description": {
         "base": "Record the reading of every message before the work, ask the blocking questions, and validate every request with observed evidence before the answer.",
@@ -576,7 +576,7 @@
           "name": "commitGate"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "The commit approval",
       "description": {
         "base": "Approve and make a git commit through the rattorney gate: the approval covers the exact tree and paths, and the hooks refuse every other commit and every push the ledger does not hold.",
@@ -710,7 +710,7 @@
           "name": "worktrees"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "Worktrees and landing",
       "description": {
         "base": "Change files in a linked worktree of your own and land the finished branch with rattorney land."
@@ -806,7 +806,7 @@
           "name": "tasks"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "The tasks",
       "description": {
         "base": "Find, create, claim, verify and close rattorney tasks: the queue of the work with a done-when checklist, leases and predecessors.",
@@ -939,7 +939,7 @@
           "name": "incidents"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "The incidents",
       "description": {
         "base": "Open a rattorney incident with its evidence and move it on until it is resolved.",
@@ -1046,7 +1046,7 @@
           "name": "memories"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "Memorize information",
       "description": {
         "base": "Keep a lesson, a decision or a fact as an immutable rattorney memory for the sessions that come after."
@@ -1141,7 +1141,7 @@
           "name": "memories"
         }
       },
-      "license": "FSL-1.1-ALv2",
+      "license": "Apache-2.0",
       "title": "Remember information",
       "description": {
         "base": "Search and read the rattorney memories before the work, so the lessons of earlier sessions are not lost."

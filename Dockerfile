@@ -29,7 +29,7 @@ LABEL org.opencontainers.image.title="rattorney" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
-      org.opencontainers.image.licenses="FSL-1.1-ALv2"
+      org.opencontainers.image.licenses="Apache-2.0"
 
 USER node
 EXPOSE 8787

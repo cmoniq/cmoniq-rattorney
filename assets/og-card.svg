@@ -45,7 +45,7 @@
   <g transform="translate(872 86)">
     <rect x="3" y="4" width="304" height="40" rx="9" fill="#0B0A09" />
     <rect x="0" y="0" width="304" height="40" rx="9" fill="#2F2B26" stroke="#0B0A09" stroke-width="2.5" />
-    <text x="152" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" letter-spacing="1.0" fill="#B7AFA0">FSL-1.1-ALv2 · FAIR SOURCE</text>
+    <text x="152" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" letter-spacing="1.0" fill="#B7AFA0">APACHE-2.0 · OPEN SOURCE</text>
   </g>
 
   <g transform="translate(96 190)">
