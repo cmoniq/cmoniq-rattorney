@@ -373,6 +373,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             await handleSessionEnd({
               ide: event.ide,
               sessionId: event.sessionId,
+              reason: event.reason,
               checkoutDir: checkout.dir,
               engine: deps.engine,
               store: deps.store,

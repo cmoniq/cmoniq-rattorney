@@ -102,4 +102,10 @@ test("session.end reclaims clean landed worktrees while sparing dirty, unlanded,
   const ocWt = createSessionWorktree({ repoRoot: repo, sessionId: "ses_opencode" })
   await tool.handle({ kind: "session.end", ide: "opencode", sessionId: "ses_opencode", reason: "idle" })
   assert.equal(existsSync(ocWt.path), true)
+
+  // 6. Antigravity per-turn Stop (NO_TOOL_CALL) on an untouched active-conversation worktree -> kept
+  //    (avoids destroying and recreating the worktree between consecutive turns).
+  const agyTurnWt = createSessionWorktree({ repoRoot: repo, sessionId: "ses_agy_turn" })
+  await tool.handle({ kind: "session.end", ide: "antigravity", sessionId: "ses_agy_turn", reason: "NO_TOOL_CALL" })
+  assert.equal(existsSync(agyTurnWt.path), true, "antigravity per-turn NO_TOOL_CALL keeps untouched worktree")
 })

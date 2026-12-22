@@ -28,9 +28,18 @@ const READS = [
   "echo `date`",
   "echo $(basename $(pwd))",
   'echo "the head is $(git rev-parse HEAD)"',
+  "tracehound summary --json",
+  "tracehound problems --since 24h --json",
+  "tracehound session 4ce23e5d --siblings --json",
+  "tracehound check-skill",
+  "tracehound --help",
 ]
 
 const WRITES = [
+  "tracehound install-skill",
+  "tracehound remove-skill",
+  "tracehound uninstall",
+  "tracehound unknown-verb",
   "journalctl --vacuum-time=2d",
   "journalctl --user --rotate",
   "systemctl --user restart taskybara",

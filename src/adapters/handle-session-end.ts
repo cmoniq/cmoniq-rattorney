@@ -9,9 +9,30 @@
 import type { AgenticIde, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { hasAwaitingQuestions, isRequestInProgress } from "../core/model.js"
+import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
+import { findSessionWorktree } from "../worktree/find-session-worktree.js"
 import { reclaimUnneededSessionWorktree } from "../worktree/reclaim-session-worktree.js"
+import { findLandedMark } from "../worktree/worktree-safety.js"
 import { extractFinalAssistantText } from "./opencode-message-text.js"
+
+/** Antigravity terminationReason fired at the end of every conversational turn while the session remains open. */
+const ANTIGRAVITY_PER_TURN_STOP = "NO_TOOL_CALL"
+
+/**
+ * Antigravity fires `Stop` (`NO_TOOL_CALL`) after every assistant turn, not only at session close.
+ * Reclaiming an untouched worktree between consecutive turns causes destroy/recreate churn and
+ * races with follow-up replies; on per-turn `NO_TOOL_CALL`, only reclaim if the branch already landed.
+ */
+function shouldReclaimOnSessionEnd(ctx: Pick<SessionEndContext, "ide" | "reason" | "sessionId" | "checkoutDir">): boolean {
+  if (ctx.ide !== "antigravity" || ctx.reason !== ANTIGRAVITY_PER_TURN_STOP) return true
+  if (!ctx.checkoutDir) return false
+  const primary = primaryCheckoutOf(ctx.checkoutDir)
+  if (!primary) return false
+  const wt = findSessionWorktree(primary, ctx.sessionId)
+  if (!wt?.branch || !wt.head) return false
+  return Boolean(findLandedMark(primary, wt.branch, wt.head, Date.now()))
+}
 
 /** Pattern matching raw internal request IDs that must not leak into user-facing replies. */
 const RAW_REQUEST_ID_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_r\d+\b/
@@ -38,6 +59,7 @@ export async function capturePriorAssistantReply(
 export interface SessionEndContext {
   readonly ide: AgenticIde
   readonly sessionId: string
+  readonly reason?: string
   readonly checkoutDir?: string
   readonly engine: RequestContractEngine
   readonly store?: Store
@@ -53,7 +75,7 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
   const { engine, host, sessionId, repairedRecords, publish, log } = ctx
   const current = await engine.currentRecord(sessionId)
   if (!current) {
-    if (ctx.store && ctx.checkoutDir) {
+    if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {
       await reclaimUnneededSessionWorktree({
         ide: ctx.ide,
         sessionId,
@@ -117,7 +139,7 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
 
   await engine.markUnconfirmed(sessionId)
   await publish()
-  if (ctx.store && ctx.checkoutDir) {
+  if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {
     await reclaimUnneededSessionWorktree({
       ide: ctx.ide,
       sessionId,

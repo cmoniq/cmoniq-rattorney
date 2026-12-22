@@ -193,7 +193,18 @@ function opensslWrites(args: string[]): boolean {
   )
 }
 
+/** Read-only subcommands of tracehound; install-skill, remove-skill, uninstall, and unknown subcommands write. */
+const TRACEHOUND_READ_SUBCOMMANDS = new Set([
+  "runs", "session", "trace", "problems", "summary", "export-diagnostics", "check-skill", "help", "version",
+])
+
 export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
+  tracehound: (args) => {
+    const sub = args[0]
+    if (sub === undefined) return true
+    if (HELP_FLAGS.has(sub)) return false
+    return !TRACEHOUND_READ_SUBCOMMANDS.has(sub)
+  },
   find: (args) => args.some((arg) => MUTATING_FIND_FLAGS.has(arg)),
   sort: (args) =>
     args.some((arg) => arg === "--output" || arg.startsWith("--output=") || /^-[^-]*o/.test(arg)),

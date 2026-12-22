@@ -55,6 +55,8 @@ export const FILE_READ_TOOLS = new Set([
   "ask_question",
 ])
 export const CONTEXT_TOOLS = new Set(["prune", "compress", "distill", "dcp_prune", "dcp_compress", "dcp_distill"])
+/** IDE-only checklist/UI progress tools that never mutate workspace files or git state. */
+export const UI_STATE_TOOLS = new Set(["update_steps"])
 export const SHELL_TOOLS = new Set(["shell", "bash", "run_command"])
 
 const MUTATING_HTTP_METHODS = new Set(["post", "put", "patch", "delete"])
@@ -70,7 +72,7 @@ export function shellCommandOf(input: Record<string, unknown>): string {
 export function toolChangesSomething(tool: string, input: Record<string, unknown>): boolean {
   const normalized = tool.trim().toLowerCase()
   if (FILE_WRITE_TOOLS.has(normalized)) return true
-  if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized)) return false
+  if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized) || UI_STATE_TOOLS.has(normalized)) return false
   if (SHELL_TOOLS.has(normalized)) {
     return commandChangesSomething(shellCommandOf(input))
   }
@@ -152,7 +154,7 @@ export function extractWrittenPaths(
   cwd?: string,
 ): string[] {
   const normalized = tool.trim().toLowerCase()
-  if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized)) return []
+  if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized) || UI_STATE_TOOLS.has(normalized)) return []
   if (SHELL_TOOLS.has(normalized)) {
     const rawCommand = shellCommandOf(input)
     const stripped = stripClosedHeredocs(rawCommand, { failOnUnquotedSubst: false })

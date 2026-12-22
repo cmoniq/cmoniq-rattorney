@@ -75,6 +75,7 @@ test("Claude Code PascalCase and Antigravity tools are classified and extract pa
   assert.equal(toolChangesSomething("write_file", { Path: "/repo/src/a.ts" }), true)
   assert.equal(toolChangesSomething("edit_file", { Path: "/repo/src/a.ts" }), true)
   assert.equal(toolChangesSomething("read_file", { Path: "/repo/src/a.ts" }), false)
+  assert.equal(toolChangesSomething("update_steps", { steps: [{ title: "Inspect", status: "in_progress" }] }), false)
 
   assert.deepEqual(extractWrittenPaths("write_file", { Path: "/repo/src/a.ts" }), ["/repo/src/a.ts"])
   assert.deepEqual(extractWrittenPaths("write_to_file", { TargetFile: "/repo/src/b.ts" }), ["/repo/src/b.ts"])
