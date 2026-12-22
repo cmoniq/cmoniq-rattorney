@@ -1,12 +1,12 @@
 # The offline mode: the promise, the gate, the precondition, the cache
 
-**Status:** decision record of step S0 (2026-11-29) - **ratified by Simon on 2026-11-29**: D2 stands
-as written (see §9) - **the conflict rules were reshaped the same day at Simon's direction: the
+**Status:** decision record of step S0 (2026-11-29) - **ratified on 2026-11-29**: D2 stands
+as written (see §9) - **the conflict rules were reshaped the same day: the
 whole record with a revision precondition, the refused version parked in a sibling conflict
-document, no merge yet (§10)** - **two corrections approved by Simon on 2026-11-29: one outbox file
-per record (§10.7) and a shared snapshot (§4)** - **implemented on 2026-12-02 at Simon's direction:
+document, no merge yet (§10)** - **two corrections approved on 2026-11-29: one outbox file
+per record (§10.7) and a shared snapshot (§4)** - **implemented on 2026-12-02:
 the park lives in the client, the board is not changed and not redeployed (§11)** - **updated on
-2026-12-22 at Simon's direction: `SplitStore` moves session request contracts, approval tokens, and
+2026-12-22: `SplitStore` moves session request contracts, approval tokens, and
 the commit ledger permanently to local SQLite, restricts offline cache/outbox strictly to shared
 work items (`tasks`, `incidents`, `memories`), retires `rattorney land --local` on remote-tracked
 repos, and serializes parallel landings under `rattorney-land.lock` (§14)**.
@@ -187,8 +187,8 @@ fail-closed until the ledger entry is on the board. The third rejected alternati
 the gate fail-closed in the offline mode as well - is rejected by this ratification.
 
 The ratification settles the question this record left open; it does not change the slices of §6
-or their acceptance criteria. The conflict rules of D3 were reshaped on 2026-11-29 at Simon's
-direction (first "simple first", then the precondition without a reliance on the fact) and now
+or their acceptance criteria. The conflict rules of D3 were reshaped on 2026-11-29
+(first "simple first", then the precondition without a reliance on the fact) and now
 live in §10; with them, the slices S1 to S4 need **no new operation on the board**.
 
 **The shape of the conflict handling was chosen on 2026-11-29 and is recorded here in full (§10).**
@@ -204,15 +204,15 @@ session.** `rattorney conflict list` names the parked conflicts, and
 `rattorney conflict resolve --id <id> --keep board|client` carries out one of the two deliberate
 choices (§10.4). The command is built when S3 is built; until then the plan names it.
 
-**Two corrections were approved by Simon on 2026-11-29:** the outbox holds one file per record
+**Two corrections were approved on 2026-11-29:** the outbox holds one file per record
 instead of one per write, with a rule for new records and for changes during a sync (§10.1, §10.7);
 and the checkouts that use the same service share the read-only snapshot, while the outbox and the
 approvals stay separate (§4). The detailed rules for both were worked out afterwards and are open
-for his review. The other decisions are unchanged.
+for review. The other decisions are unchanged.
 
 ## 10. The precondition and the parked version (2026-11-29)
 
-Simon's direction of 2026-11-29: the conflict is detected by a **precondition**, not by a comparison
+Decision of 2026-11-29: the conflict is detected by a **precondition**, not by a comparison
 of the "fact" portion of the message. The client pushes the whole record plus the revision it based
 the write on; a mismatch means the board refuses the write and parks the refused version in a
 sibling conflict document, and the record keeps the board's version and its truthful derived state.
@@ -432,11 +432,11 @@ choices, one decision each:
 
 ## 11. The implementation of 2026-12-02: the park lives in the client
 
-**Simon's decision of 2026-12-02:** the park is made by the **client**, not by the board. The board
+**Decision of 2026-12-02:** the park is made by the **client**, not by the board. The board
 is not changed and not redeployed; the conflict is kept in the outbox of the checkout, and the
 resolution is a command of the tool against that record.
 
-The reason is the boundary of the work: the board is this package, deployed on the odroid. A conflict
+The reason is the boundary of the work: the board is this package, deployed on the remote host. A conflict
 document on the board needs new operations there (write, list, delete a conflict document) and a
 release of the board - and the board was not to be touched. The decision keeps the promise of the
 park and moves its place:
@@ -559,9 +559,9 @@ When no other checkout holds an approval that could cover the commit, the refusa
 request has to be recorded: in a checkout whose records this one can read (its own outbox and the
 shared snapshot - not the outbox of another checkout).
 
-The refusal never names a bypass the agent may take. Bypassing the commit gate is Simon's
-decision, and the refusal says so, pointing at the emergency procedure of `docs/board-down.md` in
-the board repository (`simon/simon-odroid-docker`).
+The refusal never names a bypass the agent may take. Bypassing the commit gate is the repository
+owner's decision, and the refusal says so, pointing at the emergency offline recovery procedure
+(configurable via `RATTORNEY_OFFLINE_PROCEDURE`).
 
 ## 14. Split workstation storage & single-writer `main` (2026-12-22)
 
@@ -569,7 +569,7 @@ Production experience showed that routing session-scoped request contracts, appr
 commit ledger entries through the remote board and per-checkout offline lockers (`checkouts/*`),
 combined with `rattorney land --local` advancing local `main` ahead of `origin/main`, created a
 recurring class of failure: split local `main` vs `origin/main`, stranded per-checkout outbox
-entries, and parallel landing races. On 2026-12-22 Simon ratified the architectural simplification
+entries, and parallel landing races. On 2026-12-22 the maintainer ratified the architectural simplification
 that supersedes per-checkout offline lockers (§4, §12, §13) and `--local` landings on remote repos:
 
 - **`SplitStore` (`src/store/split-store.ts`):** When `backend: "remote"` is configured, rattorney

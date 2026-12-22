@@ -18,11 +18,11 @@ export const KNOWN_ENFORCERS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Shipped default charter ("Simon's charter", D6 & D8: MIT license, author Simon).
+ * Shipped default charter ("Default charter", D6 & D8: MIT license).
  */
 export const SIMONS_CHARTER: Charter = {
   schema_version: CHARTER_SCHEMA_VERSION,
-  name: "Simon's charter",
+  name: "Default charter",
   author: "Simon",
   license: "MIT",
   clauses: [
@@ -116,8 +116,8 @@ export const SIMONS_CHARTER: Charter = {
       id: "contract.decisions",
       section: "request-contract",
       title: "Decisions On Earlier Requests",
-      short: "Simon's message concludes the earlier requests: decide about each one, accepted or superseded.",
-      text: 'Simon\'s message concludes the earlier requests: decide about every open request of an earlier message in "decisions" ("accepted" or "superseded"). A request that is not mentioned is accepted - unless it waits for the answer to a blocking question: it stays open until the agent records the resolution of the question.',
+      short: "The user's message concludes the earlier requests: decide about each one, accepted or superseded.",
+      text: 'The user\'s message concludes the earlier requests: decide about every open request of an earlier message in "decisions" ("accepted" or "superseded"). A request that is not mentioned is accepted - unless it waits for the answer to a blocking question: it stays open until the agent records the resolution of the question.',
       enabled: true,
       author: "Simon",
       source: "default",

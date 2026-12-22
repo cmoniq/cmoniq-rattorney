@@ -96,4 +96,4 @@ project of a task has no such rule.
 | `requests[].incidentId` | No, at read time | No | yes |
 | `project` of a task | No (only emptiness) | n/a | yes |
 
-The four proposed rows are Simon's decision: this note reports the gap and does not build it.
+The four proposed rows are the maintainer's decision: this note reports the gap and does not build it.

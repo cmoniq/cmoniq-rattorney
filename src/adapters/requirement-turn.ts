@@ -7,7 +7,7 @@ import type { RequirementQuery } from "../core/model.js"
 /**
  * The requirement searches of the turn of a session.
  *
- * Simon's rule of 2026-11-27: in a workspace whose requirements are registered in Reqcoon,
+ * Requirement-first rule: in a workspace whose requirements are registered in Reqcoon,
  * the agent looks at the requirements before it says what it understands. The searches of the
  * turn are the record of that looking - they replace the proof that only said "a search ran".
  *

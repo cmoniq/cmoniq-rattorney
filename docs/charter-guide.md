@@ -1,6 +1,6 @@
 # User Charter Guide
 
-`request-contract-attorney` ships a default charter — **"Simon's charter"** (MIT licensed) — covering three sections:
+`request-contract-attorney` ships a default charter — **"Default charter"** (MIT licensed) — covering three sections:
 - `scope`
 - `request-contract`
 - `commit-gate`

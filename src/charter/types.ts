@@ -2,7 +2,7 @@
  * Charter & configuration types for request-contract-attorney (D2, D4, D6, D15).
  *
  * A charter is a structured JSON envelope around user-authored prose clauses.
- * Defaults ship as "Simon's charter"; users override clauses by `id` in their home directory.
+ * Defaults ship as "Default charter"; users override clauses by `id` in their home directory.
  */
 
 import type { FeaturesConfig } from "./features.js"

@@ -5,7 +5,7 @@ import { splitCommands } from "./write-detect.js"
 /**
  * The requirements of a workspace and the search that finds them.
  *
- * Simon's rule of 2026-11-27: an agent that works in a workspace whose requirements are
+ * Requirement-first rule: an agent that works in a workspace whose requirements are
  * registered in Reqcoon has to look at the requirements before it says what it understands.
  * The rule is enforced here, in the attorney, because the attorney owns the reading - and
  * the *proof* that the search ran is kept in memory, per turn: the record of the reading

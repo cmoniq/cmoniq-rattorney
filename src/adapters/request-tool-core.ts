@@ -157,7 +157,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   // trace, and the keys and the types say where it was lost without ever repeating a value.
   host.log?.(`rattorney: reading input session_id=${session} shape=${describeArgumentShape(args)}`)
 
-  // Simon's rule of 2026-11-27 is enforced by the engine: the requirement gate runs after the
+  // The requirement-first rule is enforced by the engine: the requirement gate runs after the
   // link is resolved, so that a reading can pass with the fresh requirement context of the task
   // it belongs to and not only with a search of the turn (SRQ-RAT-188).
 

@@ -194,11 +194,11 @@ REFUSED by request-contract-attorney (pre-commit, fail-closed)
 ...
 Unreachable endpoint: http://127.0.0.1:8787
 ...
-The emergency procedure: docs/board-down.md in the board repository (simon/simon-odroid-docker).
+The emergency procedure: consult your board offline recovery procedure (configurable via RATTORNEY_OFFLINE_PROCEDURE).
 ```
 
-The procedure itself lives with the board it belongs to:
-`docs/board-down.md` in `simon/simon-odroid-docker`. It states the steps, the limits of the
+The procedure itself lives with the board deployment it belongs to (configurable via
+`RATTORNEY_OFFLINE_PROCEDURE`). It states the steps, the limits of the
 bypass and the way back to the normal path. The request-contract and scope checks keep their
 own rule: they fail **open with a warning**, because they do not guard a publication.
 

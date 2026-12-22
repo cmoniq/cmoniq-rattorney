@@ -138,7 +138,7 @@ function mergeFeaturesSafe(partial: Partial<FeaturesConfig>): FeaturesConfig {
   }
 }
 
-/** Merge shipped defaults ("Simon's charter") with user overrides by clause `id`. */
+/** Merge shipped defaults ("Default charter") with user overrides by clause `id`. */
 export function mergeCharter(defaults: Charter, user?: Partial<Charter>): Charter {
   const byId = new Map<string, Clause>()
   const order: string[] = []

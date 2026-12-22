@@ -19,7 +19,7 @@ import { buildRequirementSearchRefusal } from "./requirement-search.js"
 /**
  * The requirement gate: what a reading needs before it is on record.
  *
- * Simon's rule of 2026-11-27 says that the agent looks at the requirements before it says what
+ * The requirement-first rule says that the agent looks at the requirements before it says what
  * it understands. The rule has two ways in (SRQ-RAT-187, SRQ-RAT-188):
  *
  * - the agent searched in this turn - the searches of the session are the record of that, and

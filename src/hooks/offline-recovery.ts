@@ -104,7 +104,7 @@ export function formatRecoveryAdvice(
       "",
       "To continue, record the request and validate it so the approval is bound for this checkout.",
       "",
-      "Bypassing the commit gate is Simon's decision, not the agent's:",
+      "Bypassing the commit gate is the repository owner's decision, not the agent's:",
       `  ${BOARD_DOWN_PROCEDURE}.`,
       "",
     ].join("\n")

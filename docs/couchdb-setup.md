@@ -20,7 +20,7 @@ HTTP+JSON to the service with Node's native `fetch`.
 
 ## 1. The stack on the board
 
-The `rattorney-stack` of the board repository (`simon/simon-odroid-docker`) holds both
+The `rattorney-stack` of your board deployment holds both
 halves:
 
 - `couchdb` - CouchDB 3.5.3, pinned by digest, on the stack's private network. It has

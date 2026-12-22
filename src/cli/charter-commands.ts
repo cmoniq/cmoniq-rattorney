@@ -33,7 +33,7 @@ export function runCharterCommand(
   if (sub === "validate") {
     const file = charterPath(env)
     if (!existsSync(file)) {
-      printResult(`No user charter at ${file} (using shipped default "Simon's charter").`)
+      printResult(`No user charter at ${file} (using shipped default "Default charter").`)
       return 0
     }
     const res = validateCharter(readJsonConfig(file))

@@ -170,7 +170,7 @@ test("without an approval elsewhere the refusal explains how to bind one without
   const refusal = pre.stderr ?? ""
   assert.match(refusal, /The way out — no approval of another checkout of this repository can be bound/)
   assert.match(refusal, /Looked in the approval slot of every other checkout of this repository/)
-  assert.match(refusal, /Bypassing the commit gate is Simon's decision/)
+  assert.match(refusal, /Bypassing the commit gate is the repository owner's decision/)
   assert.ok(refusal.includes(BOARD_DOWN_PROCEDURE))
   assert.doesNotMatch(refusal, /--no-verify/, "the refusal never offers a bypass")
 })

@@ -18,8 +18,8 @@ import {
  */
 
 
-test("shipped defaults carry Simon's charter and pass audit with only intentional habits", () => {
-  assert.equal(SIMONS_CHARTER.name, "Simon's charter")
+test("shipped defaults carry the default charter and pass audit with only intentional habits", () => {
+  assert.equal(SIMONS_CHARTER.name, "Default charter")
   assert.equal(SIMONS_CHARTER.author, "Simon")
   assert.equal(SIMONS_CHARTER.license, "MIT")
 

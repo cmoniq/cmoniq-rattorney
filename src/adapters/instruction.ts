@@ -53,7 +53,7 @@ function attentionBanner(phase: "request" | "clarification", recordId: string): 
 /**
  * The instruction of a phase, without the charter.
  *
- * The charter is Simon's own text and can differ per installation: the documentation quotes
+ * The charter is the user's own text and can differ per installation: the documentation quotes
  * the instruction without it, and the plugin injects the charter of the machine it runs on.
  */
 export function phaseInstruction(phase: "request" | "clarification", recordId: string): string {
