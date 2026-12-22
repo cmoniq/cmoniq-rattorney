@@ -142,6 +142,12 @@ is refused for a task that has not landed, without a reason, while another sessi
 lease, or when the landed commit is not on the local `main`. The close then checks the landed commit
 and the checks as usual.
 
+Delivery checkpoints written by runners (`rattorney task delivery`) may carry an optional non-empty
+`host` naming the worker host that owns host-bound stages (`implement`, `verify`, `land`,
+`activate`); `rattorney` validates and retains `delivery` across lease release and reclaim and
+surfaces it on compact `rattorney task ready` summaries so multi-machine runners hold another host's
+local worktrees without claiming them (`SRQ-RAT-185`).
+
 ### The notes of a task
 
 A note is what a session leaves behind: a `handoff` of the context, a `problem` that was hit,
