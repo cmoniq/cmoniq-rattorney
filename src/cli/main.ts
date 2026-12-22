@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs"
+import { pathToFileURL } from "node:url"
 import { withSessionContext } from "../logging/context.js"
 import { getLogger } from "../logging/logger.js"
 import { loadConfig, loadFeatures } from "../charter/config.js"
@@ -323,8 +325,17 @@ async function exitAfterFlush(code: number): Promise<void> {
   process.exit(code)
 }
 
-const isEntrypoint = process.argv[1]?.endsWith("main.js") || process.argv[1]?.endsWith("rattorney")
-if (isEntrypoint) {
+function isDirectEntrypoint(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href
+  } catch {
+    return false
+  }
+}
+
+if (isDirectEntrypoint()) {
   const argv = process.argv.slice(2)
   const isMcp = argv[0] === "mcp"
   runCli(argv)

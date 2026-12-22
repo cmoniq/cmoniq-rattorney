@@ -1,6 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { MemoryStore } from "../src/index.js"
 import { RATTORNEY_LEVELS } from "../src/cli/level-tree.js"
 import type { LevelNode } from "../src/cli/levels.js"
@@ -140,4 +144,19 @@ test("rattorney --version, -v, and help report the version from package.json", a
   assert.equal(help.code, 0)
   assert.equal(help.err, "")
   assert.ok(help.out.startsWith(`rattorney ${pkg.version} `))
+})
+
+test("rattorney CLI runs when invoked through a renamed symlink", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
+  const cli = fileURLToPath(new URL("../src/cli/main.js", import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-symlink-"))
+  const link = join(dir, "custom-rat-alias")
+  try {
+    symlinkSync(cli, link)
+    const result = spawnSync(process.execPath, [link, "--version"], { encoding: "utf8" })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), pkg.version)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
