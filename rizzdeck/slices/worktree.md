@@ -14,3 +14,8 @@ The list names every linked worktree with its path, its branch, the session that
 holds uncommitted work and how many of its commits the base branch does not hold. Pass `--from <ref>`
 to branch a new worktree from another session's unlanded branch (for example while offline) so
 dependent commits stack cleanly in one linear history.
+
+An existing clean, zero-ahead `session/*` worktree fast-forwards automatically onto `origin/main`
+(or `main`) on turn start or reopen so resumed sessions do not edit stale files. Linked worktrees
+also emit non-blocking advisories when a write overlaps committed-but-unlanded changes on a sibling
+worktree or files changed on the base branch since branching.

@@ -1,7 +1,8 @@
-The offline cache is on (`store.offline_cache`). While the board cannot be reached, shared work-item
-reads (`tasks`, `incidents`, `memories`) fall back to the local snapshot and writes queue in the
-local outbox instead of blocking the work; session request contracts and the commit ledger always
-live in local SQLite. When the board is back:
+The offline cache is on (`store.offline_cache`). Before latching offline, a failed remote call
+confirms `/health` so transient blips do not flip the workstation into offline mode. While the
+board genuinely cannot be reached, shared work-item reads (`tasks`, `incidents`, `memories`) fall
+back to the local snapshot and writes queue in the local outbox instead of blocking the work;
+session request contracts and the commit ledger always live in local SQLite. When the board is back:
 
 ```bash
 rattorney sync [--dry-run] [--as-json]           # pull the board and replay queued work-item writes

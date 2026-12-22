@@ -598,5 +598,14 @@ that supersedes per-checkout offline lockers (§4, §12, §13) and `--local` lan
   `<git-common-dir>/rattorney-land.lock` across fetch, preflight, rebase, ledger recording, publish,
   primary checkout sync, `land.after` hooks, and worktree cleanup (releasing before optional
   `pipelineWait`), reclaiming stale locks from dead same-host PIDs and refusing loudly on timeout.
+- **Confirmed outage gating & recovery announcement (`src/store/offline/outage-marker.ts`):**
+  Before latching offline or writing the machine-wide outage marker, `OutageGate.confirmFailure()`
+  probes the board's `/health` endpoint (`HEALTH_CONFIRM_TIMEOUT_MS = 2000 ms`). If `/health`
+  answers healthy, the single transient failure does not declare the workstation offline; only when
+  `/health` also fails is the outage marked and logged with its failing `operation` and `reason`
+  (`OutageCause`). On the `rizzstructions` side, `createOfflineModeInstruction()` suppresses
+  transient outages shorter than `minOutageMs` (default `30 000 ms`), names the outage start
+  timestamp (`offlineSince`) and `rattorney store health` check during sustained outages, and emits
+  a one-turn recovery notice on the next prompt once the board answers again.
 
 

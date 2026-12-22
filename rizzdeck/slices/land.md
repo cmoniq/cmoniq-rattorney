@@ -20,3 +20,6 @@ backup ref). When a remote is configured, it requires network access to push wit
 loudly if the remote cannot be reached — in a network-isolated sandbox, run it with network access;
 repositories with no configured remote land on the local base branch. Successful cleanup records the
 landed tip in `refs/landed/<branch>/<stamp>` and deletes the backup ref, even with `--keep-worktree`.
+After landing, a non-blocking warning lists any open or ongoing tasks referenced in landed commits
+(`{t-xxxxxx}`) or still claimed by the landing session, together with the commands to verify or
+close them.

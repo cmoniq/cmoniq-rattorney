@@ -1,5 +1,10 @@
 import { RequestContractEngine } from "../core/engine.js"
 import { type AnyValidationVerdict, type MessageRecord } from "../core/model.js"
+import {
+  branchCommittedPaths,
+  findUntouchedRizzdecks,
+  formatValidationRizzdeckNote,
+} from "../land/land-rizzdeck.js"
 import { type Store } from "../store/types.js"
 import {
   gitApprovedPaths,
@@ -8,10 +13,15 @@ import {
   gitDir,
 } from "./git.js"
 
-/** Cached approved paths, tree hash, and gitDir shared across items of a single batch validation call. */
+/** Cached approved paths, tree hash, gitDir, and rizzdeck note shared across items of a single batch validation call. */
 export type ValidationTreeCache = Map<
   string,
-  { readonly paths: string[]; readonly tree?: string; readonly tokenKey?: string }
+  {
+    readonly paths: string[]
+    readonly tree?: string
+    readonly tokenKey?: string
+    readonly rizzdeckNote?: string
+  }
 >
 
 /**
@@ -108,11 +118,13 @@ export async function validateAndApproveRequest(
   let validatedTree: string | undefined
   let validatedPaths: string[] | undefined
   let tokenKey: string | undefined
+  let rizzdeckNote: string | undefined
   if (cached) {
     paths = cached.paths
     validatedTree = cached.tree
     validatedPaths = cached.tree && paths.length > 0 ? paths : undefined
     tokenKey = cached.tokenKey
+    rizzdeckNote = cached.rizzdeckNote
   } else {
     paths = explicit.length > 0 ? explicit : repoRoot ? gitApprovedPaths(repoRoot, rawPaths) : rawPaths
     if (repoRoot && paths.length > 0) {
@@ -123,9 +135,17 @@ export async function validateAndApproveRequest(
       } catch {
         // Non-git repo or unstageable path: validation still records normally without a tree snapshot.
       }
+      // Check for untouched project rizzdecks without spawning git when no project carries a rizzdeck.
+      const localUntouched = findUntouchedRizzdecks(repoRoot, paths, paths)
+      if (localUntouched.length > 0) {
+        const covered = [...paths, ...branchCommittedPaths(repoRoot)]
+        rizzdeckNote = formatValidationRizzdeckNote(
+          findUntouchedRizzdecks(repoRoot, paths, covered),
+        )
+      }
     }
     if (cacheKey && params.treeCache) {
-      params.treeCache.set(cacheKey, { paths, tree: validatedTree, tokenKey })
+      params.treeCache.set(cacheKey, { paths, tree: validatedTree, tokenKey, rizzdeckNote })
     }
   }
   const res = await engine.recordValidation({
@@ -147,10 +167,11 @@ export async function validateAndApproveRequest(
         source: "agent",
         precomputed: { tree: validatedTree, tokenKey },
       })
+      const baseNote = `Commit approval bound for validated request ${validatedRequestId} (${validatedPaths.length} path(s)).`
       return {
         ...res,
         approved: true,
-        approvalNote: `Commit approval bound for validated request ${validatedRequestId} (${validatedPaths.length} path(s)).`,
+        approvalNote: rizzdeckNote ? `${baseNote}\n${rizzdeckNote}` : baseNote,
       }
     } catch {
       // Fall through cleanly if approval binding cannot complete.

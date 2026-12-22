@@ -5,6 +5,7 @@ import { isCommitFormatEnabled, parseGitBool } from "../hooks/commit-msg.js"
 import { loadCommitFormatConfig, type CommitFormatConfig } from "../hooks/commit-msg-config.js"
 import { loadFeatures } from "../charter/config.js"
 import { loadDocumentationConfig, type DocumentationConfig } from "./land-documentation-config.js"
+import { findUntouchedRizzdecks, formatLandingRizzdeckWarning } from "./land-rizzdeck.js"
 
 /**
  * The warning about commits that change the behaviour of the product without a commit that
@@ -180,6 +181,30 @@ export interface LandingDocumentationOptions {
   readonly landedSha: string
 }
 
+/** The repository-relative files changed by one commit. */
+function commitChangedFiles(repoRoot: string, sha: string): string[] {
+  try {
+    return git(repoRoot, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+  } catch {
+    return []
+  }
+}
+
+/** All repository-relative files changed across a landed commit range. */
+function rangeChangedFiles(repoRoot: string, baseSha: string, landedSha: string): string[] {
+  try {
+    return git(repoRoot, ["diff", "--name-only", `${baseSha}..${landedSha}`])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+  } catch {
+    return []
+  }
+}
+
 /**
  * The warning of a landing, or the empty text when the repository has nothing to say.
  *
@@ -195,7 +220,19 @@ export function landingDocumentationWarning(options: LandingDocumentationOptions
     const grammar = loadCommitFormatConfig(options.repoRoot)
     if (!grammar) return ""
     const commits = landedCommitsOf(options.repoRoot, options.baseSha, options.landedSha)
-    return documentationWarningOf(commits, documentation, grammar)
+    const docWarning = documentationWarningOf(commits, documentation, grammar)
+    const { behaviour } = splitCommits(commits, documentation, grammar)
+    const behaviourFiles = behaviour.flatMap((commit) =>
+      commitChangedFiles(options.repoRoot, commit.sha),
+    )
+    const allLandedFiles =
+      behaviourFiles.length > 0
+        ? rangeChangedFiles(options.repoRoot, options.baseSha, options.landedSha)
+        : []
+    const rizzdeckWarning = formatLandingRizzdeckWarning(
+      findUntouchedRizzdecks(options.repoRoot, behaviourFiles, allLandedFiles),
+    )
+    return [docWarning, rizzdeckWarning].filter(Boolean).join("\n")
   } catch (err) {
     return `The missing-documentation warning could not read the configuration of the repository: ${err instanceof Error ? err.message : String(err)}`
   }

@@ -280,6 +280,15 @@ rattorney incident show   <id>
 rattorney incident update <id> [--status investigating|mitigated|resolved] [--root-cause "..."] [--link-task <taskId>]
 ```
 
+When an incident is moved to `resolved` while one or more linked remediation tasks
+(`remediationTaskIds`) remain `open`, `ongoing`, or `blocked`, `incident update` (and MCP
+`update_incident`) emits a non-blocking warning (`openRemediationTasks` and `warning` in the JSON
+response, plus a `rattorney.incident.warned` log line) listing each unfinished task and its
+`rattorney task close <shortId>` way-out command. Similarly, `rattorney land` emits a non-blocking
+post-landing warning whenever a task tagged in landed commit subjects (`{t-xxxxxx}`) or still
+claimed by the landing session remains `open` or `ongoing`, naming the verification/close commands
+that resolve it.
+
 ## The memories
 
 A memory is what a later session should not have to find again: a decision, an insight, a
