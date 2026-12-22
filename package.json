@@ -16,7 +16,7 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "bin": {
-    "rattorney": "./dist/src/cli/main.js"
+    "rattorney": "dist/src/cli/main.js"
   },
   "files": [
     "dist/src",
