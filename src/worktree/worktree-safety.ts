@@ -65,9 +65,19 @@ function parseMarkTimeMs(raw: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+/** Whether a `logs/HEAD` reflog message reflects only worktree creation or lossless base fast-forward. */
+function isCreationOrRefreshMessage(message: string): boolean {
+  return (
+    message === "" ||
+    message === "reset: moving to HEAD" ||
+    /^merge (?:origin\/)?main: Fast-forward$/.test(message)
+  )
+}
+
 /**
- * Find the newest landed mark for `branch` pointing at `commit` (when given) whose target
- * commit is already in the expected base ref and whose timestamp is not in the future.
+ * Find the newest landed mark for `branch` pointing at `commit` (or an ancestor of `commit`
+ * when `commit` itself is already in the base ref after a clean fast-forward refresh) whose
+ * timestamp is not in the future.
  */
 export function findLandedMark(
   repoRoot: string,
@@ -79,6 +89,8 @@ export function findLandedMark(
   let bestRef: string | undefined
   let bestTime = -1
   const hasOriginMain = refExists(repoRoot, "refs/remotes/origin/main")
+  const baseRef = hasOriginMain ? "refs/remotes/origin/main" : "refs/heads/main"
+  const commitInBase = commit ? isAncestorOfRef(repoRoot, commit, baseRef) : true
 
   for (const namespace of LANDED_NAMESPACES) {
     let lines = ""
@@ -94,14 +106,17 @@ export function findLandedMark(
       if (space <= 0) continue
       const ref = trimmed.slice(0, space)
       const target = trimmed.slice(space + 1).trim()
-      if (commit && target !== commit) continue
+      if (commit && !commitInBase) continue
+      if (commit && target !== commit) {
+        try {
+          git(repoRoot, ["merge-base", "--is-ancestor", target, commit])
+        } catch {
+          continue
+        }
+      }
       const slash = ref.lastIndexOf("/")
       const timeMs = slash > 0 ? parseMarkTimeMs(ref.slice(slash + 1)) : undefined
       if (timeMs === undefined || timeMs > nowMs) continue
-      const baseRef = hasOriginMain
-        ? "refs/remotes/origin/main"
-        : "refs/heads/main"
-      if (commit && !isAncestorOfRef(repoRoot, commit, baseRef)) continue
       if (timeMs >= bestTime) {
         bestTime = timeMs
         bestRef = ref
@@ -199,7 +214,7 @@ export function inspectHeadReflog(worktreePath: string): ReflogSummary {
     const tab = line.indexOf("\t")
     const meta = tab >= 0 ? line.slice(0, tab) : line
     const msg = tab >= 0 ? line.slice(tab + 1).trim() : ""
-    if (msg !== "" && msg !== "reset: moving to HEAD") onlyCreation = false
+    if (!isCreationOrRefreshMessage(msg)) onlyCreation = false
     const tokens = meta.trim().split(/\s+/)
     const rawEpoch = tokens.length >= 2 ? tokens[tokens.length - 2] : ""
     if (!/^\d+$/.test(rawEpoch)) return empty
@@ -227,9 +242,15 @@ export function deleteMatchingLandedMarks(repoRoot: string, branch: string, head
       if (space <= 0) continue
       const ref = trimmed.slice(0, space)
       const target = trimmed.slice(space + 1).trim()
-      if (target !== headSha) continue
+      if (target !== headSha) {
+        try {
+          git(repoRoot, ["merge-base", "--is-ancestor", target, headSha])
+        } catch {
+          continue
+        }
+      }
       try {
-        git(repoRoot, ["update-ref", "-d", ref, headSha])
+        git(repoRoot, ["update-ref", "-d", ref, target])
       } catch {
         // Ref moved or already gone.
       }

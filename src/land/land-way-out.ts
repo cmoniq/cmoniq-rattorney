@@ -148,6 +148,16 @@ export function wayOutOfFailedBeforeHook(source: string): string {
   ].join("\n")
 }
 
+/** The way out of a landing whose command after rebase failed before push. */
+export function wayOutOfFailedAfterRebaseHook(source: string, backupRef: string): string {
+  return [
+    "The way out: fix the failure in this rebased worktree, commit, and land again — or restore the pre-rebase tip:",
+    "  rattorney land",
+    `  git reset --hard ${backupRef}`,
+    `  # hook configuration: ${source}`,
+  ].join("\n")
+}
+
 /** The way out of a landing whose command after the landing failed. */
 export function wayOutOfFailedAfterHook(command: string): string {
   return [

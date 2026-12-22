@@ -106,10 +106,11 @@ function remoteBaseOf(fixture: Fixture): string {
 
 test("the configuration of the commands of the landings is read from the repository", () => {
   const fixture = makeFixture()
-  writeHooks(fixture, { before: ["first"], after: ["second", "third"] })
+  writeHooks(fixture, { before: ["first"], after_rebase: ["recheck"], after: ["second", "third"] })
   const hooks = readLandHooksConfig(fixture.worktree)
   assert.ok(hooks)
   assert.deepEqual([...hooks.before], ["first"])
+  assert.deepEqual([...(hooks.afterRebase ?? [])], ["recheck"])
   assert.deepEqual([...hooks.after], ["second", "third"])
 })
 
@@ -183,4 +184,92 @@ test("the commands after the landing run in the primary checkout, also when the 
   const [cwd, ...paths] = readFileSync(marker, "utf8").split("\n")
   assert.equal(cwd, fixture.repo)
   assert.match(paths.join("\n"), /feature\.txt/)
+})
+
+test("after_rebase is skipped when the branch is already based on latest upstream", async () => {
+  const fixture = makeFixture()
+  const marker = join(fixture.root, "after-rebase-ran.txt")
+  writeHooks(fixture, { before: [], after_rebase: [`printf ran > ${marker}`], after: [] })
+  const result = await land(fixture, { hooks: readLandHooksConfig(fixture.worktree) })
+  assert.equal(result.ok, true, result.problems.join("\n"))
+  assert.throws(() => readFileSync(marker, "utf8"))
+})
+
+test("after_rebase runs with base/head/paths env when upstream moved before rebase", async () => {
+  const fixture = makeFixture()
+  const previousBase = baseOf(fixture)
+  const marker = join(fixture.root, "after-rebase-env.txt")
+  writeHooks(fixture, {
+    before: [],
+    after_rebase: [
+      `printf '%s\\n%s\\n%s\\n%s\\n' "$RATTORNEY_BASE_SHA" "$RATTORNEY_PREVIOUS_BASE_SHA" "$RATTORNEY_HEAD_SHA" "$RATTORNEY_CHANGED_PATHS" > ${marker}`,
+    ],
+    after: [],
+  })
+
+  // Advance origin/main with a non-overlapping commit so rebase moves the base.
+  const env = gitEnvironment()
+  writeFileSync(join(fixture.repo, "upstream.txt"), "from main\n")
+  execFileSync("git", ["add", "upstream.txt"], { cwd: fixture.repo, env })
+  execFileSync("git", ["commit", "-q", "-m", "advance main"], { cwd: fixture.repo, env })
+  execFileSync("git", ["push", "-q", "origin", "main"], { cwd: fixture.repo, env })
+  const newBase = remoteBaseOf(fixture)
+
+  const result = await land(fixture, { hooks: readLandHooksConfig(fixture.worktree) })
+  assert.equal(result.ok, true, result.problems.join("\n"))
+  const [envBase, envPrevBase, envHead, ...envPaths] = readFileSync(marker, "utf8").split("\n")
+  assert.equal(envBase, newBase)
+  assert.equal(envPrevBase, previousBase)
+  assert.equal(envHead, result.landedSha)
+  assert.match(envPaths.join("\n"), /feature\.txt/)
+})
+
+test("failing after_rebase refuses the push, keeps backup ref, re-runs on retry, and succeeds after a fix", async () => {
+  const fixture = makeFixture()
+  const env = gitEnvironment()
+  writeHooks(fixture, {
+    before: [],
+    after_rebase: ["test -f fixed.txt"],
+    after: [],
+  })
+
+  // Advance origin/main so rebase actually changes the base.
+  writeFileSync(join(fixture.repo, "upstream.txt"), "from main\n")
+  execFileSync("git", ["add", "upstream.txt"], { cwd: fixture.repo, env })
+  execFileSync("git", ["commit", "-q", "-m", "advance main"], { cwd: fixture.repo, env })
+  execFileSync("git", ["push", "-q", "origin", "main"], { cwd: fixture.repo, env })
+  const remoteBefore = remoteBaseOf(fixture)
+
+  const hooks = readLandHooksConfig(fixture.worktree)
+  const failed = await land(fixture, { hooks })
+  assert.equal(failed.ok, false)
+  assert.equal(remoteBaseOf(fixture), remoteBefore)
+  assert.match(failed.problems.join("\n"), /failed after the rebase/)
+  assert.match(failed.problems.join("\n"), /git reset --hard refs\/land-backup\/feature\/x/)
+
+  // Retrying without fixing must still execute after_rebase and refuse again.
+  const retryUnfixed = await land(fixture, { hooks })
+  assert.equal(retryUnfixed.ok, false)
+  assert.equal(remoteBaseOf(fixture), remoteBefore)
+
+  // Fixing in a new commit lets after_rebase pass and clears the backup ref.
+  writeFileSync(join(fixture.worktree, "fixed.txt"), "fixed\n")
+  execFileSync("git", ["add", "fixed.txt"], { cwd: fixture.worktree, env })
+  execFileSync("git", ["commit", "-q", "-m", "fix post-rebase break"], { cwd: fixture.worktree, env })
+
+  const fixed = await land(fixture, { hooks })
+  assert.equal(fixed.ok, true, fixed.problems.join("\n"))
+  assert.equal(remoteBaseOf(fixture), fixed.landedSha)
+  const leftoverBackup = execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/land-backup/feature/x"], {
+    cwd: fixture.repo,
+    env,
+    encoding: "utf8",
+  }).trim()
+  assert.equal(leftoverBackup, "")
+})
+
+test("declaring both after_rebase and afterRebase is refused loudly", () => {
+  const fixture = makeFixture()
+  writeHooks(fixture, { after_rebase: ["one"], afterRebase: ["two"] })
+  assert.throws(() => readLandHooksConfig(fixture.worktree), /keep only "after_rebase"/)
 })

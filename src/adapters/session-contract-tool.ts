@@ -10,7 +10,6 @@ import type { Action, AgenticIde, Event, PromptEvent, Tool, ToolHost } from "@cm
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
 import { RequestContractEngine } from "../core/engine.js"
-import { readIsolatedBranches } from "../core/isolated-branches.js"
 import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch, readRequirementQuery } from "../core/requirement-search.js"
@@ -24,8 +23,11 @@ import { requirementFactsOf } from "./contract-requirement-facts.js"
 import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-end.js"
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
+import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
 import { clearRequirementSearches, readMatchCount, recordRequirementMatches, recordRequirementSearch } from "./requirement-turn.js"
 import { CONTAINER_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
+import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
+import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
 
 /** Resolved checkout directory, repository root, and git worktree facts for one session step. */
 export interface ResolvedSessionCheckout {
@@ -161,8 +163,20 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
         const fromProgram = event.origin === "program"
         if (!fromProgram) clearRequirementSearches(event.sessionId)
         let recordedUserPrompt = false
+        const promptActions: Action[] = []
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
+          if (!fromProgram && checkout.facts && !checkout.facts.isPrimaryCheckout) {
+            const refreshed = refreshCleanSessionWorktree(checkout.dir)
+            if (!refreshed.refreshed) {
+              const driftNotice = promptDriftAdvisory({
+                sessionId: event.sessionId,
+                repoRoot: checkout.repoRoot,
+                warned: warnedOverlaps,
+              })
+              if (driftNotice) promptActions.push({ kind: "say", text: driftNotice })
+            }
+          }
           if (!fromProgram) await capturePriorAssistantReply(deps.engine, host, event.sessionId)
           const hadPrior = deps.onPromptRecorded ? (await deps.engine.viewSession(event.sessionId)).length > 0 : false
           const saved = await deps.engine.recordPrompt({
@@ -184,7 +198,8 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           deps.onFailOpen?.("prompt", err)
         }
         const cueActive = typeof deps.standaloneContractCue === "function" ? deps.standaloneContractCue() : deps.standaloneContractCue === true
-        return recordedUserPrompt && cueActive ? [{ kind: "say", text: standaloneContractCueText(event.sessionId) }] : []
+        if (recordedUserPrompt && cueActive) promptActions.push({ kind: "say", text: standaloneContractCueText(event.sessionId) })
+        return promptActions
       }
 
       if (event.kind === "tool.before") {
@@ -261,42 +276,17 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             actions.push({ kind: "say", text: checkoutVerdict.reason })
           }
 
-          if (written.length > 0) {
-            const { hard, advisory } = await deps.engine.checkScope({
-              session: event.sessionId,
-              repo: repoRoot,
-              repoCommon: facts?.repoCommon,
-              paths: written,
-              isolatedBranches: readIsolatedBranches(repoRoot),
-            })
-            if (hard.length > 0) {
-              const c = hard[0]
-              deps.log?.(`rattorney: scope denied session_id=${event.sessionId} path=${c.path} owner=${c.session}`)
-              return [
-                {
-                  kind: "refuse",
-                  reason: c.realPath
-                    ? `The path ${c.path} is the file ${c.realPath}, which is claimed by open request ${c.request} of session ${c.session}. The file is shared - another checkout reaches the same bytes - so a change touching it is held back.`
-                    : `The path ${c.path} is claimed by open request ${c.request} of session ${c.session}. A change touching another open request's work is held back.`,
-                },
-              ]
-            }
-            const unseen = advisory.filter((a) => !warnedOverlaps.has(`${event.sessionId}:${a.path}`))
-            for (const a of unseen) warnedOverlaps.add(`${event.sessionId}:${a.path}`)
-            if (unseen.length > 0) {
-              deps.log?.(`rattorney: scope advisory session_id=${event.sessionId} paths=${unseen.map((a) => a.path).join(",")}`)
-              actions.push({
-                kind: "say",
-                text: [
-                  "Note: another open worktree also touched the paths below - expect a merge conflict when reconciling:",
-                  ...unseen.map(
-                    (a) =>
-                      `  ${a.path} - worktree ${a.branch ?? "detached HEAD"}, open request ${a.request} of session ${a.session}`,
-                  ),
-                ].join("\n"),
-              })
-            }
-          }
+          const scope = await evaluateWriteScopeAndOverlaps({
+            engine: deps.engine,
+            sessionId: event.sessionId,
+            repoRoot,
+            facts,
+            written,
+            warnedOverlaps,
+            log: deps.log,
+          })
+          if (scope.refused) return [scope.refused]
+          actions.push(...scope.notices)
         } catch (err) {
           // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("execute.before", err)

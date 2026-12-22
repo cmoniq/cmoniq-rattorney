@@ -11,8 +11,12 @@ rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <
 The landing refuses the primary checkout, uncommitted work and merge commits. Non-dry-run landings
 acquire a repository-wide landing lock (`rattorney-land.lock`) so concurrent worktrees serialize
 fetch, rebase, push, primary fast-forward, and post-land hooks into one linear history. It saves the
-original tip in a temporary backup ref, rebases onto the base and aborts the rebase on conflict. When
-a remote is configured, it requires network access to push without force and fails loudly if the
-remote cannot be reached — in a network-isolated sandbox, run it with network access; repositories
-with no configured remote land on the local base branch. Successful cleanup records the landed tip
-in `refs/landed/<branch>/<stamp>` and deletes the backup ref, even with `--keep-worktree`.
+original tip in a temporary backup ref, rebases onto the base and aborts the rebase on conflict.
+After resolving a conflict manually with `git rebase <upstream>`, re-running `rattorney land`
+recovers ledger attribution from the approved backup ref and clears it cleanly on success. If the
+repository declares `after_rebase` commands in `.rattorney/land.json`, they run after rebase and
+before push only when the base commit actually moved (failing refuses the push while keeping the
+backup ref). When a remote is configured, it requires network access to push without force and fails
+loudly if the remote cannot be reached — in a network-isolated sandbox, run it with network access;
+repositories with no configured remote land on the local base branch. Successful cleanup records the
+landed tip in `refs/landed/<branch>/<stamp>` and deletes the backup ref, even with `--keep-worktree`.

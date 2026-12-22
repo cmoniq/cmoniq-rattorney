@@ -84,6 +84,33 @@ export function skipLandAfterHooks(
   return commands.map((command) => ({ command, ok: false, code: 1, output: reason }))
 }
 
+export function runLandAfterRebaseHooks(
+  commands: readonly string[],
+  options: LandHookOptions,
+): { readonly ok: boolean; readonly runs: readonly LandHookRun[] } {
+  return runLandBeforeHooks(commands, options)
+}
+
+/**
+ * Environment passed to `land.after_rebase` commands (SRQ-RAT-153, SRQ-RAT-161).
+ *
+ * Names the new upstream base commit, the previous merge-base commit before rebase,
+ * the current rebased HEAD commit, and the paths changed between the new base and HEAD.
+ */
+export function landAfterRebaseEnvironment(facts: {
+  readonly baseSha: string
+  readonly previousBaseSha: string
+  readonly headSha: string
+  readonly changedPaths: readonly string[]
+}): Record<string, string> {
+  return {
+    RATTORNEY_BASE_SHA: facts.baseSha,
+    RATTORNEY_PREVIOUS_BASE_SHA: facts.previousBaseSha,
+    RATTORNEY_HEAD_SHA: facts.headSha,
+    RATTORNEY_CHANGED_PATHS: facts.changedPaths.join("\n"),
+  }
+}
+
 /**
  * The values the commands of a landing read from the environment (SRQ-RAT-161).
  *

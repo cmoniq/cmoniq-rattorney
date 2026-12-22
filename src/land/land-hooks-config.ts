@@ -13,6 +13,7 @@ import { REPO_LAND_FILE } from "../charter/repo-config.js"
  * ```json
  * {
  *   "before": ["my-check"],
+ *   "after_rebase": ["my-fast-recheck"],
  *   "after": ["my-step"]
  * }
  * ```
@@ -24,6 +25,8 @@ export interface LandHooksConfig {
   readonly source: string
   /** The commands that run before the landing; a failure refuses the landing. */
   readonly before: readonly string[]
+  /** Commands that run after rebase and before push ONLY when the base commit changed; a failure refuses the push. */
+  readonly afterRebase?: readonly string[]
   /** The commands that run after the landing; a failure warns and the landing stands. */
   readonly after: readonly string[]
 }
@@ -67,9 +70,16 @@ export function readLandHooksConfig(repoRoot: string): LandHooksConfig | undefin
     throw new LandHooksConfigError(`${file} must hold a JSON object.`)
   }
   const table = raw as Record<string, unknown>
+  if (table["after_rebase"] !== undefined && table["afterRebase"] !== undefined) {
+    throw new LandHooksConfigError(
+      `${file} defines both "after_rebase" and "afterRebase"; keep only "after_rebase".`,
+    )
+  }
+  const afterRebaseKey = table["after_rebase"] !== undefined ? "after_rebase" : "afterRebase"
   return {
     source: file,
     before: commandsOf(table["before"], "before", file),
+    afterRebase: commandsOf(table[afterRebaseKey], afterRebaseKey, file),
     after: commandsOf(table["after"], "after", file),
   }
 }

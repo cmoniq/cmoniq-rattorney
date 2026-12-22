@@ -52,6 +52,7 @@ export async function recordRebasedIfNeeded(
 export async function publishWithRetries(
   options: LandOptions,
   originalPatches: ReadonlyMap<string, string>,
+  verifyAfterRebase?: (previousBaseSha: string, newBaseSha: string) => string | undefined,
 ): Promise<PublishLoopOutcome> {
   if (options.remote === "") {
     const headSha = git(options.repoRoot, ["rev-parse", "HEAD"]).trim()
@@ -133,6 +134,13 @@ export async function publishWithRetries(
     const record = await recordRebasedIfNeeded(options, remoteRef, originalPatches)
     if (record.error !== undefined) {
       return { ok: false, unknown: false, conflict: false, retries, headSha: confirmed.headSha, baseSha: baseShaBefore, message: record.error }
+    }
+    if (verifyAfterRebase) {
+      const nextBaseSha = git(options.repoRoot, ["rev-parse", remoteRef]).trim()
+      const hookError = verifyAfterRebase(baseShaBefore, nextBaseSha)
+      if (hookError !== undefined) {
+        return { ok: false, unknown: false, conflict: false, retries, headSha: git(options.repoRoot, ["rev-parse", "HEAD"]).trim(), baseSha: nextBaseSha, message: hookError }
+      }
     }
   }
   return { ok: false, unknown: false, conflict: false, retries, headSha: "", baseSha: "", message: "push loop ended without outcome" }

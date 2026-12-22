@@ -3,17 +3,29 @@ import { changedPaths } from "../primary/changed-paths.js"
 import { REPO_LAND_FILE } from "../charter/repo-config.js"
 import { captureOriginalPatches } from "./land-attribution.js"
 import { cleanUpLanding, type LandCleanupResult } from "./land-cleanup.js"
+import { recoverFromBackupRef } from "./land-conflict-recovery.js"
 import { landingDocumentationWarning } from "./land-documentation.js"
-import { landHookEnvironment, runLandAfterHooks, runLandBeforeHooks, skipLandAfterHooks, type LandHookRun } from "./land-hooks.js"
+import {
+  landAfterRebaseEnvironment,
+  landHookEnvironment,
+  runLandAfterHooks,
+  runLandAfterRebaseHooks,
+  runLandBeforeHooks,
+  skipLandAfterHooks,
+  type LandHookRun,
+} from "./land-hooks.js"
 import { acquireLandLock } from "./land-lock.js"
 import type { LandOptions } from "./land-options.js"
-import type { PipelineOutcome } from "./land-pipeline.js"
 import { publishWithRetries, recordRebasedIfNeeded } from "./land-publish-loop.js"
 import { checkLandPreflight } from "./land-preflight.js"
 import { rebaseOntoBase, LAND_BACKUP_REF } from "./land-rebase.js"
 import { reportOfLanding } from "./land-report.js"
+import { emptyLandResult, type LandResult } from "./land-result.js"
+
+export type { LandResult } from "./land-result.js"
 import {
   wayOutOfConflict,
+  wayOutOfFailedAfterRebaseHook,
   wayOutOfFailedBeforeHook,
   wayOutOfFailedHeader,
   wayOutOfLandLock,
@@ -32,63 +44,6 @@ import {
  * that resolves it (SRQ-RAT-161, SRQ-RAT-168).
  */
 
-/** What a landing has done. */
-export interface LandResult {
-  readonly ok: boolean
-  readonly unknown: boolean
-  readonly conflict: boolean
-  readonly retries: number
-  readonly landedSha: string
-  readonly baseSha: string
-  readonly backupSha: string
-  readonly problems: readonly string[]
-  readonly commits: readonly string[]
-  readonly upstream: string
-  readonly backupRef: string
-  readonly published: boolean
-  readonly landedRef: string
-  readonly removedWorktrees: readonly string[]
-  readonly removedBranches: readonly string[]
-  readonly localOnlyCommits: readonly string[]
-  readonly uncommittedEntries: readonly string[]
-  readonly documentationWarning: string
-  readonly pipeline: readonly PipelineOutcome[]
-  readonly afterRuns: readonly LandHookRun[]
-  readonly primarySynced: boolean
-  readonly primarySyncWarning: string
-  readonly primaryRealignBackupRef: string
-  readonly dryRun: boolean
-}
-
-function emptyResult(options: LandOptions, problems: string[], backupRef: string): LandResult {
-  return {
-    ok: false,
-    unknown: false,
-    conflict: false,
-    retries: 0,
-    landedSha: "",
-    baseSha: "",
-    backupSha: "",
-    problems,
-    commits: [],
-    upstream: "",
-    backupRef,
-    published: false,
-    landedRef: "",
-    removedWorktrees: [],
-    removedBranches: [],
-    localOnlyCommits: [],
-    uncommittedEntries: [],
-    documentationWarning: "",
-    pipeline: [],
-    afterRuns: [],
-    primarySynced: true,
-    primarySyncWarning: "",
-    primaryRealignBackupRef: "",
-    dryRun: options.dryRun,
-  }
-}
-
 function resolveUpstream(repoRoot: string, remote: string, base: string): string {
   if (remote === "") return base
   const ref = `${remote}/${base}`
@@ -97,7 +52,11 @@ function resolveUpstream(repoRoot: string, remote: string, base: string): string
   return ref
 }
 
-async function checkCommits(options: LandOptions, commits: readonly string[]): Promise<string[]> {
+async function checkCommits(
+  options: LandOptions,
+  commits: readonly string[],
+  recoverableShas: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
   const problems: string[] = []
   for (const sha of commits) {
     if (options.commitFormatEnabled) {
@@ -107,7 +66,7 @@ async function checkCommits(options: LandOptions, commits: readonly string[]): P
         )
       }
     }
-    if (options.commitGateEnabled) {
+    if (options.commitGateEnabled && !(options.dryRun && recoverableShas.has(sha))) {
       for (const problem of await options.checkLedger(sha)) {
         problems.push(
           `the commit ${sha} is not approved in the ledger: ${problem}\n${wayOutOfUnapprovedCommit(sha)}`,
@@ -128,7 +87,7 @@ async function checkCommits(options: LandOptions, commits: readonly string[]): P
 export async function landBranch(options: LandOptions): Promise<LandResult> {
   const problems: string[] = []
   const backupRef = `${LAND_BACKUP_REF}/${options.branch}`
-  const empty = emptyResult(options, problems, backupRef)
+  const empty = emptyLandResult(options, problems, backupRef)
 
   if (options.dryRun) {
     return await landLocked(options, empty, problems)
@@ -188,7 +147,27 @@ async function landLocked(
   problems.push(...preflight.problems)
   if (problems.length > 0) return { ...empty, problems, upstream }
 
-  problems.push(...(await checkCommits(options, preflight.commits)))
+  const recovery = await recoverFromBackupRef({
+    repoRoot: options.repoRoot,
+    upstream,
+    commits: preflight.commits,
+    backupRef: empty.backupRef,
+    dryRun: options.dryRun,
+    commitGateEnabled: options.commitGateEnabled,
+    checkLedger: options.checkLedger,
+    findLedgerEntry: options.findLedgerEntry,
+    recordLedger: options.recordLedger,
+    fallbackRequestId: options.requestId,
+    fallbackSessionId: options.sessionId,
+  })
+  if (recovery.error !== undefined) {
+    problems.push(
+      `${recovery.error}\n${wayOutOfUnapprovedCommit(recovery.sha ?? "<the rebased commit>")}`,
+    )
+    return { ...empty, backupSha: recovery.backupSha, problems, commits: preflight.commits, upstream }
+  }
+
+  problems.push(...(await checkCommits(options, preflight.commits, recovery.recoverableShas)))
   if (problems.length > 0) return { ...empty, problems, upstream, commits: preflight.commits }
 
   if (options.dryRun) {
@@ -205,38 +184,66 @@ async function landLocked(
   }
 
   const originalPatches = captureOriginalPatches(options.repoRoot, preflight.commits)
+  const upstreamShaBefore = git(options.repoRoot, ["rev-parse", upstream]).trim()
+  const mergeBaseBefore = git(options.repoRoot, ["merge-base", upstream, "HEAD"]).trim()
 
-  const rebase = rebaseOntoBase({ repoRoot: options.repoRoot, branch: options.branch, upstream })
+  const rebase = rebaseOntoBase({
+    repoRoot: options.repoRoot,
+    branch: options.branch,
+    upstream,
+    preserveBackup: recovery.recovered,
+  })
   if (!rebase.ok) {
     problems.push(
       rebase.conflict
         ? `the rebase onto ${upstream} stopped on a conflict; the branch keeps its commits and the tip of the branch is held by ${rebase.backupRef}:\n${rebase.message}\n${wayOutOfConflict(upstream)}`
         : rebase.message,
     )
-    return {
-      ...empty,
-      conflict: rebase.conflict,
-      backupSha: rebase.backupSha,
-      problems,
-      commits: preflight.commits,
-      upstream,
-    }
+    return { ...empty, conflict: rebase.conflict, backupSha: rebase.backupSha, problems, commits: preflight.commits, upstream }
   }
 
   const record = await recordRebasedIfNeeded(options, upstream, originalPatches)
   if (record.error !== undefined) {
-    problems.push(
-      `${record.error}\n${wayOutOfUnapprovedCommit(record.sha ?? "<the rebased commit>")}`,
-    )
+    problems.push(`${record.error}\n${wayOutOfUnapprovedCommit(record.sha ?? "<the rebased commit>")}`)
     return { ...empty, backupSha: rebase.backupSha, problems, commits: preflight.commits, upstream }
   }
 
-  const published = await publishWithRetries(options, originalPatches)
+  const verifyAfterRebase = (previousBaseSha: string, newBaseSha: string): string | undefined => {
+    const cmds = options.hooks?.afterRebase ?? []
+    if (cmds.length === 0) return undefined
+    const headSha = git(options.repoRoot, ["rev-parse", "HEAD"]).trim()
+    const check = runLandAfterRebaseHooks(cmds, {
+      cwd: options.repoRoot,
+      env: landAfterRebaseEnvironment({
+        baseSha: newBaseSha,
+        previousBaseSha,
+        headSha,
+        changedPaths: changedPaths(options.repoRoot, newBaseSha, headSha),
+      }),
+    })
+    if (check.ok) return undefined
+    const failed = check.runs[check.runs.length - 1]
+    return `the command \`${failed.command}\` of the repository configuration failed after the rebase (exit code ${failed.code}):\n${failed.output}\n${wayOutOfFailedAfterRebaseHook(options.hooks?.source ?? REPO_LAND_FILE, rebase.backupRef)}`
+  }
+
+  const baseMoved = mergeBaseBefore !== upstreamShaBefore || recovery.recovered
+  if (baseMoved) {
+    const previousBase = recovery.recovered && recovery.previousBaseSha ? recovery.previousBaseSha : mergeBaseBefore
+    const afterRebaseError = verifyAfterRebase(previousBase, upstreamShaBefore)
+    if (afterRebaseError !== undefined) {
+      problems.push(afterRebaseError)
+      return { ...empty, backupSha: rebase.backupSha, problems, commits: preflight.commits, upstream }
+    }
+  }
+
+  const published = await publishWithRetries(options, originalPatches, verifyAfterRebase)
   if (!published.ok) {
     problems.push(
       published.unknown
         ? `${published.message}\n${wayOutOfUnknownPush(options.remote, options.base)}`
-        : `the work could not be published: ${published.message}\n${wayOutOfRefusedPush()}`,
+        : published.message.includes("failed after the rebase")
+          ? published.message
+          : `the work could not be published: ${published.message}\n${wayOutOfRefusedPush()}`,
     )
     return {
       ...empty,

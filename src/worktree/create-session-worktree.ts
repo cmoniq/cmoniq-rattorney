@@ -6,6 +6,7 @@ import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { bootstrapWorktree } from "./bootstrap-worktree.js"
 import { createWorktree, excludeWorktreesDir, resolveWorktreeBase, WORKTREES_DIR } from "./create-worktree.js"
 import { listWorktrees } from "./list-worktrees.js"
+import { refreshCleanSessionWorktree } from "./refresh-session-worktree.js"
 import {
   deleteStagedDirectory,
   pruneWorktreeAdmin,
@@ -138,6 +139,7 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
     !registeredAtPath.prunable
 
   if (isHealthyAtPath) {
+    refreshCleanSessionWorktree(path)
     return {
       path,
       branch,
@@ -156,6 +158,7 @@ export function createSessionWorktree(options: CreateSessionWorktreeOptions): Se
       existsSync(join(entry.path, ".git")),
   )
   if (attached) {
+    refreshCleanSessionWorktree(attached.path)
     return {
       path: attached.path,
       branch,
