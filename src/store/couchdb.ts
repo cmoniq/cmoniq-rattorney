@@ -60,6 +60,7 @@ export class CouchDBStore extends CouchLedger implements Store {
   readonly incidentsDb: string
   readonly memoriesDb: string
   private readonly client: CouchDbClient
+  private initPromise?: Promise<void>
 
   constructor(options: CouchDBStoreOptions) {
     super()
@@ -88,9 +89,15 @@ export class CouchDBStore extends CouchLedger implements Store {
     }
   }
 
-  /** Idempotently create databases and Mango indexes (including audit-ready indexes). */
+  /** Idempotently create databases and Mango indexes once per process (retries after failure). */
   async init(): Promise<void> {
-    await ensureCouchDatabasesAndIndexes(this.client, this.databaseNames())
+    if (!this.initPromise) {
+      this.initPromise = ensureCouchDatabasesAndIndexes(this.client, this.databaseNames()).catch((err) => {
+        this.initPromise = undefined
+        throw err
+      })
+    }
+    await this.initPromise
   }
 
   async health(): Promise<StoreHealth> {
@@ -245,6 +252,10 @@ export class CouchDBStore extends CouchLedger implements Store {
     )
   }
 
+  async listTaskIds(): Promise<string[]> {
+    return await this.client.listDocIds(this.tasksDb)
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     assertWorkSchema(task, task.id)
     await this.client.putDocIfMatch(
@@ -378,5 +389,6 @@ export class CouchDBStore extends CouchLedger implements Store {
     await this.client.request("DELETE", `/${encodeURIComponent(this.tasksDb)}`)
     await this.client.request("DELETE", `/${encodeURIComponent(this.incidentsDb)}`)
     await this.client.request("DELETE", `/${encodeURIComponent(this.memoriesDb)}`)
+    this.initPromise = undefined
   }
 }

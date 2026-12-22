@@ -180,6 +180,10 @@ export class MemoryStore implements Store {
     )
   }
 
+  async listTaskIds(): Promise<string[]> {
+    return [...this.tasks.keys()]
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     assertWorkSchema(task, task.id)
     const stored = this.tasks.get(task.id)

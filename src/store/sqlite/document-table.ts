@@ -47,12 +47,14 @@ export class DocumentTable {
   private readonly insert: StatementSync
   private readonly selectById: StatementSync
   private readonly deleteById: StatementSync
+  private readonly selectIdsByKind: StatementSync
 
   constructor(db: DatabaseSync) {
     this.db = db
     this.insert = db.prepare(INSERT_SQL)
     this.selectById = db.prepare("SELECT * FROM documents WHERE kind = ? AND id = ?")
     this.deleteById = db.prepare("DELETE FROM documents WHERE kind = ? AND id = ?")
+    this.selectIdsByKind = db.prepare("SELECT id FROM documents WHERE kind = ?")
   }
 
   /** Write the document, replacing the row of the same id. */
@@ -69,6 +71,11 @@ export class DocumentTable {
   /** Remove the row of the document. */
   delete(kind: string, id: string): void {
     this.deleteById.run(kind, id)
+  }
+
+  /** All document ids of a kind without deserializing payloads. */
+  listIds(kind: string): string[] {
+    return (this.selectIdsByKind.all(kind) as Array<{ id: string }>).map((row) => row.id)
   }
 
   /** The rows of the kind that match the filter, in the given order. */

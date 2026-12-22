@@ -1,5 +1,5 @@
 import type { Store } from "../store/types.js"
-import { deriveShortTaskId, isShortTaskId, resolveShortTaskId } from "./task-short-id.js"
+import { deriveShortTaskId, isShortTaskId, shortTaskHash } from "./task-short-id.js"
 import type { Incident, Task, TaskStatus } from "./work-model.js"
 import { summarizeIncident, type IncidentSummary } from "./work-summary.js"
 
@@ -46,29 +46,28 @@ export async function findOpenRemediationTasks(
 
   const seen = new Set<string>()
   const warnings: OpenRemediationTaskWarning[] = []
-  let cachedTasks: Task[] | undefined
+  let cachedIds: string[] | undefined
 
-  const allTasks = async (): Promise<Task[]> => {
-    if (cachedTasks === undefined) {
-      cachedTasks = (await store.listTasks()).map((doc) => doc.value)
+  const allTaskIds = async (): Promise<string[]> => {
+    if (cachedIds === undefined) {
+      cachedIds = store.listTaskIds
+        ? await store.listTaskIds()
+        : (await store.listTasks()).map((doc) => doc.value.id)
     }
-    return cachedTasks
+    return cachedIds
   }
 
   for (const rawId of incident.remediationTaskIds) {
     const trimmed = rawId.trim()
     if (!trimmed) continue
     try {
-      let task: Task | undefined
+      let fullId: string | undefined = trimmed
       if (isShortTaskId(trimmed)) {
-        const tasks = await allTasks()
-        const resolved = resolveShortTaskId(tasks, trimmed)
-        if (resolved.ok && resolved.id) {
-          task = tasks.find((entry) => entry.id === resolved.id)
-        }
-      } else {
-        task = (await store.getTask(trimmed))?.value
+        const hex = trimmed.slice(2)
+        const matches = (await allTaskIds()).filter((id) => shortTaskHash(id).startsWith(hex))
+        fullId = matches.length === 1 ? matches[0] : undefined
       }
+      const task = fullId ? (await store.getTask(fullId))?.value : undefined
       if (!task || seen.has(task.id)) continue
       seen.add(task.id)
       if (!OPEN_REMEDIATION_TASK_STATUSES.has(task.status)) continue

@@ -207,6 +207,8 @@ async function dispatch(
       return (await store.getTask(requireString(args, "id"))) ?? null
     case "listTasks":
       return await store.listTasks(optionalObject<TaskFilter>(args, "filter"))
+    case "listTaskIds":
+      return store.listTaskIds ? await store.listTaskIds() : (await store.listTasks()).map((doc) => doc.value.id)
     case "putTaskIfMatch":
       await store.putTaskIfMatch(
         requireObject<Task>(args, "task"),

@@ -1,7 +1,7 @@
 import * as plans from "../core/context-plans.js"
 import { MemoryEngine } from "../core/memory-engine.js"
 import { summarizeMemory } from "../core/memory-summary.js"
-import type { IncidentSeverity, IncidentStatus, TaskResolution } from "../core/work-model.js"
+import type { IncidentSeverity, IncidentStatus, TaskResolution, TaskStatus } from "../core/work-model.js"
 import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
@@ -60,10 +60,9 @@ async function runListTasks(
   const tasks = await work.listTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
   })
-  const filtered =
-    typeof args.status === "string" ? tasks.filter((task) => task.status === args.status) : tasks
-  return jsonResult(filtered.map(summarizeTask))
+  return jsonResult(tasks.map(summarizeTask))
 }
 
 async function runListReadyTasks(

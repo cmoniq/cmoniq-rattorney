@@ -286,6 +286,8 @@ export interface Store {
   getTask(id: string): Promise<StoredDoc<Task> | undefined>
   /** All tasks matching the filter, each with its revision. */
   listTasks(filter?: TaskFilter): Promise<StoredDoc<Task>[]>
+  /** Optional key-only listing of every task id (avoids loading full task documents). */
+  listTaskIds?(): Promise<string[]>
   /**
    * Guarded write of a task: it lands only when the stored revision still equals
    * `expectedRev` (undefined = the task must not exist yet).

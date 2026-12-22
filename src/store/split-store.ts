@@ -201,6 +201,12 @@ export class SplitStore implements Store {
     return await this.shared.listTasks(filter)
   }
 
+  async listTaskIds(): Promise<string[]> {
+    return this.shared.listTaskIds
+      ? await this.shared.listTaskIds()
+      : (await this.shared.listTasks()).map((doc) => doc.value.id)
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     await this.shared.putTaskIfMatch(task, expectedRev)
   }

@@ -264,6 +264,25 @@ export class CouchDbClient {
     return out
   }
 
+  /** List non-design document `_id` keys via `_all_docs` without loading document bodies. */
+  async listDocIds(db: string): Promise<string[]> {
+    const res = await this.request("GET", `/${encodeURIComponent(db)}/_all_docs`)
+    if (res.status !== 200) {
+      throw new StoreUnavailableError(
+        `CouchDB _all_docs key listing failed on "${db}": HTTP ${res.status} ${JSON.stringify(res.data)}`,
+      )
+    }
+    const rows = Array.isArray(res.data.rows)
+      ? (res.data.rows as Array<{ id?: unknown; value?: { deleted?: boolean } }>)
+      : []
+    const out: string[] = []
+    for (const row of rows) {
+      if (typeof row.id !== "string" || row.id.startsWith("_design/") || row.value?.deleted) continue
+      out.push(row.id)
+    }
+    return out
+  }
+
   /** Fetch work documents by exact `_id` keys via `_all_docs` without scanning the database. */
   async getWorkDocsByKeys<T extends object>(db: string, keys: readonly string[]): Promise<StoredDoc<T>[]> {
     if (keys.length === 0) return []

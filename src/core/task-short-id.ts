@@ -140,14 +140,54 @@ export function resolveShortTaskId(tasks: Task[], value: string): ShortTaskIdRes
   return { ok: false, message: describeUnknown(value, tasks) }
 }
 
+/** Nearest task id to a missing short id, judged purely from the hash of each id. */
+function nearestTaskId(ids: readonly string[], hex: string): string | undefined {
+  let best: { id: string; score: number; distance: number } | undefined
+  for (const id of ids) {
+    const hash = shortTaskHash(id)
+    const score = commonPrefixLength(hex, hash)
+    const distance = hammingDistance(hex, hash)
+    if (!best || score > best.score || (score === best.score && distance < best.distance)) {
+      best = { id, score, distance }
+    }
+  }
+  return best?.id
+}
+
 /**
  * Resolve the task ids of a command: a full id passes through, a short id names its task.
  *
- * The tasks are read once for a list of ids, and only when a short id is among them.
+ * Uses key-only `listTaskIds()` when the store provides it so happy-path lookups never load
+ * full task documents; on ambiguity or unknown ids, loads only the matching/nearest tasks
+ * to report titles.
  */
 export async function resolveTaskIds(store: Store, values: readonly string[]): Promise<string[]> {
   const wanted = values.map((value) => value.trim())
   if (!wanted.some(isShortTaskId)) return [...wanted]
+  if (store.listTaskIds) {
+    const ids = await store.listTaskIds()
+    const resolved: string[] = []
+    for (const value of wanted) {
+      if (!isShortTaskId(value)) {
+        resolved.push(value)
+        continue
+      }
+      const hex = value.slice(2)
+      const matches = ids.filter((id) => shortTaskHash(id).startsWith(hex))
+      if (matches.length === 1) {
+        resolved.push(matches[0])
+        continue
+      }
+      if (matches.length > 1) {
+        const docs = (await store.listTasks({ ids: matches })).map((doc) => doc.value)
+        throw new ShortTaskIdError(describeAmbiguity(value, docs))
+      }
+      const nearestId = nearestTaskId(ids, hex)
+      const nearestDoc = nearestId ? (await store.getTask(nearestId))?.value : undefined
+      throw new ShortTaskIdError(describeUnknown(value, nearestDoc ? [nearestDoc] : []))
+    }
+    return resolved
+  }
   const docs = await store.listTasks()
   const tasks = docs.map((doc) => doc.value)
   return wanted.map((value) => {

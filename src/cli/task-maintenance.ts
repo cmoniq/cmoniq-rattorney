@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { relative } from "node:path"
 import { gitEnvironment } from "../core/git-environment.js"
 import {
+  MAINTENANCE_CHAIN,
   activeProjectReasonsOf,
   buildMaintenanceTaskInput,
   evaluateMaintenanceEligibility,
@@ -17,7 +18,7 @@ import { readServedModels, servedModelsOfQuotapus } from "../core/quotapus-model
 import { checkBatchModel, readBatchMarking } from "../core/work-batch.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import { summarizeTask, type TaskSummary } from "../core/work-summary.js"
-import type { Task } from "../core/work-model.js"
+import { UNFINISHED_STATUSES, type Task } from "../core/work-model.js"
 import type { Store } from "../store/types.js"
 import { boolFlag, strFlag } from "./args.js"
 import { reportBatchWarning } from "./task-batch.js"
@@ -140,7 +141,11 @@ export async function runMaintenanceCommand(
     return 1
   }
 
-  const tasks = await deps.engine.listTasks()
+  const [unfinishedTasks, resolvedMaintenanceTasks] = await Promise.all([
+    deps.engine.listTasks({ statuses: UNFINISHED_STATUSES }),
+    deps.engine.listTasks({ chain: MAINTENANCE_CHAIN, status: "resolved" }),
+  ])
+  const tasks = [...unfinishedTasks, ...resolvedMaintenanceTasks]
   const messages = await deps.store.listAllMessages({ openOnly: true })
   const activeReasons = activeProjectReasonsOf(tasks, messages, Date.now())
   const changes = new Map<string, { count: number; subjects: string[] }>()

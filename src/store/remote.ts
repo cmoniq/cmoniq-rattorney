@@ -278,6 +278,17 @@ export class RemoteHttpStore implements Store {
     return await this.call<StoredDoc<Task>[]>("listTasks", { filter: filter ?? {} })
   }
 
+  async listTaskIds(): Promise<string[]> {
+    try {
+      return await this.call<string[]>("listTaskIds")
+    } catch (err) {
+      if (err instanceof UnknownOpError) {
+        return (await this.listTasks()).map((doc) => doc.value.id)
+      }
+      throw err
+    }
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     await this.call("putTaskIfMatch", { task, expectedRev: expectedRev ?? null })
   }

@@ -65,7 +65,8 @@ async function reportTaskNotFound(
   id: string,
   subcommand: "show" | "history" | "edit",
 ): Promise<number> {
-  const nearest = nearestId(id, (await store.listTasks()).map((doc) => doc.value.id))
+  const ids = store.listTaskIds ? await store.listTaskIds() : (await store.listTasks()).map((doc) => doc.value.id)
+  const nearest = nearestId(id, ids)
   const wayOut = nearest === undefined ? undefined : `rattorney task ${subcommand} ${nearest}`
   reportRefusal(notFoundRefusal("task", id, "the tasks of this store", nearest, wayOut), TASK_REFUSED)
   return 1
@@ -147,11 +148,10 @@ export async function runTaskSubcommand(
     const tasks = await engine.listTasks({
       ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
       ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
+      ...(statuses.length === 1 ? { status: statuses[0] as TaskStatus } : {}),
+      ...(statuses.length > 1 ? { statuses: statuses as TaskStatus[] } : {}),
     })
-    const filtered = statuses.length
-      ? tasks.filter((task) => statuses.includes(task.status))
-      : tasks
-    printResult(JSON.stringify(filtered.map(summarizeTask), null, 2))
+    printResult(JSON.stringify(tasks.map(summarizeTask), null, 2))
     return 0
   }
 

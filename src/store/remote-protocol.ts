@@ -29,6 +29,7 @@ export const REMOTE_STORE_OPS = [
   "putTask",
   "getTask",
   "listTasks",
+  "listTaskIds",
   "putTaskIfMatch",
   "putIncident",
   "getIncident",

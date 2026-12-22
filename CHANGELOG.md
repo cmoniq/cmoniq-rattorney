@@ -4,6 +4,20 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.4.1 - 2026-12-22
+
+### changed
+
+- execute land.after_unlocked hooks after releasing rattorney-land.lock (SRQ-RAT-161)
+
+### fixed
+
+- forward task status filters, index project/chain queries, add key-only listTaskIds, and memoize CouchDB init (SRQ-RAT-003, SRQ-RAT-014, SRQ-RAT-159)
+
+### Documentation
+
+- document land.after_unlocked hooks outside rattorney-land.lock (SRQ-RAT-161)
+
 ## 0.4.0 - 2026-12-22
 
 ### added

@@ -135,6 +135,16 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     return this.cache.overlayDocs("tasks", res.value, (task) => matchesTask(task, filter))
   }
 
+  async listTaskIds(): Promise<string[]> {
+    const res = await this.call(() => this.remote.listTaskIds())
+    if (!res.ok) return this.cache.readDocs<Task>("tasks", () => true).map((doc) => doc.value.id)
+    const ids = new Set(res.value)
+    for (const entry of this.cache.outbox.list({ dbs: ["tasks"] })) {
+      if (entry.state === "pending") ids.add(entry.recordId)
+    }
+    return [...ids]
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     await this.write("tasks", task.id, "put-if-match", expectedRev ?? "new", task, () =>
       this.remote.putTaskIfMatch(task, expectedRev),

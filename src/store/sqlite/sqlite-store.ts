@@ -264,6 +264,10 @@ export class SqliteStore implements Store {
       : docs
   }
 
+  async listTaskIds(): Promise<string[]> {
+    return this.table.listIds(KIND_TASK)
+  }
+
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {
     assertWorkSchema(task, task.id)
     writeRecordIfMatch(
