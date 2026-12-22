@@ -4,6 +4,12 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.3.1 - 2026-12-22
+
+### fixed
+
+- resolve symlinks via realpathSync in CLI entrypoint guard (SRQ-HRN-093)
+
 ## 0.3.0 - 2026-12-22
 
 ### added
