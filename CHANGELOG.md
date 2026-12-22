@@ -4,6 +4,56 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.4.0 - 2026-12-22
+
+### added
+
+- expose createdAt and roomPlan on task summaries and add batched task plan writes (SRQ-RAT-144)
+- add untouched project rizzdeck checks at validation and landing and sync rizzdeck slices (SRQ-RAT-155, SRQ-RAT-165, SRQ-RAT-168)
+- warn on open linked tasks at incident resolve and rattorney land (SRQ-RAT-081, SRQ-RAT-168)
+
+### changed
+
+- record rizzdeck-sync-warning.test.ts in SRQ-RAT-165 verification cell (SRQ-RAT-165)
+- validate and retain optional host on delivery checkpoints (SRQ-RAT-185)
+- use in-process reqcoon hash lookup with stat-validated cache (SRQ-RAT-187, SRQ-RAT-188)
+- eliminate redundant git forks and compress MCP schemas (SRQ-RAT-002, SRQ-RAT-004, SRQ-RAT-023, SRQ-RAT-075, SRQ-RAT-148)
+- add conflict rebase recovery, worktree refresh and overlap advisories, and conditional after_rebase hooks (SRQ-RAT-072, SRQ-RAT-153, SRQ-RAT-161, SRQ-RAT-168)
+- add standalone prompt cue, conditional worktree/focus MCP filtering, and batch validate_request (SRQ-RAT-002, SRQ-RAT-004, SRQ-RAT-148, SRQ-RAT-175)
+- add repo-wide landing lock, retire --local on remote repos, and unify refs/landed (SRQ-RAT-152, SRQ-RAT-161, SRQ-RAT-163, SRQ-RAT-168)
+- route session contracts and commit ledger to local SQLite via SplitStore (SRQ-RAT-128, SRQ-RAT-130, SRQ-RAT-132, SRQ-RAT-162)
+- the checkout guard judges a command by the places it writes to (SRQ-RAT-075)
+
+### fixed
+
+- stabilize MCP self-reload and offline reconnect tests (SRQ-RAT-128, SRQ-REQ-080)
+- rename approval variable in git-perf test to clear leak scan (SRQ-RAT-023)
+- index session/open-request/task queries and narrow hot full scans (SRQ-RAT-003)
+- confirm board health before marking an outage and log cause (SRQ-RAT-128, SRQ-RAT-134)
+- wire WorkEngine into CLI, MCP, and HTTP RequestContractEngine instances (SRQ-RAT-013)
+- the commit gate recognises an agent under Claude Code and Codex (SRQ-RAT-023)
+- refuse missing root node_modules in worktree bootstrap and land preflight with npm ci way out (SRQ-RAT-151, SRQ-HRN-059)
+- bind multi-request commit approval to newly validated request and test r2 write gate (SRQ-RAT-002)
+- overlay pending outbox writes on online CachedRemoteStore reads (SRQ-RAT-128, SRQ-RAT-130)
+
+### quality
+
+- mark SplitStore and serialized landing SRQs verified with test evidence (SRQ-RAT-128, SRQ-RAT-132, SRQ-RAT-161, SRQ-RAT-162, SRQ-RAT-168)
+
+### removed
+
+- consume agent session variables from ide-adapter (SRQ-RAT-023, SRQ-AIA-009)
+
+### Documentation
+
+- document optional delivery host on checkpoints and ready summaries (SRQ-RAT-185)
+- document open-task warnings, outage health confirmation, and rizzdeck checks (SRQ-RAT-128, SRQ-RAT-165, SRQ-RAT-168)
+- document conditional MCP property pruning and optional expected-result (SRQ-RAT-004, SRQ-RAT-148)
+- document conflict recovery, worktree refresh, overlap advisories, and after_rebase hooks (SRQ-RAT-072, SRQ-RAT-153, SRQ-RAT-161)
+- document batch validate_request and conditional MCP tools in reference (SRQ-RAT-004, SRQ-RAT-148)
+- document SplitStore, landing lock, and retired --local in rattorney docs (SRQ-RAT-128, SRQ-RAT-161, SRQ-RAT-168)
+- describe how the checkout guard reads a shell command (SRQ-RAT-075)
+
 ## 0.3.3 - 2026-12-22
 
 ### changed
