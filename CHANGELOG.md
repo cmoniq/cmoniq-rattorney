@@ -4,6 +4,26 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.5.0 - 2026-12-22
+
+### Added
+
+- Register declarative `mcpServer` metadata during lifecycle setup, delegate `rattorney ide` subcommands to `@cmoniq/cmoniq-ide-adapter`, and ship the compiled `install-rattorney` bootstrap skill.
+- Hide `audit-plans` tasks from default `task list` output (opt in with `--all` or `--chain`), add `--title` and `--body` flags to `task update`, reclaim merged-in-base worktrees with `--fail-on-attention` in `worktree clean`, and include ongoing tasks in `ongoing` views.
+
+### Changed
+
+- Relicense `@cmoniq/cmoniq-rattorney` from FSL-1.1-ALv2 to Apache-2.0, update package `homepage` to `https://cmoniq.eu/#tool-rattorney`, add thin GitHub Actions CI workflow and live npm/CI badges, and require `@cmoniq/cmoniq-config` `^0.4.0` and `@cmoniq/cmoniq-ide-adapter` `^0.7.0`.
+
+### Fixed
+
+- Wire `ideHooks` and IDE plugin slots consistently across `init`, `update`, and `uninstall`.
+- Purge the local store consistently across backends on `uninstall --purge` and restore missing CLI subcommands.
+
+### Documentation
+
+- Document quiet task lists, `task update` flags, worktree attention checks, ongoing tasks, and an embedded lifecycle diagram across `README.md`, `docs/`, and `llms.txt`.
+
 ## 0.4.1 - 2026-12-22
 
 ### changed
