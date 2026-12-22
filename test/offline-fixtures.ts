@@ -7,6 +7,8 @@ import {
   MemoryStore,
   RECORD_SCHEMA_VERSION,
   RemoteHttpStore,
+  SplitStore,
+  SqliteStore,
   STATE_WORKING,
   startRattorneyHttpServer,
   type ApprovalToken,
@@ -88,34 +90,27 @@ export function addWorktree(
   return realpathSync(wt)
 }
 
-/**
- * A store with the production routing: the slot of a checkout is the one of its own git
- * directory, and the active checkout decides where the records are read and written.
- */
-export function makeUnpinnedStore(url: string, cacheDir: string, clock: { value: number }): CachedRemoteStore {
+/** Build a `CachedRemoteStore` backed by a scratch cache dir with a controllable clock. */
+export function makeClient(url: string, cacheDir: string, clock: { value: number }): CachedRemoteStore {
+  const remote = new RemoteHttpStore({ url, token: SERVICE_TOKEN, timeoutMs: 2000 })
   return new CachedRemoteStore({
-    remote: new RemoteHttpStore({ url, token: SERVICE_TOKEN, timeoutMs: 2000 }),
+    remote,
     cacheDir,
     sessionId: SESSION,
     now: () => new Date(clock.value),
   })
 }
 
-/**
- * The client of the board, with the cache in front of it.
- *
- * The clock is under the control of the test: the store keeps answering from the cache
- * for half a minute after an outage, and a test must not wait half a minute for the latch
- * to expire.
- */
-export function makeClient(url: string, cacheDir: string, clock: { value: number }): CachedRemoteStore {
-  const remote = new RemoteHttpStore({ url, token: SERVICE_TOKEN, timeoutMs: 2000 })
-  return new CachedRemoteStore({
-    remote,
-    cacheDir,
-    checkoutKey: "checkout-offline-test",
-    sessionId: SESSION,
-    now: () => new Date(clock.value),
+/** Build the production `SplitStore` (local SQLite + cached remote board) in a scratch directory. */
+export function makeSplitClient(
+  url: string,
+  cacheDir: string,
+  clock: { value: number },
+  sqlitePath: string = join(cacheDir, "rattorney.db"),
+): SplitStore {
+  return new SplitStore({
+    local: new SqliteStore({ path: sqlitePath }),
+    shared: makeClient(url, cacheDir, clock),
   })
 }
 

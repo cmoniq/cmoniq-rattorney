@@ -8,7 +8,6 @@ import type { AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import { RequestContractEngine } from "../src/core/engine.js"
 import { WorkEngine } from "../src/core/work-engine.js"
 import { MemoryStore } from "../src/store/memory.js"
-import { activeCheckoutDir } from "../src/store/offline/checkout-context.js"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
 
 function setup(overrides?: Partial<Parameters<typeof createSessionContractTool>[0]>) {
@@ -132,66 +131,6 @@ test("fails open on store outage without blocking writes (SRQ-RAT-017)", async (
   })
   assert.deepEqual(actions, [])
   assert.ok(store)
-})
-
-test("binds runInCheckout to event.cwd for prompt, tool.before, and tool.after (t-694ec2)", async () => {
-  const observed: Array<{ op: string; dir: string | undefined }> = []
-  const { engine, tool } = setup({ defaultCwd: "/plugin-dir" })
-  const origRecordPrompt = engine.recordPrompt.bind(engine)
-  engine.recordPrompt = async (params) => {
-    observed.push({ op: "prompt", dir: activeCheckoutDir() })
-    return origRecordPrompt(params)
-  }
-  const origCheckGate = engine.checkGate.bind(engine)
-  engine.checkGate = async (params) => {
-    observed.push({ op: "tool.before", dir: activeCheckoutDir() })
-    return origCheckGate(params)
-  }
-  const origRecordWrittenPaths = engine.recordWrittenPaths.bind(engine)
-  engine.recordWrittenPaths = async (session, paths) => {
-    observed.push({ op: "tool.after", dir: activeCheckoutDir() })
-    return origRecordWrittenPaths(session, paths)
-  }
-
-  await tool.handle({
-    kind: "prompt",
-    origin: "user",
-    marks: [],
-    ideDetails: {},
-    sources: {},
-    ide: "antigravity",
-    sessionId: "s-cwd",
-    prompt: "fix hook cwd",
-    cwd: "/workspace/repo",
-  })
-  await engine.recordReading({
-    session: "s-cwd",
-    facts: "cwd binding",
-    requests: [{ "requested-action": "fix cwd", "expected-result": "bound to workspace" }],
-  })
-  await tool.handle({
-    kind: "tool.before",
-    ide: "antigravity",
-    sessionId: "s-cwd",
-    tool: "edit",
-    path: "/workspace/repo/src/a.ts",
-    cwd: "/workspace/repo",
-  })
-  await tool.handle({
-    kind: "tool.after",
-    ide: "antigravity",
-    sessionId: "s-cwd",
-    tool: "edit",
-    path: "/workspace/repo/src/a.ts",
-    result: "ok",
-    cwd: "/workspace/repo",
-  })
-
-  assert.deepEqual(observed, [
-    { op: "prompt", dir: "/workspace/repo" },
-    { op: "tool.before", dir: "/workspace/repo" },
-    { op: "tool.after", dir: "/workspace/repo" },
-  ])
 })
 
 test("gates Antigravity run_command/write_file and Claude Code Edit/Bash, exempts MCP-prefixed attorney tools, and emits say warnings", async () => {

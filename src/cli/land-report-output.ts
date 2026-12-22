@@ -1,10 +1,8 @@
 import {
-  wayOutOfDeferredPush,
   wayOutOfFailedAfterHook,
   wayOutOfLocalOnlyCommits,
   wayOutOfOpenTasks,
   wayOutOfPrimarySync,
-  wayOutOfQueuedWrites,
   wayOutOfUncommittedEntries,
 } from "../land/land-way-out.js"
 import type { LandResult } from "../land/land-branch.js"
@@ -14,9 +12,9 @@ import { pipelineLines } from "./land-pipeline.js"
 /**
  * The report of a landed branch.
  *
- * Every open end that the landing leaves behind - the deferred push, the local-only commits, the
- * uncommitted work of the primary checkout, the queued writes that did not reach the board -
- * names the command that resolves it (SRQ-RAT-168).
+ * Every open end that the landing leaves behind - local-only commits, uncommitted work of the
+ * primary checkout, failed after-hooks, or open tasks - names the command that resolves it
+ * (SRQ-RAT-168).
  */
 
 /** What the report of a landing needs to know. */
@@ -27,12 +25,8 @@ export interface LandReportFacts {
   readonly base: string
   /** The result of the landing. */
   readonly result: LandResult
-  /** What happened to the writes that waited in the outbox. */
-  readonly replay: { readonly sent: number; readonly problem?: string }
-  /** The remote the landing published to, empty when it stayed on this machine. */
+  /** The remote the landing published to, empty when the repository has no remote. */
   readonly remote: string
-  /** The remote the landing would push to, empty when there is none. */
-  readonly candidate: string
   /** The path of the primary checkout, when the repository has one. */
   readonly primary: string | undefined
   /** The lines of the release status: one line per tool that carries unreleased changes. */
@@ -60,19 +54,11 @@ function uniqueWayOuts(tasks: readonly LandOpenTaskWarning[]): string[] {
 
 /** The lines of the report of a landed branch. */
 export function landReportLines(facts: LandReportFacts): string[] {
-  const { branch, base, result, replay, remote, candidate, primary, releaseLines, releaseRefusal, openTasks } = facts
+  const { branch, base, result, remote, primary, releaseLines, releaseRefusal, openTasks } = facts
   return [
     `The branch ${branch} landed in ${base}.`,
     `Commits: ${result.commits.length > 0 ? result.commits.join(", ") : "none"}`,
     `The landing is marked by ${result.landedRef}`,
-    ...(replay.sent > 0 ? [`${replay.sent} queued write(s) went to the board before the landing.`] : []),
-    ...(replay.problem
-      ? [`The queued writes did not reach the board: ${replay.problem}`, wayOutOfQueuedWrites()]
-      : []),
-    // The landing stays on this machine when the remote does not answer, and the push waits.
-    ...(remote === "" && candidate !== ""
-      ? ["The push waits for the board.", wayOutOfDeferredPush(candidate, base)]
-      : []),
     // What the landing did to the primary checkout (SRQ-RAT-163, SRQ-RAT-164).
     ...(result.primaryRealignBackupRef !== ""
       ? [

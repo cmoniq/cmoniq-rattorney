@@ -35,7 +35,6 @@ import { createRequirementLookup } from "./requirement-lookup.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
 import { WorkEngine } from "../core/work-engine.js"
 import { resolveDefaultStore } from "../store/default-store.js"
-import { runInCheckout } from "../store/offline/checkout-context.js"
 
 /** What the budget needs from the caller. */
 export interface ReadBudgetToolDeps {
@@ -195,9 +194,7 @@ export function createReadBudgetTool(deps: ReadBudgetToolDeps): Tool {
         if (!isRead(event)) return []
         let recordId: string
         try {
-          const record = event.cwd
-            ? await runInCheckout(event.cwd, () => deps.engine.governingRecord(event.sessionId))
-            : await deps.engine.governingRecord(event.sessionId)
+          const record = await deps.engine.governingRecord(event.sessionId)
           if (!record) return []
           // The reading is on record: the budget is spent and the reads are free again.
           if (evidenceState(record) !== STATE_READING) {

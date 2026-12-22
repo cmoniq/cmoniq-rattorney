@@ -9,7 +9,7 @@ import { runCli } from "../src/cli/main.js"
 import { decideLandMode, probeRemote, remoteAnswers } from "../src/land/land-mode.js"
 import { gitRecordApprovedCommit } from "../src/hooks/git-approval.js"
 import { MemoryStore } from "../src/store/memory.js"
-import { CachedRemoteStore, RemoteHttpStore } from "../src/index.js"
+import { CachedRemoteStore, RemoteHttpStore, SplitStore, SqliteStore } from "../src/index.js"
 
 /**
  * Proves SRQ-RAT-161 — the mode of a landing.
@@ -68,7 +68,7 @@ function tipOf(fixture: Fixture): string {
 
 /** The ref that marks a landing of a branch. */
 function landedRefs(fixture: Fixture): string {
-  return execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/landed-local"], {
+  return execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/landed"], {
     cwd: fixture.repo,
     env: gitEnvironment(),
     encoding: "utf8",
@@ -83,19 +83,22 @@ function breakRemote(fixture: Fixture): void {
   })
 }
 
-/** A store with the cache of rattorney, with a board that does not answer. */
-function offlineStore(fixture: Fixture): CachedRemoteStore {
-  return new CachedRemoteStore({
-    remote: new RemoteHttpStore({ url: "http://127.0.0.1:1", token: "t", timeoutMs: 300 }),
-    cacheDir: join(fixture.root, "cache"),
-    sessionId: "ses_land_mode",
+/** A SplitStore with local SQLite and a board that does not answer. */
+function offlineStore(fixture: Fixture): SplitStore {
+  return new SplitStore({
+    local: new SqliteStore({ path: join(fixture.root, "local.db") }),
+    shared: new CachedRemoteStore({
+      remote: new RemoteHttpStore({ url: "http://127.0.0.1:1", token: "t", timeoutMs: 300 }),
+      cacheDir: join(fixture.root, "cache"),
+      sessionId: "ses_land_mode",
+    }),
   })
 }
 
 /** Run the command line in the worktree of a fixture. */
 async function land(
   fixture: Fixture,
-  store: MemoryStore | CachedRemoteStore,
+  store: MemoryStore | SplitStore,
   extraArgs: string[] = [],
 ): Promise<number> {
   const before = process.cwd()
@@ -117,14 +120,13 @@ test("the remote that answers carries the landing", () => {
     repoRoot: fixture.repo,
     remote: "origin",
     base: "main",
-    offlineCacheEnabled: true,
   })
   assert.equal(decision.mode, "online")
   assert.equal(decision.remote, "origin")
   assert.deepEqual(decision.problems, [])
 })
 
-test("a remote that does not answer refuses silently falling back to local even with offline cache on", () => {
+test("a remote that does not answer always refuses landing locally", () => {
   const fixture = makeFixture({ after: () => {} })
   breakRemote(fixture)
 
@@ -137,24 +139,9 @@ test("a remote that does not answer refuses silently falling back to local even 
     repoRoot: fixture.repo,
     remote: "origin",
     base: "main",
-    offlineCacheEnabled: true,
   })
   assert.equal(decision.mode, "online")
   assert.equal(decision.remote, "origin")
-  assert.equal(decision.problems.length, 1)
-  assert.match(decision.problems[0] ?? "", /does not answer/)
-})
-
-test("a remote that does not answer and no cache refuses the landing", () => {
-  const fixture = makeFixture({ after: () => {} })
-  breakRemote(fixture)
-
-  const decision = decideLandMode({
-    repoRoot: fixture.repo,
-    remote: "origin",
-    base: "main",
-    offlineCacheEnabled: false,
-  })
   assert.equal(decision.problems.length, 1)
   assert.match(decision.problems[0] ?? "", /does not answer/)
 })
@@ -170,7 +157,6 @@ test("a base branch without a remote lands on the local base branch", () => {
     repoRoot: fixture.repo,
     remote: "",
     base: "main",
-    offlineCacheEnabled: false,
   })
   assert.equal(decision.mode, "local")
   assert.deepEqual(decision.problems, [])
@@ -220,12 +206,11 @@ test("the command line refuses silently landing locally when the remote does not
   assert.equal(landedRefs(fixture), "")
 })
 
-test("the command line lands on local main when --local is passed explicitly", async (t) => {
+test("the retired --local flag is refused loudly by the CLI", async (t) => {
   const fixture = makeFixture(t)
   const tip = tipOf(fixture)
   breakRemote(fixture)
   const store = offlineStore(fixture)
-  // The board is down: the approval rattorney made waits in the outbox of the checkout.
   await gitRecordApprovedCommit(store, fixture.worktree, {
     sha: tip,
     requestId: "req-offline",
@@ -234,6 +219,32 @@ test("the command line lands on local main when --local is passed explicitly", a
 
   const code = await land(fixture, store, ["--local"])
 
+  assert.equal(code, 2)
+  const local = execFileSync("git", ["rev-parse", "main"], {
+    cwd: fixture.repo,
+    env: gitEnvironment(),
+    encoding: "utf8",
+  }).trim()
+  assert.notEqual(local, tip)
+  assert.equal(landedRefs(fixture), "")
+})
+
+test("a repository with no configured remote lands on local main and marks refs/landed/", async (t) => {
+  const fixture = makeFixture(t)
+  const tip = tipOf(fixture)
+  execFileSync("git", ["remote", "remove", "origin"], {
+    cwd: fixture.repo,
+    env: gitEnvironment(),
+  })
+  const store = offlineStore(fixture)
+  await gitRecordApprovedCommit(store, fixture.worktree, {
+    sha: tip,
+    requestId: "req-no-remote",
+    sessionId: "ses-no-remote",
+  })
+
+  const code = await land(fixture, store)
+
   assert.equal(code, 0)
   const local = execFileSync("git", ["rev-parse", "main"], {
     cwd: fixture.repo,
@@ -241,7 +252,7 @@ test("the command line lands on local main when --local is passed explicitly", a
     encoding: "utf8",
   }).trim()
   assert.equal(local, tip)
-  assert.match(landedRefs(fixture), /refs\/landed-local\/feature\/x\//)
+  assert.match(landedRefs(fixture), /refs\/landed\/feature\/x\//)
 })
 
 test("the command line refuses the landing when the remote does not answer and no cache is on", async (t) => {

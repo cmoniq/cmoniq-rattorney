@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import test from "node:test"
+import { gitEnvironment } from "../src/core/git-environment.js"
 import { gitRecordApprovedCommit } from "../src/hooks/git-approval.js"
 import { MemoryStore } from "../src/store/memory.js"
 import {
@@ -141,8 +143,9 @@ test("TST-RAT-166: a landing that stays on this machine does not wait", async (t
       sessionId: "ses-pipeline",
     })
   }
-  // The landing stays on the local base branch: there is no pipeline to wait for.
-  const result = await land(t, fixture, store, ["land", "--local"])
+  // A repository with no configured remote lands on local main: there is no pipeline to wait for.
+  execFileSync("git", ["remote", "remove", "origin"], { cwd: fixture.repo, env: gitEnvironment() })
+  const result = await land(t, fixture, store, ["land"])
   assert.equal(result.code, 0, result.out)
   assert.doesNotMatch(result.out, /The pipeline:/)
 })

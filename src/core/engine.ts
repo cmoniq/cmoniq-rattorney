@@ -62,7 +62,10 @@ export class RequestContractEngine extends RequestLifecycle {
   private async claimedTask(session: string): Promise<WorkTaskView | undefined> {
     if (!this.work) return undefined
     try {
-      const tasks = await this.work.listTasks()
+      const tasks = await this.work.listTasks({
+        claimSession: session,
+        statuses: ["ongoing", "open", "blocked"],
+      })
       return tasks.find((task) => task.claim?.sessionId === session)
     } catch {
       return undefined
@@ -218,6 +221,9 @@ export class RequestContractEngine extends RequestLifecycle {
   async reopenUnconfirmed(session: string): Promise<void> {
     const record = await this.currentRecord(session)
     if (!record) return
+    if (!record.requests.some((req) => req.state === REQUEST_UNCONFIRMED && !req.decision && !req.validation)) {
+      return
+    }
     await this.changeRecord(record.id, (fresh) => {
       let changed = false
       for (const req of fresh.requests) {

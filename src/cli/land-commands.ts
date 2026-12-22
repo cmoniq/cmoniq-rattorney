@@ -1,12 +1,10 @@
 import { resolve } from "node:path"
-import { loadConfig } from "../charter/config.js"
 import { landBranch } from "../land/land-branch.js"
 import { checkLedgerViaBin, findLedgerViaBin, recordLedgerViaBin } from "./land-ledger-bin.js"
 import { sessionWorktreePath } from "../worktree/create-session-worktree.js"
-import type { LedgerAttribution } from "../land/land-attribution.js"
-import { approvalEntryOf, queuedApprovalOf, queuedApprovals } from "../land/land-approval.js"
+import { approvalEntryOf } from "../land/land-approval.js"
 import { isDocumentationWarningEnabled } from "../land/land-documentation.js"
-import { decideLandMode, type LandMode } from "../land/land-mode.js"
+import { decideLandMode } from "../land/land-mode.js"
 import { collectLandOpenTasks } from "../land/land-open-tasks.js"
 import { wayOutOfUnreachableRemote } from "../land/land-way-out.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
@@ -15,16 +13,14 @@ import { landHooksOf } from "./land-hooks.js"
 import { landReportLines } from "./land-report-output.js"
 import { pipelineWaitOf } from "./land-pipeline.js"
 import { git } from "../hooks/git-commands.js"
-import { gitCommonDir, gitRepoRoot } from "../hooks/git-checkout.js"
+import { gitRepoRoot } from "../hooks/git-checkout.js"
 import { gitIsCommitApproved, gitIsTreeApproved, gitRecordApprovedCommit } from "../hooks/git-approval.js"
-import { CachedRemoteStore } from "../store/cached-remote.js"
-import { runInCheckout } from "../store/offline/checkout-context.js"
 import { isCommitFormatEnabled, isCommitGateEnabled, runCommitMsgHook } from "../hooks/commit-msg.js"
 import { readWorktreeFacts } from "../hooks/git-context.js"
 import { CLI_REFUSED } from "../logging/events.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { refusalMessage } from "../logging/refusal-message.js"
-import type { QueuedApproval, Store } from "../store/types.js"
+import type { Store } from "../store/types.js"
 import { parseArgs } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
 
@@ -73,7 +69,7 @@ export async function runLandCommand(
       refusalMessage({
         verdict: `REFUSED: the landing takes no positional arguments, but got ${positional.length}.`,
         cause: positional.map((word) => `  ${word}`).join("\n"),
-        wayOut: "  rattorney land [--base <branch>] [--remote <name>] [--local] [--dry-run] [--json]",
+        wayOut: "  rattorney land [--base <branch>] [--remote <name>] [--dry-run] [--json]",
       }),
       CLI_REFUSED,
     )
@@ -96,36 +92,27 @@ export async function runLandCommand(
   }
 
   const base = typeof flags["base"] === "string" ? flags["base"] : DEFAULT_BASE
-  const local = flags["local"] === true
   const named = typeof flags["remote"] === "string" ? flags["remote"] : ""
   const remotes = remotesOf(repoRoot)
   const configuredRemote = named !== "" ? named : remotes.includes(DEFAULT_REMOTE) ? DEFAULT_REMOTE : ""
-  const candidate = local ? "" : configuredRemote
-
   const ledgerBin = process.env["RATTORNEY_LEDGER_BIN"]?.trim() || ""
-  const offlineCacheEnabled =
-    typeof storeOrFactory === "function"
-      ? ledgerBin !== "" || loadConfig().store.offline_cache === true
-      : holdsApprovalsOffline(storeOrFactory, ledgerBin !== "")
 
-  // A configured remote must answer unless `--local` is explicitly passed (SRQ-RAT-161).
-  // Probing before opening the store ensures a network-isolated sandbox prints the real
+  // A configured remote must answer (SRQ-RAT-161): `remote/base` is the single writer of
+  // `base`, and repositories without any remote land on the local base branch. Probing
+  // before opening the store ensures a network-isolated sandbox prints the real
   // remote-unreachable refusal instead of failing earlier on hidden ~/.local/state.
-  const decision =
-    local || named !== ""
-      ? { mode: (candidate === "" ? "local" : "online") as LandMode, remote: candidate, problems: [] }
-      : decideLandMode({
-          repoRoot,
-          remote: candidate,
-          base,
-          offlineCacheEnabled,
-        })
+  const decision = decideLandMode({
+    repoRoot,
+    remote: configuredRemote,
+    base,
+  })
   if (decision.problems.length > 0) {
+    const currentBranch = git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]).trim()
     reportRefusal(
       refusalMessage({
         verdict: `REFUSED: the remote ${configuredRemote} did not answer for ${base}; nothing was changed.`,
         cause: decision.problems.join("\n"),
-        wayOut: wayOutOfUnreachableRemote(configuredRemote, base, offlineCacheEnabled),
+        wayOut: wayOutOfUnreachableRemote(configuredRemote, base, currentBranch),
       }),
       CLI_REFUSED,
     )
@@ -148,14 +135,6 @@ export async function runLandCommand(
   // remote one, so the commits it takes have to be approved there too (SRQ-RAT-162).
   const commitGateEnabled = ledgerBin !== "" ? true : isCommitGateEnabled(repoRoot)
 
-  // The queued writes go to the board before the landing publishes: the push asks the board
-  // whether it holds the approval of the commits, and the approval of a commit made while
-  // the board was down still waits in the outbox (SRQ-RAT-161).
-  const replay =
-    decision.mode === "online"
-      ? await sendQueuedWrites(store, repoRoot, flags["dry-run"] === true)
-      : { sent: 0 }
-
   // The wait for the pipeline happens only when the user turned the feature on (SRQ-RAT-166).
   const pipelineWait = pipelineWaitOf(repoRoot, remote)
 
@@ -175,76 +154,60 @@ export async function runLandCommand(
   // that holds the tools (SRQ-RAT-183). The landing names the tools and creates nothing.
   const release = releaseStatusReport(repoRoot)
 
-  // Memoize offline queued approvals for the duration of this landing run so multi-commit
-  // branches do not rescan every checkout outbox on each commit; invalidated on write.
-  let cachedQueued: readonly QueuedApproval[] | undefined
-  const getQueued = (): readonly QueuedApproval[] => {
-    cachedQueued ??= queuedApprovals(store)
-    return cachedQueued
-  }
-
-  const result = await runInCheckout(repoRoot, () =>
-    landBranch({
-      repoRoot,
-      ...(primary ? { primaryRoot: primary } : {}),
-      worktreePath: repoRoot,
-      branch,
-      base,
-      remote,
-      dryRun: flags["dry-run"] === true,
-      // Keep interactive session worktrees open on the new base SHA unless `--finish` is passed.
-      keepWorktree: flags["finish"] !== true && (flags["keep-worktree"] === true ||
-        isInteractiveSessionWorktree(primary, repoRoot, branch)),
-      isPrimaryCheckout,
-      commitFormatEnabled: ledgerBin !== "" ? false : isCommitFormatEnabled(repoRoot),
-      documentationWarningEnabled: isDocumentationWarningEnabled(repoRoot),
-      commitGateEnabled,
-      checkCommitFormat: (sha) => problemsOfTheHeaderCheck(repoRoot, sha),
-      checkLedger: (sha) => problemsOfTheLedgerCheck(store, repoRoot, sha, ledgerBin, getQueued),
-      pipelineWait,
-      hooks,
-      requestId,
-      sessionId,
-      landedRefPrefix,
-      skipFfBase,
-      findLedgerEntry: async (sha) => {
-        if (ledgerBin !== "") {
-          const entry = findLedgerViaBin(ledgerBin, repoRoot, sha)
-          if (entry) return entry
-          // The approval rattorney queued itself carries the attribution too.
-          const queued = queuedApprovalOf(store, repoRoot, sha, getQueued())
-          return queued ? { requestId: queued.requestId, sessionId: queued.sessionId } : undefined
-        }
-        const entry = await approvalEntryOf(store, repoRoot, sha, getQueued())
-        return entry ? { requestId: entry.requestId, sessionId: entry.sessionId } : undefined
-      },
-      recordLedger: async (sha, attribution) => {
-        cachedQueued = undefined
-        if (ledgerBin !== "") {
-          recordLedgerViaBin(ledgerBin, repoRoot, sha, attribution)
-          return
-        }
-        await gitRecordApprovedCommit(store, repoRoot, {
-          sha,
-          requestId: attribution.requestId,
-          sessionId: attribution.sessionId,
-        })
-      },
-      stamp: stampOf(new Date()),
-    }),
-  )
+  const result = await landBranch({
+    repoRoot,
+    ...(primary ? { primaryRoot: primary } : {}),
+    worktreePath: repoRoot,
+    branch,
+    base,
+    remote,
+    dryRun: flags["dry-run"] === true,
+    // Keep interactive session worktrees open on the new base SHA unless `--finish` is passed.
+    keepWorktree: flags["finish"] !== true && (flags["keep-worktree"] === true ||
+      isInteractiveSessionWorktree(primary, repoRoot, branch)),
+    isPrimaryCheckout,
+    commitFormatEnabled: ledgerBin !== "" ? false : isCommitFormatEnabled(repoRoot),
+    documentationWarningEnabled: isDocumentationWarningEnabled(repoRoot),
+    commitGateEnabled,
+    checkCommitFormat: (sha) => problemsOfTheHeaderCheck(repoRoot, sha),
+    checkLedger: (sha) => problemsOfTheLedgerCheck(store, repoRoot, sha, ledgerBin),
+    pipelineWait,
+    hooks,
+    requestId,
+    sessionId,
+    landedRefPrefix,
+    skipFfBase,
+    ...(json ? {} : { onLockWait: (msg: string) => process.stderr.write(`${msg}\n`) }),
+    findLedgerEntry: async (sha) => {
+      if (ledgerBin !== "") {
+        return findLedgerViaBin(ledgerBin, repoRoot, sha)
+      }
+      const entry = await approvalEntryOf(store, repoRoot, sha)
+      return entry ? { requestId: entry.requestId, sessionId: entry.sessionId } : undefined
+    },
+    recordLedger: async (sha, attribution) => {
+      if (ledgerBin !== "") {
+        recordLedgerViaBin(ledgerBin, repoRoot, sha, attribution)
+        return
+      }
+      await gitRecordApprovedCommit(store, repoRoot, {
+        sha,
+        requestId: attribution.requestId,
+        sessionId: attribution.sessionId,
+      })
+    },
+    stamp: stampOf(new Date()),
+  })
 
   const openTasks =
     result.ok && !result.dryRun && !result.unknown
-      ? await runInCheckout(primary ?? repoRoot, () =>
-          collectLandOpenTasks({ store, gitRoot: primary ?? repoRoot, result, sessionId, branch }),
-        )
+      ? await collectLandOpenTasks({ store, gitRoot: primary ?? repoRoot, result, sessionId, branch })
       : []
 
   if (json) {
     printResult(
       JSON.stringify(
-        { branch, base, remote, mode: decision.mode, replayedWrites: replay.sent, ...result, openTasks },
+        { branch, base, remote, mode: decision.mode, ...result, openTasks },
         null,
         2,
       ),
@@ -277,14 +240,14 @@ export async function runLandCommand(
       refusalMessage({
         verdict: `REFUSED: the branch ${branch} was not landed.`,
         cause: result.problems.join("\n"),
-        wayOut: `  rattorney land --base ${base}${remote === "" ? " --local" : ` --remote ${remote}`}`,
+        wayOut: `  rattorney land --base ${base}${remote === "" ? "" : ` --remote ${remote}`}`,
       }),
       CLI_REFUSED,
     )
     return 1
   }
   printResult(
-    landReportLines({ branch, base, result, replay, remote, candidate: configuredRemote, primary, openTasks, ...release }).join("\n"),
+    landReportLines({ branch, base, result, remote, primary, openTasks, ...release }).join("\n"),
   )
   return 0
 }
@@ -313,81 +276,19 @@ function problemsOfTheHeaderCheck(repoRoot: string, sha: string): string[] {
   return [text === "" ? `the commit-msg gate refused the commit (exit code ${outcome.exitCode})` : text]
 }
 
-/**
- * The problems of the ledger check of a commit.
- *
- * The ledger of the board answers first - through the store, or through the binary that
- * stands for it. The approval rattorney queued itself answers after it: it is an approval
- * rattorney holds, whether or not it has reached the board yet (SRQ-RAT-162).
- */
+/** The problems of the ledger check of a commit (SRQ-RAT-162). */
 async function problemsOfTheLedgerCheck(
   store: Store,
   repoRoot: string,
   sha: string,
   ledgerBin: string,
-  getQueued: () => readonly QueuedApproval[],
 ): Promise<string[]> {
-  const problems =
-    ledgerBin !== ""
-      ? checkLedgerViaBin(ledgerBin, repoRoot, sha)
-      : await problemsOfTheLedgerOfBoard(store, repoRoot, sha)
-  if (problems.length === 0) return []
-  if (queuedApprovalOf(store, repoRoot, sha, getQueued())) return []
-  return problems
-}
-
-/**
- * The problems of the ledger of the board for a commit.
- *
- * A board that cannot be reached and a cache that holds no ledger of this repository leave
- * the question open - the approval rattorney queued itself may still be the one it holds.
- */
-async function problemsOfTheLedgerOfBoard(
-  store: Store,
-  repoRoot: string,
-  sha: string,
-): Promise<string[]> {
+  if (ledgerBin !== "") return checkLedgerViaBin(ledgerBin, repoRoot, sha)
   try {
     if (await gitIsCommitApproved(store, repoRoot, sha)) return []
     if (await gitIsTreeApproved(store, repoRoot, sha)) return []
   } catch {
-    // The board is unreachable and the cache holds no ledger of this repository.
+    // Store unreachable or unreadable.
   }
-  return ["neither the ledger of the board nor the queued approvals of rattorney hold an approval for it"]
-}
-
-/**
- * Whether rattorney can prove the approval of a commit while the board is down.
- *
- * The offline cache holds the approvals of the machine, and the ledger of the board is out
- * of reach while it is down. A store without a cache can only prove an approval while the
- * board answers - so the landing on the local base branch needs the cache. A ledger that a
- * binary holds answers on its own.
- */
-function holdsApprovalsOffline(store: Store, ledgerViaBin: boolean): boolean {
-  return ledgerViaBin || store instanceof CachedRemoteStore
-}
-
-/**
- * Send the writes that rattorney queued to the board, before the landing publishes.
- *
- * An approval made while the board was down waits in the outbox of its checkout, and the
- * push of the landing asks the board whether it holds the approval - so the queued writes
- * have to be sent first (SRQ-RAT-161). A dry run changes nothing, and a board that does
- * not answer leaves the writes where they are: the push then refuses on its own.
- */
-async function sendQueuedWrites(
-  store: Store,
-  repoRoot: string,
-  dryRun: boolean,
-): Promise<{ sent: number; problem?: string }> {
-  if (dryRun) return { sent: 0 }
-  if (!(store instanceof CachedRemoteStore)) return { sent: 0 }
-  if (store.offlineState().pendingWrites === 0) return { sent: 0 }
-  try {
-    const report = await store.sync({ repoKeys: [gitCommonDir(repoRoot)], replayOnly: true })
-    return { sent: report.outcomes.filter((outcome) => outcome.state === "written").length }
-  } catch (err) {
-    return { sent: 0, problem: err instanceof Error ? err.message : String(err) }
-  }
+  return ["the local commit ledger holds no approval for it"]
 }

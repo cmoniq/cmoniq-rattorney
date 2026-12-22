@@ -129,7 +129,7 @@ Usage:
   rattorney worktree clean [--apply] [--untouched-age <seconds>] [--path <dir>] [--json]
                           remove landed, untouched session, and empty taskybara worktrees (dry run without --apply)
 
-  rattorney land [--base <branch>] [--remote <name>] [--local] [--request <id>] [--session <id>]
+  rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <id>]
                  [--dry-run] [--finish] [--keep-worktree] [--json]   land the branch of this checkout into its base branch
 
   rattorney primary realign [--apply] [--json]            move the local base branch onto the remote one

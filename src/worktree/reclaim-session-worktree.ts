@@ -40,7 +40,7 @@ export async function reclaimUnneededSessionWorktree(
 
   let claimed: Set<string>
   try {
-    const docs = await input.store.listTasks()
+    const docs = await input.store.listTasks({ statuses: ["ongoing", "open", "blocked"] })
     claimed = new Set<string>()
     const nowMs = Date.now()
     for (const doc of docs) {

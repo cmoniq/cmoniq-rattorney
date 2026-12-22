@@ -1,6 +1,7 @@
-While the remote or board is genuinely down, `rattorney land` refuses an unreachable remote instead
-of falling back silently; pass `rattorney land --local` explicitly to land on the local base branch
-and defer the push. The approval of a commit that rattorney made waits in the local outbox and
-counts before the board holds it. Before a landed branch or worktree is removed,
-`git cherry <base> <branch>` must print no `+` line; push only after `rattorney sync` has replayed
-the queued writes.
+While the board is down, session contracts and the commit ledger still live in the local SQLite
+database of this machine, so `git commit` and `rattorney land` work normally whenever the git remote
+is reachable. When the git remote itself is unreachable, `rattorney land` refuses cleanly without
+advancing local `main`: keep commits on the session branch, branch dependent follow-up work from it
+with `rattorney worktree create <next-branch> --from <current-branch>`, and run `rattorney land`
+once back online so everything lands in one linear history. Run `rattorney sync` once the board is
+back to replay queued work-item writes (`tasks`, `incidents`, `memories`).

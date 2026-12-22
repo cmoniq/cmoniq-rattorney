@@ -11,7 +11,6 @@ import { DEFAULT_FEATURES } from "../charter/features.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { WorkEngine } from "../core/work-engine.js"
-import { CachedRemoteStore } from "../store/cached-remote.js"
 import { resolveDefaultStore } from "../store/default-store.js"
 import { createContractPublisher } from "./contract-publisher.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
@@ -38,9 +37,6 @@ export function createDefaultSessionContractTool(): Tool {
     store,
     enabled: features.requests,
     features,
-    migrateSessionRecords: (fromDir, toDir, sessionId) => {
-      if (store instanceof CachedRemoteStore) store.migrateSessionOutbox(fromDir, toDir, sessionId)
-    },
     publishContract: async (ide, sessionId, input) => {
       let pub = publishers.get(ide)
       if (!pub) {

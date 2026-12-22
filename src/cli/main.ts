@@ -233,9 +233,10 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     const session =
       strFlag(flags, "session") || process.env.RATTORNEY_SESSION_ID || DEFAULT_MCP_SESSION
     const repoRoot = strFlag(flags, "repo") || process.cwd()
+    const work = new WorkEngine(store)
     const engine = new RequestContractEngine(
       store,
-      undefined,
+      work,
       features.reqcoonLookup ? requirementProjectsFor(repoRoot) : undefined,
     )
 
@@ -249,7 +250,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     await runRattorneyMcpServer({
       engine,
       store,
-      work: new WorkEngine(store),
+      work,
       defaultSession: session,
       requireSession: flags["require-session"] === true,
       repoRoot,
@@ -294,12 +295,12 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     }
     throw err
   }
+  const work = new WorkEngine(store)
   const engine = new RequestContractEngine(
     store,
-    undefined,
+    work,
     features.reqcoonLookup ? requirementProjectsFor(process.cwd()) : undefined,
   )
-  const work = new WorkEngine(store)
 
   if (group === "task") {
     if (!features.tasks) return refuseDisabledFeature("task", "tasks")

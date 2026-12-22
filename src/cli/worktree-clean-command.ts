@@ -95,7 +95,7 @@ export async function runWorktreeCleanCommand(
 
 /** The resolved paths of worktrees actively claimed by a task. */
 async function claimedWorktreePaths(store: Store): Promise<Set<string>> {
-  const docs = await store.listTasks()
+  const docs = await store.listTasks({ statuses: ["ongoing", "open", "blocked"] })
   const paths = new Set<string>()
   const nowMs = Date.now()
   for (const doc of docs) {

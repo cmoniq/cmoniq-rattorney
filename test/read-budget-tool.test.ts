@@ -13,7 +13,6 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { createAntigravityAdapter, createClaudeCodeAdapter, createOpenCodeAdapter, runHook } from "@cmoniq/cmoniq-ide-adapter"
 import { createReadBudgetTool } from "../src/adapters/read-budget-tool.js"
-import { activeCheckoutDir } from "../src/store/offline/checkout-context.js"
 import type { RequestContractEngine } from "../src/core/engine.js"
 import type { MessageRecord } from "../src/core/model.js"
 
@@ -202,13 +201,7 @@ test("file-backed state persists read counts and countdown across separate subpr
 test("exhausted Antigravity read budget still allows rattorney call_mcp_tool, lazy schema reads, and CLI self-commands", async (t) => {
   const stateDir = mkdtempSync(join(tmpdir(), "rattorney-read-budget-ag-"))
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
-  const observedCwds: Array<string | undefined> = []
-  const engine = {
-    governingRecord: async () => {
-      observedCwds.push(activeCheckoutDir())
-      return recordWithoutReading()
-    },
-  } as unknown as RequestContractEngine
+  const engine = engineWithMissingReading()
   const agAdapter = createAntigravityAdapter()
 
   // Exhaust the 1-read budget on a regular workspace file read.
@@ -223,7 +216,6 @@ test("exhausted Antigravity read budget still allows rattorney call_mcp_tool, la
     },
   })
   assert.equal(firstRead.answer, undefined)
-  assert.deepEqual(observedCwds, ["/workspace/repo"])
 
   // A second ordinary workspace read is refused.
   const secondRead = await runHook({

@@ -9,11 +9,8 @@ import { git } from "../hooks/git-commands.js"
  * keep them.
  */
 
-/** The namespace of the refs that mark a branch as landed. */
+/** The unified namespace of the refs that mark a branch as landed. */
 export const LANDED_REF = "refs/landed"
-
-/** The namespace of the refs that mark a branch as landed on this machine. */
-export const LANDED_LOCAL_REF = "refs/landed-local"
 
 /** What the housekeeping of a landing needs to know. */
 export interface LandCleanupOptions {
@@ -31,7 +28,7 @@ export interface LandCleanupOptions {
   readonly worktreePath: string
   /** Whether the landing reached a remote. */
   readonly remote: boolean
-  /** Optional custom ref namespace prefix (e.g. `refs/landed-offline`). */
+  /** Optional custom ref namespace prefix (defaults to `refs/landed`). */
   readonly landedRefPrefix?: string
   /** The moment of the landing, as a stamp in the name of the ref. */
   readonly stamp: string
@@ -56,7 +53,7 @@ export interface LandCleanupResult {
  * command would run in otherwise.
  */
 export function cleanUpLanding(options: LandCleanupOptions): LandCleanupResult {
-  const namespace = options.landedRefPrefix?.trim() || (options.remote ? LANDED_REF : LANDED_LOCAL_REF)
+  const namespace = options.landedRefPrefix?.trim() || LANDED_REF
   const landedRef = `${namespace}/${options.branch}/${options.stamp}`
   git(options.repoRoot, ["update-ref", landedRef, "HEAD"])
   if (options.backupSha) {

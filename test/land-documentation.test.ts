@@ -238,7 +238,7 @@ test("the command line names the commits that need a documentation", async () =>
   const capture = captureStreams()
   let code = 0
   try {
-    code = await runCli(["land", "--local"], store)
+    code = await runCli(["land"], store)
   } finally {
     capture.restore()
     process.chdir(before)

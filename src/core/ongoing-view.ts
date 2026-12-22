@@ -162,7 +162,7 @@ function reduceRecord(message: MessageRecord): OngoingRecord | undefined {
  * either. The view carries the work in flight and the time it was read.
  */
 export async function buildOngoingView(store: Store): Promise<OngoingView> {
-  const messages = await store.listAllMessages()
+  const messages = await store.listAllMessages({ openOnly: true })
   const records: OngoingRecord[] = []
   for (const message of messages) {
     const record = reduceRecord(message)

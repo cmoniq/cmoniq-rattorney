@@ -1,8 +1,8 @@
 import type { MessageRecord } from "../../core/model.js"
-import type { MessageState } from "../../core/states.js"
+import { REQUEST_OPEN, REQUEST_UNCONFIRMED } from "../../core/states.js"
 import type { Incident, Task } from "../../core/work-model.js"
 import type { Memory, MemoryFilter } from "../../core/memory-model.js"
-import type { IncidentFilter, TaskFilter } from "../types.js"
+import type { IncidentFilter, MessageFilter, TaskFilter } from "../types.js"
 
 /**
  * The filters of the listings, applied to the cached documents.
@@ -11,24 +11,30 @@ import type { IncidentFilter, TaskFilter } from "../types.js"
  * live in one place and both use them.
  */
 
-/** The records of one state, repository or common directory. */
-export function matchesMessage(
-  record: MessageRecord,
-  filter?: { state?: MessageState; repo?: string; repoCommon?: string },
-): boolean {
+/** Whether a message holds at least one open or unconfirmed request. */
+export function hasOpenRequest(record: MessageRecord): boolean {
+  return (record.requests ?? []).some(
+    (req) => req.state === REQUEST_OPEN || req.state === REQUEST_UNCONFIRMED,
+  )
+}
+
+/** The records of one state, repository, common directory or open-request set. */
+export function matchesMessage(record: MessageRecord, filter?: MessageFilter): boolean {
   if (filter?.state && record.state !== filter.state) return false
   if (filter?.repo && record.repo !== filter.repo) return false
   if (filter?.repoCommon && record.repoCommon !== filter.repoCommon) return false
+  if (filter?.openOnly && !hasOpenRequest(record)) return false
   return true
 }
 
-/** The tasks of one project, chain, status set or ID set. */
+/** The tasks of one project, chain, status set, ID set or claim session. */
 export function matchesTask(task: Task, filter?: TaskFilter): boolean {
   if (filter?.project && task.project !== filter.project) return false
   if (filter?.chain && task.chain !== filter.chain) return false
   if (filter?.status && task.status !== filter.status) return false
   if (filter?.statuses !== undefined && !filter.statuses.includes(task.status)) return false
   if (filter?.ids !== undefined && !filter.ids.includes(task.id)) return false
+  if (filter?.claimSession && task.claim?.sessionId !== filter.claimSession) return false
   return true
 }
 

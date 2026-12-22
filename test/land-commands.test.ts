@@ -188,7 +188,7 @@ test("the landing fast-forwards the local base branch when it stays on this mach
   const result = await land(fixture, { remote: "" })
 
   assert.equal(result.ok, true)
-  assert.equal(result.landedRef, "refs/landed-local/feature/x/2026-01-01")
+  assert.equal(result.landedRef, "refs/landed/feature/x/2026-01-01")
   const after = execFileSync("git", ["rev-parse", "main"], {
     cwd: fixture.repo,
     env: gitEnvironment(),
@@ -322,7 +322,7 @@ test("a local landing keeps the OpenCode checkout until the session moves out", 
   try {
     const store = new MemoryStore()
     await gitRecordApprovedCommit(store, sessionDir)
-    assert.equal(await runCli(["land", "--local", "--json"], store), 0)
+    assert.equal(await runCli(["land", "--json"], store), 0)
     assert.ok(existsIn(sessionDir, "feature.txt"))
     assert.ok(existsIn(repo, "feature.txt"))
   } finally {
@@ -341,7 +341,7 @@ test("land --finish removes a session worktree and its branch immediately", asyn
   try {
     const store = new MemoryStore()
     await gitRecordApprovedCommit(store, sessionDir)
-    assert.equal(await runCli(["land", "--local", "--finish", "--json"], store), 0)
+    assert.equal(await runCli(["land", "--finish", "--json"], store), 0)
     assert.equal(existsIn(sessionDir, "feature.txt"), false)
     assert.ok(existsIn(repo, "feature.txt"))
   } finally {
@@ -361,7 +361,7 @@ test("local landing recognizes .worktrees/<slug> session worktrees and removes t
   try {
     const store = new MemoryStore()
     await gitRecordApprovedCommit(store, sessionDir)
-    assert.equal(await runCli(["land", "--local", "--json"], store), 0)
+    assert.equal(await runCli(["land", "--json"], store), 0)
     assert.ok(existsIn(sessionDir, "feature.txt"), ".worktrees/<slug> stays open without --finish")
     assert.ok(existsIn(repo, "feature.txt"))
     // A second commit landed with --finish removes .worktrees/<slug> immediately.
@@ -369,7 +369,7 @@ test("local landing recognizes .worktrees/<slug> session worktrees and removes t
     execFileSync("git", ["add", "second.txt"], { cwd: sessionDir, env })
     execFileSync("git", ["commit", "-q", "-m", "second"], { cwd: sessionDir, env })
     await gitRecordApprovedCommit(store, sessionDir)
-    assert.equal(await runCli(["land", "--local", "--finish", "--json"], store), 0)
+    assert.equal(await runCli(["land", "--finish", "--json"], store), 0)
     assert.equal(existsIn(sessionDir, "second.txt"), false)
     assert.ok(existsIn(repo, "second.txt"))
   } finally {

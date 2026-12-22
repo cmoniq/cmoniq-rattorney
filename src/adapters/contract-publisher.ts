@@ -12,9 +12,12 @@ import {
   type ContractStateSnapshot,
 } from "./contract-state.js"
 
-/** Whether the store is currently operating in degraded/offline mode. */
-function isStoreOffline(store: Store): boolean {
-  return (store as { degraded?: boolean }).degraded === true
+/** Offline fields published on the contract snapshot when the store is currently degraded. */
+function offlineFields(store: Store): { readonly offline?: true; readonly offlineSince?: string } {
+  const candidate = store as { degraded?: boolean; offlineSince?: string }
+  if (candidate.degraded !== true) return {}
+  const since = candidate.offlineSince?.trim()
+  return since ? { offline: true, offlineSince: since } : { offline: true }
 }
 
 /**
@@ -132,7 +135,7 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
         if (input?.focus !== undefined) {
           return {
             focus: input.focus,
-            ...(isStoreOffline(options.store) ? { offline: true } : {}),
+            ...offlineFields(options.store),
           }
         }
         return undefined
@@ -150,7 +153,7 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
       const value: Record<string, unknown> = {
         ...snapshot,
         ...(focus ? { focus } : {}),
-        ...(isStoreOffline(options.store) ? { offline: true } : {}),
+        ...offlineFields(options.store),
       }
       if (!requirements) {
         // The facts about the requirements that this publisher does not know stay as the

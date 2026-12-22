@@ -130,7 +130,7 @@ rattorney exposes the same contract engine across three interfaces:
 <summary><strong>Storage backends &amp; modular feature toggles</strong></summary>
 
 1. **Local-first by default (`backend: "local"`)**: stores all records in `~/.local/state/rattorney/rattorney.db` using embedded SQLite — zero external services required.
-2. **Optional shared backends**: switch to `remote` (authenticated HTTP service via `rattorney serve` with `lockodile` URI secret resolution and optional offline cache) or `couchdb` when sharing state across machines.
+2. **Optional shared backends**: switch to `remote` (split workstation storage: local SQLite keeps session request contracts, approval tokens, and the commit ledger always available offline, while shared work items — tasks, incidents, and memories — sync with `rattorney serve` via `lockodile` URI secret resolution and optional offline cache) or `couchdb` when sharing state across machines.
 3. **11 independent feature toggles**: turn `requests`, `tasks`, `incidents`, `memories`, `reqcoonLookup`, `commitGate`, `commitFormat`, `worktrees`, `pipelineWait`, `documentationWarning`, or `promptProvenance` on or off individually with `rattorney config set` or `rattorney config feature`. See [docs/reference.md](docs/reference.md).
 
 </details>

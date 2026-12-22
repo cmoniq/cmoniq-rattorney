@@ -13,8 +13,6 @@ import {
   isHeadInBase,
   isSessionBranch,
   isTaskybaraBranch,
-  LANDED_LOCAL_REF,
-  LANDED_OFFLINE_REF,
   LANDED_REF,
   processInsideWorktree,
 } from "./worktree-safety.js"
@@ -28,7 +26,7 @@ import { isWorktreeDirty } from "./worktree-state.js"
  * unlanded commits, active task claims, live processes, git operations, and sandbox-hidden paths.
  */
 
-export { DEFAULT_UNTOUCHED_AGE_MS, LANDED_LOCAL_REF, LANDED_OFFLINE_REF, LANDED_REF } from "./worktree-safety.js"
+export { DEFAULT_UNTOUCHED_AGE_MS, LANDED_REF } from "./worktree-safety.js"
 
 /** Why a linked worktree qualifies for removal. */
 export type CleanWorktreeCategory = "landed" | "untouched" | "empty-taskybara"
@@ -81,14 +79,12 @@ export interface CleanWorktreesResult {
 
 /** The first landed ref naming `branch`, or empty string when none exists. */
 export function landedRefOf(repoRoot: string, branch: string): string {
-  for (const namespace of [LANDED_REF, LANDED_LOCAL_REF, LANDED_OFFLINE_REF]) {
-    try {
-      const refs = git(repoRoot, ["for-each-ref", "--format=%(refname)", `${namespace}/${branch}`])
-      const first = refs.split("\n").map((line) => line.trim()).find((line) => line !== "")
-      if (first) return first
-    } catch {
-      continue
-    }
+  try {
+    const refs = git(repoRoot, ["for-each-ref", "--format=%(refname)", `${LANDED_REF}/${branch}`])
+    const first = refs.split("\n").map((line) => line.trim()).find((line) => line !== "")
+    if (first) return first
+  } catch {
+    return ""
   }
   return ""
 }

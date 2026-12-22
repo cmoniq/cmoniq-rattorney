@@ -1,4 +1,5 @@
 import { loadFeatures } from "../charter/config.js"
+import { gitCommonDir } from "../hooks/git-checkout.js"
 import { git } from "../hooks/git-commands.js"
 import { askCommandSource } from "./land-pipeline-command.js"
 import { askForgeSource } from "./land-pipeline-forge.js"
@@ -61,9 +62,9 @@ function repositoryOfRemote(repoRoot: string, remote: string): string {
 }
 
 /** The message of the landed commit; empty when it cannot be read. */
-function commitMessageOf(repoRoot: string, sha: string): string {
+function commitMessageOf(gitDir: string, sha: string): string {
   try {
-    return git(repoRoot, ["log", "-1", "--format=%B", sha])
+    return git(gitDir, ["--git-dir", gitDir, "log", "-1", "--format=%B", sha])
   } catch {
     return ""
   }
@@ -123,6 +124,7 @@ export function pipelineWaitOf(setup: PipelineWaitSetup): PipelineWait | undefin
   if (config === undefined) return undefined
 
   const repository = repositoryOfRemote(setup.repoRoot, setup.remote)
+  const commonDir = gitCommonDir(setup.repoRoot)
   return async (sha: string) => {
     if (repository === "") {
       return [
@@ -134,7 +136,7 @@ export function pipelineWaitOf(setup: PipelineWaitSetup): PipelineWait | undefin
     return waitForPipeline({
       checks: config.checks,
       commit: sha,
-      commitMessage: commitMessageOf(setup.repoRoot, sha),
+      commitMessage: commitMessageOf(commonDir, sha),
       waitSeconds: config.waitSeconds,
       pollSeconds: config.pollSeconds,
       ask: (check) => askSource(config, check, sha, repository, setup.env),

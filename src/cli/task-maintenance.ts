@@ -141,7 +141,7 @@ export async function runMaintenanceCommand(
   }
 
   const tasks = await deps.engine.listTasks()
-  const messages = await deps.store.listAllMessages()
+  const messages = await deps.store.listAllMessages({ openOnly: true })
   const activeReasons = activeProjectReasonsOf(tasks, messages, Date.now())
   const changes = new Map<string, { count: number; subjects: string[] }>()
 

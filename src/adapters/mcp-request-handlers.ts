@@ -3,11 +3,8 @@ import { mergeFeatures } from "../charter/features.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { governingOf } from "../core/target-record.js"
-import { CachedStoreBase } from "../store/offline/cached-base.js"
 import { readWorktreeFacts } from "../hooks/git-context.js"
 import { findSessionWorktree } from "../worktree/find-session-worktree.js"
-import { runInCheckoutKey } from "../store/offline/checkout-context.js"
-import type { LocatedCheckout } from "../store/offline/session-locator.js"
 import { textResult } from "./mcp-results.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import {
@@ -101,13 +98,12 @@ function shouldAdoptSessionRepo(currentRepoRoot: string | undefined, recordRepo:
 }
 
 /**
- * Bind an MCP request call to the checkout that owns the session or request.
+ * Bind an MCP request call to the workspace checkout recorded on the session's message record.
  *
  * When a global MCP server starts outside the session's workspace (e.g. a desktop IDE
- * launching `rattorney mcp` from a non-repo directory), IDE hooks write into the workspace's
- * checkout locker (offline) or stamp `record.repo` in the store (online). Routing the call
- * to that checkout keeps readings, validations, requirement lookups, and contract publication
- * aligned with the hooks in both modes.
+ * launching `rattorney mcp` from a non-repo directory), IDE hooks stamp `record.repo` in
+ * the local SQLite store. Adopting that repo keeps readings, validations, requirement lookups,
+ * and contract publication aligned with the hooks whether the board is online or offline.
  */
 export async function withMcpSessionCheckout<T>(
   deps: RattorneyMcpDeps,
@@ -115,21 +111,6 @@ export async function withMcpSessionCheckout<T>(
   requestId: string | undefined,
   fn: (scopedDeps: RattorneyMcpDeps) => Promise<T>,
 ): Promise<T> {
-  if (deps.store instanceof CachedStoreBase) {
-    const located: LocatedCheckout | undefined =
-      (requestId ? deps.store.findRequestCheckout(requestId) : undefined) ??
-      deps.store.findSessionCheckout(session)
-    if (located) {
-      const storeRepo = located.repo
-        ? undefined
-        : await sessionRepoFromStore(deps, session, requestId)
-      const repo =
-        located.repo ??
-        (storeRepo && shouldAdoptSessionRepo(deps.repoRoot, storeRepo) ? storeRepo : undefined)
-      const scopedDeps = scopeDepsToRepo(deps, repo)
-      return runInCheckoutKey(located.checkoutKey, () => fn(scopedDeps))
-    }
-  }
   const storeRepo = await sessionRepoFromStore(deps, session, requestId)
   const repo =
     storeRepo && shouldAdoptSessionRepo(deps.repoRoot, storeRepo) ? storeRepo : undefined

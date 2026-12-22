@@ -7,17 +7,17 @@ ai_reason: "Updated during Wave B4 requirements review (2026-12-10) for adapter-
 
 # UC-RAT-004 — Keep working while the board is down
 
-> **Status:** Mostly built. Offline snapshot cache, local outbox, ordered coalescing sync, conflict parking, local commit approval, push gate, and health reporting are built; session write warning migrates onto `ide-adapter` in `t-4aae36`.
+> **Status:** Mostly built. Split workstation storage (`SplitStore`) keeps session request contracts, approval tokens, and the commit ledger in local SQLite while offline snapshot caching, shared work-item outbox, ordered coalescing sync, conflict parking, and health reporting cover `tasks`, `incidents`, and `memories`; session write warning migrates onto `ide-adapter` in `t-4aae36`.
 >
 > **Required by:** [PRQ-RAT-002](../intent/PRQ-RAT-002-finish-work-without-waiting.md), [PRQ-RAT-004](../intent/PRQ-RAT-004-work-continues.md)
 >
-> **Realised by:** `src/store/cached-remote.ts`, `src/store/offline/`, `src/cli/offline-commands.ts`, `src/hooks/git.ts`, `src/hooks/offline-recovery.ts`
+> **Realised by:** `src/store/split-store.ts`, `src/store/cached-remote.ts`, `src/store/offline/`, `src/cli/offline-commands.ts`, `src/hooks/git.ts`, `src/hooks/offline-recovery.ts`
 >
 > **Needs before it can be realised:** migration of session write warning onto `ide-adapter` (`t-4aae36`)
 
 ## The story
 
-Simon is on the train without a connection to the board. *With offline caching enabled, a new session reads the cached board snapshot overlaid with local queued writes, reports cache degradation and age in health output, commits locally against local approvals (while pushes wait until synced), and replays queued writes cleanly when the board returns—parking any true conflict for Simon to decide.*
+Simon is on the train without a connection to the board. *Session request contracts, commit approval tokens, and the commit ledger always stay in local SQLite (`SplitStore`), so readings, validations, commits, and pushes (when git remote is reachable) never depend on the board. With offline caching enabled, a new session reads shared work items (`tasks`, `incidents`, `memories`) from the cached board snapshot overlaid with local queued writes, reports cache degradation and age in health output, and replays queued shared work-item writes cleanly when the board returns—parking any true conflict for Simon to decide.*
 
 ## Actors
 
@@ -25,34 +25,35 @@ developer (primary) · agent
 
 ## Trigger
 
-rattorney cannot reach the store or the board, or sync runs after connectivity returns.
+rattorney cannot reach the board, or sync runs after connectivity returns.
 
 ## Precondition
 
-`offline_cache` is either enabled (full offline workflow) or disabled (plain fail-closed fallback).
+`offline_cache` is either enabled (shared work-item offline workflow) or disabled (plain fail-closed fallback for board-backed queries); when `backend: "remote"` is configured, `SplitStore` routes session request contracts, approval tokens, and the commit ledger to local SQLite automatically.
 
 ## Basic flow
 
-1. While the board cannot be reached with offline caching on, rattorney answers reads from the cached board snapshot with local queued outbox writes overlaid on top, and persists new writes in a local disk outbox.
-2. rattorney reports degradation, snapshot age, queued writes, and parked conflicts in rattorney's health output.
-3. rattorney approves local commits against local approvals and refuses pushes until the ledger entry is synced to the board.
-4. When sync runs, rattorney replays queued writes to the board in creation order, coalescing repeated edits to the same record without self-conflict.
+1. Session request contracts, approval tokens, and the commit ledger read and write directly against local SQLite (`SplitStore`) on the workstation regardless of board reachability.
+2. While the board cannot be reached with offline caching on, rattorney answers reads of shared work items (`tasks`, `incidents`, `memories`) from the cached board snapshot with local queued outbox writes overlaid on top, and persists new shared work-item writes in the shared workstation outbox on disk.
+3. rattorney reports degradation, snapshot age, queued writes, parked conflicts, and local SQLite health in rattorney's health output.
+4. `pre-commit`, `post-commit`, and `pre-push` verify approvals and ledger entries fail-closed against local SQLite without waiting on board sync.
+5. When sync runs, rattorney replays queued shared work-item writes to the board in creation order, coalescing repeated edits to the same record without self-conflict.
 
 ## Alternative flows
 
-- **1a. Offline caching is turned off while the store cannot be reached:** rattorney uses the plain board client, allows store-dependent writes through `ide-adapter` with a warning, refuses every agent commit, and accepts owner commits with a warning.
-- **4a. The board refuses a queued write because the record changed on the board:** rattorney parks the refused write alongside the board version until the developer resolves the conflict in favour of the board or the client.
+- **2a. Offline caching is turned off while the store cannot be reached:** rattorney uses the plain board client for shared work items, allows store-dependent writes through `ide-adapter` with a warning when the store is unavailable, refuses unapproved agent commits fail-closed, and accepts owner commits with a warning.
+- **5a. The board refuses a queued write because the record changed on the board:** rattorney parks the refused write alongside the board version until the developer resolves the conflict in favour of the board or the client.
 
 ## Postcondition
 
-**After success:** Local work continues offline without data loss, pushes wait for synced ledger entries, and concurrent board changes are never silently overwritten.
+**After success:** Local session contracts, commits, and shared work-item changes continue offline without data loss, and concurrent board changes are never silently overwritten.
 
-**If it fails:** Unconfirmed writes remain in the local outbox, and conflicts stay parked until explicitly resolved.
+**If it fails:** Unconfirmed shared work-item writes remain in the local outbox, and conflicts stay parked until explicitly resolved.
 
 ## Acceptance criteria
 
 | # | Criterion | How it is checked |
 |---|---|---|
-| 1 | With offline cache off during outage, writes warn and agent commits fail closed while owner commits warn | test |
-| 2 | With offline cache on, reads overlay queued outbox writes on cached snapshots, health reports degradation/counts, commits approve locally, and pushes wait for synced ledger entries | test |
-| 3 | Sync replays queued writes in order with coalescing and parks divergent records for board/client conflict resolution | test |
+| 1 | Session request contracts, approval tokens, and commit ledger entries live in local SQLite (`SplitStore`) and verify commits/pushes fail-closed independently of board reachability | test |
+| 2 | With offline cache on, shared work-item reads overlay queued outbox writes on cached snapshots and health reports degradation/counts/local store health | test |
+| 3 | Sync replays queued shared work-item writes in order with coalescing and parks divergent records for board/client conflict resolution | test |

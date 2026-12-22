@@ -171,6 +171,8 @@ export interface ContractStateSnapshot {
   readonly requirements?: ContractRequirementFacts
   /** The store serves from its offline cache because the board is unreachable. */
   readonly offline?: boolean
+  /** ISO-8601 timestamp when the current board outage started, when known. */
+  readonly offlineSince?: string
 }
 
 /** What the builder needs to fill the state of a session. */

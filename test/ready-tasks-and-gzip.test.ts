@@ -107,16 +107,16 @@ test("TaskFilter statuses and ids work identically across MemoryStore, SqliteSto
   }
 })
 
-test("CouchDBStore builds $in selectors for statuses and ids and short-circuits empty lists", async (t) => {
-  const selectors: Array<Record<string, unknown>> = []
+test("CouchDBStore splits statuses into indexed single-status queries, fetches ids via _all_docs, and short-circuits empty lists", async (t) => {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = []
   const stub = createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on("data", (chunk) => chunks.push(Buffer.from(chunk)))
     req.on("end", () => {
-      const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { selector: Record<string, unknown> }
-      selectors.push(parsed.selector)
+      const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>
+      calls.push({ url: req.url ?? "", body: parsed })
       res.writeHead(200, { "Content-Type": "application/json" })
-      res.end(JSON.stringify({ docs: [] }))
+      res.end(JSON.stringify(req.url?.includes("_all_docs") ? { rows: [] } : { docs: [] }))
     })
   })
   await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve))
@@ -131,9 +131,18 @@ test("CouchDBStore builds $in selectors for statuses and ids and short-circuits 
   assert.deepEqual(await store.listTasks({ ids: [] }), [])
   assert.deepEqual(await store.listTasks({ status: "resolved", statuses: ["open", "ongoing"] }), [])
 
-  assert.equal(selectors.length, 2)
-  assert.deepEqual(selectors[0], { type: "task", project: "p1", status: { $in: ["open", "ongoing"] } })
-  assert.deepEqual(selectors[1], { type: "task", _id: { $in: ["task:a", "task:b"] } })
+  assert.equal(calls.length, 3)
+  const findSelectors = calls
+    .filter((call) => call.url.endsWith("/_find"))
+    .map((call) => call.body.selector as Record<string, unknown>)
+    .sort((a, b) => String(a.status).localeCompare(String(b.status)))
+  assert.deepEqual(findSelectors, [
+    { type: "task", project: "p1", status: "ongoing" },
+    { type: "task", project: "p1", status: "open" },
+  ])
+  const allDocsCalls = calls.filter((call) => call.url.includes("/_all_docs?include_docs=true"))
+  assert.equal(allDocsCalls.length, 1)
+  assert.deepEqual(allDocsCalls[0]?.body, { keys: ["task:a", "task:b"] })
 })
 
 test("WorkEngine.listReadyTasks filters to active candidates and fetches only missing blockedBy IDs", async () => {

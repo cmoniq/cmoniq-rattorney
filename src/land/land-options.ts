@@ -58,10 +58,14 @@ export interface LandOptions {
   readonly findLedgerEntry?: (sha: string) => LedgerAttribution | undefined | Promise<LedgerAttribution | undefined>
   /** Optional recorder for rebased commits missing from the ledger before push. */
   readonly recordLedger?: (sha: string, attribution: LedgerAttribution) => void | Promise<void>
-  /** Optional custom ref prefix for landed markers (e.g. `refs/landed-offline`). */
+  /** Optional custom ref prefix for landed markers (defaults to `refs/landed`). */
   readonly landedRefPrefix?: string
-  /** In local mode, skip fast-forwarding the base branch checkout (caller handles primary sync). */
+  /** In local-only repos, skip fast-forwarding the base branch checkout (caller handles sync). */
   readonly skipFfBase?: boolean
+  /** Optional wait budget (ms) for `<git-common-dir>/rattorney-land.lock`. */
+  readonly lockWaitMs?: number
+  /** Optional progress callback invoked once when waiting on a concurrent landing lock. */
+  readonly onLockWait?: (message: string) => void
   /** The moment of the landing, as a stamp in the name of the ref. */
   readonly stamp: string
 }

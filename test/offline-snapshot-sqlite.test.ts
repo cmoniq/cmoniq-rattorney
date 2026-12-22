@@ -74,26 +74,26 @@ test("SnapshotCache.mergeDocs preserves existing revisions when incoming docs om
   const dir = scratchDir()
   const cache = new SnapshotCache(dir)
   try {
-    cache.putDoc("requests", "msg:1", { id: "msg:1", text: "v1" }, "2-keepme")
-    cache.putDoc("requests", "msg:2", { id: "msg:2", text: "v1" }, "1-old")
+    cache.putDoc("incidents", "inc:1", { id: "inc:1", text: "v1" }, "2-keepme")
+    cache.putDoc("incidents", "inc:2", { id: "inc:2", text: "v1" }, "1-old")
 
     const incoming = new Map<string, SnapshotDoc<{ id: string; text: string }>>([
-      ["msg:1", { value: { id: "msg:1", text: "v2" } }],
-      ["msg:2", { value: { id: "msg:2", text: "v2" }, rev: "2-new" }],
-      ["msg:3", { value: { id: "msg:3", text: "fresh" } }],
+      ["inc:1", { value: { id: "inc:1", text: "v2" } }],
+      ["inc:2", { value: { id: "inc:2", text: "v2" }, rev: "2-new" }],
+      ["inc:3", { value: { id: "inc:3", text: "fresh" } }],
     ])
-    cache.mergeDocs("requests", incoming)
+    cache.mergeDocs("incidents", incoming)
 
-    assert.deepEqual(cache.readDoc("requests", "msg:1"), {
-      value: { id: "msg:1", text: "v2" },
+    assert.deepEqual(cache.readDoc("incidents", "inc:1"), {
+      value: { id: "inc:1", text: "v2" },
       rev: "2-keepme",
     })
-    assert.deepEqual(cache.readDoc("requests", "msg:2"), {
-      value: { id: "msg:2", text: "v2" },
+    assert.deepEqual(cache.readDoc("incidents", "inc:2"), {
+      value: { id: "inc:2", text: "v2" },
       rev: "2-new",
     })
-    assert.deepEqual(cache.readDoc("requests", "msg:3"), {
-      value: { id: "msg:3", text: "fresh" },
+    assert.deepEqual(cache.readDoc("incidents", "inc:3"), {
+      value: { id: "inc:3", text: "fresh" },
     })
   } finally {
     cache.close()

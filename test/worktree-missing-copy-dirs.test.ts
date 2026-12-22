@@ -153,7 +153,7 @@ test("rattorney land preflight refuses missing root node_modules before before-h
   execFileSync("git", ["commit", "-q", "-m", "work"], { cwd: fixture.worktree, env })
 
   // Case A: primary also lacks root node_modules -> tells user to run npm ci in primary + bootstrap.
-  const bothMissing = await runCliIn(fixture.worktree, ["land", "--local"], new MemoryStore())
+  const bothMissing = await runCliIn(fixture.worktree, ["land"], new MemoryStore())
   assert.equal(bothMissing.code, 1)
   assert.equal(existsSync(hookMarker), false, "before-hook must not run when root store is missing")
   assert.match(bothMissing.stderr, /REFUSED:/)
@@ -164,7 +164,7 @@ test("rattorney land preflight refuses missing root node_modules before before-h
 
   // Case B: primary has node_modules, worktree still unbootstrapped -> tells user to bootstrap.
   mkdirSync(join(fixture.repo, "node_modules"), { recursive: true })
-  const worktreeOnlyMissing = await runCliIn(fixture.worktree, ["land", "--local"], new MemoryStore())
+  const worktreeOnlyMissing = await runCliIn(fixture.worktree, ["land"], new MemoryStore())
   assert.equal(worktreeOnlyMissing.code, 1)
   assert.equal(existsSync(hookMarker), false)
   assert.match(worktreeOnlyMissing.stderr, /REFUSED:/)

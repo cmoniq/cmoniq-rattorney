@@ -1,9 +1,10 @@
-The offline cache is on (`store.offline_cache`). While the service cannot be reached, reads fall back
-to the local snapshot and writes queue in the local outbox instead of blocking the work. When the
-service is back:
+The offline cache is on (`store.offline_cache`). While the board cannot be reached, shared work-item
+reads (`tasks`, `incidents`, `memories`) fall back to the local snapshot and writes queue in the
+local outbox instead of blocking the work; session request contracts and the commit ledger always
+live in local SQLite. When the board is back:
 
 ```bash
-rattorney sync [--dry-run] [--as-json]           # pull the board and replay the queued writes
+rattorney sync [--dry-run] [--as-json]           # pull the board and replay queued work-item writes
 rattorney conflict list [--as-json]               # the writes the board refused
 rattorney conflict resolve --id <db/document> --keep board|client
 ```

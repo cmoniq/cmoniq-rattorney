@@ -3,20 +3,17 @@ import assert from "node:assert/strict"
 import { realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
-  CachedRemoteStore,
   MemoryStore,
-  RemoteHttpStore,
   RequestContractEngine,
   createSessionContractTool,
-  runInCheckout,
   runPostCommitHook,
   runPreCommitHook,
   validateAndApproveRequest,
 } from "../src/index.js"
 import {
   SESSION,
-  SERVICE_TOKEN,
   git,
+  makeSplitClient,
   portOf,
   scratchDir,
   scratchRepo,
@@ -44,13 +41,7 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
   const server = await startBoard(board)
   const port = portOf(server.url)
   const clock = { value: Date.now() }
-  const store = new CachedRemoteStore({
-    remote: new RemoteHttpStore({ url: server.url, token: SERVICE_TOKEN, timeoutMs: 2000 }),
-    cacheDir,
-    sessionId: SESSION,
-    now: () => new Date(clock.value),
-    autoSync: false,
-  })
+  const store = makeSplitClient(server.url, cacheDir, clock)
   const engine = new RequestContractEngine(store)
   const tool = createSessionContractTool({
     engine,
@@ -60,7 +51,7 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
     checkoutGuardMode: () => "off",
   })
 
-  // Record a multi-request prompt and reading [r1, r2] in the worktree (offline, exercising shared outbox too).
+  // Record a multi-request prompt and reading [r1, r2] in the worktree (board offline, local SQLite active).
   await server.close()
   await tool.handle({
     kind: "prompt",
@@ -73,15 +64,13 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
     ideDetails: {},
     sources: {},
   })
-  const reading = await runInCheckout(worktree, () =>
-    engine.recordReading({
-      session: SESSION,
-      requests: [
-        { "requested-action": "deliver part 1", "expected-result": "part1.txt exists" },
-        { "requested-action": "deliver part 2", "expected-result": "part2.txt exists" },
-      ],
-    }),
-  )
+  const reading = await engine.recordReading({
+    session: SESSION,
+    requests: [
+      { "requested-action": "deliver part 1", "expected-result": "part1.txt exists" },
+      { "requested-action": "deliver part 2", "expected-result": "part2.txt exists" },
+    ],
+  })
   assert.equal(reading.ok, true, reading.message)
   const [r1, r2] = reading.raisedIds ?? []
   assert.ok(r1 && r2)
@@ -99,30 +88,26 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
     result: "",
   })
   git(worktree, ["add", "part1.txt"])
-  const val1 = await runInCheckout(worktree, () =>
-    validateAndApproveRequest(engine, store, {
-      session: SESSION,
-      requestId: r1,
-      verdict: "completed",
-      expectedResult: "part1.txt exists",
-      evidence: "part1.txt written",
-      repoRoot: worktree,
-    }),
-  )
+  const val1 = await validateAndApproveRequest(engine, store, {
+    session: SESSION,
+    requestId: r1,
+    verdict: "completed",
+    expectedResult: "part1.txt exists",
+    evidence: "part1.txt written",
+    repoRoot: worktree,
+  })
   assert.equal(val1.ok, true, val1.message)
   assert.equal(val1.approved, true)
 
-  const pre1 = await runInCheckout(worktree, () =>
-    runPreCommitHook(store, engine, worktree, { RATTORNEY_SESSION_ID: SESSION }),
-  )
+  const pre1 = await runPreCommitHook(store, engine, worktree, { RATTORNEY_SESSION_ID: SESSION })
   assert.equal(pre1.exitCode, 0, pre1.stderr)
   git(worktree, ["commit", "-m", "deliver part 1", "--", "part1.txt"])
-  const post1 = await runInCheckout(worktree, () => runPostCommitHook(store, engine, worktree))
+  const post1 = await runPostCommitHook(store, engine, worktree)
   assert.equal(post1.exitCode, 0, post1.stderr)
   assert.equal(post1.conclusion?.requestId, r1)
 
   // r1 is accepted; r2 stays open; the message remains open in state "working".
-  const openAfterR1 = await runInCheckout(worktree, () => engine.currentRecord(SESSION))
+  const openAfterR1 = await engine.currentRecord(SESSION)
   assert.equal(openAfterR1?.state, "working")
   assert.equal(openAfterR1?.requests.find((r) => r.id === r1)?.decision?.kind, "accepted")
   assert.equal(openAfterR1?.requests.find((r) => r.id === r2)?.state, "open")
@@ -169,18 +154,16 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
   )
 
   // Even after r2 is validated (judgement-needed -> message state "validated"), writes and open lookup stay active.
-  const val2 = await runInCheckout(primary, () =>
-    engine.recordValidation({
-      session: SESSION,
-      requestId: r2,
-      verdict: "judgement-needed",
-      expectedResult: "part2.txt exists",
-      evidence: "partial progress",
-    }),
-  )
+  const val2 = await engine.recordValidation({
+    session: SESSION,
+    requestId: r2,
+    verdict: "judgement-needed",
+    expectedResult: "part2.txt exists",
+    evidence: "partial progress",
+  })
   assert.equal(val2.ok, true)
   assert.equal(val2.record?.state, "validated")
-  assert.equal((await runInCheckout(primary, () => engine.currentRecord(SESSION)))?.state, "validated")
+  assert.equal((await engine.currentRecord(SESSION))?.state, "validated")
   const afterVal2 = await tool.handle({
     kind: "tool.before",
     ide: "opencode",

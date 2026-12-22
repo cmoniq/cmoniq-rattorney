@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto"
 import { RECORD_SCHEMA_VERSION, type MessageRecord } from "../core/model.js"
-import type { MessageState } from "../core/states.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import { ledgerKey, tokenKey } from "./document-keys.js"
@@ -12,11 +11,13 @@ import {
   type ApprovalToken,
   type CommitLedgerEntry,
   type IncidentFilter,
+  type MessageFilter,
   type Store,
   type StoreHealth,
   type StoredDoc,
   type TaskFilter,
 } from "./types.js"
+import { matchesMessage, matchesTask } from "./offline/filters.js"
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -85,14 +86,11 @@ export class MemoryStore implements Store {
     return result.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
   }
 
-  async listAllMessages(filter?: { state?: MessageState; repo?: string; repoCommon?: string }): Promise<MessageRecord[]> {
+  async listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]> {
     const result: MessageRecord[] = []
     for (const entry of this.messages.values()) {
-      const msg = entry.value
-      if (filter?.state && msg.state !== filter.state) continue
-      if (filter?.repo && msg.repo !== filter.repo) continue
-      if (filter?.repoCommon && msg.repoCommon !== filter.repoCommon) continue
-      result.push(clone(msg))
+      if (!matchesMessage(entry.value, filter)) continue
+      result.push(clone(entry.value))
     }
     return result.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
   }
@@ -174,13 +172,8 @@ export class MemoryStore implements Store {
   async listTasks(filter?: TaskFilter): Promise<StoredDoc<Task>[]> {
     const out: StoredDoc<Task>[] = []
     for (const entry of this.tasks.values()) {
-      const task = entry.value
-      if (filter?.project && task.project !== filter.project) continue
-      if (filter?.chain && task.chain !== filter.chain) continue
-      if (filter?.status && task.status !== filter.status) continue
-      if (filter?.statuses !== undefined && !filter.statuses.includes(task.status)) continue
-      if (filter?.ids !== undefined && !filter.ids.includes(task.id)) continue
-      out.push({ value: clone(task), rev: entry.rev })
+      if (!matchesTask(entry.value, filter)) continue
+      out.push({ value: clone(entry.value), rev: entry.rev })
     }
     return out.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,

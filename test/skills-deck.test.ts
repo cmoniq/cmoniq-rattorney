@@ -220,11 +220,12 @@ test("each store says where the records live, and a local store never names Couc
   assert.ok(!remote.includes("rattorney sync"), "without the offline cache there is nothing to replay")
 })
 
-test("the offline cache brings the replay, the offline approval and the offline landing instead of the closed gate", () => {
+test("the offline cache brings the shared work-item replay and local SQLite landing guidance without --local", () => {
   const { text } = compile({ backend: "remote", offline: true })
   assert.match(text, /rattorney sync/)
   assert.match(text, /local outbox/)
-  assert.match(text, /rattorney land --local/)
+  assert.match(text, /rattorney worktree create <next-branch> --from <current-branch>/)
+  assert.ok(!text.includes("rattorney land --local"))
   assert.ok(!text.includes("fails closed"))
 })
 

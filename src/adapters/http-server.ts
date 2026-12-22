@@ -337,10 +337,11 @@ export async function startRattorneyHttpServer(
   }
   const readToken = options.readToken?.trim() || undefined
   const basePath = normalizeBasePath(options.basePath ?? "")
+  const work = new WorkEngine(options.store)
   const deps: RattorneyMcpDeps = {
-    engine: contractEngineFor(options.store, options.repoRoot ?? process.cwd()),
+    engine: contractEngineFor(options.store, options.repoRoot ?? process.cwd(), work),
     store: options.store,
-    work: new WorkEngine(options.store),
+    work,
     memories: new MemoryEngine(options.store),
     defaultSession: options.defaultSession ?? "rattorney-http",
     ...(options.repoRoot ? { repoRoot: options.repoRoot } : {}),

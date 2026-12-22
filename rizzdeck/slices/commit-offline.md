@@ -1,3 +1,3 @@
-While the board is down, the approval is written into the local outbox: approve as usual, then commit
-with the paths. `rattorney sync` replays the approval once the service is back; the push stays refused
-until the ledger entry is on the board.
+Commit approval tokens and the commit ledger live in the local SQLite database of this machine, so
+approving, committing, and pushing continue normally while the board is down. Only shared work items
+(`tasks`, `incidents`, `memories`) wait in the local outbox for `rattorney sync`.

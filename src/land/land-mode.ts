@@ -5,10 +5,9 @@ import { gitEnvironment } from "../core/git-environment.js"
  * The mode of a landing (SRQ-RAT-161).
  *
  * A landing moves the branch of a checkout into its base branch. A repository with no
- * configured remote lands on the local base branch. A repository with a remote always targets
- * that remote unless the caller explicitly passes `--local`; an unreachable remote (for
- * example inside a network-isolated sandbox) is refused loudly instead of silently landing on
- * local `main` and diverging from `origin/main`.
+ * configured remote lands on the local base branch. A repository with a configured remote
+ * always targets that remote (`origin/main` is the single writer of `main`); an unreachable
+ * remote is refused loudly instead of advancing local `main` and splitting it from `origin/main`.
  */
 
 /** The mode of a landing - the remote that holds the base branch, or the local base branch. */
@@ -67,18 +66,16 @@ export interface LandModeDecision {
 }
 
 /**
- * The mode of a landing, when the caller names none.
+ * The mode of a landing (SRQ-RAT-161).
  *
  * A repository with no remote lands on the local base branch. When a remote is configured,
- * the remote must answer; an unreachable remote never silently falls back to local landing
- * because a sandboxed agent with blocked network would otherwise diverge local `main` from
- * `origin/main`. Offline local landings require explicit `--local` (SRQ-RAT-161).
+ * the remote must answer; an unreachable remote is always refused so local `main` stays
+ * strictly derived from `remote/base`.
  */
 export function decideLandMode(options: {
   readonly repoRoot: string
   readonly remote: string
   readonly base: string
-  readonly offlineCacheEnabled?: boolean
 }): LandModeDecision {
   if (options.remote === "") {
     return { mode: "local", remote: "", problems: [] }

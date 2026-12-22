@@ -6,6 +6,7 @@ import { join } from "node:path"
 import {
   CouchDBStore,
   RemoteHttpStore,
+  SplitStore,
   SqliteStore,
   createStoreFromConfig,
   type AttorneyConfig,
@@ -34,11 +35,12 @@ function configWith(store: Partial<AttorneyConfig["store"]>): AttorneyConfig {
   }
 }
 
-test("the remote backend builds a client of the service and carries no database credentials", () => {
+test("the remote backend builds a split store with a remote client and carries no database credentials", () => {
   const store = createStoreFromConfig(
     configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787/", api_token: "secret" }),
   )
-  assert.ok(store instanceof RemoteHttpStore)
+  assert.ok(store instanceof SplitStore)
+  assert.ok(store.shared instanceof RemoteHttpStore)
   assert.equal(store.endpoint, "http://10.99.99.1:8787")
 })
 
@@ -81,7 +83,8 @@ test("the remote backend resolves a lockodile file:// reference for api_token", 
     const store = createStoreFromConfig(
       configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `file://${tokenFile}` }),
     )
-    assert.ok(store instanceof RemoteHttpStore)
+    assert.ok(store instanceof SplitStore)
+    assert.ok(store.shared instanceof RemoteHttpStore)
     assert.equal(store.endpoint, "http://10.99.99.1:8787")
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -125,7 +128,8 @@ test("the remote backend resolves a lockodile env:// reference for api_token", (
     const store = createStoreFromConfig(
       configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `env://${varName}` }),
     )
-    assert.ok(store instanceof RemoteHttpStore)
+    assert.ok(store instanceof SplitStore)
+    assert.ok(store.shared instanceof RemoteHttpStore)
   } finally {
     if (previous === undefined) delete process.env[varName]
     else process.env[varName] = previous

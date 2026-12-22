@@ -1,4 +1,6 @@
 import { RequestContractEngine } from "../core/engine.js"
+import { WorkEngine } from "../core/work-engine.js"
+import type { WorkLinkPort } from "../core/work-link.js"
 import type { RequirementQuery } from "../core/model.js"
 import type { RequirementLookup } from "../core/requirement-context.js"
 import { readRequirementOntology, type RequirementOntology } from "../core/requirement-ontology.js"
@@ -55,10 +57,14 @@ export function createRequirementLookup(
  * The engine reads the requirements of the checkout through reqcoon: the projects that the
  * checkout registers and the lookup that answers with the text hash of a requirement.
  */
-export function contractEngineFor(store: Store, root: string): RequestContractEngine {
+export function contractEngineFor(
+  store: Store,
+  root: string,
+  work: WorkLinkPort = new WorkEngine(store),
+): RequestContractEngine {
   return new RequestContractEngine(
     store,
-    undefined,
+    work,
     requirementProjectsFor(root),
     createRequirementLookup({ root }),
   )

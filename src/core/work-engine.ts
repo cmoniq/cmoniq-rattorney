@@ -1,5 +1,5 @@
 import type { Incident, IncidentStatus, Task, TaskPatch, TaskStatus } from "./work-model.js"
-import type { Store } from "../store/types.js"
+import type { Store, TaskFilter } from "../store/types.js"
 import { readQuotapusWeeklyShare, type ShareLeftReader } from "./quotapus-limits.js"
 import { nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
@@ -77,7 +77,7 @@ export class WorkEngine {
     return stored?.value
   }
 
-  async listTasks(filter?: { project?: string; chain?: string; status?: TaskStatus }): Promise<Task[]> {
+  async listTasks(filter?: TaskFilter): Promise<Task[]> {
     const docs = await this.store.listTasks(filter)
     return docs.map((doc) => doc.value)
   }

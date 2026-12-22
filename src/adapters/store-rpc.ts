@@ -1,5 +1,4 @@
 import type { MessageRecord } from "../core/model.js"
-import type { MessageState } from "../core/states.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import {
@@ -9,6 +8,7 @@ import {
   type ApprovalToken,
   type CommitLedgerEntry,
   type IncidentFilter,
+  type MessageFilter,
   type Store,
   type TaskFilter,
 } from "../store/types.js"
@@ -171,9 +171,7 @@ async function dispatch(
     case "listMessagesBySession":
       return await store.listMessagesBySession(requireString(args, "sessionId"))
     case "listAllMessages":
-      return await store.listAllMessages(
-        optionalObject<{ state?: MessageState; repo?: string; repoCommon?: string }>(args, "filter"),
-      )
+      return await store.listAllMessages(optionalObject<MessageFilter>(args, "filter"))
     case "findMessageByRequestId":
       return (await store.findMessageByRequestId(requireString(args, "requestId"))) ?? null
     case "putApprovalToken":

@@ -86,26 +86,25 @@ export function wayOutOfUnknownPush(remote: string, base: string): string {
 }
 
 /** The way out of a landing whose configured remote could not be reached. */
-export function wayOutOfUnreachableRemote(
-  remote: string,
-  base: string,
-  offlineCacheEnabled: boolean,
-): string {
-  const lines = [
+export function wayOutOfUnreachableRemote(remote: string, base: string, branch?: string): string {
+  const fromRef = branch && branch !== "HEAD" ? branch : "<current-branch>"
+  return [
     "The way out:",
-    "  1. If this command ran inside a network-isolated sandbox or hit a transient network error, retry with network access:",
+    "  1. If this command ran inside a network-isolated sandbox or hit a transient outage, retry with network access once the remote is reachable:",
     `       rattorney land --base ${base} --remote ${remote}`,
-    "  2. If the remote or board is genuinely offline, land explicitly on the local base branch:",
-    `       rattorney land --base ${base} --local`,
-  ]
-  if (!offlineCacheEnabled) {
-    lines.push(
-      "     (Enable the offline cache first if commits need local offline approvals:",
-      "       rattorney config set store.offline_cache true",
-      "       RATTORNEY_OFFLINE_CACHE=1)",
-    )
-  }
-  return lines.join("\n")
+    "  2. While offline, commits stay safely on this branch (do not advance local main without pushing). To start follow-up work on top of these commits:",
+    `       rattorney worktree create <next-branch> --from ${fromRef}`,
+  ].join("\n")
+}
+
+/** The way out of a landing blocked by another landing holding the repository lock. */
+export function wayOutOfLandLock(lockPath: string, holderPid?: number): string {
+  return [
+    "The way out: wait for the other landing to finish (or verify whether its process is still alive), then land again:",
+    ...(holderPid !== undefined ? [`  ps -p ${holderPid} -o pid,cmd`] : []),
+    `  ls -l ${lockPath}`,
+    "  rattorney land",
+  ].join("\n")
 }
 
 /** The way out of an online landing whose primary checkout could not advance to the landed commit. */
@@ -119,15 +118,6 @@ export function wayOutOfPrimarySync(
     ...(primary === undefined ? [] : [`  git -C ${primary} status --short --branch`]),
     "  rattorney primary realign --apply",
     `  git fetch ${remote} ${base}`,
-  ].join("\n")
-}
-
-/** The way out of a landing whose push waits for the board. */
-export function wayOutOfDeferredPush(remote: string, base: string): string {
-  return [
-    "The way out: send the queued writes to the board and push the base branch.",
-    "  rattorney sync",
-    `  git push ${remote} ${base}`,
   ].join("\n")
 }
 
@@ -146,14 +136,6 @@ export function wayOutOfUncommittedEntries(primary: string | undefined): string 
     ...(primary === undefined ? [] : [`  cd ${primary}`]),
     '  git commit -a -m "<what the change is>"',
     "  git stash",
-  ].join("\n")
-}
-
-/** The way out of a landing whose queued writes did not reach the board. */
-export function wayOutOfQueuedWrites(): string {
-  return [
-    "The way out: send the queued writes to the board.",
-    "  rattorney sync",
   ].join("\n")
 }
 

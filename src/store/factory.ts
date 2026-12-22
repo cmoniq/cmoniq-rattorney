@@ -7,6 +7,7 @@ import type { OutageListener } from "./offline/outage-marker.js"
 import { CachedRemoteStore } from "./cached-remote.js"
 import { CouchDBStore } from "./couchdb.js"
 import { RemoteHttpStore } from "./remote.js"
+import { SplitStore } from "./split-store.js"
 import { SqliteStore } from "./sqlite/sqlite-store.js"
 import type { Store } from "./types.js"
 
@@ -49,11 +50,18 @@ export function createStoreFromConfig(cfg: AttorneyConfig): Store {
       )
     }
     const remote = new RemoteHttpStore({ url, token: apiToken, timeoutMs: cfg.store.timeout_ms })
-    if (!cfg.store.offline_cache) return remote
-    return new CachedRemoteStore({
-      remote,
-      outage: outageLogOf(url),
-      ...(cfg.store.cache_dir?.trim() ? { cacheDir: cfg.store.cache_dir.trim() } : {}),
+    const shared: Store = cfg.store.offline_cache
+      ? new CachedRemoteStore({
+          remote,
+          outage: outageLogOf(url),
+          ...(cfg.store.cache_dir?.trim() ? { cacheDir: cfg.store.cache_dir.trim() } : {}),
+        })
+      : remote
+    const localPath = cfg.store.local_path ?? defaultSqlitePath()
+    return new SplitStore({
+      local: () => new SqliteStore({ path: localPath }),
+      localEndpoint: localPath,
+      shared,
     })
   }
   return new CouchDBStore({
@@ -77,12 +85,17 @@ export function createStoreFromConfig(cfg: AttorneyConfig): Store {
  */
 function outageLogOf(endpoint: string): OutageListener {
   return {
-    started: (since) =>
-      getLogger().warn(`The board ${endpoint} is unreachable - the offline cache answers until it is back.`, {
-        event: STORE_UNREACHABLE,
-        endpoint,
-        offline_since: since,
-      }),
+    started: (since, cause) =>
+      getLogger().warn(
+        `The board ${endpoint} is unreachable (${cause.operation}: ${cause.reason}) - the offline cache answers until it is back.`,
+        {
+          event: STORE_UNREACHABLE,
+          endpoint,
+          offline_since: since,
+          operation: cause.operation,
+          reason: cause.reason,
+        },
+      ),
     ended: (since) =>
       getLogger().info(`The board ${endpoint} answers again.`, {
         event: STORE_REACHABLE,

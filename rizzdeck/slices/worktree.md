@@ -11,4 +11,6 @@ The bootstrap copies the ignored files the repository lists in `.worktreeinclude
 `.rattorney/worktree.json` names, so a new worktree builds and tests like the primary checkout.
 
 The list names every linked worktree with its path, its branch, the session that created it, whether it
-holds uncommitted work and how many of its commits the base branch does not hold.
+holds uncommitted work and how many of its commits the base branch does not hold. Pass `--from <ref>`
+to branch a new worktree from another session's unlanded branch (for example while offline) so
+dependent commits stack cleanly in one linear history.

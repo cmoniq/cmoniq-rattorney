@@ -1,5 +1,4 @@
 import type { MessageRecord } from "../core/model.js"
-import type { MessageState } from "../core/states.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import {
@@ -7,33 +6,30 @@ import {
   type ApprovalToken,
   type CommitLedgerEntry,
   type IncidentFilter,
-  type QueuedApproval,
+  type MessageFilter,
   type Store,
   type StoredDoc,
   type TaskFilter,
 } from "./types.js"
-import type { RemoteHttpStore } from "./remote.js"
 import { CachedStoreBase, type CachedStoreOptions } from "./offline/cached-base.js"
-import type { OfflineCache } from "./offline/cache.js"
-import { canonicalPath, fingerprint } from "./offline/paths.js"
-import { queuedApprovals } from "./offline/queued-approvals.js"
+import { outageCauseFromError } from "./offline/outage-marker.js"
 import { OfflineSync, type SyncReport } from "./offline/sync.js"
 import { tryAcquireSyncLock } from "./offline/sync-lock.js"
-import { matchesIncident, matchesMemory, matchesMessage, matchesTask } from "./offline/filters.js"
+import { matchesIncident, matchesMemory, matchesTask } from "./offline/filters.js"
 
 export type CachedRemoteStoreOptions = CachedStoreOptions
 
-/**
- * The store of the board with a durable cache in front of it (offline-mode.md D1).
- *
- * The five databases of the board answer through the cache: the request records, the
- * approvals and the ledger, the tasks, the incidents and the memories. The mechanics of the
- * cache - the latch, the snapshot, the outbox - live in the base class; this class is the
- * shape of the records and what happens to them when the board is unreachable.
- */
 /** Backoff before background auto-sync retries after a failed or incomplete attempt. */
 const AUTO_SYNC_COOLDOWN_MS = 30_000
 
+/**
+ * The store of the board with a durable offline cache for shared work items
+ * (`tasks`, `incidents`, `memories`; offline-mode.md D1).
+ *
+ * Workstation-local records (request contracts, commit approval tokens, and the commit ledger)
+ * live in the local SQLite leg of `SplitStore` rather than in this offline cache; calling those
+ * methods directly on `CachedRemoteStore` passes straight through to the remote service.
+ */
 export class CachedRemoteStore extends CachedStoreBase implements Store {
   private readonly syncEngine: OfflineSync
   private autoSyncInFlight: Promise<SyncReport | undefined> | undefined
@@ -44,10 +40,11 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     this.syncEngine = new OfflineSync({
       remote: this.remote,
       cache: this.cache,
-      listCaches: () => this.listAllCaches(),
       sessionId: this.sessionId,
       now: this.now,
-      markOffline: () => this.markOffline(),
+      markOffline: async (cause) => {
+        await this.confirmAndMarkOffline(cause)
+      },
       releaseOffline: () => this.releaseOffline(),
     })
   }
@@ -55,150 +52,72 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
   async init(): Promise<void> {
     try {
       await this.remote.init()
-      this.onBoardAnswered()
+      this.recordBoardAnswered(true)
     } catch (err) {
-      // The cache needs no databases of its own: an unreachable board is not a reason to
-      // keep the session from starting.
       if (!(err instanceof StoreUnavailableError)) throw err
-      this.markOffline()
+      await this.confirmAndMarkOffline(outageCauseFromError(err, "init"))
     }
   }
 
-  // --- Request contract records ---
+  // --- Request contract records & approvals (pass-through; owned by local SQLite in SplitStore) ---
 
   async putMessage(record: MessageRecord): Promise<MessageRecord> {
-    const saved = await this.write("requests", record.id, "put", "new", record, () =>
-      this.remote.putMessage(record),
-    )
-    return saved ?? record
+    return await this.remote.putMessage(record)
   }
 
   async getMessage(id: string): Promise<StoredDoc<MessageRecord> | undefined> {
-    return await this.read("requests", id, () => this.remote.getMessage(id))
+    return await this.remote.getMessage(id)
   }
 
   async putMessageIfMatch(record: MessageRecord, expectedRev: string | undefined): Promise<void> {
-    await this.write("requests", record.id, "put-if-match", expectedRev ?? "new", record, () =>
-      this.remote.putMessageIfMatch(record, expectedRev),
-    )
+    await this.remote.putMessageIfMatch(record, expectedRev)
   }
 
   async listMessagesBySession(sessionId: string): Promise<MessageRecord[]> {
-    const res = await this.call(() => this.remote.listMessagesBySession(sessionId))
-    if (!res.ok) return this.cache.readMessages((record) => record.session === sessionId)
-    this.cache.rememberMessages(res.value)
-    return this.cache.overlayMessages(res.value, (record) => record.session === sessionId)
+    return await this.remote.listMessagesBySession(sessionId)
   }
 
-  async listAllMessages(filter?: {
-    state?: MessageState
-    repo?: string
-    repoCommon?: string
-  }): Promise<MessageRecord[]> {
-    const res = await this.call(() => this.remote.listAllMessages(filter))
-    if (!res.ok) return this.cache.readMessages((record) => matchesMessage(record, filter))
-    this.cache.rememberMessages(res.value)
-    return this.cache.overlayMessages(res.value, (record) => matchesMessage(record, filter))
+  async listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]> {
+    return await this.remote.listAllMessages(filter)
   }
 
   async findMessageByRequestId(requestId: string): Promise<MessageRecord | undefined> {
-    const res = await this.call(() => this.remote.findMessageByRequestId(requestId))
-    if (res.ok) {
-      if (res.value) this.snapshot.putDoc("requests", res.value.id, res.value)
-      return this.cache.overlayMessages(
-        res.value ? [res.value] : [],
-        (record) => record.requests?.some((request) => request.id === requestId) === true,
-      )[0]
-    }
-    const records = this.cache.readMessages(() => true)
-    return records.find((record) => record.requests?.some((request) => request.id === requestId))
-  }
-
-  // --- Commit approval tokens & ledger ---
-
-  /**
-   * Resolve the checkout cache that owns an approval token.
-   *
-   * `token.repo` is the worktree's canonical git directory (`gitDir(cwd)`), whose
-   * fingerprint is that worktree's checkout key. Routing tokens by `repo` guarantees the
-   * OpenCode plugin and git hooks always use the worktree's locker unless a test pinned
-   * `checkoutKey`.
-   */
-  private tokenCache(repo: string): OfflineCache {
-    if (this.isCheckoutPinned) return this.cache
-    return this.cacheForKey(fingerprint(canonicalPath(repo)))
+    return await this.remote.findMessageByRequestId(requestId)
   }
 
   async putApprovalToken(token: ApprovalToken): Promise<void> {
-    const res = await this.call(() => this.remote.putApprovalToken(token))
-    if (res.ok) return
-    // The board's live approval is never written by the offline flow (§10.5): the approval
-    // lives in the cache until the sync hands it to the board.
-    this.tokenCache(token.repo).writeToken(token)
+    await this.remote.putApprovalToken(token)
   }
 
   async getApprovalToken(repo: string, pending?: boolean): Promise<ApprovalToken | undefined> {
-    const res = await this.call(() => this.remote.getApprovalToken(repo, pending))
-    if (res.ok) return res.value
-    const approvalToken = this.tokenCache(repo).readToken(repo, pending === true)
-    if (!approvalToken) {
-      throw new StoreUnavailableError(
-        `The board ${this.endpoint} is unreachable and the offline cache holds no ${
-          pending ? "pending " : ""
-        }approval for ${repo}.`,
-      )
-    }
-    return approvalToken
+    return await this.remote.getApprovalToken(repo, pending)
   }
 
   async deleteApprovalToken(repo: string, pending?: boolean): Promise<void> {
-    const res = await this.call(() => this.remote.deleteApprovalToken(repo, pending))
-    // Always remove any leftover local offline token so stale checkouts/<key>/approvals/
-    // files never accumulate after the board returns online.
-    this.tokenCache(repo).removeToken(repo, pending === true)
-    if (res.ok) return
+    await this.remote.deleteApprovalToken(repo, pending)
   }
 
   async recordApprovedCommit(entry: CommitLedgerEntry): Promise<void> {
-    const res = await this.call(() => this.remote.recordApprovedCommit(entry))
-    if (res.ok) return
-    this.cache.queue("approvals", ledgerEntryId(entry), "ledger", "new", entry, this.now().toISOString())
+    await this.remote.recordApprovedCommit(entry)
   }
 
   async isCommitApproved(repo: string, sha: string): Promise<boolean> {
-    const res = await this.call(() => this.remote.isCommitApproved(repo, sha))
-    if (res.ok) return res.value
-    // The ledger is the board's: a queued entry is not on the board yet, so it does not
-    // answer the question (D2 - the push stays fail-closed until the ledger entry landed).
-    return this.cachedLedger(repo).some((entry) => entry.sha === sha)
+    return await this.remote.isCommitApproved(repo, sha)
   }
 
   async isTreeApproved(repo: string, tree: string): Promise<boolean> {
-    const res = await this.call(() => this.remote.isTreeApproved(repo, tree))
-    if (res.ok) return res.value
-    return this.cachedLedger(repo).some((entry) => entry.tree === tree)
+    return await this.remote.isTreeApproved(repo, tree)
+  }
+
+  async isTreeApprovedAnywhere(tree: string): Promise<boolean> {
+    return await this.remote.isTreeApprovedAnywhere(tree)
   }
 
   async listApprovedCommits(repo: string): Promise<CommitLedgerEntry[]> {
-    const res = await this.call(() => this.remote.listApprovedCommits(repo))
-    if (res.ok) {
-      this.snapshot.writeLedger(repo, res.value)
-      return res.value
-    }
-    return this.cachedLedger(repo)
+    return await this.remote.listApprovedCommits(repo)
   }
 
-  /**
-   * The approvals that rattorney queued itself and that the board does not hold yet.
-   *
-   * The approval rattorney holds is one rattorney holds whether or not it has reached the
-   * board yet (SRQ-RAT-162).
-   */
-  listQueuedApprovals(): QueuedApproval[] {
-    return queuedApprovals(this.listAllCaches())
-  }
-
-  // --- Tasks & incidents ---
+  // --- Tasks & incidents (cached + outbox) ---
 
   async putTask(task: Task): Promise<Task> {
     const saved = await this.write("tasks", task.id, "put", "new", task, () => this.remote.putTask(task))
@@ -248,7 +167,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     )
   }
 
-  // --- Memories ---
+  // --- Memories (cached + outbox) ---
 
   async putMemory(memory: Memory): Promise<StoredDoc<Memory>> {
     const saved = await this.write("memories", memory.id, "put-memory", "new", memory, () =>
@@ -270,7 +189,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     return this.cache.overlayDocs("memories", res.value, (memory) => matchesMemory(memory, filter))
   }
 
-  // --- The sync ---
+  // --- Sync ---
 
   /** Trigger a single-flight background replay whenever the board answers with pending writes queued. */
   protected override onBoardAnswered(): void {
@@ -285,14 +204,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     void this.tryAutoSync()
   }
 
-  /**
-   * Best-effort automatic outbox drain on reconnect.
-   *
-   * Single-flight within this process and lockfile-guarded across processes so concurrent
-   * calls never double-replay. Uses `replayOnly: true` so background sync drains pending
-   * writes and refreshes affected repository ledgers without downloading full multi-database
-   * snapshots; backs off after failures so callers never spin-loop against a slow board.
-   */
+  /** Best-effort automatic outbox drain on reconnect (single-flight + lockfile-guarded). */
   async tryAutoSync(): Promise<SyncReport | undefined> {
     if (this.autoSyncInFlight) return await this.autoSyncInFlight
     if (!this.hasPendingWrites()) return undefined
@@ -300,16 +212,7 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
       const release = tryAcquireSyncLock(this.layout.snapshotDir, this.now)
       if (!release) return undefined
       try {
-        const repoKeys = [
-          ...new Set(
-            this.allUniqueOutboxEntries()
-              .filter((entry) => entry.db === "approvals" && entry.state === "pending")
-              .map((entry) => (entry.latest as CommitLedgerEntry | undefined)?.repo)
-              .filter((repo): repo is string => Boolean(repo)),
-          ),
-        ]
-        const report = await this.syncEngine.sync({ repoKeys, replayOnly: true })
-        this.pruneEmptyCheckouts()
+        const report = await this.syncEngine.sync({ replayOnly: true })
         this.autoSyncCooldownUntil =
           report.pending > 0 ? this.now().getTime() + AUTO_SYNC_COOLDOWN_MS : 0
         return report
@@ -328,14 +231,10 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     }
   }
 
-  /** Replay the outbox and refresh the snapshot (or ledgers only with `replayOnly: true`). */
-  async sync(
-    options: { repoKeys?: string[]; dryRun?: boolean; replayOnly?: boolean } = {},
-  ): Promise<SyncReport> {
+  /** Replay the outbox and refresh the shared work-item snapshot. */
+  async sync(options: { dryRun?: boolean; replayOnly?: boolean } = {}): Promise<SyncReport> {
     if (this.autoSyncInFlight) await this.autoSyncInFlight
-    const report = await this.syncEngine.sync(options)
-    if (!options.dryRun) this.pruneEmptyCheckouts()
-    return report
+    return await this.syncEngine.sync(options)
   }
 
   /** Resolve a parked conflict - in favour of the board or in favour of the client. */
@@ -343,29 +242,8 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     return await this.syncEngine.resolveConflict(key, keep)
   }
 
-  /** The parked conflicts of this checkout - the writes that wait for a decision. */
+  /** The parked conflicts waiting for a decision. */
   listConflicts() {
     return this.syncEngine.listConflicts()
   }
-
-  /** The ledger of one repository from the cache - the board's answer, never a queued one. */
-  private cachedLedger(repo: string): CommitLedgerEntry[] {
-    const entries = this.cache.readLedger(repo)
-    if (entries.length === 0) {
-      throw new StoreUnavailableError(
-        `The board ${this.endpoint} is unreachable and the offline cache holds no ledger of ${repo}.`,
-      )
-    }
-    return entries
-  }
-
-  /** Cross-repository tree lookup: asks the board directly and fails closed when unreachable. */
-  async isTreeApprovedAnywhere(tree: string): Promise<boolean> {
-    return await this.remote.isTreeApprovedAnywhere(tree)
-  }
-}
-
-/** The identity of a ledger entry - the board names it after the repository and the commit. */
-function ledgerEntryId(entry: CommitLedgerEntry): string {
-  return `commit:${entry.repo}:${entry.sha}`
 }

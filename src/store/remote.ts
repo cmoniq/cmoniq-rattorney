@@ -1,5 +1,4 @@
 import type { MessageRecord } from "../core/model.js"
-import type { MessageState } from "../core/states.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import {
@@ -11,6 +10,7 @@ import {
   type ApprovalToken,
   type CommitLedgerEntry,
   type IncidentFilter,
+  type MessageFilter,
   type Store,
   type StoreHealth,
   type StoredDoc,
@@ -54,9 +54,14 @@ export class RemoteHttpStore implements Store {
    * The translation is the whole point of this class: the caller of the store must not have
    * to know that the documents live behind HTTP.
    */
-  private async call<T>(op: RemoteStoreOp, args: Record<string, unknown> = {}): Promise<T> {
+  private async call<T>(
+    op: RemoteStoreOp,
+    args: Record<string, unknown> = {},
+    timeoutOverrideMs?: number,
+  ): Promise<T> {
+    const effectiveTimeoutMs = timeoutOverrideMs ?? this.timeoutMs
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs)
     try {
       const headers = storeHeaders(`Bearer ${this.apiToken}`, "application/json")
       const res = await fetch(`${this.endpoint}/store/${op}`, {
@@ -86,10 +91,11 @@ export class RemoteHttpStore implements Store {
       ) {
         throw err
       }
-      const detail = err instanceof Error ? err.message : String(err)
+      const reason = describeFetchError(err, controller.signal.aborted, effectiveTimeoutMs)
       throw new StoreUnavailableError(
-        `The rattorney service at ${this.endpoint} could not be reached (${op}): ${detail}`,
+        `The rattorney service at ${this.endpoint} could not be reached (${op}): ${reason}`,
         err,
+        { operation: op, reason },
       )
     } finally {
       clearTimeout(timer)
@@ -121,8 +127,11 @@ export class RemoteHttpStore implements Store {
       )
     }
     if (status >= 500) {
+      const reason = `HTTP ${status}: ${message}`
       return new StoreUnavailableError(
-        `The rattorney service at ${this.endpoint} failed (${op}, HTTP ${status}): ${message}`,
+        `The rattorney service at ${this.endpoint} failed (${op}, ${reason})`,
+        undefined,
+        { operation: op, reason },
       )
     }
     return new Error(`The rattorney service at ${this.endpoint} refused the call (${op}): ${message}`)
@@ -137,16 +146,22 @@ export class RemoteHttpStore implements Store {
     await this.call("init")
   }
 
-  async health(): Promise<StoreHealth> {
+  async health(timeoutMs?: number): Promise<StoreHealth> {
+    const effectiveTimeoutMs = timeoutMs !== undefined ? Math.min(this.timeoutMs, timeoutMs) : undefined
     try {
-      const health = await this.call<StoreHealth>("health")
+      const health = await this.call<StoreHealth>("health", {}, effectiveTimeoutMs)
       return { ...health, backend: health.backend || "remote", endpoint: health.endpoint ?? this.endpoint }
     } catch (err) {
       return {
         ok: false,
         backend: "remote",
         endpoint: this.endpoint,
-        detail: err instanceof Error ? err.message : String(err),
+        detail:
+          err instanceof StoreUnavailableError
+            ? (err.reason ?? err.message)
+            : err instanceof Error
+              ? err.message
+              : String(err),
       }
     }
   }
@@ -203,11 +218,7 @@ export class RemoteHttpStore implements Store {
     return await this.call<MessageRecord[]>("listMessagesBySession", { sessionId })
   }
 
-  async listAllMessages(filter?: {
-    state?: MessageState
-    repo?: string
-    repoCommon?: string
-  }): Promise<MessageRecord[]> {
+  async listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]> {
     return await this.call<MessageRecord[]>("listAllMessages", { filter: filter ?? {} })
   }
 
@@ -302,4 +313,15 @@ export class RemoteHttpStore implements Store {
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     return await this.call<StoredDoc<Memory>[]>("listMemories", { filter: filter ?? {} })
   }
+}
+
+/** Describe a network or timeout failure concisely for outage logs and error messages. */
+function describeFetchError(err: unknown, aborted: boolean, timeoutMs: number): string {
+  if (aborted) return `timeout after ${timeoutMs} ms`
+  const base = err instanceof Error ? err.message : String(err)
+  const causeCode =
+    err instanceof Error && typeof (err as { cause?: { code?: unknown } }).cause?.code === "string"
+      ? (err as { cause: { code: string } }).cause.code
+      : undefined
+  return causeCode && !base.includes(causeCode) ? `${base} (${causeCode})` : base
 }

@@ -154,7 +154,7 @@ test("rattorney land --finish warns in text output for open commit-tagged and se
 
   const run = await runLandInDir(
     sessionDir,
-    ["land", "--local", "--finish", "--session", "ses-land-text"],
+    ["land", "--finish", "--session", "ses-land-text"],
     store,
   )
   assert.equal(run.code, 0, run.stderr)
@@ -202,7 +202,7 @@ test("rattorney land --json exposes structured openTasks and returns empty list 
   commitWithMessage(sessionDir, "one.txt", `[FEAT] <rattorney> {${shortId}}: first commit`)
 
   // Session ID is inferred from `session/ses-land-json` even without `--session`.
-  const firstRun = await runLandInDir(sessionDir, ["land", "--local", "--json"], store)
+  const firstRun = await runLandInDir(sessionDir, ["land", "--json"], store)
   assert.equal(firstRun.code, 0, firstRun.stderr)
   const firstPayload = JSON.parse(firstRun.stdout) as {
     ok: boolean
@@ -233,7 +233,7 @@ test("rattorney land --json exposes structured openTasks and returns empty list 
   await engine.closeTask({ taskId: task.id, sessionId: "ses-land-json" })
   commitWithMessage(sessionDir, "two.txt", `[FEAT] <rattorney> {${shortId}}: follow-up`)
 
-  const secondRun = await runLandInDir(sessionDir, ["land", "--local", "--json"], store)
+  const secondRun = await runLandInDir(sessionDir, ["land", "--json"], store)
   assert.equal(secondRun.code, 0, secondRun.stderr)
   const secondPayload = JSON.parse(secondRun.stdout) as {
     ok: boolean

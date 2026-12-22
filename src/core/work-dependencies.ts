@@ -78,8 +78,22 @@ export async function detectCycle(
   blockedBy: string[],
 ): Promise<string[] | undefined> {
   if (blockedBy.includes(taskId)) return [taskId]
-  const docs = await store.listTasks()
-  const byId = new Map(docs.map((doc) => [doc.value.id, doc.value]))
+  // Walk predecessor layers via targeted key lookups instead of scanning every task in the store.
+  const byId = new Map<string, Task>()
+  let frontier = [...new Set(blockedBy)]
+  while (frontier.length > 0) {
+    const missing = frontier.filter((id) => !byId.has(id))
+    if (missing.length === 0) break
+    const fetched = await store.listTasks({ ids: missing })
+    const nextFrontier: string[] = []
+    for (const doc of fetched) {
+      byId.set(doc.value.id, doc.value)
+      for (const dep of doc.value.blockedBy) {
+        if (!byId.has(dep)) nextFrontier.push(dep)
+      }
+    }
+    frontier = [...new Set(nextFrontier)]
+  }
   const reaches = (from: string, seen: Set<string>): string[] | undefined => {
     if (from === taskId) return [from]
     if (seen.has(from)) return undefined

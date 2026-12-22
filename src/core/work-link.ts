@@ -78,9 +78,16 @@ export interface WorkWriteResult {
   reason?: string
 }
 
+/** Filter the request contract may pass when reading tasks through `WorkLinkPort`. */
+export interface WorkLinkTaskFilter {
+  readonly status?: "ongoing" | "open" | "blocked"
+  readonly statuses?: readonly ("ongoing" | "open" | "blocked")[]
+  readonly claimSession?: string
+}
+
 /** The work engine as far as the request contract needs it. */
 export interface WorkLinkPort {
-  listTasks(): Promise<WorkTaskView[]>
+  listTasks(filter?: WorkLinkTaskFilter): Promise<WorkTaskView[]>
   getTask(id: string): Promise<WorkTaskView | undefined>
   updateTask(id: string, patch: WorkTaskPatch, opts?: WorkWriteOptions): Promise<WorkWriteResult>
   renewLease(params: {
@@ -312,7 +319,10 @@ export class WorkLinker {
   private async claimedTasks(session: string, nowMs: number): Promise<WorkTaskView[]> {
     let tasks: WorkTaskView[] = []
     try {
-      tasks = await this.port.listTasks()
+      tasks = await this.port.listTasks({
+        claimSession: session,
+        statuses: ["ongoing", "open", "blocked"],
+      })
     } catch {
       return []
     }

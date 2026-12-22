@@ -2,7 +2,6 @@ import { mkdirSync } from "node:fs"
 import { dirname } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { RECORD_SCHEMA_VERSION, type MessageRecord } from "../../core/model.js"
-import type { MessageState } from "../../core/states.js"
 import type { Incident, Task } from "../../core/work-model.js"
 import type { Memory, MemoryFilter } from "../../core/memory-model.js"
 import {
@@ -13,11 +12,13 @@ import {
   type ApprovalToken,
   type CommitLedgerEntry,
   type IncidentFilter,
+  type MessageFilter,
   type Store,
   type StoreHealth,
   type StoredDoc,
   type TaskFilter,
 } from "../types.js"
+import { hasOpenRequest } from "../offline/filters.js"
 import { DocumentTable } from "./document-table.js"
 import {
   KIND_INCIDENT,
@@ -133,11 +134,7 @@ export class SqliteStore implements Store {
     ).map((record) => record.value)
   }
 
-  async listAllMessages(filter?: {
-    state?: MessageState
-    repo?: string
-    repoCommon?: string
-  }): Promise<MessageRecord[]> {
+  async listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]> {
     const where: string[] = []
     const params: (string | null)[] = []
     if (filter?.state) {
@@ -152,13 +149,14 @@ export class SqliteStore implements Store {
       where.push("repo_common = ?")
       params.push(filter.repoCommon)
     }
-    return listRecords<MessageRecord>(
+    const rows = listRecords<MessageRecord>(
       this.table,
       KIND_MESSAGE,
       where.length > 0 ? where.join(" AND ") : "1 = 1",
       params,
       "stamp ASC, rowid ASC",
     ).map((record) => record.value)
+    return filter?.openOnly ? rows.filter(hasOpenRequest) : rows
   }
 
   async findMessageByRequestId(requestId: string): Promise<MessageRecord | undefined> {
@@ -247,13 +245,16 @@ export class SqliteStore implements Store {
       where.push(`id IN (${filter.ids.map(() => "?").join(", ")})`)
       params.push(...filter.ids)
     }
-    return listRecords<Task>(
+    const docs = listRecords<Task>(
       this.table,
       KIND_TASK,
       where.length > 0 ? where.join(" AND ") : "1 = 1",
       params,
       "created_at ASC, rowid ASC",
     )
+    return filter?.claimSession
+      ? docs.filter((doc) => doc.value.claim?.sessionId === filter.claimSession)
+      : docs
   }
 
   async putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void> {

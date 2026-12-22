@@ -185,7 +185,7 @@ export async function collectLandOpenTasks(params: {
   const commitSubjects = readLandedCommitSubjects(params.gitRoot, params.result)
   if (extractCommitTaskShortIds(commitSubjects).length === 0 && !effectiveSession) return []
   try {
-    const docs = await params.store.listTasks()
+    const docs = await params.store.listTasks({ statuses: ["backlog", "open", "ongoing", "blocked"] })
     return findLandOpenTasks({
       tasks: docs.map((doc) => doc.value),
       commitSubjects,

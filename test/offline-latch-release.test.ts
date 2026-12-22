@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { MemoryStore } from "../src/index.js"
-import { AT, makeClient, message, portOf, scratchDir, startBoard } from "./offline-fixtures.js"
+import { AT, makeClient, portOf, scratchDir, startBoard, task } from "./offline-fixtures.js"
 
 /**
  * The incident of 2026-12-21: the board was gone for two seconds. The MCP server of a session
@@ -34,9 +34,9 @@ test("a client whose latch holds writes to the board once another client told th
   const hook = makeClient(back.url, cacheDir, clock)
   assert.equal((await hook.health()).ok, true)
 
-  // Within the half minute of its latch, the MCP server records a reading.
+  // Within the half minute of its latch, the MCP server writes a task.
   clock.value += 13_000
-  await mcpServer.putMessage(message("msg:reading:1", "the reading of the session"))
+  await mcpServer.putTask({ ...task("task:latch:1"), title: "the task of the session" })
 
-  assert.equal((await board.getMessage("msg:reading:1"))?.value.prompt, "the reading of the session")
+  assert.equal((await board.getTask("task:latch:1"))?.value.title, "the task of the session")
 })

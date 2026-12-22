@@ -215,7 +215,7 @@ test("several changes while the board is down reach the board with every earlier
   // The board comes back and the sync hands the queued write over.
   const server2 = await startBoard(board, port)
   t.after(() => server2.close())
-  const report = await store.sync({ repoKeys: [REPO] })
+  const report = await store.sync()
   assert.equal(report.pending, 0)
   assert.equal(report.parked, 0)
   assert.equal(report.rejected, 0)

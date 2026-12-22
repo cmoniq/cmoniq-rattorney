@@ -88,7 +88,7 @@ export async function viewOpenOf(store: Store, session?: string): Promise<OpenRe
   const records =
     session !== undefined
       ? await store.listMessagesBySession(session)
-      : await store.listAllMessages()
+      : await store.listAllMessages({ openOnly: true })
   const out: OpenRequestView[] = []
   for (const record of records) {
     for (const req of record.requests) {

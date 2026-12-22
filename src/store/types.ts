@@ -48,39 +48,24 @@ export interface CommitLedgerEntry {
   approvedAt: string
 }
 
-/**
- * The approval of a commit as the outbox holds it: the fields a landing reads.
- *
- * A queued write carries the record it writes, and the reader of the outbox cannot know the
- * type of a record it did not write itself - so the landing reads the fields it needs.
- */
-export interface QueuedApproval {
-  readonly sha: string
-  readonly tree: string
-  readonly repo: string
-  readonly requestId?: string
-  readonly sessionId?: string
-}
-
-/**
- * Whether a value is the record of an approval of a commit.
- *
- * The record of a queued write is what the writer put there: the ledger entry of rattorney
- * holds more than a landing reads, and a record of another writer may hold less.
- */
-export function isQueuedApproval(value: unknown): value is QueuedApproval {
-  if (typeof value !== "object" || value === null) return false
-  const record = value as Partial<QueuedApproval>
-  return (
-    typeof record.repo === "string" && typeof record.sha === "string" && typeof record.tree === "string"
-  )
+/** Structured context describing why a store call could not reach the backing service. */
+export interface StoreUnavailableContext {
+  /** The store operation that failed (e.g. `listAllMessages`, `health`). */
+  readonly operation?: string
+  /** Concise reason for the failure (e.g. `timeout after 5000 ms`, `HTTP 503: ...`). */
+  readonly reason?: string
 }
 
 /** Raised when the backing store cannot be reached (used to enforce D14 fail-closed vs fail-open). */
 export class StoreUnavailableError extends Error {
-  constructor(message: string, public readonly cause?: unknown) {
+  readonly operation: string | undefined
+  readonly reason: string | undefined
+
+  constructor(message: string, public readonly cause?: unknown, context?: StoreUnavailableContext) {
     super(message)
     this.name = "StoreUnavailableError"
+    this.operation = context?.operation
+    this.reason = context?.reason
   }
 }
 
@@ -117,6 +102,12 @@ export interface StoreHealth {
   backend: string
   endpoint?: string
   detail?: string
+  /** Local SQLite leg status when running in split workstation mode. */
+  local?: {
+    ok: boolean
+    backend: string
+    endpoint?: string
+  }
   /**
    * The state of the offline cache - present only when the store keeps one.
    *
@@ -140,6 +131,15 @@ export interface StoreHealth {
   }
 }
 
+/** Filter of a message listing. */
+export interface MessageFilter {
+  state?: MessageState
+  repo?: string
+  repoCommon?: string
+  /** Match only messages holding at least one open or unconfirmed request. */
+  openOnly?: boolean
+}
+
 /** Filter of a task listing. */
 export interface TaskFilter {
   project?: string
@@ -149,6 +149,8 @@ export interface TaskFilter {
   statuses?: readonly TaskStatus[]
   /** Match only the tasks with one of these IDs; an empty list matches nothing. */
   ids?: readonly string[]
+  /** Match only tasks whose claim names this session id. */
+  claimSession?: string
 }
 
 /** Filter of an incident listing. */
@@ -251,7 +253,7 @@ export interface Store {
    */
   putMessageIfMatch(record: MessageRecord, expectedRev: string | undefined): Promise<void>
   listMessagesBySession(sessionId: string): Promise<MessageRecord[]>
-  listAllMessages(filter?: { state?: MessageState; repo?: string; repoCommon?: string }): Promise<MessageRecord[]>
+  listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]>
   findMessageByRequestId(requestId: string): Promise<MessageRecord | undefined>
 
   // --- Commit approval tokens & ledger (P1 + P3 fusion) ---

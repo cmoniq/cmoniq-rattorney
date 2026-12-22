@@ -7,7 +7,6 @@ import {
   gitRecordApprovedCommit,
 } from "../hooks/git.js"
 import { getCommitLedgerEntry } from "../hooks/ledger.js"
-import { runInCheckout } from "../store/offline/checkout-context.js"
 import { boolFlag, parseArgs, strFlag } from "./args.js"
 import { printWithMarks } from "./context-output.js"
 import { commitPlan } from "../core/context-plans.js"
@@ -32,7 +31,7 @@ export async function runCommitCommand(
 ): Promise<number> {
   const { flags, positional } = parseArgs(argv)
   const cwd = strFlag(flags, "repo") || process.cwd()
-  return await runInCheckout(cwd, () => runCommitSubcommand(sub, flags, positional, cwd, deps))
+  return await runCommitSubcommand(sub, flags, positional, cwd, deps)
 }
 
 /** Dispatch one validated `rattorney commit` subcommand inside the target checkout's locker. */

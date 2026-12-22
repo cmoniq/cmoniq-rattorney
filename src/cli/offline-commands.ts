@@ -1,5 +1,5 @@
-import { gitCommonDir } from "../hooks/git.js"
-import { CachedRemoteStore } from "../store/cached-remote.js"
+import type { CachedRemoteStore } from "../store/cached-remote.js"
+import { unwrapCachedRemoteStore } from "../store/split-store.js"
 import type { Store } from "../store/types.js"
 import { outboxKey } from "../store/offline/outbox.js"
 import { boolFlag, parseArgs, strFlag } from "./args.js"
@@ -19,16 +19,17 @@ export async function runOfflineCommand(
   rest: string[],
   store: Store,
 ): Promise<number> {
-  if (!(store instanceof CachedRemoteStore)) {
+  const cached = unwrapCachedRemoteStore(store)
+  if (!cached) {
     reportRefusal(
       missingFlagRefusal("offline sync", "the offline cache", "The offline cache is not enabled - set offline_cache = true in the config file (or RATTORNEY_OFFLINE_CACHE=1)."), OFFLINE_REFUSED)
     return 2
   }
   const { flags } = parseArgs(rest)
   if (group === "sync") {
-    return await runSyncCommand(store, flags)
+    return await runSyncCommand(cached, flags)
   }
-  return await runConflictCommand(store, sub, flags)
+  return await runConflictCommand(cached, sub, flags)
 }
 
 /**
@@ -44,18 +45,9 @@ async function runSyncCommand(
   flags: Record<string, string | boolean>,
 ): Promise<number> {
   const dryRun = boolFlag(flags, "dry-run")
-  // The ledger of the repository is keyed by its common git directory: the pull reads it,
-  // so the push can be answered from the board's own entries. Outside a git checkout there
-  // is no repository ledger to pull, while queued writes and shared work still sync.
-  let repoKeys: string[] = []
-  try {
-    repoKeys = [gitCommonDir(process.cwd())]
-  } catch {
-    repoKeys = []
-  }
   let report
   try {
-    report = await store.sync({ repoKeys, dryRun })
+    report = await store.sync({ dryRun })
   } catch (err) {
     reportRefusal(
       failedRefusal("the offline sync", err instanceof Error ? err.message : String(err)),

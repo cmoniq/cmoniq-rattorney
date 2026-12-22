@@ -1,5 +1,4 @@
 import { type MessageRecord } from "../core/model.js"
-import type { MessageState } from "../core/states.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import {
@@ -8,14 +7,24 @@ import {
   assertMemorySchema,
   assertWorkSchema,
   type IncidentFilter,
+  type MessageFilter,
   type Store,
   type StoreHealth,
   type StoredDoc,
   type TaskFilter,
 } from "./types.js"
+import { matchesMessage, matchesTask } from "./offline/filters.js"
 import { assertSupportedSchema, stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
+import {
+  OPEN_REQUEST_SELECTOR,
+  checkCouchDatabasesHealth,
+  ensureCouchDatabasesAndIndexes,
+} from "./couchdb-indexes.js"
 import { CouchLedger } from "./couchdb-ledger.js"
 import { CouchDbClient } from "./couchdb-client.js"
+
+/** Extracts the message stamp prefix from canonical `<stamp>_r<n>` request IDs. */
+const CANONICAL_REQUEST_ID_STAMP = /^(.+)_r\d+$/
 
 export interface CouchDBStoreOptions {
   url: string
@@ -69,68 +78,23 @@ export class CouchDBStore extends CouchLedger implements Store {
     })
   }
 
+  private databaseNames() {
+    return {
+      requestsDb: this.requestsDb,
+      approvalsDb: this.approvalsDb,
+      tasksDb: this.tasksDb,
+      incidentsDb: this.incidentsDb,
+      memoriesDb: this.memoriesDb,
+    }
+  }
+
   /** Idempotently create databases and Mango indexes (including audit-ready indexes). */
   async init(): Promise<void> {
-    await this.client.ensureDatabase(this.requestsDb)
-    await this.client.ensureDatabase(this.approvalsDb)
-    await this.client.ensureDatabase(this.tasksDb)
-    await this.client.ensureDatabase(this.incidentsDb)
-    await this.client.ensureDatabase(this.memoriesDb)
-
-    await this.client.ensureIndex(this.requestsDb, "idx-session-stamp", ["type", "session", "stamp"])
-    await this.client.ensureIndex(this.requestsDb, "idx-state", ["type", "state"])
-    await this.client.ensureIndex(this.requestsDb, "idx-repo", ["type", "repo"])
-    // The worktrees of one repository share this key - the query that finds their records.
-    await this.client.ensureIndex(this.requestsDb, "idx-repo-common", ["type", "repoCommon"])
-    await this.client.ensureIndex(this.approvalsDb, "idx-type-repo", ["type", "repo"])
-    // The ledger is content-addressed: this index answers whether a tree was approved.
-    await this.client.ensureIndex(this.approvalsDb, "idx-type-repo-tree", ["type", "repo", "tree"])
-    // The query that asks about a tree in any repository - the answer for a content that
-    // moves from one repository into another.
-    await this.client.ensureIndex(this.approvalsDb, "idx-type-tree", ["type", "tree"])
-    // The ready-task query filters on project and chain, the claim query on status.
-    await this.client.ensureIndex(this.tasksDb, "idx-project-chain", ["type", "project", "chain"])
-    await this.client.ensureIndex(this.tasksDb, "idx-status", ["type", "status"])
-    await this.client.ensureIndex(this.incidentsDb, "idx-project", ["type", "project"])
-    await this.client.ensureIndex(this.incidentsDb, "idx-status", ["type", "status"])
-    // A recall filters on the date and on the tags of a memory.
-    await this.client.ensureIndex(this.memoriesDb, "idx-date", ["type", "date"])
-    await this.client.ensureIndex(this.memoriesDb, "idx-tags", ["type", "tags"])
+    await ensureCouchDatabasesAndIndexes(this.client, this.databaseNames())
   }
 
   async health(): Promise<StoreHealth> {
-    try {
-      const root = await this.client.request("GET", "/")
-      if (root.status !== 200) {
-        return { ok: false, backend: "couchdb", endpoint: this.url, detail: `HTTP ${root.status}` }
-      }
-      const reqDb = await this.client.request("GET", `/${encodeURIComponent(this.requestsDb)}`)
-      const appDb = await this.client.request("GET", `/${encodeURIComponent(this.approvalsDb)}`)
-      const taskDb = await this.client.request("GET", `/${encodeURIComponent(this.tasksDb)}`)
-      const incidentDb = await this.client.request("GET", `/${encodeURIComponent(this.incidentsDb)}`)
-      const memoriesDb = await this.client.request("GET", `/${encodeURIComponent(this.memoriesDb)}`)
-      const ready =
-        reqDb.status === 200 &&
-        appDb.status === 200 &&
-        taskDb.status === 200 &&
-        incidentDb.status === 200 &&
-        memoriesDb.status === 200
-      return {
-        ok: ready,
-        backend: "couchdb",
-        endpoint: this.url,
-        detail: ready
-          ? `couchdb ${String(root.data.version ?? "")} (dbs ready)`
-          : `databases missing (run "rattorney store init"): requests=${reqDb.status} approvals=${appDb.status} tasks=${taskDb.status} incidents=${incidentDb.status} memories=${memoriesDb.status}`,
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        backend: "couchdb",
-        endpoint: this.url,
-        detail: err instanceof Error ? err.message : String(err),
-      }
-    }
+    return await checkCouchDatabasesHealth(this.client, this.url, this.databaseNames())
   }
 
   /** Write a document, replacing an older revision of the same id. */
@@ -186,14 +150,26 @@ export class CouchDBStore extends CouchLedger implements Store {
   }
 
   async listMessagesBySession(sessionId: string): Promise<MessageRecord[]> {
+    // Include `stamp` so CouchDB Mango matches `idx-session-stamp` instead of scanning `_all_docs`.
     const docs = await this.findDocs<MessageRecord>(this.requestsDb, {
       type: "message",
       session: sessionId,
+      stamp: { $gte: "" },
     })
     return docs.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
   }
 
-  async listAllMessages(filter?: { state?: MessageState; repo?: string; repoCommon?: string }): Promise<MessageRecord[]> {
+  async listAllMessages(filter?: MessageFilter): Promise<MessageRecord[]> {
+    if (filter?.openOnly) {
+      // Query the partial open-requests index directly (few active docs), then apply repo/state filters.
+      const docs = await this.findDocs<MessageRecord>(this.requestsDb, {
+        ...OPEN_REQUEST_SELECTOR,
+        stamp: { $gte: "" },
+      })
+      return docs
+        .filter((doc) => matchesMessage(doc, filter))
+        .sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0))
+    }
     const selector: Record<string, unknown> = { type: "message" }
     if (filter?.state) selector.state = filter.state
     if (filter?.repo) selector.repo = filter.repo
@@ -203,12 +179,15 @@ export class CouchDBStore extends CouchLedger implements Store {
   }
 
   async findMessageByRequestId(requestId: string): Promise<MessageRecord | undefined> {
+    const match = CANONICAL_REQUEST_ID_STAMP.exec(requestId)
+    if (match) {
+      const candidates = await this.client.getDocsByPrefix<MessageRecord>(this.requestsDb, `msg:${match[1]}:`)
+      const found = candidates.find((doc) => doc.requests?.some((r) => r.id === requestId))
+      if (found) return found
+    }
     const docs = await this.findDocs<MessageRecord>(
       this.requestsDb,
-      {
-        type: "message",
-        requests: { $elemMatch: { id: requestId } },
-      },
+      { type: "message", requests: { $elemMatch: { id: requestId } } },
       1,
     )
     return docs[0]
@@ -228,25 +207,39 @@ export class CouchDBStore extends CouchLedger implements Store {
   }
 
   async listTasks(filter?: TaskFilter): Promise<StoredDoc<Task>[]> {
-    const selector: Record<string, unknown> = { type: "task" }
-    if (filter?.project) selector.project = filter.project
-    if (filter?.chain) selector.chain = filter.chain
-    if (filter?.statuses !== undefined) {
-      if (filter.statuses.length === 0) return []
-      if (filter.status) {
-        if (!filter.statuses.includes(filter.status)) return []
-        selector.status = filter.status
-      } else {
-        selector.status = { $in: [...filter.statuses] }
-      }
-    } else if (filter?.status) {
-      selector.status = filter.status
-    }
+    let docs: StoredDoc<Task>[]
     if (filter?.ids !== undefined) {
       if (filter.ids.length === 0) return []
-      selector._id = { $in: [...filter.ids] }
+      const fetched = await this.client.getWorkDocsByKeys<Task>(this.tasksDb, [...new Set(filter.ids)])
+      docs = fetched.filter((doc) => doc.value.type === "task" && matchesTask(doc.value, filter))
+    } else if (filter?.claimSession) {
+      const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, {
+        type: "task",
+        "claim.sessionId": filter.claimSession,
+      })
+      docs = fetched.filter((doc) => matchesTask(doc.value, filter))
+    } else if (filter?.statuses !== undefined) {
+      const statuses = filter.status
+        ? filter.statuses.includes(filter.status)
+          ? [filter.status]
+          : []
+        : [...new Set(filter.statuses)]
+      if (statuses.length === 0) return []
+      // Split status sets into single-status queries so CouchDB seeks `idx-status` instead of scanning all tasks.
+      const base: Record<string, unknown> = { type: "task" }
+      if (filter.project) base.project = filter.project
+      if (filter.chain) base.chain = filter.chain
+      const batches = await Promise.all(
+        statuses.map((status) => this.client.findWorkDocs<Task>(this.tasksDb, { ...base, status })),
+      )
+      docs = batches.flat()
+    } else {
+      const selector: Record<string, unknown> = { type: "task" }
+      if (filter?.project) selector.project = filter.project
+      if (filter?.chain) selector.chain = filter.chain
+      if (filter?.status) selector.status = filter.status
+      docs = await this.client.findWorkDocs<Task>(this.tasksDb, selector)
     }
-    const docs = await this.client.findWorkDocs<Task>(this.tasksDb, selector)
     return docs.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,
     )

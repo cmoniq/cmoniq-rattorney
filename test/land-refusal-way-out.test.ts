@@ -103,7 +103,7 @@ test("running the unapproved-commit way-out command records the commit in the le
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: fixture.worktree, env, encoding: "utf8" }).trim()
 
   const store = new MemoryStore()
-  const refused = await landCli(fixture, ["land", "--local"], store)
+  const refused = await landCli(fixture, ["land"], store)
   assert.equal(refused.code, 1)
   assert.match(refused.stderr, new RegExp(`rattorney commit attest --sha ${sha} --request <request-id>`))
 
@@ -122,7 +122,7 @@ test("running the unapproved-commit way-out command records the commit in the le
   assert.match(entry.stdout, /request req-recovery/)
   assert.match(entry.stdout, /session ses-recovery/)
 
-  const landed = await landCli(fixture, ["land", "--local"], store)
+  const landed = await landCli(fixture, ["land"], store)
   assert.equal(landed.code, 0, landed.stderr)
   const mainSha = execFileSync("git", ["rev-parse", "main"], { cwd: fixture.repo, env, encoding: "utf8" }).trim()
   assert.equal(mainSha, sha)

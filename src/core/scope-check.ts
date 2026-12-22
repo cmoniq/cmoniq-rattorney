@@ -70,17 +70,24 @@ export interface ScopeCheckParams {
 export async function checkScopeOf(store: Store, params: ScopeCheckParams): Promise<ScopeCheckResult> {
 
   const isolated = params.isolatedBranches ?? new Set<string>()
-  // The records of every worktree of this repository: the repoCommon query finds the
-  // worktree-aware records, the repo query finds the older ones that carry no repoCommon.
+  // Own session records supply every path this session already touched (including accepted ones).
+  // Other sessions can only block via open/unconfirmed requests, so query `openOnly` instead of
+  // loading every historical message of the repository.
   const byId = new Map<string, MessageRecord>()
-  for (const record of await store.listAllMessages({ repo: params.repo })) {
-    byId.set(record.id, record)
-  }
-  if (params.repoCommon) {
-    for (const record of await store.listAllMessages({ repoCommon: params.repoCommon })) {
+  const [ownRecords, repoOpen, commonOpen] = await Promise.all([
+    store.listMessagesBySession(params.session),
+    store.listAllMessages({ repo: params.repo, openOnly: true }),
+    params.repoCommon
+      ? store.listAllMessages({ repoCommon: params.repoCommon, openOnly: true })
+      : Promise.resolve([]),
+  ])
+  for (const record of ownRecords) {
+    if (record.repo === params.repo || (params.repoCommon && record.repoCommon === params.repoCommon)) {
       byId.set(record.id, record)
     }
   }
+  for (const record of repoOpen) byId.set(record.id, record)
+  for (const record of commonOpen) byId.set(record.id, record)
 
   const own = new Set<string>()
   // The real files the session has touched itself - the safe direction of D14, about the

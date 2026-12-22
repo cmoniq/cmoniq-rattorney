@@ -88,9 +88,18 @@ export class CouchDbClient {
   }
 
   /** Create a Mango index; an index that is already there is not an error. */
-  async ensureIndex(db: string, name: string, fields: string[]): Promise<void> {
+  async ensureIndex(
+    db: string,
+    name: string,
+    fields: string[],
+    partialFilterSelector?: Record<string, unknown>,
+  ): Promise<void> {
+    const index: Record<string, unknown> = {
+      fields,
+      ...(partialFilterSelector ? { partial_filter_selector: partialFilterSelector } : {}),
+    }
     const res = await this.request("POST", `/${encodeURIComponent(db)}/_index`, {
-      index: { fields },
+      index,
       name,
       type: "json",
     })
@@ -230,6 +239,53 @@ export class CouchDbClient {
         rev: typeof doc._rev === "string" ? doc._rev : undefined,
       }
     })
+  }
+
+  /** Fetch documents whose `_id` starts with `prefix` via an O(1) `_all_docs` range seek. */
+  async getDocsByPrefix<T extends object>(db: string, prefix: string): Promise<T[]> {
+    const startkey = encodeURIComponent(JSON.stringify(prefix))
+    const endkey = encodeURIComponent(JSON.stringify(`${prefix}\ufff0`))
+    const res = await this.request(
+      "GET",
+      `/${encodeURIComponent(db)}/_all_docs?include_docs=true&startkey=${startkey}&endkey=${endkey}`,
+    )
+    if (res.status !== 200) {
+      throw new StoreUnavailableError(
+        `CouchDB _all_docs prefix lookup failed on "${db}": HTTP ${res.status} ${JSON.stringify(res.data)}`,
+      )
+    }
+    const rows = Array.isArray(res.data.rows) ? (res.data.rows as Array<{ doc?: CouchDoc | null }>) : []
+    const out: T[] = []
+    for (const row of rows) {
+      if (!row.doc || row.doc._deleted) continue
+      assertSupportedSchema(row.doc as { schemaVersion?: number; id?: string }, String(row.doc._id ?? ""))
+      out.push(stripCouchMeta<T>(row.doc))
+    }
+    return out
+  }
+
+  /** Fetch work documents by exact `_id` keys via `_all_docs` without scanning the database. */
+  async getWorkDocsByKeys<T extends object>(db: string, keys: readonly string[]): Promise<StoredDoc<T>[]> {
+    if (keys.length === 0) return []
+    const res = await this.request("POST", `/${encodeURIComponent(db)}/_all_docs?include_docs=true`, {
+      keys: [...keys],
+    })
+    if (res.status !== 200) {
+      throw new StoreUnavailableError(
+        `CouchDB _all_docs keys lookup failed on "${db}": HTTP ${res.status} ${JSON.stringify(res.data)}`,
+      )
+    }
+    const rows = Array.isArray(res.data.rows) ? (res.data.rows as Array<{ doc?: CouchDoc | null }>) : []
+    const out: StoredDoc<T>[] = []
+    for (const row of rows) {
+      if (!row.doc || row.doc._deleted) continue
+      assertWorkSchema(row.doc as { schemaVersion?: number; id?: string }, String(row.doc._id ?? ""))
+      out.push({
+        value: stripCouchMeta<T>(row.doc),
+        rev: typeof row.doc._rev === "string" ? row.doc._rev : undefined,
+      })
+    }
+    return out
   }
 
   /** Query the memory database and keep the revision of every document. */

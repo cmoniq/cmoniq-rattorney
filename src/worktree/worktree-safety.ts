@@ -12,14 +12,10 @@ import { git, gitInCheckout } from "../hooks/git-commands.js"
 /** Default minimum inactivity age before an untouched session worktree is reclaimed by periodic sweeps (1 hour). */
 export const DEFAULT_UNTOUCHED_AGE_MS = 3_600_000
 
-/** The ref namespace of a landing that reached a remote. */
+/** The unified ref namespace of a landed branch. */
 export const LANDED_REF = "refs/landed"
-/** The ref namespace of a landing that stayed on this machine. */
-export const LANDED_LOCAL_REF = "refs/landed-local"
-/** The ref namespace of a legacy offline landing mark. */
-export const LANDED_OFFLINE_REF = "refs/landed-offline"
 
-const LANDED_NAMESPACES = [LANDED_REF, LANDED_LOCAL_REF, LANDED_OFFLINE_REF] as const
+const LANDED_NAMESPACES = [LANDED_REF] as const
 const GIT_OPERATION_MARKERS = [
   "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer", "rebase-merge", "rebase-apply",
 ] as const
@@ -102,7 +98,7 @@ export function findLandedMark(
       const slash = ref.lastIndexOf("/")
       const timeMs = slash > 0 ? parseMarkTimeMs(ref.slice(slash + 1)) : undefined
       if (timeMs === undefined || timeMs > nowMs) continue
-      const baseRef = namespace === LANDED_REF && hasOriginMain
+      const baseRef = hasOriginMain
         ? "refs/remotes/origin/main"
         : "refs/heads/main"
       if (commit && !isAncestorOfRef(repoRoot, commit, baseRef)) continue

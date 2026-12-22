@@ -5,7 +5,11 @@ as written (see §9) - **the conflict rules were reshaped the same day at Simon'
 whole record with a revision precondition, the refused version parked in a sibling conflict
 document, no merge yet (§10)** - **two corrections approved by Simon on 2026-11-29: one outbox file
 per record (§10.7) and a shared snapshot (§4)** - **implemented on 2026-12-02 at Simon's direction:
-the park lives in the client, the board is not changed and not redeployed (§11)**.
+the park lives in the client, the board is not changed and not redeployed (§11)** - **updated on
+2026-12-22 at Simon's direction: `SplitStore` moves session request contracts, approval tokens, and
+the commit ledger permanently to local SQLite, restricts offline cache/outbox strictly to shared
+work items (`tasks`, `incidents`, `memories`), retires `rattorney land --local` on remote-tracked
+repos, and serializes parallel landings under `rattorney-land.lock` (§14)**.
 **Scope:** the offline local cache and the deferred sync of the five databases
 (`rattorney_requests`, `rattorney_approvals`, `rattorney_tasks`, `rattorney_incidents`,
 `rattorney_memories`) - the task `task:2026-11-28-add-offline-local-cache-deferred-sync-for-all-5-rattorney-dbs`.
@@ -558,5 +562,41 @@ shared snapshot - not the outbox of another checkout).
 The refusal never names a bypass the agent may take. Bypassing the commit gate is Simon's
 decision, and the refusal says so, pointing at the emergency procedure of `docs/board-down.md` in
 the board repository (`simon/simon-odroid-docker`).
+
+## 14. Split workstation storage & single-writer `main` (2026-12-22)
+
+Production experience showed that routing session-scoped request contracts, approval tokens, and
+commit ledger entries through the remote board and per-checkout offline lockers (`checkouts/*`),
+combined with `rattorney land --local` advancing local `main` ahead of `origin/main`, created a
+recurring class of failure: split local `main` vs `origin/main`, stranded per-checkout outbox
+entries, and parallel landing races. On 2026-12-22 Simon ratified the architectural simplification
+that supersedes per-checkout offline lockers (§4, §12, §13) and `--local` landings on remote repos:
+
+- **`SplitStore` (`src/store/split-store.ts`):** When `backend: "remote"` is configured, rattorney
+  splits storage cleanly by ownership:
+  - **Local SQLite (`~/.local/state/rattorney/rattorney.db`):** owns `requests`, `approvals`
+    (tree-bound commit approval tokens), and the repository commit ledger unconditionally. Session
+    readings, validations, `pre-commit`, `post-commit`, `pre-push`, and `rattorney land` never
+    depend on board reachability.
+  - **Remote service + shared offline cache (`CachedRemoteStore`):** owns shared cross-machine work
+    items (`tasks`, `incidents`, `memories`) using the shared read-only snapshot and shared
+    workstation outbox (`snapshots/<service>/outbox/`), keeping revision preconditions (§10),
+    client-side conflict parking (§11), and lockfile-guarded reconnect auto-sync (§12).
+  - **One-time legacy migration (`src/store/offline/legacy-migration.ts`):** on first open, legacy
+    cached ledger entries and outbox records from pre-2026-12-22 offline caches are imported into
+    local SQLite so existing unlanded branches pass ledger checks cleanly. Per-checkout lockers
+    (`checkouts/<gitDir-hash>/`, `checkout-context.ts`, `queued-approvals.ts`, `session-locator.ts`)
+    are removed.
+- **Single-writer `origin/main` (retiring `--local` on remote repos):** On any repository with a
+  configured remote, `rattorney land` always pushes to the remote and writes unified
+  `refs/landed/<branch>/<time>` (`refs/landed-local/` and `refs/landed-offline/` are retired). When
+  the remote is unreachable, `rattorney land` refuses loudly without touching local `main` and
+  directs the caller to retry when online or chain follow-up work via
+  `rattorney worktree create <branch> --from <session-branch>`. Repositories without any configured
+  remote continue to land automatically on the local base branch.
+- **Repo-wide landing serialization (`src/land/land-lock.ts`):** Non-dry-run landings acquire
+  `<git-common-dir>/rattorney-land.lock` across fetch, preflight, rebase, ledger recording, publish,
+  primary checkout sync, `land.after` hooks, and worktree cleanup (releasing before optional
+  `pipelineWait`), reclaiming stale locks from dead same-host PIDs and refusing loudly on timeout.
 
 
