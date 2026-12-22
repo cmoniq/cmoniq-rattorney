@@ -51,6 +51,65 @@ test("backlog tasks can be created and updated, stay out of ready list, and refu
   assert.equal(demoted.value?.status, "backlog")
 })
 
+test("blocked tasks refuse claims (including zombie re-claims after block + release) until moved to open", async () => {
+  const engine = new WorkEngine(new MemoryStore())
+  await engine.createTask({
+    id: "task:blocked-1",
+    title: "Stalled batch work",
+    project: "rattorney",
+    status: "open",
+    now: AT,
+  })
+
+  // Claim attempt 1, then block and release (exact Taskybara handoff sequence).
+  const firstClaim = await engine.claimTask({ taskId: "task:blocked-1", sessionId: "ses_batch_1", now: AT })
+  assert.equal(firstClaim.ok, true)
+  assert.equal(firstClaim.value?.claim?.attempt, 1)
+
+  const blocked = await engine.updateTask("task:blocked-1", { status: "blocked" }, { sessionId: "ses_batch_1", now: AT })
+  assert.equal(blocked.ok, true)
+  assert.equal(blocked.value?.status, "blocked")
+
+  const released = await engine.releaseTask({ taskId: "task:blocked-1", sessionId: "ses_batch_1", now: AT })
+  assert.equal(released.ok, true)
+  assert.equal(released.value?.status, "blocked")
+
+  // Neither the same surviving session nor another session may re-claim a blocked task.
+  const zombieReclaim = await engine.claimTask({
+    taskId: "task:blocked-1",
+    sessionId: "ses_batch_1",
+    now: new Date(AT.getTime() + 60_000),
+  })
+  assert.equal(zombieReclaim.ok, false)
+  assert.equal(zombieReclaim.reason, "blocked")
+  assert.match(zombieReclaim.detail ?? "", /move it to open first/i)
+
+  const otherClaim = await engine.claimTask({
+    taskId: "task:blocked-1",
+    sessionId: "ses_other",
+    now: new Date(AT.getTime() + 60_000),
+  })
+  assert.equal(otherClaim.ok, false)
+  assert.equal(otherClaim.reason, "blocked")
+
+  const afterRefusals = await engine.getTask("task:blocked-1")
+  assert.equal(afterRefusals?.status, "blocked")
+  assert.equal(afterRefusals?.claim?.attempt, 1)
+
+  // Moving blocked -> open restores claimability and increments attempt.
+  const reopened = await engine.updateTask("task:blocked-1", { status: "open" }, { now: AT })
+  assert.equal(reopened.ok, true)
+
+  const reclaimed = await engine.claimTask({
+    taskId: "task:blocked-1",
+    sessionId: "ses_resume",
+    now: new Date(AT.getTime() + 120_000),
+  })
+  assert.equal(reclaimed.ok, true)
+  assert.equal(reclaimed.value?.status, "ongoing")
+  assert.equal(reclaimed.value?.claim?.attempt, 2)
+})
+
 test("closeTask maps completed->resolved, dropped->dropped, declined->declined, superseded->superseded", async () => {
   const engine = new WorkEngine(new MemoryStore())
   const cases = [

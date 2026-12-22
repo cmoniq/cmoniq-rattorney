@@ -89,6 +89,14 @@ export class TaskLease {
       }
     }
 
+    if (task.status === "blocked") {
+      return {
+        ok: false,
+        reason: "blocked",
+        detail: `Task ${task.id} is blocked and cannot be claimed - move it to open first.`,
+      }
+    }
+
     if (!params.ignoreDependencies) {
       const blockers = await blockingPredecessors(this.store, task)
       if (blockers.length > 0) {
