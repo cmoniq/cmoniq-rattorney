@@ -262,3 +262,43 @@ test("the command line refuses the landing when the remote does not answer and n
   assert.notEqual(local, tip)
   assert.equal(landedRefs(fixture), "")
 })
+
+test("unreachable remote refuses cleanly before opening SQLite when XDG_STATE_HOME is unwritable", async (t) => {
+  const fixture = makeFixture(t)
+  breakRemote(fixture)
+  const blockingFile = join(fixture.root, "not-a-dir")
+  writeFileSync(blockingFile, "block mkdir\n", "utf8")
+  const prevState = process.env.XDG_STATE_HOME
+  const prevConfig = process.env.XDG_CONFIG_HOME
+  const prevBackend = process.env.RATTORNEY_STORE_BACKEND
+  const prevSqlite = process.env.RATTORNEY_SQLITE_PATH
+  process.env.XDG_STATE_HOME = join(blockingFile, "state")
+  process.env.XDG_CONFIG_HOME = join(fixture.root, "empty-config")
+  delete process.env.RATTORNEY_STORE_BACKEND
+  delete process.env.RATTORNEY_SQLITE_PATH
+  t.after(() => {
+    if (prevState === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = prevState
+    if (prevConfig === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = prevConfig
+    if (prevBackend === undefined) delete process.env.RATTORNEY_STORE_BACKEND
+    else process.env.RATTORNEY_STORE_BACKEND = prevBackend
+    if (prevSqlite === undefined) delete process.env.RATTORNEY_SQLITE_PATH
+    else process.env.RATTORNEY_SQLITE_PATH = prevSqlite
+  })
+
+  const before = process.cwd()
+  process.chdir(fixture.worktree)
+  let landCode = 0
+  let storeCode = 0
+  try {
+    // Remote probe refuses cleanly before attempting to open ~/.local/state/rattorney/rattorney.db.
+    landCode = await runCli(["land", "--dry-run"])
+    // Store-dependent commands surface an actionable refusal (exit 1) rather than crashing unhandled.
+    storeCode = await runCli(["store", "health"])
+  } finally {
+    process.chdir(before)
+  }
+  assert.equal(landCode, 1)
+  assert.equal(storeCode, 1)
+})

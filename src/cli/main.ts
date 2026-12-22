@@ -67,6 +67,22 @@ function fillSkillsOfRattorney(): void {
   }
 }
 
+const SANDBOX_STORE_ERROR_CODES = new Set(["ENOENT", "EACCES", "EROFS", "EPERM", "ENOTDIR"])
+
+function formatStoreOpenRefusal(err: unknown): string | undefined {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code
+  if (!code || !SANDBOX_STORE_ERROR_CODES.has(code)) return undefined
+  const detail = err instanceof Error ? err.message : String(err)
+  return refusalMessage({
+    verdict: "REFUSED: rattorney could not open its local store directory.",
+    cause: detail,
+    wayOut: [
+      "  1. If this command ran inside an IDE sandbox that hides ~/.config and ~/.local/state, retry outside the sandbox.",
+      "  2. Or point to a writable path with XDG_STATE_HOME=<dir> or RATTORNEY_SQLITE_PATH=<file>.",
+    ].join("\n"),
+  })
+}
+
 function createStore(): Store {
   return createStoreFromConfig(loadConfig())
 }
@@ -251,7 +267,32 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     })
   }
 
-  const store = storeOverride ?? createStore()
+  if (group === "land") {
+    // Probe the remote before opening the local SQLite store so sandboxed runs report the
+    // remote-unreachable refusal instead of failing earlier on hidden ~/.local/state.
+    try {
+      return await runLandCommand(argv.slice(1), storeOverride ?? createStore)
+    } catch (err) {
+      const refusal = formatStoreOpenRefusal(err)
+      if (refusal !== undefined) {
+        reportRefusal(refusal, CLI_REFUSED, causeOf(err))
+        return 1
+      }
+      throw err
+    }
+  }
+
+  let store: Store
+  try {
+    store = storeOverride ?? createStore()
+  } catch (err) {
+    const refusal = formatStoreOpenRefusal(err)
+    if (refusal !== undefined) {
+      reportRefusal(refusal, CLI_REFUSED, causeOf(err))
+      return 1
+    }
+    throw err
+  }
   const engine = new RequestContractEngine(
     store,
     undefined,
@@ -285,11 +326,6 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   // The clean of the worktrees reads the claims of the tasks; the landing reads the ledger.
   if (group === "worktree") {
     return await runWorktreeCommand(sub, rest, store)
-  }
-
-  if (group === "land") {
-    // The landing has no subcommand: the words that follow the group are its own.
-    return await runLandCommand(argv.slice(1), store)
   }
 
   if (group === "reqflect") {

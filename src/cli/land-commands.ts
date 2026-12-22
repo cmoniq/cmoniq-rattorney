@@ -1,4 +1,5 @@
 import { resolve } from "node:path"
+import { loadConfig } from "../charter/config.js"
 import { landBranch } from "../land/land-branch.js"
 import { checkLedgerViaBin, findLedgerViaBin, recordLedgerViaBin } from "./land-ledger-bin.js"
 import { sessionWorktreePath } from "../worktree/create-session-worktree.js"
@@ -60,7 +61,10 @@ function remotesOf(repoRoot: string): string[] {
 /**
  * Land from a linked worktree only.
  */
-export async function runLandCommand(argv: readonly string[], store: Store): Promise<number> {
+export async function runLandCommand(
+  argv: readonly string[],
+  storeOrFactory: Store | (() => Store),
+): Promise<number> {
   const { json, argv: rest } = splitJsonFlag(argv)
   const { flags, positional } = parseArgs(rest)
   if (positional.length > 0) {
@@ -98,9 +102,14 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
   const candidate = local ? "" : configuredRemote
 
   const ledgerBin = process.env["RATTORNEY_LEDGER_BIN"]?.trim() || ""
-  const offlineCacheEnabled = holdsApprovalsOffline(store, ledgerBin !== "")
+  const offlineCacheEnabled =
+    typeof storeOrFactory === "function"
+      ? ledgerBin !== "" || loadConfig().store.offline_cache === true
+      : holdsApprovalsOffline(storeOrFactory, ledgerBin !== "")
 
   // A configured remote must answer unless `--local` is explicitly passed (SRQ-RAT-161).
+  // Probing before opening the store ensures a network-isolated sandbox prints the real
+  // remote-unreachable refusal instead of failing earlier on hidden ~/.local/state.
   const decision =
     local || named !== ""
       ? { mode: (candidate === "" ? "local" : "online") as LandMode, remote: candidate, problems: [] }
@@ -122,6 +131,7 @@ export async function runLandCommand(argv: readonly string[], store: Store): Pro
     return 1
   }
   const remote = decision.remote
+  const store = typeof storeOrFactory === "function" ? storeOrFactory() : storeOrFactory
 
   const branch = git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]).trim()
   const facts = readWorktreeFacts(repoRoot)
