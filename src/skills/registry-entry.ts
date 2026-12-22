@@ -12,6 +12,7 @@ import {
   readCmoniqToolsRegistry,
   upsertCmoniqToolEntry,
   type AgentPermissions,
+  type CmoniqIdeHook,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
 import { resolve } from "node:path"
@@ -23,6 +24,15 @@ import { rattorneyRizzdeckDir } from "./deck.js"
 
 /** The name of rattorney in the registry of the tools of the machine. */
 export const RATTORNEY_TOOL = "rattorney"
+
+/** The npm package name of rattorney. */
+export const RATTORNEY_PACKAGE = "@cmoniq/cmoniq-rattorney"
+
+/** Exported factory name for rattorney's default IDE session-contract hook. */
+const RATTORNEY_HOOK_FACTORY = "createDefaultSessionContractTool"
+
+/** Relative build path from the rizzdeck folder to the default IDE hook module. */
+const RATTORNEY_HOOK_MODULE_REL = "../dist/src/adapters/create-default-session-contract-tool.js"
 
 /**
  * The permissions an agent needs to use rattorney: the tools of its MCP server.
@@ -86,37 +96,77 @@ function namesAgentPermissions(entry: CmoniqToolEntry): boolean {
   )
 }
 
+/** Default IDE hook entry for rattorney's session contract tool. */
+export function rattorneyDefaultIdeHooks(rizzdeck: string = rattorneyRizzdeckDir()): readonly CmoniqIdeHook[] {
+  return [
+    {
+      id: RATTORNEY_TOOL,
+      entry: resolve(rizzdeck, RATTORNEY_HOOK_MODULE_REL),
+      create: RATTORNEY_HOOK_FACTORY,
+    },
+  ]
+}
+
+/** Whether the entry of rattorney already declares the expected IDE hooks. */
+function namesIdeHooks(entry: CmoniqToolEntry, expected: readonly CmoniqIdeHook[]): boolean {
+  const named = entry.ideHooks
+  return (
+    named !== undefined &&
+    named.length === expected.length &&
+    named.every(
+      (hook, index) =>
+        hook.id === expected[index]?.id &&
+        hook.entry === expected[index]?.entry &&
+        hook.create === expected[index]?.create &&
+        hook.enabled === expected[index]?.enabled,
+    )
+  )
+}
+
+/** Options controlling how rattorney updates its registry entry. */
+export interface RegisterRattorneyOptions {
+  /** Keep any pre-existing non-empty `ideHooks` array instead of replacing it with the default hook. */
+  readonly preserveIdeHooks?: boolean
+}
+
 /**
  * Record rattorney in the registry of the tools of the machine.
  *
- * The installer of rattorney writes the entry: it names the folder of the rizzdeck of rattorney
- * and the configuration of the user, so that whoever governs the skills of rattorney finds them.
- *
- * The entry is written before the delivery of the skills and not with it: the registry of the
- * machine is an input of the compilation, and an entry that appears with the delivery would move
- * the hash of the inputs on the next run - the second install would write where the first one
- * did not.
- *
- * @returns whether the entry was written.
+ * Writes package, rizzdeck, config files, push function, agent permissions, and default IDE hooks.
  */
 export function registerRattorney(
   env: NodeJS.ProcessEnv = process.env,
   registryPath: string = cmoniqToolsPath(env),
+  options: RegisterRattorneyOptions = {},
 ): boolean {
   const entry = readCmoniqToolsRegistry(registryPath).tools[RATTORNEY_TOOL] ?? {}
   const rizzdeck = rattorneyRizzdeckDir()
   const configFiles = rattorneyConfigFiles(env)
   // Use the stable build path even when a versioned CLI registers the deck.
   const pushFunction = { entry: resolve(rizzdeck, "../dist/src/skills/sync.js"), push: "pushRattorneyRizzplay" }
-  if (entry.rizzdeck === rizzdeck && namesConfigFiles(entry, configFiles) &&
-      entry.pushFunction?.entry === pushFunction.entry && entry.pushFunction.push === pushFunction.push &&
-      namesAgentPermissions(entry)) return false
+  const ideHooks =
+    options.preserveIdeHooks && Array.isArray(entry.ideHooks) && entry.ideHooks.length > 0
+      ? entry.ideHooks
+      : rattorneyDefaultIdeHooks(rizzdeck)
+  if (
+    entry.package === RATTORNEY_PACKAGE &&
+    entry.rizzdeck === rizzdeck &&
+    namesConfigFiles(entry, configFiles) &&
+    entry.pushFunction?.entry === pushFunction.entry &&
+    entry.pushFunction.push === pushFunction.push &&
+    namesAgentPermissions(entry) &&
+    namesIdeHooks(entry, ideHooks)
+  ) {
+    return false
+  }
   upsertCmoniqToolEntry(registryPath, RATTORNEY_TOOL, {
     ...entry,
+    package: RATTORNEY_PACKAGE,
     rizzdeck,
     configFiles,
     pushFunction,
     agentPermissions: RATTORNEY_AGENT_PERMISSIONS,
+    ideHooks,
   })
   return true
 }
@@ -124,12 +174,7 @@ export function registerRattorney(
 /**
  * Record the rizzdeck and the config file of rattorney in its entry of the registry.
  *
- * Every other field of the entry and every other tool of the registry stay as they are, and an
- * entry that already names the two is not written again. A registry that cannot be read is no
- * error for the caller: the deck is worth recording, the registry is not worth a refusal of the
- * command that records it.
- *
- * @returns whether the entry was written.
+ * Preserves existing custom fields and fails open with a warning when the registry cannot be read.
  */
 export function recordRattorneyDeck(
   env: NodeJS.ProcessEnv = process.env,
@@ -139,7 +184,7 @@ export function recordRattorneyDeck(
     const entry = readCmoniqToolsRegistry(registryPath).tools[RATTORNEY_TOOL]
     // rattorney never registers itself: the entry of a tool is written by whoever installs it.
     if (entry === undefined) return false
-    return registerRattorney(env, registryPath)
+    return registerRattorney(env, registryPath, { preserveIdeHooks: true })
   } catch (err) {
     const cause = causeOf(err)
     reportWarning(

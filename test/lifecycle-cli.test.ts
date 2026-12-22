@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
-import { isolatedIdeEnv } from "@cmoniq/cmoniq-ide-adapter"
+import { isolatedIdeEnv, pluginSlotRoot } from "@cmoniq/cmoniq-ide-adapter"
 import {
   charterPath,
   configPath,
@@ -65,10 +65,12 @@ async function withMachine<T>(machine: Machine, run: () => Promise<T>): Promise<
   }
 }
 
-/** The skills of rattorney in the IDE of the machine. */
+/** The skills of rattorney in the IDE of the machine (ignoring plugin folders without SKILL.md). */
 function skillFilesOf(machine: Machine): string[] {
   if (!existsSync(machine.skillsDir)) return []
-  return readdirSync(machine.skillsDir).sort()
+  return readdirSync(machine.skillsDir)
+    .filter((entry) => existsSync(join(machine.skillsDir, entry, "SKILL.md")))
+    .sort()
 }
 
 /** The answer of the doctor, as the machine wrote it. */
@@ -100,10 +102,13 @@ test("the install writes the configuration, the store, the charter and the skill
 
     const entry = readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"]
     assert.ok(entry, "rattorney is not in the registry of the tools of the machine")
+    assert.equal(entry.package, "@cmoniq/cmoniq-rattorney")
     assert.equal(entry.rizzdeck, rattorneyRizzdeckDir())
     assert.ok(entry.pushFunction)
     assert.deepEqual(entry.configFiles, [configPath(machine.env), charterPath(machine.env)])
     assert.ok(entry.inputsHash, "the delivery through rizzler did not write the hash of the inputs")
+    assert.equal(entry.ideHooks?.[0]?.create, "createDefaultSessionContractTool")
+    assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "Claude Code plugin slot was not installed")
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }
@@ -195,6 +200,7 @@ test("the uninstall takes the skills and the entry of rattorney away and keeps t
     const code = await withMachine(machine, async () => await runCli(["uninstall", "--json"]))
     assert.equal(code, 0)
     assert.deepEqual(skillFilesOf(machine), [], "the skills of rattorney stayed in the IDE")
+    assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), false, "Claude Code plugin slot stayed after uninstall")
     assert.equal(
       readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"],
       undefined,
@@ -257,6 +263,26 @@ test("the update moves the configurations to the current format and leaves the d
     const entry = readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"]
     assert.ok(entry, "rattorney is not in the registry of the tools of the machine")
     assert.ok(entry.inputsHash, "the delivery through rizzler did not write the hash of the inputs")
+    assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true)
+  } finally {
+    rmSync(machine.root, { recursive: true, force: true })
+  }
+})
+
+test("the uninstall preserves shared IDE plugin slots when another hooked tool remains registered", async () => {
+  const machine = newMachine()
+  try {
+    await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
+    const registry = readCmoniqToolsRegistry(machine.registryPath)
+    registry.tools["rizzstructions"] = {
+      package: "@cmoniq/cmoniq-rizzstructions",
+      ideHooks: [{ id: "rizzstructions", entry: "/fake/rizzstructions.js", create: "createRizzstructionsTool" }],
+    }
+    writeFileSync(machine.registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8")
+
+    const code = await withMachine(machine, async () => await runCli(["uninstall", "--json"]))
+    assert.equal(code, 0)
+    assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "shared plugin slot should stay for rizzstructions")
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }

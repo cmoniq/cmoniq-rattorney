@@ -1,15 +1,12 @@
 /**
  * The uninstall of rattorney from the machine (SRQ-RAT-173).
  *
- * The uninstall is the reverse of the install: the skills of rattorney go away through rizzler,
- * the entry of rattorney leaves the registry of the tools of the machine, and the hooks that
- * rattorney installed are taken away.
- *
- * The store of the machine and the configuration of the user stay: the records of the work are
- * the developer's, not the tool's. `--purge` names them, and then they go as well.
+ * Removes skills, registry entry, repository hooks, and shared IDE plugin slots (when no other
+ * registered tool declares enabled hooks); keeps config and store unless `--purge` is passed.
  */
 import { existsSync, rmSync } from "node:fs"
 import { cmoniqToolsPath, removeCmoniqToolEntry } from "@cmoniq/cmoniq-config"
+import { readRegisteredIdeHooks, uninstallIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
 import { charterPath, configPath, defaultSqlitePath, loadConfig } from "../charter/config.js"
 import { causeOf } from "../logging/output.js"
 import { RATTORNEY_TOOL } from "../skills/registry-entry.js"
@@ -36,18 +33,34 @@ export interface UninstallResult {
   readonly registryRemoved: boolean
   /** The hooks that went away. */
   readonly hooksRemoved: readonly string[]
+  /** The IDEs whose plugin slot was removed. */
+  readonly slotsRemoved: readonly string[]
+  /** Other registered tools whose enabled IDE hooks kept shared plugin slots in place. */
+  readonly slotsPreservedFor: readonly string[]
   /** What stayed on the machine. */
   readonly kept: readonly string[]
   /** What `--purge` took away. */
   readonly purged: readonly string[]
 }
 
+/** Remove shared IDE plugin slots only when no remaining registered tool declares enabled hooks. */
+function removeUnusedIdeSlots(env: NodeJS.ProcessEnv): {
+  readonly slotsRemoved: readonly string[]
+  readonly slotsPreservedFor: readonly string[]
+} {
+  const remainingTools = [...new Set(readRegisteredIdeHooks({ env }).map((hook) => hook.tool))]
+  if (remainingTools.length > 0) {
+    return { slotsRemoved: [], slotsPreservedFor: remainingTools }
+  }
+  const result = uninstallIdePlugin({ env })
+  return { slotsRemoved: result.removedIdes, slotsPreservedFor: [] }
+}
+
 /**
  * Take rattorney off the machine.
  *
- * The store of the machine and the configuration of the user stay unless the caller names them
- * with `--purge`; a store that lives on another machine cannot be taken away from here, and the
- * answer says so.
+ * Keeps store and user configuration unless `--purge` is given; removes shared IDE plugin slots
+ * only when no other registered tool still declares enabled IDE hooks.
  */
 export function runUninstall(options: UninstallOptions = {}): UninstallResult {
   const env = options.env ?? process.env
@@ -71,6 +84,8 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
     throw new Error(`the removal of the entry of rattorney refused: ${causeOf(error).message}`)
   }
 
+  const slots = removeUnusedIdeSlots(env)
+
   try {
     hooksRemoved.push(...removeRattorneyHooks(repo))
   } catch (error) {
@@ -85,7 +100,16 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
     if (existsSync(configFile)) kept.push(configFile)
     if (existsSync(charterFile)) kept.push(charterFile)
     if (localStore !== undefined && existsSync(localStore)) kept.push(localStore)
-    return { ok: true, removed, registryRemoved, hooksRemoved, kept, purged }
+    return {
+      ok: true,
+      removed,
+      registryRemoved,
+      hooksRemoved,
+      slotsRemoved: slots.slotsRemoved,
+      slotsPreservedFor: slots.slotsPreservedFor,
+      kept,
+      purged,
+    }
   }
 
   for (const file of [configFile, charterFile, localStore]) {
@@ -93,5 +117,14 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
     rmSync(file)
     purged.push(file)
   }
-  return { ok: true, removed, registryRemoved, hooksRemoved, kept, purged }
+  return {
+    ok: true,
+    removed,
+    registryRemoved,
+    hooksRemoved,
+    slotsRemoved: slots.slotsRemoved,
+    slotsPreservedFor: slots.slotsPreservedFor,
+    kept,
+    purged,
+  }
 }

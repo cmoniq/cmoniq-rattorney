@@ -10,6 +10,7 @@
  */
 import { existsSync } from "node:fs"
 import { cmoniqToolsPath, readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
+import { detectInstalledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
 import { charterPath, configPath, defaultSqlitePath, loadConfig, saveConfig } from "../charter/config.js"
 import { initCharter } from "../charter/manager.js"
 import { causeOf } from "../logging/output.js"
@@ -138,7 +139,13 @@ function initRegistry(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
   try {
     const registry = readCmoniqToolsRegistry(file)
     const entry = registry.tools[RATTORNEY_TOOL]
-    const named = entry !== undefined && entry.rizzdeck !== undefined && entry.configFiles !== undefined
+    const named =
+      entry !== undefined &&
+      entry.package !== undefined &&
+      entry.rizzdeck !== undefined &&
+      entry.configFiles !== undefined &&
+      Array.isArray(entry.ideHooks) &&
+      entry.ideHooks.length > 0
     if (named && !yes) {
       return { what: "registry", ok: true, detail: `rattorney is recorded in ${file}` }
     }
@@ -152,12 +159,30 @@ function initRegistry(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
   }
 }
 
+/** Install the shared IDE plugin slot for every detected agentic IDE on the machine. */
+function initIdeSlots(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
+  try {
+    const ides = detectInstalledIdes(env)
+    if (ides.length === 0) {
+      return { what: "ide-slots", ok: true, detail: "no agentic IDE was detected on the machine" }
+    }
+    if (!yes) {
+      return { what: "ide-slots", ok: true, detail: `the IDE plugin slots would be installed for ${ides.join(", ")}` }
+    }
+    const installed = installIdePlugin({ env, ides })
+    if (installed.failures.length > 0) {
+      return { what: "ide-slots", ok: false, detail: `IDE slot registration failed: ${installed.failures.join("; ")}` }
+    }
+    return { what: "ide-slots", ok: true, detail: `the IDE plugin slots are installed for ${ides.join(", ")}` }
+  } catch (error) {
+    return { what: "ide-slots", ok: false, detail: `the IDE plugin slot install refused: ${causeOf(error).message}` }
+  }
+}
+
 /**
  * Install rattorney on the machine.
  *
- * The steps run in the order the machine needs them: the configuration names the store, the
- * store holds the records, the charter names the rules, and rizzler writes the skills and the
- * entry of the registry.
+ * Runs config, store, charter, registry, IDE plugin slots, and rizzler skills in dependency order.
  */
 export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   const env = options.env ?? process.env
@@ -167,6 +192,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitResult> {
   steps.push(await initStore(env, yes))
   steps.push(initCharterFile(env, yes))
   steps.push(initRegistry(env, yes))
+  steps.push(initIdeSlots(env, yes))
   steps.push(initSkills(env, yes))
   return { ok: steps.every((step) => step.ok), steps }
 }

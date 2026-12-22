@@ -75,6 +75,7 @@ function runUpdateCommand(
       outcome: migration.outcome,
       ...(migration.detail ? { detail: migration.detail } : {}),
     })),
+    ideSlots: result.ideSlots,
     skills: result.skills,
   }
   if (json) {
@@ -84,6 +85,7 @@ function runUpdateCommand(
       [
         "The update of rattorney:",
         ...result.migrations.map((migration) => `  ${migration.outcome}: ${migration.legacy} -> ${migration.json}`),
+        `  ide-slots: ${result.ideSlots}`,
         `  skills: ${result.skills}`,
       ].join("\n"),
     )
@@ -139,17 +141,26 @@ function runUninstallCommand(
     removed: result.removed,
     registryRemoved: result.registryRemoved,
     hooksRemoved: result.hooksRemoved,
+    slotsRemoved: result.slotsRemoved,
+    slotsPreservedFor: result.slotsPreservedFor,
     kept: result.kept,
     purged: result.purged,
   }
   if (json) {
     printResult(JSON.stringify(payload, null, 2))
   } else {
+    const slotLine =
+      result.slotsRemoved.length > 0
+        ? [`  removed ide slots: ${result.slotsRemoved.join(", ")}`]
+        : result.slotsPreservedFor.length > 0
+          ? [`  preserved ide slots for: ${result.slotsPreservedFor.join(", ")}`]
+          : []
     printResult(
       [
         "The uninstall of rattorney:",
         ...result.removed.map((file) => `  removed: ${file}`),
         ...result.hooksRemoved.map((hook) => `  removed: ${hook}`),
+        ...slotLine,
         ...result.purged.map((file) => `  purged: ${file}`),
         ...result.kept.map((file) => `  kept: ${file}`),
       ].join("\n"),

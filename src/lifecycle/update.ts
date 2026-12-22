@@ -1,11 +1,10 @@
 /**
  * The update of rattorney on the machine (SRQ-RAT-171).
  *
- * The update is the composition of the steps of the install that an upgrade changes: the
- * configurations of the user move to the current format, and the skills of rattorney are
- * installed through rizzler again. Every step keeps what is already in place, so an update of a
- * machine that is up to date writes nothing.
+ * Migrates user/repo configs, refreshes the registry entry and IDE plugin slots, and resyncs
+ * skills through rizzler.
  */
+import { detectInstalledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
 import { repoMigrationEntries, userMigrationEntries, migrateConfigs, type MigrationResult } from "../charter/migrate.js"
 import { causeOf } from "../logging/output.js"
 import { registerRattorney } from "../skills/registry-entry.js"
@@ -25,6 +24,8 @@ export interface UpdateResult {
   readonly ok: boolean
   /** The migrations the update made, in the order they ran. */
   readonly migrations: readonly MigrationResult[]
+  /** What the IDE plugin slot refresh did, in words. */
+  readonly ideSlots: string
   /** What the delivery of the skills did, in words. */
   readonly skills: string
 }
@@ -32,8 +33,7 @@ export interface UpdateResult {
 /**
  * Bring the machine to the current version of rattorney.
  *
- * The configurations move first: the skills are compiled against them, so a skill of the
- * old format would be written over the new one.
+ * Migrates configs first so skills and IDE slots reflect the current configuration format.
  */
 export function runUpdate(options: UpdateOptions = {}): UpdateResult {
   const env = options.env ?? process.env
@@ -43,17 +43,29 @@ export function runUpdate(options: UpdateOptions = {}): UpdateResult {
   }
   const migrations = migrateConfigs(entries, true)
   const failed = migrations.filter((migration) => migration.outcome === "failed")
+  let ideSlots = "no agentic IDE detected"
+  let slotsOk = true
   let skills: string
   try {
     // The entry of rattorney comes before the delivery: the registry is an input of the
     // compilation, and an entry that appears with the delivery would move the hash of the
     // inputs on the next run.
     registerRattorney(env)
+    const ides = detectInstalledIdes(env)
+    if (ides.length > 0) {
+      const slotResult = installIdePlugin({ env, ides })
+      if (slotResult.failures.length > 0) {
+        slotsOk = false
+        ideSlots = `IDE slot refresh failed: ${slotResult.failures.join("; ")}`
+      } else {
+        ideSlots = `refreshed IDE plugin slots for ${ides.join(", ")}`
+      }
+    }
     const report = installSkills(env)
     skills = `the skills of rattorney are installed through rizzler (${report.written.length} file(s) written)`
   } catch (error) {
     skills = `the delivery of the skills refused: ${causeOf(error).message}`
-    return { ok: false, migrations, skills }
+    return { ok: false, migrations, ideSlots, skills }
   }
-  return { ok: failed.length === 0, migrations, skills }
+  return { ok: failed.length === 0 && slotsOk, migrations, ideSlots, skills }
 }
