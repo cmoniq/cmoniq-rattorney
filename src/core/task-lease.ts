@@ -73,6 +73,11 @@ export class TaskLease {
     }
     const task = stored.value
 
+    const invalidLease = refusedLeaseLength(params.leaseMs, task.id)
+    if (invalidLease) {
+      return { ok: false, reason: "invalid-target", detail: invalidLease }
+    }
+
     if (isTerminalStatus(task.status)) {
       return {
         ok: false,
@@ -148,7 +153,14 @@ export class TaskLease {
     return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
   }
 
-  /** Extend the lease of a claim the session still holds. */
+  /**
+   * Extend the lease of a claim the session still holds.
+   *
+   * The renewal moves the expiry of the lease forward and keeps the attempt token and the
+   * moment of the claim: the holder of the lease is the same session as before. A renewal
+   * that names no length of its own keeps the length of the lease it replaces, and no
+   * renewal shortens a lease - the lease of a long claim does not shrink to the default.
+   */
   async renew(params: RenewLeaseParams): Promise<WorkOutcome<Task>> {
     const nowMs = clockMs(params.now)
     const stored = await this.store.getTask(params.taskId)
@@ -156,6 +168,10 @@ export class TaskLease {
       return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
     }
     const task = stored.value
+    const invalidLease = refusedLeaseLength(params.leaseMs, task.id)
+    if (invalidLease) {
+      return { ok: false, reason: "invalid-target", detail: invalidLease }
+    }
     if (isTerminalStatus(task.status)) {
       return {
         ok: false,
@@ -181,10 +197,10 @@ export class TaskLease {
         detail: `The lease of task ${task.id} ran out at ${claim.leaseExpiresAt}; claim the task again.`,
       }
     }
-    const leaseMs = params.leaseMs ?? DEFAULT_LEASE_MS
+    const leaseMs = params.leaseMs ?? leaseLengthMs(claim)
     const next: Task = {
       ...task,
-      claim: { ...claim, leaseExpiresAt: new Date(nowMs + leaseMs).toISOString() },
+      claim: { ...claim, leaseExpiresAt: new Date(renewedExpiryMs(claim, nowMs, leaseMs)).toISOString() },
       updatedAt: nowIso(params.now),
     }
     return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
@@ -237,6 +253,48 @@ export class TaskLease {
     const reading = await this.shareLeftReader(batch.model)
     return { ...batch, [field]: reading }
   }
+}
+
+/**
+ * The refusal of a lease length that is not a positive number of minutes.
+ *
+ * The rule lives here, in the engine, so that every interface answers alike: a lease of
+ * zero minutes is a lease that is over before it begins, and the caller that asked for it
+ * has to learn that its number does not fit. A length that is not given at all is no
+ * number and takes the default.
+ */
+function refusedLeaseLength(leaseMs: number | undefined, taskId: string): string | undefined {
+  if (leaseMs === undefined) return undefined
+  if (Number.isFinite(leaseMs) && leaseMs > 0) return undefined
+  return `The lease of task ${taskId} lasts a positive number of minutes, but got ${leaseMs}.`
+}
+
+/**
+ * The length of the lease a claim carries: the span from the claim to its expiry.
+ *
+ * A renewal that names no length of its own keeps that length and moves the expiry
+ * forward, so the lease of a long claim keeps its reach. A claim whose lease cannot be
+ * read falls back to the default length.
+ */
+function leaseLengthMs(claim: TaskClaim): number {
+  const expiry = Date.parse(claim.leaseExpiresAt)
+  const claimed = Date.parse(claim.claimedAt)
+  if (Number.isNaN(expiry) || Number.isNaN(claimed)) return DEFAULT_LEASE_MS
+  const length = expiry - claimed
+  return length > 0 ? length : DEFAULT_LEASE_MS
+}
+
+/**
+ * The moment a renewed lease ends: the later of the requested lease and the lease it replaces.
+ *
+ * A renewal extends a lease; it never shortens one. A lease that already reaches further
+ * than the requested one keeps its reach.
+ */
+function renewedExpiryMs(claim: TaskClaim, nowMs: number, leaseMs: number): number {
+  const requested = nowMs + leaseMs
+  const current = Date.parse(claim.leaseExpiresAt)
+  if (Number.isNaN(current)) return requested
+  return Math.max(requested, current)
 }
 
 /** Activate the first unfinished focus step on claim, leaving finished steps untouched. */

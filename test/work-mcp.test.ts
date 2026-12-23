@@ -154,3 +154,37 @@ test("get_incident returns full evidence and root cause while list_incidents sta
 	const empty = await call("get_incident", { id: "  " })
 	assert.match(empty, /incident id is required/i)
 })
+
+test("the MCP server refuses a lease length that is not a positive number of minutes", async () => {
+	const store = new MemoryStore()
+	const deps = {
+		engine: new RequestContractEngine(store),
+		store,
+		work: new WorkEngine(store),
+		defaultSession: "ses_mcp_work",
+		warn: () => {},
+	}
+
+	const call = async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
+		const res = await handleRattorneyMcpRequest(
+			{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+			deps,
+		)
+		assert.ok(res, "the handler answered")
+		const result = res.result as { content?: Array<{ type: string; text?: string }> }
+		return result.content?.[0]?.text ?? ""
+	}
+
+	const created = parseMarkedJson(
+		await call("create_task", { title: "MCP lease", project: "demo" }),
+	) as { id: string }
+
+	const refused = await call("claim_task", { id: created.id, leaseMinutes: 0 })
+	assert.match(refused, /positive number of minutes/)
+	assert.equal((await store.getTask(created.id))?.value.claim, undefined)
+
+	const claimed = parseMarkedJson(
+		await call("claim_task", { id: created.id, leaseMinutes: 45 }),
+	) as { claim: { leaseExpiresAt: string } }
+	assert.ok(claimed.claim.leaseExpiresAt, "the claim of a positive length carries a lease")
+})

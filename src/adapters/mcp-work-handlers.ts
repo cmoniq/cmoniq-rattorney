@@ -142,7 +142,7 @@ async function runClaimTask(
     sessionId: await resolveSession(args, deps),
     ...(typeof args.worktree === "string" ? { worktree: args.worktree } : {}),
     ...(typeof args.branch === "string" ? { branch: args.branch } : {}),
-    ...(typeof args.leaseMinutes === "number" && args.leaseMinutes > 0
+    ...(typeof args.leaseMinutes === "number"
       ? { leaseMs: args.leaseMinutes * 60_000 }
       : {}),
   })

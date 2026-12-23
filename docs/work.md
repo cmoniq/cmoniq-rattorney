@@ -123,7 +123,10 @@ predecessors that are not closed or while the task has status `backlog`, `blocke
 terminal status: a `backlog` or `blocked` task must be moved to `open` before a session can
 claim it (`SRQ-RAT-011`). `rattorney task renew <id> [--session <id>] [--lease-min <n>]`
 extends a live claim held by the same session without bumping its attempt token or modifying
-the task focus, and refuses closed, expired, or foreign-session claims. `rattorney task release`
+the task focus: a renewal keeps the length of the lease it replaces and never shortens a
+lease, and it refuses closed, expired, unclaimed, or foreign-session claims. A `--lease-min`
+that is not a positive number of minutes is refused by `task claim` and by `task renew`
+alike. `rattorney task release`
 gives the task back and sets the status back to `open` when it was `ongoing`.
 
 ### The checklist and the close

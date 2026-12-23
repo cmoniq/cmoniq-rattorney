@@ -9,6 +9,29 @@ const CLAIM_USAGE = "rattorney task claim <id> [--session <id>] [--worktree <pat
 const RENEW_USAGE = "rattorney task renew <id> [--session <id>] [--lease-min <n>]"
 const RELEASE_USAGE = "rattorney task release <id> [--session <id>] [--force]"
 
+/**
+ * The length of a lease in minutes, read from the `--lease-min` flag.
+ *
+ * A flag that carries no usable number is a refusal, not a fallback: a caller that meant
+ * 90 minutes and wrote a typo would otherwise get the default lease and learn about it
+ * only when the lease runs out. The flag that is not given at all is no number either -
+ * the claim and the renewal then take the length they know themselves.
+ */
+function readLeaseMinutes(
+  flags: Record<string, string | boolean>,
+): { minutes?: number; error?: string } {
+  const raw = flags["lease-min"]
+  if (raw === undefined) return {}
+  if (typeof raw !== "string") {
+    return { error: "--lease-min needs a number of minutes." }
+  }
+  const minutes = Number(raw)
+  if (!Number.isFinite(minutes) || minutes <= 0) {
+    return { error: `--lease-min must be a positive number of minutes, but got "${raw}".` }
+  }
+  return { minutes }
+}
+
 /** Handle `claim`, `renew`, and `release` under `rattorney task`; undefined for any other subcommand. */
 export async function runLeaseSubcommand(
   sub: string,
@@ -22,13 +45,17 @@ export async function runLeaseSubcommand(
       reportRefusal(usageRefusal("task claim", CLAIM_USAGE), TASK_REFUSED)
       return 2
     }
-    const leaseMin = Number(strFlag(flags, "lease-min"))
+    const lease = readLeaseMinutes(flags)
+    if (lease.error) {
+      reportRefusal(failedRefusal(`claiming the task ${id}`, lease.error), TASK_REFUSED)
+      return 2
+    }
     const res = await engine.claimTask({
       taskId: id,
       sessionId: session,
       ...(strFlag(flags, "worktree") ? { worktree: strFlag(flags, "worktree") } : {}),
       ...(strFlag(flags, "branch") ? { branch: strFlag(flags, "branch") } : {}),
-      ...(Number.isFinite(leaseMin) && leaseMin > 0 ? { leaseMs: leaseMin * 60_000 } : {}),
+      ...(lease.minutes !== undefined ? { leaseMs: lease.minutes * 60_000 } : {}),
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`claiming the task ${id}`, res.detail ?? "The store did not accept the claim."), TASK_REFUSED)
@@ -43,26 +70,15 @@ export async function runLeaseSubcommand(
       reportRefusal(usageRefusal("task renew", RENEW_USAGE), TASK_REFUSED)
       return 2
     }
-    const rawLeaseMin = strFlag(flags, "lease-min")
-    let leaseMs: number | undefined
-    if (rawLeaseMin !== undefined) {
-      const parsed = Number(rawLeaseMin)
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        reportRefusal(
-          failedRefusal(
-            `renewing the lease of the task ${id}`,
-            `--lease-min must be a positive number of minutes, but got "${rawLeaseMin}".`,
-          ),
-          TASK_REFUSED,
-        )
-        return 2
-      }
-      leaseMs = parsed * 60_000
+    const lease = readLeaseMinutes(flags)
+    if (lease.error) {
+      reportRefusal(failedRefusal(`renewing the lease of the task ${id}`, lease.error), TASK_REFUSED)
+      return 2
     }
     const res = await engine.renewLease({
       taskId: id,
       sessionId: session,
-      ...(leaseMs !== undefined ? { leaseMs } : {}),
+      ...(lease.minutes !== undefined ? { leaseMs: lease.minutes * 60_000 } : {}),
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`renewing the lease of the task ${id}`, res.detail ?? "The store did not renew the lease."), TASK_REFUSED)
