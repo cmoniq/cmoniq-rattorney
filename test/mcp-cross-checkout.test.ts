@@ -242,7 +242,7 @@ test("offline global MCP server sees the newest record after a session moves to 
   assert.equal(after?.state, "working")
 })
 
-test("online global MCP server resolves the session record repo for Reqcoon prefix validation and requirement gate", async (t) => {
+test("online global MCP server resolves the session record repo for Reqcoon prefix validation", async (t) => {
   const repo = scratchRepo(t)
   const unrelatedDir = scratchDir(t)
   const projectsDir = join(repo, ".reqcoon", "projects")
@@ -268,22 +268,6 @@ test("online global MCP server resolves the session record repo for Reqcoon pref
     warn: () => {},
   }
 
-  const gatedRes = await callMcp(mcpDeps, "read_request", {
-    session: sessionId,
-    facts: "User wants the demo feature implemented.",
-    requests: [
-      {
-        title: "Implement demo feature",
-        "requested-action": "implement demo feature",
-        "expected-result": "demo feature works",
-        requirements: ["SRQ-DEM-001"],
-      },
-    ],
-  })
-  const gatedText = toolText(gatedRes)
-  assert.doesNotMatch(gatedText, /belongs to no project/)
-  assert.match(gatedText, /reqcoon search/)
-
   const badPrefixRes = await callMcp(mcpDeps, "read_request", {
     session: sessionId,
     facts: "User wants the demo feature implemented.",
@@ -298,4 +282,20 @@ test("online global MCP server resolves the session record repo for Reqcoon pref
   })
   const badPrefixText = toolText(badPrefixRes)
   assert.match(badPrefixText, /DEM/)
+
+  const validPrefixRes = await callMcp(mcpDeps, "read_request", {
+    session: sessionId,
+    facts: "User wants the demo feature implemented.",
+    requests: [
+      {
+        title: "Implement demo feature",
+        "requested-action": "implement demo feature",
+        "expected-result": "demo feature works",
+        requirements: ["SRQ-DEM-001"],
+      },
+    ],
+  })
+  const validPrefixText = toolText(validPrefixRes)
+  assert.doesNotMatch(validPrefixText, /belongs to no project/)
+  assert.match(validPrefixText, /The reading is on record/)
 })

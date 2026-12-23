@@ -26,11 +26,15 @@ export async function requirementFactsOf(params: {
     return { registered: false, searched: false, projects: [] }
   }
   const searches = requirementSearchesOfTurn(params.sessionId)
-  const claimed = await params.engine.claimedRequirementContext(params.sessionId)
+  const [claimedTask, claimed] = await Promise.all([
+    params.engine.claimedTaskSummary(params.sessionId),
+    params.engine.claimedRequirementContext(params.sessionId),
+  ])
   return {
     registered: true,
     searched: searches.length > 0,
     projects: listRegisteredProjectIds(params.repoRoot),
+    ...(claimedTask ? { claimedTask } : {}),
     ...(claimed ? { context: contextFactsOf(claimed) } : {}),
   }
 }

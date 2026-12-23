@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import type { RequirementProjects } from "./requirement-projects.js"
 import { splitCommands } from "./write-detect.js"
 
 /**
@@ -123,62 +124,242 @@ function isRequirementSearchCommand(part: string): boolean {
   return group === "search" || group === "show"
 }
 
+/** Parsed details of one Reqcoon lookup (`search` or `show`, CLI or MCP). */
+export interface RequirementLookupCall {
+  /** The query or show label recorded in the requirement context. */
+  readonly query: string
+  /** Target project id(s) scoped by the call; `undefined` when workspace-wide. */
+  readonly projects?: readonly string[]
+  /** Requirement ids explicitly inspected via `reqcoon show` / `reqcoon_show`. */
+  readonly shownIds?: readonly string[]
+}
+
 /**
- * The query of a requirement search, when the call carries one.
+ * Extract the lookup details (query label, project scope, and shown ids) of a Reqcoon call.
  *
- * The tool of the MCP server carries it in its input; the command line carries it as the
- * words that follow the options of the search. The query is what the requirement context
- * holds next to the number of matches (SRQ-RAT-187).
+ * Covers both `reqcoon search` / `reqcoon_search` (keyword query, filter-only lookup by
+ * project/path/kind, or bare unfiltered search) and `reqcoon show` / `reqcoon_show`
+ * (explicit requirement ids or bare show) (SRQ-RAT-187).
  */
-export function readRequirementQuery(
+export function readRequirementLookup(
   tool: string,
   input: Record<string, unknown> | undefined,
-): string | undefined {
+  prefixToProject?: RequirementProjects,
+): RequirementLookupCall | undefined {
   const name = (tool ?? "").toLowerCase()
   if (SEARCH_TOOL_NAME.test(name)) {
-    const query = input?.query
-    if (typeof query === "string" && query.trim()) return query.trim()
-    // The bridge of Antigravity carries the arguments of the call as a JSON string.
-    const argumentsValue = input?.arguments
-    if (typeof argumentsValue === "string") {
-      const parsed = safeParse(argumentsValue) as { query?: unknown } | undefined
-      if (typeof parsed?.query === "string" && parsed.query.trim()) return parsed.query.trim()
-    }
-    return undefined
+    return readMcpSearchLookup(mcpArguments(input))
+  }
+  if (SHOW_TOOL_NAME.test(name)) {
+    return readMcpShowLookup(mcpArguments(input), prefixToProject)
   }
   for (const value of commandValues(input)) {
-    const query = queryOfCommand(value)
-    if (query) return query
+    const lookup = lookupOfCommand(value, prefixToProject)
+    if (lookup) return lookup
   }
   return undefined
 }
 
-/** The options of `reqcoon search` that carry a value. */
-const SEARCH_VALUE_OPTIONS = new Set(["project", "path", "kind", "limit"])
+/** The query label of a requirement lookup, when the call carries one. */
+export function readRequirementQuery(
+  tool: string,
+  input: Record<string, unknown> | undefined,
+): string | undefined {
+  return readRequirementLookup(tool, input)?.query
+}
 
-/** The query of the search that a command runs. */
-function queryOfCommand(value: string): string | undefined {
+/** Fallback label recorded for a bare `reqcoon search` with neither keywords nor filters. */
+const UNFILTERED_SEARCH_QUERY = "reqcoon search"
+
+/** Fallback label recorded for a bare `reqcoon show` without explicit requirement ids. */
+const UNSPECIFIED_SHOW_QUERY = "reqcoon show"
+
+/** The options of `reqcoon search` that carry a value. */
+const SEARCH_VALUE_OPTIONS = new Set(["root", "project", "path", "kind", "limit"])
+
+/** The filter options of `reqcoon search` recorded when no keyword query is given. */
+const SEARCH_FILTER_OPTIONS = ["project", "path", "kind"] as const
+type SearchFilterOption = (typeof SEARCH_FILTER_OPTIONS)[number]
+
+/** The options of `reqcoon show` that carry a value. */
+const SHOW_VALUE_OPTIONS = new Set(["root", "project"])
+
+function isSearchFilterOption(option: string): option is SearchFilterOption {
+  return (SEARCH_FILTER_OPTIONS as readonly string[]).includes(option)
+}
+
+/** Resolve target project ids from an explicit `--project` flag or requirement id prefixes. */
+function projectsFromShow(
+  explicitProject: string | undefined,
+  ids: readonly string[],
+  prefixToProject?: RequirementProjects,
+): string[] | undefined {
+  const cleanProject = explicitProject?.trim()
+  if (cleanProject) return [cleanProject]
+  if (!prefixToProject || ids.length === 0) return undefined
+  const resolved = new Set<string>()
+  for (const id of ids) {
+    const parts = id.split("-")
+    const prefix = parts.length >= 3 ? parts[1] : undefined
+    const project = prefix ? prefixToProject.get(prefix) : undefined
+    if (project) resolved.add(project)
+  }
+  return resolved.size > 0 ? [...resolved].sort() : undefined
+}
+
+/** The MCP arguments object, unwrapping a JSON-encoded `arguments` field when present. */
+function mcpArguments(input: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!input) return undefined
+  // Older bridges of Antigravity carry the arguments of the call as a JSON string.
+  if (typeof input.arguments === "string") {
+    const parsed = safeParse(input.arguments)
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  }
+  return input
+}
+
+/** Format non-empty search filter options (`project`, `path`, `kind`) into a stable label. */
+function formatSearchFilters(filters: Partial<Record<SearchFilterOption, string>>): string | undefined {
+  const parts: string[] = []
+  for (const key of SEARCH_FILTER_OPTIONS) {
+    const value = filters[key]?.trim()
+    if (value) parts.push(`${key}=${value}`)
+  }
+  return parts.length > 0 ? parts.join(" ") : undefined
+}
+
+/** Extract lookup details from a `reqcoon_search` MCP call. */
+function readMcpSearchLookup(args: Record<string, unknown> | undefined): RequirementLookupCall {
+  const filters: Partial<Record<SearchFilterOption, string>> = {}
+  for (const key of SEARCH_FILTER_OPTIONS) {
+    const value = args?.[key]
+    if (typeof value === "string" && value.trim()) filters[key] = value.trim()
+  }
+  const rawQuery = typeof args?.query === "string" ? args.query.trim() : ""
+  const query = rawQuery || formatSearchFilters(filters) || UNFILTERED_SEARCH_QUERY
+  return {
+    query,
+    ...(filters.project ? { projects: [filters.project] } : {}),
+  }
+}
+
+/** Extract lookup details from a `reqcoon_show` MCP call. */
+function readMcpShowLookup(
+  args: Record<string, unknown> | undefined,
+  prefixToProject?: RequirementProjects,
+): RequirementLookupCall {
+  const ids: string[] = []
+  if (Array.isArray(args?.ids)) {
+    for (const entry of args.ids) {
+      if (typeof entry === "string" && entry.trim()) ids.push(entry.trim())
+    }
+  } else if (typeof args?.id === "string" && args.id.trim()) {
+    ids.push(args.id.trim())
+  }
+  const explicitProject = typeof args?.project === "string" ? args.project.trim() : undefined
+  const projects = projectsFromShow(explicitProject, ids, prefixToProject)
+  return {
+    query: ids.length > 0 ? `show ${ids.join(" ")}` : UNSPECIFIED_SHOW_QUERY,
+    ...(projects ? { projects } : {}),
+    ...(ids.length > 0 ? { shownIds: ids } : {}),
+  }
+}
+
+/** The lookup details of the search or show that a command runs. */
+function lookupOfCommand(
+  value: string,
+  prefixToProject?: RequirementProjects,
+): RequirementLookupCall | undefined {
   for (const part of splitCommands(value)) {
-    const tokens = part.split(/\s+/)
+    const tokens = part.split(/\s+/).filter(Boolean)
     let index = 0
     while (index < tokens.length && COMMAND_PREFIXES.has(tokens[index].replace(/^.*\//, ""))) index++
     const bin = tokens[index]?.replace(/^.*\//, "") ?? ""
     if (bin !== "reqcoon") continue
-    if ((tokens[index + 1] ?? "") !== "search") continue
-    const rest = tokens.slice(index + 2)
-    let position = 0
-    while (position < rest.length) {
-      const word = rest[position]
-      if (word.startsWith("-")) {
-        const option = word.replace(/^--?/, "")
-        position += SEARCH_VALUE_OPTIONS.has(option) ? 2 : 1
-        continue
-      }
-      const query = withoutRedirects(rest.slice(position)).join(" ").trim()
-      return query || undefined
+    const group = tokens[index + 1] ?? ""
+    if (group === "search") return lookupOfSearchArgs(withoutRedirects(tokens.slice(index + 2)))
+    if (group === "show") {
+      return lookupOfShowArgs(withoutRedirects(tokens.slice(index + 2)), prefixToProject)
     }
   }
   return undefined
+}
+
+/** Parse arguments after `reqcoon search` into keywords, filter summary, and project scope. */
+function lookupOfSearchArgs(args: readonly string[]): RequirementLookupCall {
+  const filters: Partial<Record<SearchFilterOption, string>> = {}
+  const positional: string[] = []
+  let position = 0
+  while (position < args.length) {
+    const word = args[position]
+    if (word === "--") {
+      positional.push(...args.slice(position + 1))
+      break
+    }
+    if (word.startsWith("-")) {
+      const stripped = word.replace(/^--?/, "")
+      const eqIndex = stripped.indexOf("=")
+      const option = eqIndex >= 0 ? stripped.slice(0, eqIndex) : stripped
+      const inlineValue = eqIndex >= 0 ? stripped.slice(eqIndex + 1) : undefined
+      if (SEARCH_VALUE_OPTIONS.has(option)) {
+        const value = inlineValue !== undefined ? inlineValue : args[position + 1]
+        if (value !== undefined && isSearchFilterOption(option)) filters[option] = value
+        position += inlineValue !== undefined ? 1 : 2
+      } else {
+        position += 1
+      }
+      continue
+    }
+    positional.push(word)
+    position += 1
+  }
+  const query = positional.join(" ").trim() || formatSearchFilters(filters) || UNFILTERED_SEARCH_QUERY
+  return {
+    query,
+    ...(filters.project?.trim() ? { projects: [filters.project.trim()] } : {}),
+  }
+}
+
+/** Parse arguments after `reqcoon show` into `show <ID...>`, project scope, and shown ids. */
+function lookupOfShowArgs(
+  args: readonly string[],
+  prefixToProject?: RequirementProjects,
+): RequirementLookupCall {
+  const ids: string[] = []
+  let explicitProject: string | undefined
+  let position = 0
+  while (position < args.length) {
+    const word = args[position]
+    if (word === "--") {
+      ids.push(...args.slice(position + 1))
+      break
+    }
+    if (word.startsWith("-")) {
+      const stripped = word.replace(/^--?/, "")
+      const eqIndex = stripped.indexOf("=")
+      const option = eqIndex >= 0 ? stripped.slice(0, eqIndex) : stripped
+      const inlineValue = eqIndex >= 0 ? stripped.slice(eqIndex + 1) : undefined
+      if (SHOW_VALUE_OPTIONS.has(option)) {
+        const value = inlineValue !== undefined ? inlineValue : args[position + 1]
+        if (option === "project" && value) explicitProject = value
+        position += inlineValue !== undefined ? 1 : 2
+      } else {
+        position += 1
+      }
+      continue
+    }
+    ids.push(word)
+    position += 1
+  }
+  const projects = projectsFromShow(explicitProject, ids, prefixToProject)
+  const joined = ids.join(" ").trim()
+  return {
+    query: joined ? `show ${joined}` : UNSPECIFIED_SHOW_QUERY,
+    ...(projects ? { projects } : {}),
+    ...(ids.length > 0 ? { shownIds: ids } : {}),
+  }
 }
 
 /** A redirect of the shell: `2>&1`, `>out.txt`, `2>/dev/null`, `&>log`, `<in.txt`. */
@@ -207,24 +388,4 @@ function safeParse(text: string): unknown {
   } catch {
     return undefined
   }
-}
-
-/**
- * The refusal of a reading that arrives without a search.
- *
- * The refusal names the way out, because a gate that only says "no" costs the agent a turn
- * to find out what "yes" is.
- */
-export function buildRequirementSearchRefusal(projects: readonly string[]): string {
-  const known = projects.length > 0 ? projects.join(", ") : "(the projects of this workspace)"
-  return [
-    "The reading is not on record: this workspace registers its requirements in Reqcoon, and no requirement search ran in this turn.",
-    "",
-    "Do this first:",
-    '1. Use `reqcoon search --project <id> [--path <file>] <query>` with short keywords or an exact concept or alias. The projects of this workspace: ' + known + ".",
-    '2. Inspect candidates with `reqcoon show <ID>`. Add `--chain --tests` for context and evidence.',
-    '3. Record the reading again with the requirements that govern it: `requests[].requirements` = ["SRQ-RAT-140", "UC-RAT-001"] - the plain ids of the requirements, one string each.',
-    "",
-    "Cite only the requirements that govern the work - never every hit of the search. Leave the list empty only if no requirement applies.",
-  ].join("\n")
 }

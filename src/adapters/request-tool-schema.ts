@@ -83,7 +83,7 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
     },
     continues: {
       type: "string",
-      description: "Earlier open request id continued by this entry.",
+      description: "Earlier request id (open or completed) continued by this entry.",
     },
     ...(features?.tasks !== false
       ? {

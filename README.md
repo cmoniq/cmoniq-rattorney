@@ -98,9 +98,9 @@ rizzstructions init --ide auto
 </details>
 
 <details>
-<summary><img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ reqcoon</strong> — Readings bind to live workspace requirements — stale requirement text or skipped searches are caught before editing begins.</summary>
+<summary><img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ reqcoon</strong> — Tracked writes bind to live workspace requirements — missing project lookups or stale requirement text are caught before code changes land.</summary>
 
-In workspaces with reqcoon projects, rattorney requires a requirement search (or a fresh inherited requirement context from a task or continued request) before accepting a reading, and refuses stale contexts when requirement wording changed.
+In workspaces with reqcoon projects, rattorney accepts readings freely (refusing only stale inherited contexts) and enforces requirement coverage at detected write time on tracked implementation and specification paths per project, naming manifest-linked SRQ ids and exact reqcoon commands on refusal.
 
 ```bash
 npm install -g @cmoniq/cmoniq-reqcoon

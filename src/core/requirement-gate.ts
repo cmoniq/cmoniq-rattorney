@@ -14,20 +14,14 @@ import {
   type OntologyConcept,
   type RequirementOntology,
 } from "./requirement-ontology.js"
-import { buildRequirementSearchRefusal } from "./requirement-search.js"
 
 /**
- * The requirement gate: what a reading needs before it is on record.
+ * The reading-time requirement check: validates ontology concepts, computes requirement
+ * contexts, warns on avoided words, and refuses stale inherited contexts (SRQ-RAT-187,
+ * SRQ-RAT-188).
  *
- * The requirement-first rule says that the agent looks at the requirements before it says what
- * it understands. The rule has two ways in (SRQ-RAT-187, SRQ-RAT-188):
- *
- * - the agent searched in this turn - the searches of the session are the record of that, and
- * - the request holds a fresh requirement context that it inherited from the task it belongs to
- *   or from the request it continues.
- *
- * The gate runs after the link is resolved: only then is known which task the request belongs
- * to, and only then can the context of the task be inherited.
+ * A reading without a prior requirement lookup is accepted — coverage of tracked project
+ * files is enforced at detected write time by `requirement-write-gate.ts`.
  */
 
 /** One request of a reading, as the gate sees it. */
@@ -109,14 +103,10 @@ export class RequirementGate {
     const unchecked: number[] = []
     for (const [position, request] of params.requests.entries()) {
       const context = contexts[position]
+      // A reading without a prior lookup or inherited context is accepted: requirement coverage
+      // is enforced at detected write time for tracked implementation/specification paths.
       if (!context || (context.source !== "task" && context.source !== "continued")) {
-        return {
-          ok: false,
-          message: buildRequirementSearchRefusal(projects),
-          contexts,
-          warnings,
-          unchecked,
-        }
+        continue
       }
       const governing = context.governing ?? []
       if (governing.length === 0) continue
@@ -141,7 +131,9 @@ export class RequirementGate {
    *
    * The searches of the turn win when the request cites requirements: the agent read them
    * just now. Else the context of the task is inherited, and else the context of the request
-   * that this request continues.
+   * that this request continues. When neither exists and a search ran in this turn, an
+   * empty-governing context of the source `search` is recorded so later turns on the same
+   * task or continuation chain inherit that no requirement applies instead of searching again.
    */
   private contextOf(
     request: GateRequest,
@@ -153,8 +145,9 @@ export class RequirementGate {
       id,
       ...(hashes?.get(id) ? { textHash: hashes.get(id) as string } : {}),
     }))
+    const inherited = request.taskContext ?? request.continuedContext
 
-    if (request.cited.length > 0 && searches.length > 0) {
+    if (searches.length > 0 && (request.cited.length > 0 || !inherited)) {
       const concepts = conceptsOfContext(ontology, cited, request.named)
       return {
         source: "search",
@@ -164,7 +157,6 @@ export class RequirementGate {
       }
     }
 
-    const inherited = request.taskContext ?? request.continuedContext
     if (!inherited) return undefined
     const source = request.taskContext ? "task" : "continued"
     const governing = mergeGoverning(inherited.governing, cited)
@@ -229,7 +221,7 @@ function buildStaleRefusal(
   lines.push("Do this first:")
   const ids = [...new Set(stale.flatMap((entry) => entry.changed.map((changed) => changed.id)))]
   lines.push(`1. Show the changed requirements again: ${ids.map((id) => `reqcoon show ${id}`).join(", ")}.`)
-  lines.push("2. Search again and record the reading with the requirements that govern it.")
+  lines.push("2. Record the reading again with the requirements that govern it.")
   return lines.join("\n")
 }
 

@@ -81,7 +81,7 @@ test("TST-RAT-188: the gate accepts an unchecked context while reqcoon is silent
   assert.equal(read.ok, true, "a context that cannot be checked is accepted")
 })
 
-test("TST-RAT-188: the gate refuses a reading without a search and without an inherited context", async () => {
+test("TST-RAT-188: a reading without a prior lookup is accepted (coverage is enforced at write time)", async () => {
   const store = new MemoryStore()
   const lookup = new FakeRequirementLookup()
   const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS, lookup)
@@ -92,14 +92,13 @@ test("TST-RAT-188: the gate refuses a reading without a search and without an in
     requests: [{ "requested-action": "do the work", "expected-result": "the work is done" }],
   })
 
-  assert.equal(read.ok, false, "the reading is not on record")
-  assert.match(read.message ?? "", /no requirement search ran in this turn/)
+  assert.equal(read.ok, true, "reading passes without requiring a pre-reading search")
+  assert.equal(read.record?.requests[0].reading?.requirementContext, undefined)
 })
 
-test("TST-RAT-188: the search of another session never satisfies the gate", async () => {
+test("TST-RAT-188: the search of another session never attaches to this session's reading", async () => {
   const store = new MemoryStore()
   const lookup = new FakeRequirementLookup()
-  // Another session searched in this turn.
   lookup.search("ses_other", "requirement context", 4)
   const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS, lookup)
 
@@ -109,6 +108,10 @@ test("TST-RAT-188: the search of another session never satisfies the gate", asyn
     requests: [{ "requested-action": "do the work", "expected-result": "the work is done" }],
   })
 
-  assert.equal(read.ok, false, "the search of the other session does not let the reading through")
-  assert.match(read.message ?? "", /no requirement search ran in this turn/)
+  assert.equal(read.ok, true, "the reading itself is accepted")
+  assert.equal(
+    read.record?.requests[0].reading?.requirementContext,
+    undefined,
+    "the search of another session does not create a requirement context for this session",
+  )
 })

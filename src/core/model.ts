@@ -40,18 +40,14 @@ export interface RequirementRefs {
   srqs?: string[]
 }
 
-/**
- * One requirement search of a turn, with the number of matches it found.
- *
- * The query is what the agent asked reqcoon for; the count is what reqcoon answered. The
- * count is 0 when the result of the call carried none - the search ran, its hits did not
- * reach the session.
- */
+/** One requirement lookup of a turn, with match count and optional target project scope. */
 export interface RequirementQuery {
-  /** The query the agent asked reqcoon for. */
+  /** The query or show label the agent asked reqcoon for. */
   query: string
-  /** The number of matches the search found. */
+  /** The number of matches the lookup found. */
   matches: number
+  /** Target project id(s) scoped by the lookup; omitted when workspace-wide. */
+  projects?: string[]
 }
 
 /**

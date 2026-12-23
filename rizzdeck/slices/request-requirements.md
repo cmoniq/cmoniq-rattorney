@@ -1,3 +1,2 @@
-Search the registered requirements of the project before the reading, and name in `requirements` only
-the ones that really govern the work, for example `"requirements": ["SRQ-ABC-012", "UC-ABC-003"]`.
+Inspect the registered requirements of a project (`reqcoon show <ID> --chain --tests` or `reqcoon search --project <id> [--path <file>] <keywords>`) before editing tracked implementation or specification files when no fresh requirement context already covers that project, and name in `requirements` only the ones that really govern the work, for example `"requirements": ["SRQ-ABC-012", "UC-ABC-003"]`.
 A reading that names an id the project does not register is refused.

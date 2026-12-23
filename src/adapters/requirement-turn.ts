@@ -45,14 +45,39 @@ export function recordRequirementSearch(
 ): void {
   const query = search.query.trim()
   if (!query) return
+  const projects = normalizeProjects(search.projects)
   const known = requirementSearchesOfTurn(session, stateDir)
   const existing = known.findIndex((entry) => entry.query === query)
+  const nextEntry: RequirementQuery = {
+    query,
+    matches: search.matches,
+    ...(projects ? { projects } : {}),
+  }
   const searches =
     existing >= 0
-      ? known.map((entry, index) => (index === existing ? { ...entry, matches: search.matches } : entry))
-      : [...known, { query, matches: search.matches }]
+      ? known.map((entry, index) => (index === existing ? mergeSearchEntry(entry, nextEntry) : entry))
+      : [...known, nextEntry]
   memory.set(session, searches)
   writeState(session, searches, stateDir)
+}
+
+function normalizeProjects(projects: readonly string[] | undefined): string[] | undefined {
+  if (!projects || projects.length === 0) return undefined
+  const clean = [...new Set(projects.map((p) => p.trim()).filter(Boolean))].sort()
+  return clean.length > 0 ? clean : undefined
+}
+
+function mergeSearchEntry(previous: RequirementQuery, incoming: RequirementQuery): RequirementQuery {
+  // If either call was workspace-wide (no project filter), keep the merged entry workspace-wide.
+  const projects =
+    previous.projects && incoming.projects
+      ? normalizeProjects([...previous.projects, ...incoming.projects])
+      : undefined
+  return {
+    query: incoming.query,
+    matches: incoming.matches,
+    ...(projects ? { projects } : {}),
+  }
 }
 
 /** The searches of the turn of the session; an empty list when the turn holds none. */
@@ -121,8 +146,14 @@ function writeState(session: string, searches: RequirementQuery[], stateDir: str
 
 function isRequirementQuery(entry: unknown): entry is RequirementQuery {
   if (!entry || typeof entry !== "object") return false
-  const value = entry as { query?: unknown; matches?: unknown }
-  return typeof value.query === "string" && typeof value.matches === "number"
+  const value = entry as { query?: unknown; matches?: unknown; projects?: unknown }
+  if (typeof value.query !== "string" || typeof value.matches !== "number") return false
+  if (value.projects !== undefined) {
+    if (!Array.isArray(value.projects) || !value.projects.every((p) => typeof p === "string")) {
+      return false
+    }
+  }
+  return true
 }
 
 /**
@@ -146,7 +177,7 @@ function countOfAnswer(value: unknown): number | undefined {
   // The total counts every match; the list holds only the matches the limit returned. The
   // command line counts the total too.
   if (typeof answer.total === "number") return answer.total
-  for (const key of ["results", "items", "matches"]) {
+  for (const key of ["results", "items", "matches", "requirements"]) {
     const hits = answer[key]
     if (Array.isArray(hits)) return hits.length
   }

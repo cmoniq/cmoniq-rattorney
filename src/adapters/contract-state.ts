@@ -114,6 +114,8 @@ export interface ContractRequirementFacts {
   readonly searched: boolean
   /** The Reqcoon projects of the workspace. */
   readonly projects: readonly string[]
+  /** The claimed task of the session, with its project when known (SRQ-RAT-187, SRQ-RIZ-075). */
+  readonly claimedTask?: { readonly id: string; readonly project?: string }
   /** The requirement context of the claimed task of the session, with its freshness. */
   readonly context?: ContractRequirementContext
 }

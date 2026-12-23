@@ -13,7 +13,7 @@ import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checko
 import { RequestContractEngine } from "../core/engine.js"
 import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
-import { detectRequirementSearch, readRequirementQuery } from "../core/requirement-search.js"
+import { detectRequirementSearch } from "../core/requirement-search.js"
 import { extractWrittenPaths, toolChangesSomething } from "../core/write-detect.js"
 import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
@@ -26,7 +26,8 @@ import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-e
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
 import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
-import { clearRequirementSearches, readMatchCount, recordRequirementMatches, recordRequirementSearch } from "./requirement-turn.js"
+import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
+import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
 import { CONTAINER_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
 import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
@@ -213,12 +214,21 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           ...(event.command ? { command: event.command } : {}),
         }
         const bareTool = bareAttorneyToolName(tool)
-        // The record of the requirement searches of this turn: the search is a tool call of the
-        // turn, and the reading asks for it (the rule of 2026-11-27). The number of matches is
-        // unknown until the call is done - the result of the call carries it.
+        // Record requirement lookups for this turn and mirror onto open requests/tasks (SRQ-RAT-187).
         if (detectRequirementSearch(tool, input)) {
-          const query = readRequirementQuery(tool, input)
-          if (query) recordRequirementSearch(event.sessionId, { query, matches: 0 })
+          try {
+            const checkout = await checkoutOf(event.sessionId, event.cwd)
+            await recordSessionRequirementLookup({
+              engine: deps.engine,
+              sessionId: event.sessionId,
+              tool,
+              input,
+              repoRoot: checkout.repoRoot,
+              features: deps.features,
+            })
+          } catch (err) {
+            deps.onFailOpen?.("requirement-lookup", err)
+          }
         }
         if (REQUEST_TOOLS.has(bareTool) || CONTAINER_TOOLS.has(bareTool) || MEMORY_TOOLS.has(bareTool)) return []
         if (!toolChangesSomething(tool, input)) return []
@@ -290,6 +300,16 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           })
           if (scope.refused) return [scope.refused]
           actions.push(...scope.notices)
+
+          const reqGate = await evaluateRequirementWriteGate({
+            engine: deps.engine,
+            sessionId: event.sessionId,
+            repoRoot,
+            written,
+            features: deps.features,
+            log: deps.log,
+          })
+          if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
         } catch (err) {
           // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("execute.before", err)

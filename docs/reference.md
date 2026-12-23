@@ -158,7 +158,7 @@ The four lifecycle commands install rattorney, bring it up to date, check it, an
 | `tasks` | `true` | Task queue, leases/claims, dependencies, verification checklists, and focus steps |
 | `incidents` | `true` | Incident tracking, root-cause records, and repair-task links |
 | `memories` | `true` | Searchable persistent memories with supersession links |
-| `reqcoonLookup` | `true` | Requirement-search gate and freshness checks when workspace registers reqcoon projects |
+| `reqcoonLookup` | `true` | Write-time requirement coverage gate on tracked implementation/specification paths and freshness checks when workspace registers reqcoon projects |
 | `commitGate` | `true` | Tree-bound `pre-commit` approval tokens and repository commit ledger |
 | `commitFormat` | `false` | Optional declarative `commit-msg` header syntax and area-prefix gate (requires `commitGate`) |
 | `worktrees` | `false` | Linked session worktrees (`rattorney worktree`) and safe landing (`rattorney land`) |

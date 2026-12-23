@@ -1,4 +1,4 @@
-import { RECORD_SCHEMA_VERSION, hasAwaitingQuestions, makeMessageId, makeStamp, type MessageFieldSource, type MessageOrigin, type MessageRecord, type RequestEntry } from "./model.js"
+import { RECORD_SCHEMA_VERSION, hasAwaitingQuestions, makeMessageId, makeStamp, type MessageFieldSource, type MessageOrigin, type MessageRecord, type RequestEntry, type RequirementQuery } from "./model.js"
 import { REQUEST_OPEN, REQUEST_UNCONFIRMED, STATE_READING } from "./states.js"
 import { readCommitConclusion, recordDecision, undecidedJudgements, type CommitConclusion } from "./request-decisions.js"
 import { canGovern, governingCandidates } from "./target-record.js"
@@ -7,6 +7,7 @@ import { decideWriteGate, type GateResult } from "./write-gate.js"
 import { WorkLinker, type WorkLinkPort, type WorkTaskView } from "./work-link.js"
 import type { RequirementProjects } from "./requirement-projects.js"
 import { changedGoverning, type RequirementContextStatus, type RequirementLookup } from "./requirement-context.js"
+import { applyPostReadingLookup } from "./requirement-reading.js"
 import { Store } from "../store/types.js"
 import { reportWrittenRecord } from "../logging/outcome-line.js"
 import { refusalMessage } from "../logging/refusal-message.js"
@@ -56,6 +57,37 @@ export class RequestContractEngine extends RequestLifecycle {
     const hashes = await this.lookup?.textHashesOf(session, ids)
     if (!hashes) return { context, changed: [], checked: false }
     return { context, changed: changedGoverning(context, hashes).map((entry) => entry.id), checked: true }
+  }
+
+  /** The claimed task identity and project of the session, if any. */
+  async claimedTaskSummary(session: string): Promise<{ readonly id: string; readonly project?: string } | undefined> {
+    const task = await this.claimedTask(session)
+    if (!task) return undefined
+    return { id: task.id, ...(task.project ? { project: task.project } : {}) }
+  }
+
+  /**
+   * Record a post-reading requirement lookup on active open requests of the governing message
+   * and on any linked or claimed task, refreshing hashes of shown governing requirements (SRQ-RAT-187).
+   */
+  async recordPostReadingLookup(params: {
+    session: string
+    lookup: RequirementQuery
+    shownIds?: readonly string[]
+    textHashesOf?: (ids: readonly string[]) => Promise<ReadonlyMap<string, string> | undefined>
+  }): Promise<boolean> {
+    const fetchHashes = params.textHashesOf
+      ?? (this.lookup ? (ids: readonly string[]) => this.lookup!.textHashesOf(params.session, ids) : undefined)
+    return await applyPostReadingLookup({
+      session: params.session,
+      lookup: params.lookup,
+      shownIds: params.shownIds,
+      record: await this.governingRecord(params.session),
+      claimed: await this.claimedTask(params.session),
+      work: this.work,
+      textHashesOf: fetchHashes,
+      changeRecord: (recordId, mutate) => this.changeRecord(recordId, mutate),
+    })
   }
 
   /** The task the session holds the claim on. */
