@@ -179,18 +179,30 @@ export function mergeFeatures(
   return merged
 }
 
+/** Environment context evaluated alongside feature toggles when resolving the effective charter. */
+export interface CharterFeatureContext {
+  /** Whether `reqcoon` is registered and enabled in the Cmoniq tools registry (SRQ-RAT-174). */
+  readonly reqcoonRegistered?: boolean
+}
+
 /**
- * Filter charter clauses to match active feature toggles.
+ * Filter charter clauses to match active feature toggles and sibling tool registration.
  *
- * Clauses belonging to disabled features are omitted rather than marked `enabled = false`
- * so `rattorney charter audit` stays clean without false `disabled-enforced` findings.
+ * Clauses belonging to disabled features or unregistered sibling tools are omitted rather than
+ * marked `enabled = false` so `rattorney charter audit` stays clean without false
+ * `disabled-enforced` findings.
  */
-export function applyFeaturesToCharter(charter: Charter, features: FeaturesConfig): Charter {
+export function applyFeaturesToCharter(
+  charter: Charter,
+  features: FeaturesConfig,
+  context?: CharterFeatureContext,
+): Charter {
+  const reqcoonEnabled = context?.reqcoonRegistered !== false
   const clauses = charter.clauses.filter((clause) => {
     if (!features.requests && (clause.section === "scope" || clause.section === "request-contract")) {
       return false
     }
-    if (!features.reqcoonLookup && clause.id === "contract.requirement-search") {
+    if ((!features.reqcoonLookup || !reqcoonEnabled) && clause.id === "contract.requirement-search") {
       return false
     }
     if (!features.commitGate && clause.section === "commit-gate") {

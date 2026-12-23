@@ -108,6 +108,7 @@ rattorney config feature worktrees true
 ```
 
 - Disabling a feature hides its CLI/MCP/IDE tools and omits its clauses from the active charter so `rattorney charter audit` stays clean.
+- The `contract.requirement-search` clause is included in the active charter only while `reqcoon` is registered and enabled in `~/.config/cmoniq/cmoniq-tools.json` (and `reqcoonLookup = true`).
 - Read-budget enforcement and 4-ears reading fields stay active whenever `requests = true`.
 - Enabling `commitFormat = true` while `commitGate = false` is refused.
 

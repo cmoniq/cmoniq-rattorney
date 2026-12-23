@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { writeCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import {
   DEFAULT_FEATURES,
   MemoryStore,
@@ -86,7 +87,12 @@ test("TST-RAT-148: default features, precedence, and commitFormat=>commitGate in
 
 test("TST-RAT-148: charter filters disabled feature clauses cleanly and adds commit.format-gate when enabled", (t) => {
   const dir = withTempConfigDir(t)
-  const env = { RATTORNEY_CONFIG_DIR: dir }
+  const registryPath = join(dir, "cmoniq-tools.json")
+  writeCmoniqToolsRegistry(registryPath, {
+    version: 1,
+    tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } },
+  })
+  const env = { RATTORNEY_CONFIG_DIR: dir, CMONIQ_TOOLS_FILE: registryPath }
 
   saveConfig(
     {
@@ -98,6 +104,22 @@ test("TST-RAT-148: charter filters disabled feature clauses cleanly and adds com
   const minimalCharter = loadCharter(env)
   assert.equal(minimalCharter.clauses.length, 0)
   assert.deepEqual(auditCharter(minimalCharter), [])
+
+  assert.equal(
+    loadCharter({ RATTORNEY_CONFIG_DIR: dir, CMONIQ_TOOLS_FILE: registryPath }).clauses.some(
+      (c) => c.id === "contract.requirement-search",
+    ),
+    false,
+  )
+
+  saveConfig(
+    {
+      ...loadConfig(env),
+      features: { requests: true, reqcoonLookup: true, commitGate: true, commitFormat: true },
+    },
+    env,
+  )
+  assert.equal(loadCharter(env).clauses.some((c) => c.id === "contract.requirement-search"), true)
 
   saveConfig(
     {

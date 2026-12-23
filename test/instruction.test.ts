@@ -1,5 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { writeCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { buildInstruction, loadCharter, phaseInstruction } from "../src/index.js"
 
 /**
@@ -22,8 +26,15 @@ test("the instruction of both phases carries every rule of the charter in use", 
   }
 })
 
-test("the rules of the contract are in the instruction of both phases, because the charter carries them", () => {
-  const charter = loadCharter()
+test("the rules of the contract are in the instruction of both phases, because the charter carries them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-instr-reqcoon-"))
+  const registryPath = join(dir, "cmoniq-tools.json")
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeCmoniqToolsRegistry(registryPath, {
+    version: 1,
+    tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } },
+  })
+  const charter = loadCharter({ ...process.env, CMONIQ_TOOLS_FILE: registryPath })
   for (const phase of ["request", "clarification"] as const) {
     const text = buildInstruction(phase, "msg:1", charter)
     assert.match(text, /one "requests\[\]" entry per distinct task or deliverable/i, `phase=${phase}`)
