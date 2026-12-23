@@ -201,6 +201,48 @@ const TRACEHOUND_READ_SUBCOMMANDS = new Set([
   "runs", "session", "trace", "problems", "summary", "export-diagnostics", "check-skill", "help", "version",
 ])
 
+/** Strictly read-only top-level subcommands of `rizzstructions`. */
+const RIZZSTRUCTIONS_READ_SUBCOMMANDS = new Set([
+  "onboard", "validate", "doctor", "packs", "trace", "version", "help",
+])
+
+/** Strictly read-only `<group> <verb>` subcommands of `rizzstructions` (`rizzplays list` compiles and stays a write). */
+const RIZZSTRUCTIONS_READ_GROUP_VERBS: Record<string, Set<string>> = {
+  targets: new Set(["list", "test", "describe"]),
+  reminder: new Set(["list"]),
+  domain: new Set(["list"]),
+  skill: new Set(["list"]),
+  rizzplays: new Set(["show"]),
+}
+
+/** Value-taking flags on read-only `rizzstructions` invocations that consume the following token. */
+const RIZZSTRUCTIONS_VALUE_FLAGS = new Set([
+  "--config", "--id", "--dir", "--path", "--repo", "--text", "--file", "--session", "--tail", "--log", "--surface",
+])
+
+/** Whether a `rizzstructions` CLI invocation writes or runs an unknown subcommand. */
+function rizzstructionsWrites(args: string[]): boolean {
+  if (args.some((arg) => HELP_FLAGS.has(arg))) return false
+  const positionals: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (RIZZSTRUCTIONS_VALUE_FLAGS.has(arg)) {
+      i += 1
+      continue
+    }
+    if (arg.startsWith("-")) continue
+    positionals.push(arg)
+    if (positionals.length >= 2) break
+  }
+  const sub = positionals[0]
+  if (sub === undefined) return true
+  if (RIZZSTRUCTIONS_READ_SUBCOMMANDS.has(sub)) return false
+  const readVerbs = RIZZSTRUCTIONS_READ_GROUP_VERBS[sub]
+  if (!readVerbs) return true
+  const verb = positionals[1]
+  return verb === undefined || !readVerbs.has(verb)
+}
+
 export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
   tracehound: (args) => {
     const sub = args[0]
@@ -208,6 +250,7 @@ export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = 
     if (HELP_FLAGS.has(sub)) return false
     return !TRACEHOUND_READ_SUBCOMMANDS.has(sub)
   },
+  rizzstructions: rizzstructionsWrites,
   find: (args) => args.some((arg) => MUTATING_FIND_FLAGS.has(arg)),
   sort: (args) =>
     args.some((arg) => arg === "--output" || arg.startsWith("--output=") || /^-[^-]*o/.test(arg)),
