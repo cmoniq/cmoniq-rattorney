@@ -2,6 +2,21 @@
   "name": "@cmoniq/cmoniq-rattorney",
   "version": "0.5.0",
   "description": "Request contracts, tasks, memories, and worktree landing",
+  "keywords": [
+    "cmoniq",
+    "ai-coding-agents",
+    "developer-tools",
+    "local-first",
+    "cli",
+    "typescript",
+    "claude-code",
+    "opencode",
+    "codex",
+    "agent-governance",
+    "request-contracts",
+    "worktree-landing",
+    "local-sqlite"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
