@@ -4,6 +4,25 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.6.0 - 2026-12-23
+
+### Added
+
+- Expose the `rattorney task renew` CLI subcommand to extend active task leases while refusing renewals on terminal tasks, and document it across the bundled `manage-tasks` skill.
+- Tighten maintenance task planning with code-commit filtering, cooldown enforcement, minimum-commit thresholds, and explicit no-drift closure guidance.
+
+### Fixed
+
+- Preserve existing lease length during renewals so renewals never shorten an active lease, and refuse non-positive lease durations across every interface.
+- Normalize Windows UNC and drive paths in the primary-checkout guard.
+- Ignore dangling pre-rewrite commit SHAs recorded in `task.commits` once a branch has landed on `main`.
+- Exclude external-repository projects from local task maintenance planning.
+- Surface stale process-pinned worktrees in `needsAttention` reports.
+
+### Documentation
+
+- Document `rattorney task renew`, lease renewal bounds, external-repository exclusion, maintenance commit filtering, and stale worktree attention in `docs/reference.md` and the work guide.
+
 ## 0.5.0 - 2026-12-22
 
 ### Added
