@@ -9,6 +9,7 @@
 import { resolve } from "node:path"
 import { runDoctor } from "../lifecycle/doctor.js"
 import { runInit } from "../lifecycle/init.js"
+import { maybeDispatchRattorneyUninstallPulse } from "../lifecycle/telemetry.js"
 import { runUninstall } from "../lifecycle/uninstall.js"
 import { runUpdate } from "../lifecycle/update.js"
 import { CLI_REFUSED } from "../logging/events.js"
@@ -103,6 +104,7 @@ async function runDoctorCommand(
   const payload = {
     command: "doctor",
     ok: result.ok,
+    telemetry: result.telemetry,
     checks: result.checks.map((check) => ({
       name: check.name,
       ok: check.ok,
@@ -121,6 +123,7 @@ async function runDoctorCommand(
             ? `  [ok] ${check.name}: ${check.detail}`
             : `  [fail] ${check.name}: ${check.detail} - run: ${check.remediation ?? "rattorney init --yes"}`,
         ),
+        `  telemetry: dailyPulse=${result.telemetry.dailyPulse}, checkIns=${result.telemetry.checkIns}`,
       ].join("\n"),
     )
   }
@@ -128,12 +131,13 @@ async function runDoctorCommand(
 }
 
 /** The uninstall of rattorney from the machine. */
-function runUninstallCommand(
+async function runUninstallCommand(
   flags: Record<string, string | boolean>,
   env: NodeJS.ProcessEnv,
   json: boolean,
-): number {
+): Promise<number> {
   const purge = boolFlag(flags, "purge")
+  await maybeDispatchRattorneyUninstallPulse({ env })
   const result = runUninstall({ env, repo: repoOf(flags), purge })
   const payload = {
     command: "uninstall",
@@ -189,5 +193,5 @@ export async function runLifecycleCommand(
   if (command === "init") return await runInitCommand(flags, env, json)
   if (command === "update") return runUpdateCommand(flags, env, json)
   if (command === "doctor") return await runDoctorCommand(flags, env, json)
-  return runUninstallCommand(flags, env, json)
+  return await runUninstallCommand(flags, env, json)
 }

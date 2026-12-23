@@ -14,7 +14,14 @@ import {
   SYNC_LEVEL,
 } from "./level-tree-gate.js"
 import { REQUEST_LEVEL } from "./level-tree-request.js"
-import { DOCTOR_LEVEL, INIT_LEVEL, UNINSTALL_LEVEL, UPDATE_LEVEL } from "./level-tree-lifecycle.js"
+import {
+  DOCTOR_LEVEL,
+  INIT_LEVEL,
+  PRODUCT_FEEDBACK_LEVEL,
+  TELEMETRY_LEVEL,
+  UNINSTALL_LEVEL,
+  UPDATE_LEVEL,
+} from "./level-tree-lifecycle.js"
 import { LAND_LEVEL, WORKTREE_LEVEL } from "./level-tree-worktree.js"
 import { PRIMARY_LEVEL } from "./level-tree-primary.js"
 import { SKILLS_LEVEL } from "./level-tree-skills.js"
@@ -44,6 +51,8 @@ const COMMANDS: readonly LevelNode[] = [
   UPDATE_LEVEL,
   DOCTOR_LEVEL,
   UNINSTALL_LEVEL,
+  TELEMETRY_LEVEL,
+  PRODUCT_FEEDBACK_LEVEL,
   IDE_LEVEL,
   HELP_LEVEL,
 ]
@@ -67,7 +76,7 @@ const REQFLECT_LEVEL: LevelNode = levelOf(
   "the pilot of reqflect",
   "<command> [options]",
   [],
-  [...COMMANDS, FEEDBACK_LEVEL],
+  [...COMMANDS.filter((cmd) => cmd.name !== "feedback"), FEEDBACK_LEVEL],
 )
 
 /**

@@ -12,6 +12,7 @@ import { causeOf } from "../logging/output.js"
 import { RATTORNEY_TOOL } from "../skills/registry-entry.js"
 import { removeRattorneyHooks } from "./hooks.js"
 import { removeSkills } from "./skills.js"
+import { clearInstallIdIfLastToolPurged } from "./telemetry.js"
 
 /** What the uninstall needs to know about the machine. */
 export interface UninstallOptions {
@@ -120,6 +121,7 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
     rmSync(file)
     purged.push(file)
   }
+  clearInstallIdIfLastToolPurged(env)
   return {
     ok: true,
     removed,

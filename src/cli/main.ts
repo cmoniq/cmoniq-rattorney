@@ -27,6 +27,8 @@ import { printHelp, VERSION } from "./help.js"
 import { runIncidentCommand } from "./incident-commands.js"
 import { runLandCommand } from "./land-commands.js"
 import { runLifecycleCommand } from "./lifecycle-commands.js"
+import { runFeedbackCommand, runTelemetryCommand } from "./telemetry-commands.js"
+import { finalizeRattorneyCliTelemetry } from "../lifecycle/telemetry.js"
 import { runMemoryCommand } from "./memory-commands.js"
 import { runReqflectCommand } from "./reqflect-command.js"
 import { runRequestCommand } from "./request-commands.js"
@@ -128,6 +130,7 @@ export async function runCli(argv: string[], storeOverride?: Store): Promise<num
       return runCliInSession(argv, storeOverride).then(
         (code) => {
           endCallLine(call, code)
+          finalizeRattorneyCliTelemetry(argv, code)
           return code
         },
         (err: unknown) => {
@@ -205,6 +208,8 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   if (group === "init" || group === "update" || group === "doctor" || group === "uninstall") {
     return await runLifecycleCommand(group, sub === undefined ? rest : [sub, ...rest])
   }
+  if (group === "telemetry") return runTelemetryCommand(sub, rest)
+  if (group === "feedback") return await runFeedbackCommand(sub === undefined ? rest : [sub, ...rest])
   if (group === "hook" && sub === "commit-msg") {
     return runCommitMsgCommand(rest)
   }

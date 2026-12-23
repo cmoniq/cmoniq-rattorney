@@ -10,6 +10,7 @@ import { nearestId } from "../logging/refusal-message.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
 import { withBatchWarning } from "./context-output.js"
 import { jsonResult, markedJsonResult, textResult } from "./mcp-results.js"
+import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
 import { resolveSession } from "./mcp-session.js"
 import { runGetTaskHistory } from "./mcp-task-history.js"
 import { runGetTask } from "./mcp-task.js"
@@ -202,16 +203,27 @@ async function runCloseTask(
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  const resolution = (args.resolution ?? "completed") as TaskResolution
+  const sessionId = await resolveSession(args, deps)
   const res = await work.closeTask({
     taskId: id,
-    resolution: (args.resolution ?? "completed") as TaskResolution,
-    sessionId: await resolveSession(args, deps),
+    resolution,
+    sessionId,
     force: args.force === true,
   })
   if (!res.ok || !res.value) {
     const blocking = (res.blocking ?? []).map((item) => `#${item.index} ${item.check} (${item.status})`)
     const detail = res.detail ?? `Task ${id} could not be closed.`
     return textResult(blocking.length > 0 ? `${detail} Open checks: ${blocking.join(", ")}.` : detail)
+  }
+  const advisory = evaluateCloseTaskCheckIn({ resolution, sessionId })
+  if (advisory !== null) {
+    return {
+      content: [
+        { type: "text", text: JSON.stringify(summarizeTask(res.value), null, 2) },
+        { type: "text", text: advisory },
+      ],
+    }
   }
   return jsonResult(summarizeTask(res.value))
 }

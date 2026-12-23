@@ -20,6 +20,8 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 - `rattorney worktree clean --json`: Preview (or with `--apply`, remove) safe landed, untouched session, and empty batch worktrees.
 - `rattorney land --dry-run --json`: Preview rebase and landing onto the base branch without changing git refs.
 - `rattorney uninstall --json`: Remove IDE skills, hooks, registry entry, and the shared IDE plugin slots while keeping config and store (add `--purge` to delete data).
+- `rattorney telemetry [status|preview|enable|mute|disable|reset-id] [--json]`: Inspect or toggle optional anonymous daily health pulse (off by default) and local check-ins.
+- `rattorney feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]`: Preview (`--dry-run` default) or submit redacted product feedback.
 
 ## Works with
 - [squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant): Re-read task snapshots drop out: only the latest view of each task stays in context.

@@ -19,6 +19,7 @@ import { createStoreFromConfig } from "../store/factory.js"
 import { RATTORNEY_TOOL } from "../skills/registry-entry.js"
 import { commitMsgHookState } from "./hooks.js"
 import { checkSkills } from "./skills.js"
+import { readRattorneyTelemetryStatus, type RattorneyTelemetryDoctorStatus } from "./telemetry.js"
 
 /** One check of the doctor and what it found. */
 export interface DoctorCheck {
@@ -38,6 +39,8 @@ export interface DoctorResult {
   readonly ok: boolean
   /** The checks of the doctor, in the order they ran. */
   readonly checks: readonly DoctorCheck[]
+  /** Current opt-in telemetry and local check-in flags (SRQ-RAT-191). */
+  readonly telemetry: RattorneyTelemetryDoctorStatus
 }
 
 /** What the doctor needs to know about the machine. */
@@ -208,5 +211,5 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   if (isCommitFormatEnabled(repo, env)) {
     checks.push(checkCommitMsgHook(repo))
   }
-  return { ok: checks.every((check) => check.ok), checks }
+  return { ok: checks.every((check) => check.ok), checks, telemetry: readRattorneyTelemetryStatus(env) }
 }

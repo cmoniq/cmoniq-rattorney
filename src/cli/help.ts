@@ -155,6 +155,10 @@ Usage:
   rattorney doctor [--repo <dir>] [--json]                 one entry per check, the command that repairs each one
   rattorney uninstall [--repo <dir>] [--purge] [--json]    take rattorney off the machine
                                                           (the store and the configuration stay without --purge)
+  rattorney telemetry [status|preview|enable|mute|disable|reset-id] [--json]
+                                                          inspect or toggle optional anonymous daily pulse (off by default)
+  rattorney feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]
+                                                          preview (--dry-run default) or send redacted product feedback
   rattorney ide <mcp|tools|settings> <command> [options]   manage IDE MCP wiring, registry toggles, and permissions
 
 Notes:

@@ -45,10 +45,11 @@ export const BOOLEAN_FLAGS = new Set([
   "no-ff-base",
   // The switch of the maintenance of the projects: it stands on its own.
   "create",
-  // The switches of the lifecycle of the tool: they stand on their own.
+  // The switches of the lifecycle and telemetry commands: they stand on their own.
   "yes",
   "purge",
   "require-session",
+  "send",
 ])
 
 export interface ParsedArgs {

@@ -109,6 +109,8 @@ rattorney reqflect <command> [options]
 rattorney sync               [--dry-run] [--as-json]
 rattorney conflict list      [--as-json]
 rattorney conflict resolve   --id <id> [--keep]
+rattorney telemetry          [status|preview|enable|mute|disable|reset-id] [--json]
+rattorney feedback           [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--ide <ide>] [--event-code <code>] [--dry-run|--send] [--json]
 rattorney help
 ```
 

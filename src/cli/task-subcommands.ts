@@ -1,5 +1,6 @@
 import { runDeliverySubcommand } from "./task-delivery.js"
 import { runLeaseSubcommand } from "./task-lease-commands.js"
+import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -327,6 +328,10 @@ export async function runTaskSubcommand(
       return 1
     }
     printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+    const advisory = evaluateCloseTaskCheckIn({ resolution, sessionId: session })
+    if (advisory !== null) {
+      process.stderr.write(`${advisory}\n`)
+    }
     return 0
   }
 
