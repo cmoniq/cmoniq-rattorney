@@ -1,5 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   applyTaskCreateArguments,
   handleRattorneyMcpRequest,
@@ -277,57 +280,71 @@ test("TST-RAT-187: a task takes the requirement ids and the text hash of every r
 
 test("TST-RAT-187: the CLI and the MCP server take the requirement ids of a task", async () => {
   const store = new MemoryStore()
-
-  const cli = await runCli(
-    [
-      "task",
-      "create",
-      "--project",
-      "rattorney",
-      "--title",
-      "The requirement ids of the CLI",
-      "--requirements",
-      "SRQ-RAT-187",
-    ],
-    store,
+  // Stand up an isolated Reqcoon project manifest so standalone checkouts resolve SRQ-RAT-187 too.
+  const workspaceDir = mkdtempSync(join(tmpdir(), "rattorney-req-ctx-"))
+  mkdirSync(join(workspaceDir, ".reqcoon", "projects"), { recursive: true })
+  writeFileSync(
+    join(workspaceDir, ".reqcoon", "projects", "rattorney.json"),
+    JSON.stringify({ system: { id: "rattorney", prefix: "RAT" } }),
+    "utf8",
   )
-  assert.equal(cli, 0, "the CLI created the task")
+  const originalCwd = process.cwd()
+  process.chdir(workspaceDir)
+  try {
+    const cli = await runCli(
+      [
+        "task",
+        "create",
+        "--project",
+        "rattorney",
+        "--title",
+        "The requirement ids of the CLI",
+        "--requirements",
+        "SRQ-RAT-187",
+      ],
+      store,
+    )
+    assert.equal(cli, 0, "the CLI created the task")
 
-  const deps: RattorneyMcpDeps = {
-    engine: new RequestContractEngine(store),
-    store,
-    work: new WorkEngine(store),
-    defaultSession: "ses_task_ids",
-    repoRoot: process.cwd(),
-    warn: () => {},
-  }
-  const res = (await handleRattorneyMcpRequest(
-    {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "create_task",
-        arguments: {
-          title: "The requirement ids of the MCP server",
-          project: "rattorney",
-          requirements: ["SRQ-RAT-187"],
+    const deps: RattorneyMcpDeps = {
+      engine: new RequestContractEngine(store),
+      store,
+      work: new WorkEngine(store),
+      defaultSession: "ses_task_ids",
+      repoRoot: workspaceDir,
+      warn: () => {},
+    }
+    const res = (await handleRattorneyMcpRequest(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "create_task",
+          arguments: {
+            title: "The requirement ids of the MCP server",
+            project: "rattorney",
+            requirements: ["SRQ-RAT-187"],
+          },
         },
       },
-    },
-    deps,
-  )) as JsonRpcResponse
-  const result = res.result as { isError?: boolean }
-  assert.equal(result.isError, undefined, "the MCP server created the task")
+      deps,
+    )) as JsonRpcResponse
+    const result = res.result as { isError?: boolean }
+    assert.equal(result.isError, undefined, "the MCP server created the task")
 
-  const tasks = await new WorkEngine(store).listTasks({ project: "rattorney" })
-  assert.equal(tasks.length, 2, "both tasks were created")
-  for (const task of tasks) {
-    assert.deepEqual(
-      task.requirements,
-      [{ project: "rattorney", srqs: ["SRQ-RAT-187"] }],
-      "the task carries the requirement ids",
-    )
+    const tasks = await new WorkEngine(store).listTasks({ project: "rattorney" })
+    assert.equal(tasks.length, 2, "both tasks were created")
+    for (const task of tasks) {
+      assert.deepEqual(
+        task.requirements,
+        [{ project: "rattorney", srqs: ["SRQ-RAT-187"] }],
+        "the task carries the requirement ids",
+      )
+    }
+  } finally {
+    process.chdir(originalCwd)
+    rmSync(workspaceDir, { recursive: true, force: true })
   }
 })
 

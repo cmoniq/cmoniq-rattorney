@@ -6,7 +6,7 @@
  */
 
 import { strict as assert } from "node:assert"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
@@ -17,7 +17,7 @@ import type { RequestContractEngine } from "../src/core/engine.js"
 import type { MessageRecord } from "../src/core/model.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const FIXTURES = join(
+const SIBLING_FIXTURES = join(
   HERE,
   "..",
   "..",
@@ -29,9 +29,46 @@ const FIXTURES = join(
   "2.5.1",
 )
 
-/** A recorded payload of OpenCode 2.5.1. */
+const EMBEDDED_PAYLOADS: Readonly<Record<string, unknown>> = {
+  "read.json": {
+    kind: "tool.before",
+    payload: {
+      tool: "read",
+      info: { name: "read", options: { codemode: false }, id: "read" },
+      codemode: false,
+      sessionID: "ses_da335c8b4ffeyYABi21WK7NQl4",
+      agent: "build",
+      messageID: "msg_25cca3a3d0016EhL5Sf5c2jgxa",
+      id: "call_94143a80ed4bfbc083810bf5",
+      input: { path: "/tmp/opencode/oc-record/package.json" },
+    },
+  },
+  "read-after.json": {
+    kind: "tool.after",
+    payload: {
+      tool: "read",
+      info: { name: "read", options: { codemode: false }, id: "read" },
+      codemode: false,
+      sessionID: "ses_da335c8b4ffeyYABi21WK7NQl4",
+      agent: "build",
+      messageID: "msg_25cca3a3d0016EhL5Sf5c2jgxa",
+      id: "call_94143a80ed4bfbc083810bf5",
+      input: { path: "/tmp/opencode/oc-record/package.json" },
+      status: "completed",
+      result: {
+        output: { type: "text", offset: 1, content: "{\n  \"type\": \"module\"\n}\n" },
+        content: [{ type: "text", text: "Read file /tmp/opencode/oc-record/package.json, lines 1-3\n1: {\n2:   \"type\": \"module\"\n3: }" }],
+        metadata: { truncated: false },
+      },
+    },
+  },
+}
+
+/** A recorded payload of OpenCode 2.5.1 (prefers sibling ide-adapter fixture, falls back when standalone). */
 function payload(name: string): unknown {
-  return JSON.parse(readFileSync(join(FIXTURES, name), "utf8"))
+  const path = join(SIBLING_FIXTURES, name)
+  if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"))
+  return structuredClone(EMBEDDED_PAYLOADS[name])
 }
 
 /** The record of a message whose reading is missing: the budget counts the reads. */
