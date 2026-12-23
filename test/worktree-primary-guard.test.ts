@@ -131,3 +131,94 @@ test("the session contract tool holds back a writing session in the primary chec
   })
   assert.equal(otherAllowed.some((a) => a.kind === "refuse"), false)
 })
+
+test("main-branch warning persists per session across cli-daemon tool respawns and clears on session.end", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-warned-main-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  const repo = makeRepo(tmp, "repo")
+  const warningStateDir = join(tmp, "warning-state")
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  const prevMain = process.env.RATTORNEY_GUARD_MAIN
+  const prevCheckout = process.env.RATTORNEY_GUARD_CHECKOUT
+  process.env.RATTORNEY_GUARD_MAIN = "warn"
+  process.env.RATTORNEY_GUARD_CHECKOUT = "off"
+  t.after(() => {
+    if (prevMain === undefined) delete process.env.RATTORNEY_GUARD_MAIN
+    else process.env.RATTORNEY_GUARD_MAIN = prevMain
+    if (prevCheckout === undefined) delete process.env.RATTORNEY_GUARD_CHECKOUT
+    else process.env.RATTORNEY_GUARD_CHECKOUT = prevCheckout
+  })
+
+  const makeTool = () => createSessionContractTool({ engine, store, defaultCwd: repo, warningStateDir })
+
+  for (const sessionId of ["ses_respawn", "ses_other"]) {
+    await makeTool().handle({
+      kind: "prompt",
+      ide: "claude-code",
+      sessionId,
+      prompt: "Edit a file on main.",
+      origin: "user",
+      marks: [],
+      ideDetails: {},
+      sources: {},
+    })
+    const reading = await engine.recordReading({
+      session: sessionId,
+      requests: [{ "requested-action": "edit a file", "expected-result": "file updated" }],
+    })
+    assert.equal(reading.ok, true)
+  }
+
+  // First tool instance emits the main-branch warning once for ses_respawn.
+  const first = await makeTool().handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_respawn",
+    cwd: repo,
+    tool: "Edit",
+    path: join(repo, "src", "a.ts"),
+  })
+  assert.equal(first.filter((a) => a.kind === "say").length, 1, "first write on main must emit warning")
+
+  // Brand-new tool instance (simulating cli-daemon respawn) must NOT emit a duplicate warning for ses_respawn.
+  const respawned = await makeTool().handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_respawn",
+    cwd: repo,
+    tool: "Edit",
+    path: join(repo, "src", "b.ts"),
+  })
+  assert.equal(respawned.filter((a) => a.kind === "say").length, 0, "respawned daemon must not repeat main warning")
+
+  // A different session still gets its own first warning.
+  const other = await makeTool().handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_other",
+    cwd: repo,
+    tool: "Edit",
+    path: join(repo, "src", "c.ts"),
+  })
+  assert.equal(other.filter((a) => a.kind === "say").length, 1, "other session must still receive its warning")
+
+  // Ending ses_respawn clears its persisted warning marker cleanly.
+  await makeTool().handle({
+    kind: "session.end",
+    ide: "claude-code",
+    sessionId: "ses_respawn",
+    reason: "exit",
+  })
+  const afterEnd = await makeTool().handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_respawn",
+    cwd: repo,
+    tool: "Edit",
+    path: join(repo, "src", "d.ts"),
+  })
+  assert.equal(afterEnd.filter((a) => a.kind === "say").length, 1, "warning marker clears on session.end")
+})

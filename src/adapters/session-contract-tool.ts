@@ -28,6 +28,7 @@ import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
 import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
 import { evaluateSessionFocusWriteGate } from "./session-focus-gate.js"
 import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
+import { createSessionWarningStore } from "./session-warning-store.js"
 import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
 import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
@@ -52,6 +53,8 @@ export interface SessionContractToolDeps {
   readonly features?: FeaturesConfig
   /** Optional environment override for work-focus catalog and focus-state lookup (tests). */
   readonly focusEnv?: NodeJS.ProcessEnv
+  /** Optional state directory to persist per-session guard warnings across daemon respawns. */
+  readonly warningStateDir?: string
   readonly defaultCwd?: string
   readonly resolveFacts?: (dir: string) => WorktreeFacts | undefined
   readonly resolveCheckout?: (sessionId: string, explicitCwd?: string) => Promise<ResolvedSessionCheckout>
@@ -80,8 +83,7 @@ function messageFieldsOf(event: PromptEvent, provenance: boolean) {
 /** Build the IDE-agnostic rattorney session contract tool. */
 export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
   const sessionCwd = new Map<string, string>()
-  const warnedMain = new Set<string>()
-  const warnedCheckout = new Set<string>()
+  const warnings = createSessionWarningStore(deps.warningStateDir)
   const warnedOverlaps = new Set<string>()
   const repairedRecords = new Set<string>()
   // The host of the agentic IDE: the interface hands it to the tool, and it knows where the
@@ -267,8 +269,8 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
                 deps.log?.(`rattorney: main guard denied session_id=${event.sessionId} mode=${mode}`)
                 return [{ kind: "refuse", reason: verdict.reason ?? "The main-branch guard refuses this write." }]
               }
-              if (verdict.action === "warn" && verdict.reason && !warnedMain.has(event.sessionId)) {
-                warnedMain.add(event.sessionId)
+              if (verdict.action === "warn" && verdict.reason && !warnings.has(event.sessionId, "main")) {
+                warnings.mark(event.sessionId, "main")
                 actions.push({ kind: "say", text: verdict.reason })
               }
             }
@@ -288,8 +290,8 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             deps.log?.(`rattorney: checkout guard denied session_id=${event.sessionId}`)
             return [{ kind: "refuse", reason: checkoutVerdict.reason ?? "The checkout guard refuses this write." }]
           }
-          if (checkoutVerdict.action === "warn" && checkoutVerdict.reason && !warnedCheckout.has(event.sessionId)) {
-            warnedCheckout.add(event.sessionId)
+          if (checkoutVerdict.action === "warn" && checkoutVerdict.reason && !warnings.has(event.sessionId, "checkout")) {
+            warnings.mark(event.sessionId, "checkout")
             actions.push({ kind: "say", text: checkoutVerdict.reason })
           }
 
@@ -365,6 +367,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       }
 
       if (event.kind === "session.end") {
+        warnings.clear(event.sessionId)
         try {
           const checkout = await checkoutOf(event.sessionId)
           await handleSessionEnd({
