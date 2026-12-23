@@ -9,6 +9,9 @@ import {
 } from "../src/index.js"
 import { SqliteStore } from "../src/store/sqlite/sqlite-store.js"
 import { runCliCapture, parseMarkedJson } from "./work-cli-helpers.js"
+import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+
+seedBatchFocusCatalog()
 
 const MODEL = "minimax-m3.1-flash"
 

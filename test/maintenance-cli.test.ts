@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url"
 import { SqliteStore } from "../src/index.js"
 import { gitEnvironment } from "../src/core/git-environment.js"
 import { parseMarkedJson } from "./work-cli-helpers.js"
+import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+
+seedBatchFocusCatalog()
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = resolve(HERE, "../..")

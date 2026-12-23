@@ -20,6 +20,8 @@ export const INCIDENT_REFUSED = "rattorney.incident.refused"
 export const INCIDENT_WARNED = "rattorney.incident.warned"
 export const MEMORY_REFUSED = "rattorney.memory.refused"
 export const REQUEST_REFUSED = "rattorney.request.refused"
+/** A write was refused because the session focus was missing or stale (SRQ-RAT-175). */
+export const FOCUS_REFUSED = "rattorney.focus.refused"
 /** The requirement context of a reading could not be checked - reqcoon did not answer. */
 export const REQUIREMENT_CONTEXT_UNCHECKED = "rattorney.requirement.context.unchecked"
 export const INPUT_REFUSED = "rattorney.input.refused"

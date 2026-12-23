@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { readAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+import { focusWorkDescription, readAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { listRegisteredProjects } from "../core/requirement-search.js"
@@ -101,12 +101,21 @@ function filterMcpTools(
     const feature = featureForTool(tool.name)
     return !feature || features[feature]
   }).map((tool) => {
+    if (tool.name === "focus_work") {
+      return { ...tool, description: focusWorkDescription(deps.env) }
+    }
     if (tool.name === "read_request") {
-      if (showReqcoon && features.tasks && features.incidents) return tool
+      if (showReqcoon && showFocusWork && features.tasks && features.incidents) return tool
       const cloned = structuredClone(tool) as {
         name: string
-        inputSchema?: { properties?: { requests?: { items?: { properties?: Record<string, unknown> } } } }
+        inputSchema?: {
+          properties?: {
+            focus?: unknown
+            requests?: { items?: { properties?: Record<string, unknown> } }
+          }
+        }
       }
+      if (!showFocusWork && cloned.inputSchema?.properties) delete cloned.inputSchema.properties.focus
       const reqProps = cloned.inputSchema?.properties?.requests?.items?.properties
       if (reqProps) {
         if (!showReqcoon) {

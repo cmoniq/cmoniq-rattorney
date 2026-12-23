@@ -11,6 +11,7 @@ import {
 } from "../src/index.js"
 import type { AbilityCatalogData, PublishedFocusState } from "../src/core/task-focus.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
+import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 
 const CATALOG: AbilityCatalogData = {
   abilities: [
@@ -244,6 +245,7 @@ test("SRQ-RAT-181/182: MCP tools enforce taskFocus, focus_work lock, focusStep, 
 })
 
 test("SRQ-RAT-181/182: CLI task create/claim/focus-step/show/close end-to-end", async () => {
+  seedBatchFocusCatalog()
   const store = new MemoryStore()
   const session = "ses_cli_focus"
 

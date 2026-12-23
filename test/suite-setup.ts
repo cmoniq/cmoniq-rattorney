@@ -5,7 +5,7 @@
  * the parent processes and writes below the temp folder by itself.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "@cmoniq/cmoniq-ide-adapter"
@@ -20,59 +20,13 @@ for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES]) delete
 // never writes it. A test that needs a configuration of its own names its own directory.
 process.env.RATTORNEY_CONFIG_DIR = mkdtempSync(join(tmpdir(), "rattorney-suite-config-"))
 
-// The state of rattorney - its database and the proofs of a requirement search - belongs to the
-// person who runs the tests as well: a test run keeps its state in a folder of its own, so it
-// never writes into the state folder of the machine.
+// The state of rattorney - its database, work-focus state, and requirement search proofs - belongs
+// to the person who runs the tests as well: a test run starts with an empty isolated XDG state
+// directory so tests opt into abilities.json explicitly instead of leaking host or global focus
+// state into unrelated hook tests.
 const suiteStateHome = mkdtempSync(join(tmpdir(), "rattorney-suite-state-"))
 process.env.XDG_STATE_HOME = suiteStateHome
-
-// Seed an isolated ability catalog (with focus profiles) inside the suite state directory so
-// tests creating batch/audit-plans tasks can resolve focus profiles without touching host state.
-const suiteFocusDir = join(suiteStateHome, "cmoniq", "work-focus")
-mkdirSync(suiteFocusDir, { recursive: true })
-writeFileSync(
-  join(suiteFocusDir, "abilities.json"),
-  `${JSON.stringify(
-    {
-      abilities: [
-        "domain:general-development",
-        "domain:testing-and-reliability",
-        "skill:explore-and-archive",
-        "skill:implement-features",
-        "skill:repro-first-bugfix",
-        "skill:test-design-and-boundaries",
-        "skill:req-house-style",
-        "skill:req-authoring-and-audit",
-        "reminder:simplicity-first",
-        "reminder:delete-superseded-code",
-      ],
-      focusProfiles: {
-        explore: ["skill:explore-and-archive"],
-        "batch-implement": [
-          "domain:general-development",
-          "domain:testing-and-reliability",
-          "skill:implement-features",
-          "reminder:simplicity-first",
-          "reminder:delete-superseded-code",
-        ],
-        "batch-bugfix": [
-          "domain:general-development",
-          "domain:testing-and-reliability",
-          "skill:repro-first-bugfix",
-          "reminder:simplicity-first",
-        ],
-        "verify-and-test": [
-          "domain:testing-and-reliability",
-          "skill:test-design-and-boundaries",
-        ],
-        "audit-srq": ["skill:req-house-style", "skill:req-authoring-and-audit"],
-      },
-    },
-    null,
-    2,
-  )}\n`,
-  "utf8",
-)
+delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
 
 // The registry of the tools of the machine decides who writes the skills of rattorney, and a
 // change of the configuration reads it. A test run reads a registry of its own, so it never

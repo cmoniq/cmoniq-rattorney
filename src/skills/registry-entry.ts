@@ -61,6 +61,7 @@ export const RATTORNEY_MCP_SERVER: CmoniqMcpServer = {
         "validate_request",
         "list_session_requests",
         "get_request_thread",
+        "focus_work",
       ],
       approvalMode: "approve",
     },

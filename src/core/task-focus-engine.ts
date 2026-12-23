@@ -1,4 +1,4 @@
-import { clearFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { clearFocus, readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import type { Store } from "../store/types.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
 import type {
@@ -84,10 +84,17 @@ export class TaskFocusController {
     return { ok: true }
   }
 
-  /** Apply the claimed task's active focus step (or unload if all steps are already finished). */
+  /** Apply the claimed task's active focus step (or clear any earlier focus when claiming a task without taskFocus). */
   async onClaim(task: Task, sessionId: string, nowMs: number): Promise<void> {
-    if (!task.taskFocus || task.taskFocus.length === 0) return
     const env = this.env()
+    if (!task.taskFocus || task.taskFocus.length === 0) {
+      const hadPrior = readFocus(sessionId, env) !== undefined || readTaskFocusLock(sessionId, env) !== undefined
+      if (!hadPrior) return
+      clearTaskFocusLock(sessionId, env)
+      clearFocus(sessionId, env)
+      await this.publish(sessionId, { abilities: [], unloaded: true })
+      return
+    }
     clearTaskFocusLock(sessionId, env)
     clearFocus(sessionId, env)
     const activeIndex = task.taskFocus.findIndex((step) => step.status === "active")

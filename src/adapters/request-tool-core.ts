@@ -21,6 +21,11 @@ import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
 import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordReadingInput } from "../core/engine.js"
 import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
+import {
+  commitReadingFocus,
+  readingFocusReminderIfNeeded,
+  validateReadingFocus,
+} from "./session-focus-gate.js"
 import type { ContractStateSettledItem } from "./contract-state.js"
 import type { RequestToolName } from "./request-tool-schema.js"
 
@@ -67,6 +72,8 @@ export interface RequestToolHost {
   readonly ensureSessionWorktree?: (session: string) => string | undefined
   /** The features of the charter. */
   readonly features?: FeaturesConfig
+  /** Optional environment override for work-focus catalog and focus-state lookup. */
+  readonly env?: NodeJS.ProcessEnv
   /** The log of the face. */
   readonly log?: (line: string) => void
   /** The answer of a failed call - the face fails open with it. */
@@ -144,25 +151,20 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   const opened = await ensureRecord(session, host)
   if (!opened.ok) return opened.message
 
-  // The transport does not always deliver a list as a list: the coercion keeps a
-  // JSON-encoded array from being dropped on the way in. Unrecognized keys and malformed
-  // values stay on the payload so the engine refuses them loudly instead of dropping them.
-  const mood = coerceJsonArray(args.mood) ?? args.mood
-  const coercedRequests = coerceJsonArray<ReadingRequestInput>(args.requests)
-  const requests = coercedRequests ?? (args.requests as ReadingRequestInput[] | undefined)
-  const coercedDecisions = coerceJsonArray<DecisionInput>(args.decisions)
-  const decisions = coercedDecisions ?? (args.decisions as DecisionInput[] | undefined)
+  const { focus: focusArg, ...readingArgs } = args
+  const focusCheck = validateReadingFocus(session, focusArg, host.env)
+  if (!focusCheck.ok) return focusCheck.message
 
-  // The shape of the arrival goes into the log: a reading that is lost leaves no other
-  // trace, and the keys and the types say where it was lost without ever repeating a value.
+  const mood = coerceJsonArray(readingArgs.mood) ?? readingArgs.mood
+  const coercedRequests = coerceJsonArray<ReadingRequestInput>(readingArgs.requests)
+  const requests = coercedRequests ?? (readingArgs.requests as ReadingRequestInput[] | undefined)
+  const coercedDecisions = coerceJsonArray<DecisionInput>(readingArgs.decisions)
+  const decisions = coercedDecisions ?? (readingArgs.decisions as DecisionInput[] | undefined)
+
   host.log?.(`rattorney: reading input session_id=${session} shape=${describeArgumentShape(args)}`)
 
-  // The requirement-first rule is enforced by the engine: the requirement gate runs after the
-  // link is resolved, so that a reading can pass with the fresh requirement context of the task
-  // it belongs to and not only with a search of the turn (SRQ-RAT-188).
-
   const res = await host.engine.recordReading({
-    ...args,
+    ...readingArgs,
     session,
     mood,
     requests,
@@ -171,21 +173,24 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   host.log?.(`rattorney: reading session_id=${session} ok=${res.ok}${res.ok ? "" : ` reason=${res.message}`}`)
   if (res.violations?.length) reportInputRefusals(res.violations)
   if (!res.ok) {
-    // A refusal that only repeats the instruction costs a turn: the tool knows what
-    // arrived and can name it.
     return res.message.startsWith("Reading rejected:")
       ? `${res.message} What arrived: ${describeReadingParts(args)}; the arguments were ${describeArgumentShape(args)}.`
       : res.message
   }
 
-  // The decisions settle requests: the commit approval binds at the validation of the
-  // request (D1/D27), so a request that carries a validated tree has its commit unlocked.
+  if (focusCheck.pending) {
+    commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [], host.env)
+  }
   const settled = await settledItems(decisions ?? [], host)
   if (res.record) await host.publish?.(session, res.record, settled)
 
   const ids = res.raisedIds?.length ? ` Request ids: ${res.raisedIds.join(", ")}.` : ""
-  const text = toolAcknowledgement(res.message + ids, res.record)
-  return renderMarkedOutput(plans.readingPlan(res), text)
+  const reminder =
+    focusCheck.pending === undefined
+      ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds, host.env)
+      : undefined
+  const body = reminder ? `${res.message}${ids}\n${reminder}` : res.message + ids
+  return renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(body, res.record))
 }
 
 /** Keep the same acknowledgement on both tool interfaces, including every request state. */

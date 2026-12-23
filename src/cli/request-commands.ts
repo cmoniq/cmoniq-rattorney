@@ -12,6 +12,11 @@ import {
 import type { Store } from "../store/types.js"
 import { listFlag, parseArgs, readStdin, strFlag } from "./args.js"
 import { printJsonWithMarks } from "./context-output.js"
+import {
+  commitReadingFocus,
+  readingFocusReminderIfNeeded,
+  validateReadingFocus,
+} from "../adapters/session-focus-gate.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
@@ -107,9 +112,13 @@ async function runRequestSubcommand(
       return 2
     }
     const rawJson = strFlag(flags, "json") || (flags.stdin ? readStdin() : undefined)
+    let focusArg: unknown
     let payload: RecordReadingInput
     if (rawJson) {
-      payload = { ...(JSON.parse(rawJson) as Record<string, unknown>), session }
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>
+      const { focus, ...rest } = parsed
+      focusArg = focus
+      payload = { ...rest, session }
     } else {
       payload = {
         session,
@@ -118,8 +127,20 @@ async function runRequestSubcommand(
         ...(strFlag(flags, "chat") ? { chat: strFlag(flags, "chat") } : {}),
       }
     }
+    const focusCheck = validateReadingFocus(session, focusArg)
+    if (!focusCheck.ok) {
+      printResult(JSON.stringify({ ok: false, message: focusCheck.message }, null, 2))
+      return 1
+    }
     const res = await deps.engine.recordReading(payload)
     if (res.violations?.length) reportInputRefusals(res.violations)
+    if (res.ok && focusCheck.pending) {
+      commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [])
+    }
+    const focusReminder =
+      res.ok && focusCheck.pending === undefined
+        ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds)
+        : undefined
     // A refused reading has no message to situate, so it carries no section.
     if (!res.record) {
       printResult(JSON.stringify(res, null, 2))
@@ -130,7 +151,11 @@ async function runRequestSubcommand(
           raisedIds: res.raisedIds,
           appliedDecisions: res.appliedDecisions,
         }),
-        { ...res, record: acknowledgeMessage(res.record) },
+        {
+          ...res,
+          ...(focusReminder ? { focusReminder } : {}),
+          record: acknowledgeMessage(res.record),
+        },
       )
     }
     await publishContractState(session, deps)

@@ -16,6 +16,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkBatchModel, MemoryStore, type ServedModelsReading } from "../src/index.js"
 import { runCliCapture } from "./work-cli-helpers.js"
+import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+
+seedBatchFocusCatalog()
 
 const SERVED = ["MiniMax-M4", "minimax-m3.1-flash"]
 

@@ -204,6 +204,17 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
             description: "Decisions concluding earlier open requests.",
             items: DECISION_ITEM_SCHEMA,
           },
+          focus: {
+            type: "object",
+            description:
+              "Optional session focus applied atomically with raised requests (profile, abilities, or none: true for trivial edits).",
+            properties: {
+              profile: { type: "string", description: "Named focus profile from the ability catalog." },
+              abilities: { type: "array", items: { type: "string" }, description: "Abilities as `<kind>:<id>`." },
+              none: { type: "boolean", description: "True for trivial edits needing no optional craft domain or skill." },
+            },
+            additionalProperties: false,
+          },
         },
         additionalProperties: false,
       }

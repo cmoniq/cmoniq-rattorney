@@ -26,9 +26,10 @@ import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-e
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
 import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
+import { evaluateSessionFocusWriteGate } from "./session-focus-gate.js"
 import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
 import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
-import { CONTAINER_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
+import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
 import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
 
@@ -49,6 +50,8 @@ export interface SessionContractToolDeps {
   readonly standaloneContractCue?: boolean | (() => boolean)
   /** The features of the charter - the facts about the requirements follow them. */
   readonly features?: FeaturesConfig
+  /** Optional environment override for work-focus catalog and focus-state lookup (tests). */
+  readonly focusEnv?: NodeJS.ProcessEnv
   readonly defaultCwd?: string
   readonly resolveFacts?: (dir: string) => WorktreeFacts | undefined
   readonly resolveCheckout?: (sessionId: string, explicitCwd?: string) => Promise<ResolvedSessionCheckout>
@@ -105,13 +108,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
         worktreeDeclared,
       }))
 
-  /**
-   * The directory the session works in.
-   *
-   * The IDE knows where the session sits: the harness moves it into a worktree after the first
-   * prompt, and a write has to be judged in that checkout - not in the directory the server
-   * of the IDE was started in.
-   */
+  /** Resolve the session's active working directory (worktree preferred over server cwd). */
   const cwdOf = async (sessionId: string, explicit?: string): Promise<string> => {
     const given = explicit?.trim()
     const hosted = given ? undefined : await host?.resolveSessionDirectory(sessionId)
@@ -230,7 +227,14 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             deps.onFailOpen?.("requirement-lookup", err)
           }
         }
-        if (REQUEST_TOOLS.has(bareTool) || CONTAINER_TOOLS.has(bareTool) || MEMORY_TOOLS.has(bareTool)) return []
+        if (
+          REQUEST_TOOLS.has(bareTool) ||
+          CONTAINER_TOOLS.has(bareTool) ||
+          MEMORY_TOOLS.has(bareTool) ||
+          FOCUS_TOOLS.has(bareTool)
+        ) {
+          return []
+        }
         if (!toolChangesSomething(tool, input)) return []
 
         const actions: Action[] = []
@@ -310,6 +314,15 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             log: deps.log,
           })
           if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
+
+          const focusGate = await evaluateSessionFocusWriteGate({
+            engine: deps.engine,
+            sessionId: event.sessionId,
+            features: deps.features,
+            env: deps.focusEnv,
+            log: deps.log,
+          })
+          if (!focusGate.allowed) return [{ kind: "refuse", reason: focusGate.reason }]
         } catch (err) {
           // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("execute.before", err)
@@ -329,7 +342,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           const matches = readMatchCount(event.result)
           if (matches !== undefined) recordRequirementMatches(event.sessionId, matches)
         }
-        if (REQUEST_TOOLS.has(bareAttorneyToolName(tool))) return []
+        if (REQUEST_TOOLS.has(bareAttorneyToolName(tool)) || FOCUS_TOOLS.has(bareAttorneyToolName(tool))) return []
         const input: Record<string, unknown> = {
           ...(event.path ? { path: event.path } : {}),
           ...(event.command ? { command: event.command } : {}),

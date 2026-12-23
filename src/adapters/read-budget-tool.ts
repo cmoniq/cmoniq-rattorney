@@ -25,7 +25,7 @@ import {
 } from "../core/write-detect.js"
 import { hasFurtherCommand, recordsReading, splitRequestChain } from "../core/request-chain.js"
 import { RequestContractEngine } from "../core/engine.js"
-import { CONTAINER_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
+import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { readBudgetRefusal, readBudgetWarning, readLimitOf } from "./read-budget.js"
 import { loadCharter } from "../charter/manager.js"
 import { loadFeatures } from "../charter/config.js"
@@ -89,7 +89,7 @@ function isRead(event: Extract<Event, { kind: "tool.before" }>): boolean {
     ...(event.command ? { command: event.command } : {}),
   }
   const bare = bareAttorneyToolName(tool)
-  if (REQUEST_TOOLS.has(bare) || CONTAINER_TOOLS.has(bare) || MEMORY_TOOLS.has(bare)) return false
+  if (REQUEST_TOOLS.has(bare) || CONTAINER_TOOLS.has(bare) || MEMORY_TOOLS.has(bare) || FOCUS_TOOLS.has(bare)) return false
   if (CONTEXT_TOOLS.has(normalized) || UI_STATE_TOOLS.has(normalized) || normalized === "toolsearch") return false
   // The requirement search belongs to the reading the budget asks for: charging it against the
   // budget would lock the agent out of the reading (the deadlock of 2026-12-14, SRQ-RAT-140).

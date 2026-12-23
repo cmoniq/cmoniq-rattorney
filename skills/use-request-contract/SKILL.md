@@ -41,6 +41,9 @@ or paraphrase the same content into multiple fields:
 - `requests[]`: every entry requires concrete `requested-action` and distinct, verifiable
   `expected-result`; use `higher-goal` only for broader purpose beyond `expected-result`, and
   `ambiguity` for genuine underspecification or factual misconceptions.
+- `focus` (optional, when an ability catalog exists): pass `{"profile": "<name>"}`,
+  `{"abilities": ["domain:..."]}`, or `{"none": true}` (for trivial edits) to set session focus
+  atomically with the raised requests before editing (or call `focus_work` separately).
 
 Omit optional fields when not clearly observed (filler like `"None."` or `"neutral"` is refused).
 

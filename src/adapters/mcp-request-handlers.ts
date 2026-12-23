@@ -178,6 +178,7 @@ function hostOf(
       ),
     ensureSessionWorktree: deps.ensureSessionWorktree,
     features: mergeFeatures(deps.features),
+    env: deps.env,
     fail: (where, err) => {
       const message = err instanceof Error ? err.message : String(err)
       const notice = `[rattorney] WARNING (${where}, fail-open): ${message}`

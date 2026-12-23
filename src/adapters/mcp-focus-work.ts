@@ -2,10 +2,14 @@ import {
   FOCUS_WORK_ARGUMENT_SCHEMA,
   FOCUS_WORK_DESCRIPTION,
   FOCUS_WORK_TOOL_NAME,
-  runFocusWork,
+  focusWorkDescription,
+  resolveFocusInput,
+  writeFocus,
   type FocusWorkOptions,
   type FocusWorkOutcome,
+  type WorkFocus,
 } from "@cmoniq/cmoniq-ide-adapter"
+import { openInProgressRequestIds } from "../core/focus-gate.js"
 import { checkFocusWorkAgainstLock } from "../core/task-focus.js"
 import { textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
@@ -32,41 +36,78 @@ export const FOCUS_WORK_TOOL = {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
 }
 
+/** Build the `focus_work` tool descriptor with the dynamic domain/profile menu for an environment. */
+export function focusWorkToolForEnv(env?: NodeJS.ProcessEnv) {
+  return {
+    ...FOCUS_WORK_TOOL,
+    description: focusWorkDescription(env),
+  }
+}
+
 /**
  * Run `focus_work` while enforcing any active task focus step's mandatory lower bound (SRQ-RAT-182).
  *
- * Adding abilities on top of the active step's resolved abilities is allowed; omitting any
- * mandatory ability of the active focus step is refused before the session focus is modified.
+ * Supports `profile`, `abilities`, `profile + abilities`, or explicit `none: true`. Adding
+ * abilities on top of the active step's resolved abilities is allowed; omitting any mandatory
+ * ability of the active focus step (including via `none: true`) is refused before changing state.
  */
 export function runLockedFocusWork(
   args: Record<string, unknown>,
   options: FocusWorkOptions,
 ): FocusWorkOutcome {
-  const abilities = Array.isArray(args.abilities)
-    ? args.abilities.filter((a): a is string => typeof a === "string" && a.trim() !== "")
-    : undefined
-  if (abilities && abilities.length > 0) {
-    const lockRefusal = checkFocusWorkAgainstLock(options.session, abilities, options.env)
-    if (lockRefusal) {
-      return { ok: false, text: lockRefusal }
-    }
+  const resolved = resolveFocusInput(args, options)
+  if (!resolved.ok) return { ok: false, text: resolved.text }
+
+  const lockRefusal = checkFocusWorkAgainstLock(options.session, resolved.abilities, options.env)
+  if (lockRefusal) {
+    return { ok: false, text: lockRefusal }
   }
-  return runFocusWork({ abilities: args.abilities, requests: args.requests }, options)
+
+  const focus: WorkFocus = {
+    requests: [...resolved.requests],
+    abilities: [...resolved.abilities],
+    setAt: options.now?.() ?? Date.now(),
+    toolCalls: 0,
+  }
+  writeFocus(options.session, focus, options.env)
+  return {
+    ok: true,
+    text: resolved.isNone
+      ? "The focus of the session is now: none (no optional craft domains or skills)."
+      : `The focus of the session is now: ${focus.abilities.join(", ")}.`,
+    focus,
+  }
 }
 
 /**
  * Name the abilities the work of the session needs.
  *
- * The names are checked against the catalog of the machine: a name that does not exist is
- * refused, and the answer names the abilities that do exist. While a task focus step is active
- * in the session, omitting any mandatory ability of that step is refused.
+ * Auto-binds open in-progress request ids when `requests` is omitted so the focus stays scoped to
+ * the active work boundary (SRQ-RAT-175), validates against the catalog and any active task-focus
+ * lower-bound lock (SRQ-RAT-182), and publishes the updated focus to rizzstructions.
  */
 export async function runFocusWorkTool(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const session = await resolveSession(args, deps)
-  const outcome = runLockedFocusWork(args, { session, env: process.env })
+  const env = deps.env ?? process.env
+  const explicitRequests = Array.isArray(args.requests)
+    ? args.requests.filter((r): r is string => typeof r === "string" && r.trim() !== "")
+    : []
+  let requests = explicitRequests
+  if (requests.length === 0) {
+    try {
+      const governing = await deps.engine.governingRecord(session)
+      requests = openInProgressRequestIds(governing)
+    } catch {
+      // Store unreachable: keep focus unbound rather than failing focus_work.
+    }
+  }
+  const outcome = runLockedFocusWork(
+    { ...args, ...(requests.length > 0 ? { requests } : {}) },
+    { session, env },
+  )
   if (outcome.ok) {
     // The focus travels with the contract: the host that delivers the rizz reads it there.
     await publishContractState(session, deps)

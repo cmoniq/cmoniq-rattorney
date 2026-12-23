@@ -53,6 +53,9 @@ const MEMORY_TOOLS = new Set([
   "search_memories",
 ])
 
+/** The focus tool: declaring work focus is never a repository edit or a counted pre-reading read. */
+const FOCUS_TOOLS = new Set(["focus_work"])
+
 /** Strip an MCP server namespace prefix from an attorney tool name. */
 function bareAttorneyToolName(toolName: string): string {
   const trimmed = toolName.trim()
@@ -72,6 +75,7 @@ function featureForTool(toolName: string): FeatureKey | undefined {
 
 export {
   CONTAINER_TOOLS,
+  FOCUS_TOOLS,
   INCIDENT_TOOLS,
   MEMORY_TOOLS,
   REQUEST_TOOLS,

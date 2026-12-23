@@ -55,6 +55,7 @@ export const ALLOWED_READING_TOP_KEYS = [
   "chat",
   "requests",
   "decisions",
+  "focus",
 ] as const
 
 /** Recognized keys of one item in `requests[]`. */

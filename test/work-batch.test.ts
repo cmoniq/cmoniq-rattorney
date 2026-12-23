@@ -7,6 +7,9 @@ import {
   WorkEngine,
 } from "../src/index.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
+import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+
+seedBatchFocusCatalog()
 
 const MODEL = "minimax-m3.1-flash"
 const BATCH_FOCUS = [{ label: "Implement", profile: "batch-implement" }]
