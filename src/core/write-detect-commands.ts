@@ -12,6 +12,7 @@ import { splitCommandSubstitutions } from "./split-command-substitutions.js"
 import { hasCommandSubstitution, stripClosedHeredocs } from "./strip-heredocs.js"
 import {
   ASSIGNMENT,
+  CASE_INSENSITIVE_READ_ONLY_COMMANDS,
   COMMAND_WRITE_FORMS,
   GIT_GLOBAL_FLAGS_WITH_VALUE,
   GIT_WRITE_FORMS,
@@ -299,7 +300,7 @@ export function commandWrites(command: string): boolean {
   if (name === "awk") return awkWrites(args)
   const form = COMMAND_WRITE_FORMS[name]
   if (form) return form(args)
-  if (READ_ONLY_COMMANDS.has(name)) return false
+  if (READ_ONLY_COMMANDS.has(name) || CASE_INSENSITIVE_READ_ONLY_COMMANDS.has(name.toLowerCase())) return false
   // A command the check does not know and that only asks for help changes nothing.
   return !args.some((a) => HELP_FLAGS.has(a))
 }

@@ -69,7 +69,7 @@ Usage:
 
   rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
   rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
-  rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
+  rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
   rattorney task ready    [--project <id>] [--chain <name>] [--ignore-room-plan]    (unblocked ready queue)
   rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
   rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)

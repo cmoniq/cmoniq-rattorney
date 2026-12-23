@@ -40,7 +40,7 @@ rattorney request close      --kind accepted|superseded --ids "<id1,id2>" [--rea
 # Tasks, incidents, and memories
 rattorney task create        --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by "<id1,id2>"] [--requirements "<id1,id2>"] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
 rattorney task list          [--project <id>] [--status "<s1,s2>"] [--chain <name>] [--all]
-rattorney task maintenance   [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
+rattorney task maintenance   [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]
 rattorney task ready         [--project <id>] [--chain <name>]
 rattorney task show          <id> [--md] [--diff --since <time>]
 rattorney task history       <id> [--md]

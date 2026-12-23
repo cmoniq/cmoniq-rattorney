@@ -31,7 +31,7 @@ rattorney task close <id> [--resolution completed|dropped|declined|superseded] [
 rattorney task release <id> [--session <id>] [--force]
 rattorney task export [--dir <out-dir>] [--status <...>]
 
-rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]
 ```
 
 A task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.

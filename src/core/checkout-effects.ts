@@ -9,8 +9,9 @@
  * into answers with the directory it runs in, because that is where it may write.
  */
 
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute } from "node:path"
 import { partsWithDirectory, shellWords } from "./command-scope.js"
+import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 import { curlOutputs, isReadingNpm, isReadingPython, REMOTE_NAME } from "./file-outputs.js"
 import { takeRedirections } from "./shell-redirections.js"
 import { ShellVariables, temporaryPath } from "./shell-variables.js"
@@ -188,11 +189,12 @@ function opaqueEffect(part: string, dir: string | undefined): CheckoutEffect {
 /** The place a word of a command names. */
 function placeEffect(part: string, word: string, dir: string | undefined): CheckoutEffect[] {
   if (word === "" || word === "-" || word.startsWith("/dev/")) return []
-  const expanded = word.startsWith("~/") ? new ShellVariables().expand(`$HOME${word.slice(1)}`) : word
+  const normalizedWord = normalizeWindowsPath(word)
+  const expanded = normalizedWord.startsWith("~/") ? new ShellVariables().expand(`$HOME${normalizedWord.slice(1)}`) : normalizedWord
   const unknownAt = expanded.search(/[$*?[{~]|__command_substitution__/)
   const known = unknownAt < 0 ? expanded : expanded.slice(0, expanded.lastIndexOf("/", unknownAt) + 1)
   // Behind an unknown piece, `..` can lead out of the beginning that is known.
   if (unknownAt >= 0 && (known === "" || expanded.slice(unknownAt).includes(".."))) return [opaqueEffect(part, dir)]
   if (!isAbsolute(known) && dir === undefined) return [opaqueEffect(part, dir)]
-  return [{ part, path: resolve(dir ?? "/", known), beginning: unknownAt >= 0, opaque: false }]
+  return [{ part, path: resolveNormalizedPath(dir ?? "/", known), beginning: unknownAt >= 0, opaque: false }]
 }

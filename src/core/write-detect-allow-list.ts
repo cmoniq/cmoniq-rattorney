@@ -15,6 +15,9 @@ export const READ_ONLY_COMMANDS = new Set([
   "paste", "test", "[", "seq", "comm", "nl", "tac", "rev", "printenv", "free", "nproc",
 ])
 
+/** PowerShell cmdlets that only change shell directory state (matched case-insensitively). */
+export const CASE_INSENSITIVE_READ_ONLY_COMMANDS = new Set(["set-location"])
+
 export const READ_ONLY_REQCOON = new Set(["search", "show", "ontology", "list", "report", "help", "version"])
 
 export const READ_ONLY_GIT = new Set([

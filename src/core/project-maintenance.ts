@@ -1,5 +1,13 @@
+import { MAINTENANCE_CHAIN } from "./maintenance-task-input.js"
 import { isRequestInProgress, type MessageRecord } from "./model.js"
 import { isClaimActive, type Task, UNFINISHED_STATUSES } from "./work-model.js"
+
+export {
+  MAINTENANCE_CHAIN,
+  buildMaintenanceTaskInput,
+  type MaintenanceTaskInput,
+  type MaintenanceTaskInputArgs,
+} from "./maintenance-task-input.js"
 
 /**
  * The opportunistic maintenance of the projects of a workspace.
@@ -14,8 +22,21 @@ import { isClaimActive, type Task, UNFINISHED_STATUSES } from "./work-model.js"
  * store is a rule that is proved.
  */
 
-/** The chain that carries the opportunistic maintenance of a project. */
-export const MAINTENANCE_CHAIN = "project-maintenance"
+/** Default cooldown in hours after a closed maintenance pass before re-queuing a project. */
+export const DEFAULT_MAINTENANCE_COOLDOWN_HOURS = 24
+
+/** Default minimum number of qualifying code/test/config commits since the last pass. */
+export const DEFAULT_MIN_MAINTENANCE_COMMITS = 1
+
+/** Policy parameters governing maintenance eligibility evaluation (SRQ-RAT-159). */
+export interface MaintenancePolicyOptions {
+  /** Reference epoch milliseconds for cooldown calculation; defaults to `Date.now()`. */
+  readonly nowMs?: number
+  /** Hours after the last closed maintenance pass before a project is eligible again (`0` disables). */
+  readonly cooldownHours?: number
+  /** Minimum qualifying code/test/config commits since the last pass required for eligibility. */
+  readonly minCommits?: number
+}
 
 /**
  * The maintenance passes of a project - the tasks of its maintenance chain.
@@ -167,8 +188,10 @@ export type MaintenanceRefusal =
   | "external-repo"
   /** A maintenance task of the project is still open. */
   | "open-task"
-  /** The project has not changed since its last maintenance pass. */
+  /** The project has not changed enough since its last maintenance pass. */
   | "no-changes"
+  /** The project was maintained within the configured cooldown window. */
+  | "cooldown"
 
 /** The verdict of the eligibility about one project. */
 export interface MaintenanceVerdict {
@@ -201,14 +224,23 @@ export interface MaintenanceVerdict {
  */
 export function evaluateMaintenanceEligibility(
   projects: readonly MaintenanceFacts[],
+  options: MaintenancePolicyOptions = {},
 ): MaintenanceVerdict[] {
+  const nowMs = options.nowMs ?? Date.now()
+  const cooldownHours = options.cooldownHours ?? DEFAULT_MAINTENANCE_COOLDOWN_HOURS
+  const minCommits = options.minCommits ?? DEFAULT_MIN_MAINTENANCE_COMMITS
   return projects
-    .map((project) => judgeMaintenance(project))
+    .map((project) => judgeMaintenance(project, nowMs, cooldownHours, minCommits))
     .sort((a, b) => compareVerdicts(a, b))
 }
 
 /** The verdict about one project. */
-function judgeMaintenance(project: MaintenanceFacts): MaintenanceVerdict {
+function judgeMaintenance(
+  project: MaintenanceFacts,
+  nowMs: number,
+  cooldownHours: number,
+  minCommits: number,
+): MaintenanceVerdict {
   const base = {
     project: project.project,
     commitsSince: project.commitsSince,
@@ -249,21 +281,37 @@ function judgeMaintenance(project: MaintenanceFacts): MaintenanceVerdict {
       reason: "a maintenance task of the project is still open",
     }
   }
-  if (project.commitsSince < 1) {
+  if (project.commitsSince < minCommits) {
+    const reason =
+      project.commitsSince === 0
+        ? project.lastPassAt === undefined
+          ? "the project has no qualifying code commit yet"
+          : "the project has no qualifying code commit since its last maintenance pass"
+        : `the project has ${project.commitsSince} qualifying code commit(s) since its last maintenance pass, fewer than the minimum of ${minCommits}`
     return {
       ...base,
       eligible: false,
       refusal: "no-changes",
-      reason:
-        project.lastPassAt === undefined
-          ? "the project has no commit yet"
-          : "the project has not changed since its last maintenance pass",
+      reason,
+    }
+  }
+  if (project.lastPassAt !== undefined && cooldownHours > 0) {
+    const lastPassMs = Date.parse(project.lastPassAt)
+    const cooldownMs = cooldownHours * 60 * 60 * 1000
+    if (Number.isFinite(lastPassMs) && nowMs - lastPassMs < cooldownMs) {
+      const nextEligibleAt = new Date(lastPassMs + cooldownMs).toISOString()
+      return {
+        ...base,
+        eligible: false,
+        refusal: "cooldown",
+        reason: `the project was maintained within the ${cooldownHours}h cooldown (next eligible at ${nextEligibleAt})`,
+      }
     }
   }
   return {
     ...base,
     eligible: true,
-    reason: "the project is idle and has changed since its last maintenance pass",
+    reason: "the project is idle and has qualifying code changes since its last maintenance pass",
   }
 }
 
@@ -273,97 +321,4 @@ function compareVerdicts(a: MaintenanceVerdict, b: MaintenanceVerdict): number {
   if (a.commitsSince !== b.commitsSince) return b.commitsSince - a.commitsSince
   if (a.project === b.project) return 0
   return a.project < b.project ? -1 : 1
-}
-
-/** The spec of the maintenance task of one project. */
-export interface MaintenanceTaskInput {
-  /** The id of the project the task belongs to. */
-  readonly project: string
-  /** The headline of the task. */
-  readonly title: string
-  /** The Markdown of the task. */
-  readonly body: string
-  /** The chain that groups the maintenance tasks. */
-  readonly chain: string
-  /** The done-when check of the task. */
-  readonly check: string
-  /** The model that runs the task - the marking of batch work. */
-  readonly model: string
-  /** The share of the weekly window the task is expected to use. */
-  readonly roomEstimate: number
-}
-
-/** The longest headline a task carries - the rule of the titles of the workspace. */
-const TITLE_LIMIT = 65
-
-/** The input of the spec of the maintenance task of one project. */
-export interface MaintenanceTaskInputArgs {
-  /** The id of the project the task belongs to. */
-  readonly project: string
-  /** The root of the project in the workspace - the place the pass works in. */
-  readonly root?: string
-  /** The number of commits of the project since its last closed maintenance pass. */
-  readonly commitsSince: number
-  /** The subjects of the commits of the project - the changes the pass reads. */
-  readonly commits?: readonly string[]
-  /** The moment of the last closed maintenance pass - undefined when the project was never maintained. */
-  readonly lastPassAt?: string
-  /** The model that runs the task. */
-  readonly model: string
-  /** The share of the weekly window the task is expected to use. */
-  readonly roomEstimate: number
-  /** The chain of the task - the chain of the maintenance by default. */
-  readonly chain?: string
-}
-
-/**
- * The spec of the maintenance task of one project.
- *
- * The task is batch work: it names the model that runs it and the share of the week it is
- * expected to use, so that quotapus may plan it. The body names the changes the pass has
- * to read - the commits since the last pass - because a pass without the changes to read
- * is a pass that nobody can start.
- *
- * @param input the facts of the project the task is planned for.
- */
-export function buildMaintenanceTaskInput(input: MaintenanceTaskInputArgs): MaintenanceTaskInput {
-  const chain = input.chain ?? MAINTENANCE_CHAIN
-  const title = headline(input.project)
-  const commits = input.commits ?? []
-  const body = [
-    `## The opportunistic maintenance of ${input.project}`,
-    "",
-    `- project: ${input.project}`,
-    ...(input.root ? [`- root: ${input.root}`] : []),
-    `- commits since the last pass: ${input.commitsSince}`,
-    `- last maintenance pass: ${input.lastPassAt ?? "never"}`,
-    `- batch model: ${input.model}`,
-    `- room estimate: ${input.roomEstimate}`,
-    "",
-    "The project is idle: no session works on it and no maintenance task of it is open.",
-    "Read the changes below and the code they touch, and fix what drifted: the code that",
-    "does not follow the conventions of the project any more, the tests that no longer",
-    "prove what they claim, the documentation that the changes made wrong.",
-    "",
-    "## The changes since the last pass",
-    "",
-    ...(commits.length > 0 ? commits.map((subject) => `- ${subject}`) : ["- (the commits of the project are not named)"]),
-    "",
-  ].join("\n")
-  return {
-    project: input.project,
-    title,
-    body,
-    chain,
-    check: `The changes of ${input.project} since its last maintenance pass are reviewed and what drifted is fixed.`,
-    model: input.model,
-    roomEstimate: input.roomEstimate,
-  }
-}
-
-/** The headline of the maintenance task of a project - short enough for every title. */
-function headline(project: string): string {
-  const title = `maintenance: ${project}`
-  if (title.length <= TITLE_LIMIT) return title
-  return `${title.slice(0, TITLE_LIMIT - 1)}…`
 }

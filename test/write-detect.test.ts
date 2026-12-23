@@ -257,3 +257,10 @@ test("read-only inspection forms of base64, ssh-keygen, openssl, git, sort, and 
     assert.equal(commandChangesSomething(cmd), true, `expected write: ${cmd}`)
   }
 })
+
+test("PowerShell Set-Location is read-only unless paired with a write or redirection", () => {
+  assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo && git status"), false)
+  assert.equal(commandChangesSomething("set-location -LiteralPath 'C:\\Users\\dev\\other-repo' && pwd"), false)
+  assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo && rm a.txt"), true)
+  assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo > out.txt"), true)
+})

@@ -53,8 +53,9 @@ function makeWorkspace(): { workspace: string; demo: string; store: string } {
   execFileSync("git", ["config", "user.email", "e2e@localhost"], { cwd: demo, env, stdio: "ignore" })
   // The fixture commits without the gates of the machine: the test is about the maintenance.
   execFileSync("git", ["config", "core.hooksPath", "/dev/null"], { cwd: demo, env, stdio: "ignore" })
-  writeFileSync(join(demo, "README.md"), "# demo\n", "utf8")
-  execFileSync("git", ["add", "README.md"], { cwd: demo, env, stdio: "ignore" })
+  mkdirSync(join(demo, "src"), { recursive: true })
+  writeFileSync(join(demo, "src", "index.ts"), "export const version = 1\n", "utf8")
+  execFileSync("git", ["add", "src/index.ts"], { cwd: demo, env, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", "the first change of the demo"], { cwd: demo, env, stdio: "ignore" })
   return { workspace, demo, store }
 }
@@ -82,11 +83,13 @@ function readPlan(stdout: string): MaintenancePayload {
   return parseMarkedJson(stdout) as MaintenancePayload
 }
 
-/** Commit a change in the checkout of the project. */
-function commit(demo: string, message: string): void {
+/** Commit a code change in the checkout of the project. */
+function commit(demo: string, message: string, file = "src/index.ts", content?: string): void {
   const env = gitEnvironment()
-  writeFileSync(join(demo, "README.md"), `# demo\n\n${message}\n`, "utf8")
-  execFileSync("git", ["add", "README.md"], { cwd: demo, env, stdio: "ignore" })
+  const target = join(demo, file)
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, content ?? `// ${message}\nexport const value = ${JSON.stringify(message)}\n`, "utf8")
+  execFileSync("git", ["add", file], { cwd: demo, env, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", message], { cwd: demo, env, stdio: "ignore" })
 }
 
@@ -199,12 +202,36 @@ test("the maintenance command plans the pass again after a change and holds the 
   assert.equal(upToDate.projects[0].eligible, false)
   assert.equal(upToDate.projects[0].refusal, "no-changes")
 
-  // A change makes the project eligible again.
+  // A non-code commit (changelog, package.json, or %DOC) does not qualify for a new pass.
   await waitForNextSecond()
-  commit(fixture.demo, "the second change of the demo")
-  const changed = readPlan(runCli(fixture, ["task", "maintenance"]).stdout)
+  commit(fixture.demo, "[MAINTENANCE] <demo>: update changelog", "CHANGELOG.md", "# Changelog\n")
+  commit(fixture.demo, "[MAINTENANCE] <demo>: bump dep range", "package.json", '{"name":"demo","version":"1.0.1"}\n')
+  commit(fixture.demo, "%DOC --- [CHANGE] <demo>: document behavior", "src/index.ts")
+  const nonCode = readPlan(runCli(fixture, ["task", "maintenance", "--cooldown-hours", "0"]).stdout)
+  assert.equal(nonCode.projects[0].eligible, false)
+  assert.equal(nonCode.projects[0].refusal, "no-changes")
+  assert.equal(nonCode.projects[0].commitsSince, 0)
+
+  // A real code change counts, is held by the default 24h cooldown, and qualifies with --cooldown-hours 0.
+  commit(fixture.demo, "[FIX] <demo>: the second code change")
+  const inCooldown = readPlan(runCli(fixture, ["task", "maintenance"]).stdout)
+  assert.equal(inCooldown.projects[0].eligible, false)
+  assert.equal(inCooldown.projects[0].refusal, "cooldown")
+  assert.equal(inCooldown.projects[0].commitsSince, 1)
+
+  const belowMin = readPlan(
+    runCli(fixture, ["task", "maintenance", "--cooldown-hours", "0", "--min-commits", "2"]).stdout,
+  )
+  assert.equal(belowMin.projects[0].eligible, false)
+  assert.equal(belowMin.projects[0].refusal, "no-changes")
+
+  const changed = readPlan(runCli(fixture, ["task", "maintenance", "--cooldown-hours", "0"]).stdout)
   assert.equal(changed.projects[0].eligible, true)
   assert.equal(changed.projects[0].commitsSince, 1)
+
+  // Invalid policy flags are refused with exit code 2.
+  assert.equal(runCli(fixture, ["task", "maintenance", "--cooldown-hours", "-1"]).status, 2)
+  assert.equal(runCli(fixture, ["task", "maintenance", "--min-commits", "0"]).status, 2)
 })
 
 test("the maintenance command holds a project that the reader names", async (t) => {
@@ -245,8 +272,9 @@ test("the maintenance command skips projects in a separate nested git repository
   execFileSync("git", ["config", "user.email", "e2e@localhost"], { cwd: workspace, env, stdio: "ignore" })
   execFileSync("git", ["config", "core.hooksPath", "/dev/null"], { cwd: workspace, env, stdio: "ignore" })
   writeFileSync(join(workspace, ".gitignore"), "external/\n", "utf8")
-  writeFileSync(join(inRepo, "README.md"), "# in-repo\n", "utf8")
-  execFileSync("git", ["add", ".gitignore", ".reqcoon", "packages/in-repo/README.md"], { cwd: workspace, env, stdio: "ignore" })
+  mkdirSync(join(inRepo, "src"), { recursive: true })
+  writeFileSync(join(inRepo, "src", "index.ts"), "export const inRepo = true\n", "utf8")
+  execFileSync("git", ["add", ".gitignore", ".reqcoon", "packages/in-repo/src/index.ts"], { cwd: workspace, env, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", "initial workspace commit"], { cwd: workspace, env, stdio: "ignore" })
 
   // Initialize nested external git repository with its own history.

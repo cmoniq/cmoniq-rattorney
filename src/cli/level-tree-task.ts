@@ -49,7 +49,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "maintenance",
       "plan the opportunistic maintenance of the idle projects",
-      "[--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]",
+      "[--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]",
       [
         ...TASK_GROUP_FLAGS,
         "--create",
@@ -57,6 +57,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--model",
         "--room-estimate",
         "--limit",
+        "--cooldown-hours",
+        "--min-commits",
       ],
     ),
     levelOf(

@@ -14,6 +14,7 @@
 import { isAbsolute, relative, resolve } from "node:path"
 import { shellEffects } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
+import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 import { FILE_WRITE_TOOLS, SHELL_TOOLS, shellCommandOf } from "./write-detect.js"
 
 /** The modes of the checkout guard; they are the modes of the main guard. */
@@ -119,8 +120,8 @@ export function checkoutGuardVerdict(
 
 /** Whether `targetPath` lies at or beneath `root`. */
 export function isInsideDir(targetPath: string, root: string): boolean {
-  const absRoot = resolve(root)
-  const absTarget = isAbsolute(targetPath) ? resolve(targetPath) : resolve(absRoot, targetPath)
+  const absRoot = resolve(normalizeWindowsPath(root))
+  const absTarget = resolveNormalizedPath(absRoot, targetPath)
   const rel = relative(absRoot, absTarget)
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
 }
@@ -128,12 +129,12 @@ export function isInsideDir(targetPath: string, root: string): boolean {
 /** Whether `targetPath` lies inside any of `dirs` (resolved relative to `root`). */
 export function isInsideAnyDir(targetPath: string, root: string, dirs: readonly string[]): boolean {
   if (dirs.length === 0) return false
-  const absRoot = resolve(root)
-  const absTarget = isAbsolute(targetPath) ? resolve(targetPath) : resolve(absRoot, targetPath)
+  const absRoot = resolve(normalizeWindowsPath(root))
+  const absTarget = resolveNormalizedPath(absRoot, targetPath)
   return dirs.some((dir) => {
     const trimmed = dir.trim()
     if (!trimmed) return false
-    return isInsideDir(absTarget, resolve(absRoot, trimmed))
+    return isInsideDir(absTarget, resolveNormalizedPath(absRoot, trimmed))
   })
 }
 
@@ -179,21 +180,23 @@ export interface PrimaryCheckoutWrite {
  */
 export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): PrimaryCheckoutWrite | undefined {
   const { tool, input, cwd, primaryRoot, linkDirs, rawWrittenPaths, isNestedGitRepo } = params
-  const hits = (path: string) => hitsPrimary(path, primaryRoot, linkDirs, isNestedGitRepo)
+  const normalizedCwd = normalizeWindowsPath(cwd)
+  const normalizedPrimary = normalizeWindowsPath(primaryRoot)
+  const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, isNestedGitRepo)
   const normalized = tool.trim().toLowerCase()
   if (SHELL_TOOLS.has(normalized)) {
-    const effect = shellEffects(shellCommandOf(input), cwd, params.safeCommands).find((candidate) => {
-      const path = candidate.path ?? cwd
-      return hits(path) || (candidate.beginning && isInsideDir(primaryRoot, path))
+    const effect = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).find((candidate) => {
+      const path = candidate.path ?? normalizedCwd
+      return hits(path) || (candidate.beginning && isInsideDir(normalizedPrimary, path))
     })
     return effect && { part: effect.part, opaque: effect.opaque }
   }
-  if (rawWrittenPaths.some((raw) => hits(isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)))) return { opaque: false }
+  if (rawWrittenPaths.some((raw) => hits(resolveNormalizedPath(normalizedCwd, raw)))) return { opaque: false }
 
   // File-write tool without an extractable path argument (for example `apply_patch`): judge
   // by the session directory. Non-filesystem MCP/UI tools (such as `update_task`, `create_task`,
   // or `update_steps`) carry no file path and do not modify the checkout.
-  if (rawWrittenPaths.length === 0 && FILE_WRITE_TOOLS.has(normalized) && hits(cwd)) return { opaque: true }
+  if (rawWrittenPaths.length === 0 && FILE_WRITE_TOOLS.has(normalized) && hits(normalizedCwd)) return { opaque: true }
   return undefined
 }
 

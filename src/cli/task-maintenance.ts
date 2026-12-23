@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process"
-import { realpathSync } from "node:fs"
 import { relative } from "node:path"
-import { gitEnvironment } from "../core/git-environment.js"
 import {
+  DEFAULT_MAINTENANCE_COOLDOWN_HOURS,
+  DEFAULT_MIN_MAINTENANCE_COMMITS,
   MAINTENANCE_CHAIN,
   activeProjectReasonsOf,
   buildMaintenanceTaskInput,
@@ -18,9 +17,10 @@ import { readServedModels, servedModelsOfQuotapus } from "../core/quotapus-model
 import { checkBatchModel, readBatchMarking } from "../core/work-batch.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import { summarizeTask, type TaskSummary } from "../core/work-summary.js"
-import { UNFINISHED_STATUSES, type Task } from "../core/work-model.js"
+import { UNFINISHED_STATUSES } from "../core/work-model.js"
 import type { Store } from "../store/types.js"
 import { boolFlag, strFlag } from "./args.js"
+import { readCheckout, readMaintenanceCommits, realPath, runGit } from "./maintenance-git.js"
 import { reportBatchWarning } from "./task-batch.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { failedRefusal, usageRefusal } from "../logging/refusal-message.js"
@@ -30,9 +30,9 @@ import { TASK_REFUSED } from "../logging/events.js"
  * The command that plans the opportunistic maintenance of the projects of a workspace.
  *
  * The command reads the projects of the workspace, the tasks and the records of the store,
- * and the commits of the checkout of every project. It writes nothing unless `--create`
- * names the writing: a dry run is the default, because a plan that nobody asked for is
- * cheaper to read than to undo.
+ * and the qualifying code/test/config commits of every project. It writes nothing unless
+ * `--create` names the writing: a dry run is the default, because a plan that nobody asked
+ * for is cheaper to read than to undo.
  */
 
 /** The model that runs a maintenance task by default - the model quotapus serves. */
@@ -45,7 +45,8 @@ export const DEFAULT_ROOM_ESTIMATE = 0.05
 const NAMED_COMMITS = 10
 
 /** The call of the command - the refusal names it. */
-const USAGE = "rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]"
+const USAGE =
+  "rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]"
 
 /** The services of the command. */
 export interface MaintenanceCommandDeps {
@@ -117,6 +118,16 @@ export async function runMaintenanceCommand(
     reportRefusal(usageRefusal("task maintenance", USAGE), TASK_REFUSED)
     return 2
   }
+  const cooldownHours = readCooldownHours(flags)
+  if (cooldownHours === undefined) {
+    reportRefusal(usageRefusal("task maintenance", USAGE), TASK_REFUSED)
+    return 2
+  }
+  const minCommits = readMinCommits(flags)
+  if (minCommits === undefined) {
+    reportRefusal(usageRefusal("task maintenance", USAGE), TASK_REFUSED)
+    return 2
+  }
 
   const workspace = findWorkspaceRoot(process.cwd())
   if (!workspace) {
@@ -147,7 +158,8 @@ export async function runMaintenanceCommand(
   ])
   const tasks = [...unfinishedTasks, ...resolvedMaintenanceTasks]
   const messages = await deps.store.listAllMessages({ openOnly: true })
-  const activeReasons = activeProjectReasonsOf(tasks, messages, Date.now())
+  const nowMs = Date.now()
+  const activeReasons = activeProjectReasonsOf(tasks, messages, nowMs)
   const changes = new Map<string, { count: number; subjects: string[] }>()
 
   const workspaceRepoRoot = runGit(workspace, ["rev-parse", "--show-toplevel"])
@@ -161,7 +173,9 @@ export async function runMaintenanceCommand(
       resolvedWorkspaceRepoRoot !== undefined &&
       realPath(checkout.repoRoot) !== resolvedWorkspaceRepoRoot
     const commits =
-      checkout && !externalRepo ? readCommits(checkout, lastPassAt) : { count: 0, subjects: [] as string[] }
+      checkout && !externalRepo
+        ? readMaintenanceCommits(checkout, lastPassAt, NAMED_COMMITS)
+        : { count: 0, subjects: [] as string[] }
     changes.set(project.id, commits)
     const activeReason = activeReasons.get(project.id)
     return {
@@ -177,7 +191,7 @@ export async function runMaintenanceCommand(
     }
   })
 
-  const verdicts = evaluateMaintenanceEligibility(facts)
+  const verdicts = evaluateMaintenanceEligibility(facts, { nowMs, cooldownHours, minCommits })
   const eligible = verdicts.filter((verdict) => verdict.eligible).slice(0, limit)
   const planned = eligible.map((verdict) => {
     const fact = facts.find((entry) => entry.project === verdict.project)
@@ -304,96 +318,20 @@ function readLimit(flags: Record<string, string | boolean>): number | undefined 
   return value
 }
 
-/** The last closed maintenance pass of a project - the moment its commits are counted from. */
-/** The checkout of a project: the repository that holds it and the path of the project inside it. */
-interface Checkout {
-  /** The root of the repository that holds the project. */
-  readonly repoRoot: string
-  /** The path of the project inside the repository - empty when the project is the repository. */
-  readonly path: string
+/** Cooldown hours since the last closed pass (`0` disables), or undefined when invalid. */
+function readCooldownHours(flags: Record<string, string | boolean>): number | undefined {
+  const raw = strFlag(flags, "cooldown-hours")
+  if (raw === undefined) return DEFAULT_MAINTENANCE_COOLDOWN_HOURS
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0) return undefined
+  return value
 }
 
-/** The checkout of a project, or undefined when its root is no checkout of git. */
-function readCheckout(root: string): Checkout | undefined {
-  const top = runGit(root, ["rev-parse", "--show-toplevel"])
-  if (!top) return undefined
-  // Git names the root of the repository as the path without the links that lead to it, so
-  // the path of the project inside the repository is only the right one when both of them
-  // are read the same way.
-  const inside = relative(top, realPath(root))
-  return { repoRoot: top, path: inside === "" ? "" : inside }
-}
-
-/** The path of a directory without the links that lead to it - the path git names. */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
-/**
- * The commits of a project since a moment - their number and their subjects.
- *
- * Git names the moment of a commit with the second and reads `--since` with the second as
- * its finest grain, so a commit of the same second as the pass would count as a change that
- * came after it. The moments are therefore compared here: a commit counts when it is newer
- * than the pass, and git only narrows the history down to the seconds around the pass.
- */
-function readCommits(checkout: Checkout, since: string | undefined): { count: number; subjects: string[] } {
-  if (!since) {
-    const count = Number(runGit(checkout.repoRoot, countArgs(checkout)) ?? "0")
-    const subjects = (runGit(checkout.repoRoot, subjectArgs(checkout, undefined)) ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-    return { count: Number.isFinite(count) ? count : 0, subjects }
-  }
-  const sinceMs = Date.parse(since)
-  const margin = new Date(sinceMs - 2000).toISOString()
-  const out = runGit(checkout.repoRoot, subjectArgs(checkout, margin)) ?? ""
-  const commits = out
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [date, ...rest] = line.split("\t")
-      return { at: Date.parse(date), subject: rest.join("\t") }
-    })
-    .filter((commit) => Number.isFinite(commit.at) && commit.at > sinceMs)
-  return {
-    count: commits.length,
-    subjects: commits.slice(0, NAMED_COMMITS).map((commit) => commit.subject),
-  }
-}
-
-/** The arguments that count the commits of a project - every commit of its history. */
-function countArgs(checkout: Checkout): string[] {
-  const args = ["rev-list", "--count", "HEAD"]
-  if (checkout.path) args.push("--", checkout.path)
-  return args
-}
-
-/** The arguments that name the commits of a project with the moment they were made. */
-function subjectArgs(checkout: Checkout, since: string | undefined): string[] {
-  const args = ["log", "--format=%cI%x09%s"]
-  if (since) args.push(`--since=${since}`)
-  else args.push(`--max-count=${NAMED_COMMITS}`)
-  if (checkout.path) args.push("--", checkout.path)
-  return args
-}
-
-/** Run a git command in a directory and return its output - empty when git refuses. */
-function runGit(cwd: string, args: readonly string[]): string | undefined {
-  try {
-    return execFileSync("git", [...args], {
-      cwd,
-      encoding: "utf8",
-      env: gitEnvironment(),
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim()
-  } catch {
-    return undefined
-  }
+/** Minimum qualifying code/test/config commits since the last pass, or undefined when invalid. */
+function readMinCommits(flags: Record<string, string | boolean>): number | undefined {
+  const raw = strFlag(flags, "min-commits")
+  if (raw === undefined) return DEFAULT_MIN_MAINTENANCE_COMMITS
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 1) return undefined
+  return value
 }

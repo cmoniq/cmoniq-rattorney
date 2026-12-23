@@ -132,6 +132,82 @@ describe("SRQ-RAT-075: the places a shell command writes to", () => {
   })
 })
 
+describe("SRQ-RAT-075: Windows UNC and drive-letter paths", () => {
+  const WIN_WORKTREE = "\\\\wsl.localhost\\Ubuntu\\repo\\worktree"
+  const WIN_PRIMARY = "\\\\wsl.localhost\\Ubuntu\\repo\\primary"
+
+  for (const command of [
+    `cd ${WIN_WORKTREE} && npm run build`,
+    `cd "${WIN_WORKTREE}" && npm test`,
+    `cd \\\\wsl$\\Ubuntu\\repo\\worktree && npm test`,
+    `Set-Location ${WIN_WORKTREE} && npm test`,
+    `Set-Location -Path "C:\\Users\\dev\\other-repo" && mvn test`,
+    `Set-Location -LiteralPath 'C:\\Users\\dev\\other-repo' && mvn test`,
+    `git -C "C:\\Users\\dev\\other-repo" checkout -- file.txt`,
+    `cd C:\\Users\\dev\\other-repo && mvn test`,
+    `echo ok > C:\\Users\\dev\\other-repo\\out.txt`,
+  ]) {
+    it(`allows external/worktree Windows command: ${command}`, () => {
+      assert.equal(findWrite(command, WIN_PRIMARY), undefined)
+    })
+  }
+
+  for (const command of [
+    `cd ${WIN_PRIMARY} && npm test`,
+    `Set-Location ${WIN_PRIMARY} && npm test`,
+    `Set-Location C:\\Users\\dev\\other-repo > ${WIN_PRIMARY}\\out.txt`,
+    `cd C:\\Users\\dev\\other-repo && rm ${WIN_PRIMARY}\\src\\leak.ts`,
+    `cd \\\\wsl$\\Ubuntu\\$UNKNOWN && npm test`,
+    `Set-Location \\\\wsl$\\Ubuntu\\$UNKNOWN && npm test`,
+    `git -C "${WIN_PRIMARY}" checkout -- a.ts`,
+  ]) {
+    it(`refuses primary-targeting Windows command: ${command}`, () => {
+      assert.ok(findWrite(command, WIN_PRIMARY))
+    })
+  }
+
+  it("attributes Set-Location + write refusals to the writing part, not Set-Location", () => {
+    const write = findWrite(`Set-Location ${WIN_PRIMARY} && npm test`, WIN_PRIMARY)
+    assert.ok(write)
+    assert.equal(write.part, "npm test")
+  })
+
+  it("blocks file-write tools targeting primary checkout via UNC path while allowing worktree and drive paths", () => {
+    assert.ok(
+      findPrimaryCheckoutWrite({
+        tool: "edit_file",
+        input: {},
+        cwd: WIN_PRIMARY,
+        primaryRoot: PRIMARY,
+        linkDirs: ["shared"],
+        rawWrittenPaths: [`${WIN_PRIMARY}\\src\\leak.ts`],
+      }),
+    )
+    assert.equal(
+      findPrimaryCheckoutWrite({
+        tool: "edit_file",
+        input: {},
+        cwd: WIN_PRIMARY,
+        primaryRoot: PRIMARY,
+        linkDirs: ["shared"],
+        rawWrittenPaths: [`${WIN_WORKTREE}\\src\\ok.ts`],
+      }),
+      undefined,
+    )
+    assert.equal(
+      findPrimaryCheckoutWrite({
+        tool: "edit_file",
+        input: {},
+        cwd: WIN_PRIMARY,
+        primaryRoot: PRIMARY,
+        linkDirs: ["shared"],
+        rawWrittenPaths: ["C:\\Users\\dev\\other-repo\\ExampleService.java"],
+      }),
+      undefined,
+    )
+  })
+})
+
 describe("SRQ-RAT-075: the refusal names the part it is about", () => {
   const facts = { repoRoot: PRIMARY, repoCommon: `${PRIMARY}/.git`, gitDir: `${PRIMARY}/.git`, branch: "main", isPrimaryCheckout: true }
   it("says which program it cannot see into and how to run it elsewhere", () => {

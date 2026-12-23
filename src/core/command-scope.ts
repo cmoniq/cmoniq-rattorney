@@ -8,7 +8,8 @@
  * rather than being placed against a directory that may be the wrong one.
  */
 
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute } from "node:path"
+import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 
 /** One part of a command, with the directory it runs in. */
 export interface ShellPart {
@@ -37,8 +38,11 @@ export interface CommandScope {
 /** The commands that run another command instead of doing a thing of their own. */
 const PREFIX_COMMANDS = new Set(["env", "command", "nohup", "sudo", "time", "exec"])
 
-/** The commands that change the directory of the shell they run in. */
-const DIRECTORY_COMMANDS = new Set(["cd", "pushd", "chdir"])
+/** The commands that change the directory of the shell they run in (matched case-insensitively). */
+const DIRECTORY_COMMANDS = new Set(["cd", "pushd", "chdir", "set-location"])
+
+/** PowerShell flags accepted by `Set-Location` before its directory argument. */
+const SET_LOCATION_PATH_FLAGS = new Set(["-path", "-literalpath"])
 
 /** The flags with which a command names the directory it works in. */
 const OWN_DIRECTORY_FLAGS: Record<string, string[]> = {
@@ -202,6 +206,21 @@ function directoryFlag(args: string[], flags: string[]): OwnDirectory {
   return { kind: "none" }
 }
 
+/** Extract the target directory operand of a directory-change command (`cd`, `pushd`, `Set-Location`). */
+function directoryTarget(nameLower: string, args: string[]): string | undefined {
+  if (args.length === 0) return undefined
+  if (nameLower === "set-location") {
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]
+      const lower = arg.toLowerCase()
+      if (SET_LOCATION_PATH_FLAGS.has(lower)) return args[i + 1]
+      if (!arg.startsWith("-")) return arg
+    }
+    return undefined
+  }
+  return args[0]
+}
+
 /**
  * The directory a change of directory names.
  *
@@ -211,8 +230,9 @@ function directoryFlag(args: string[], flags: string[]): OwnDirectory {
 function knownDirectory(base: string | undefined, argument: string | undefined): string | undefined {
   if (base === undefined || argument === undefined) return undefined
   if (argument === "-" || argument === "~") return undefined
-  if (/[$`]/.test(argument)) return undefined
-  return resolve(base, argument)
+  const normalized = normalizeWindowsPath(argument)
+  if (/[$`]/.test(normalized)) return undefined
+  return resolveNormalizedPath(base, normalized)
 }
 
 /**
@@ -242,19 +262,21 @@ export function partsWithDirectory(command: string, cwd?: string, prepare?: (tex
       scope.own.kind === "known"
         ? base === undefined
           ? undefined
-          : resolve(base, scope.own.dir)
+          : resolveNormalizedPath(base, scope.own.dir)
         : scope.own.kind === "unknown"
           ? undefined
           : base
     parts.push({ text, dir: partDir })
-    if (DIRECTORY_COMMANDS.has(scope.name)) {
-      if (scope.name === "pushd") {
+    const nameLower = scope.name.toLowerCase()
+    if (DIRECTORY_COMMANDS.has(nameLower)) {
+      const target = directoryTarget(nameLower, scope.args)
+      if (nameLower === "pushd") {
         pushed.push(dir)
-        if (scope.args[0] !== undefined) dir = knownDirectory(base, scope.args[0])
-      } else if (scope.name === "cd" || scope.name === "chdir") {
-        dir = knownDirectory(base, scope.args[0])
+        if (target !== undefined) dir = knownDirectory(base, target)
+      } else {
+        dir = knownDirectory(base, target)
       }
-    } else if (scope.name === "popd") {
+    } else if (nameLower === "popd") {
       dir = pushed.length > 0 ? (pushed.pop() as string | undefined) : dir
     }
     if (closesGroup) dir = groups.length > 0 ? (groups.pop() as string | undefined) : dir
@@ -269,6 +291,7 @@ export function partsWithDirectory(command: string, cwd?: string, prepare?: (tex
  * not say stays relative: the record then holds the name the command used.
  */
 export function resolveInDirectory(dir: string | undefined, path: string): string {
-  if (dir === undefined || isAbsolute(path)) return path
-  return resolve(dir, path)
+  const normalizedPath = normalizeWindowsPath(path)
+  if (dir === undefined || isAbsolute(normalizedPath)) return normalizedPath
+  return resolveNormalizedPath(dir, normalizedPath)
 }

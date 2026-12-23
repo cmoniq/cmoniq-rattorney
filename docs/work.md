@@ -41,7 +41,7 @@ the ready work.
 ```bash
 rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin]
 rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
-rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]  (the maintenance pass of the idle projects; a dry run without --create)
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
 rattorney task ready    [--project <id>] [--chain <name>]                        (the unblocked ready queue)
 rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
 rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
@@ -181,7 +181,7 @@ drifts: the drift is only found when somebody looks for it. `rattorney task main
 plans that look:
 
 ```bash
-rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>]
+rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]
 ```
 
 Without `--create` the command writes nothing: it prints the plan - every project of the
@@ -189,13 +189,15 @@ workspace, why it is held back or why it is eligible, and the task that would be
 With `--create` it creates the tasks of the eligible projects. A second run creates
 nothing while the task of a project is open.
 
-The rules of the plan live in `src/core/project-maintenance.ts` and are pure - they read
-the facts and they decide, so that the command line, a tool and a test decide alike:
+The rules of the plan live in `src/core/project-maintenance.ts` and
+`src/core/maintenance-commits.ts` and are pure - they read the facts and they decide, so
+that the command line, a tool and a test decide alike:
 
 | Rule | What it holds |
 |---|---|
 | the lock (1A) | a project is worked on when a session holds one of its tasks with a lease that has not run out, or when a request of a session is still open and names one of its tasks - such a project gets no pass |
-| the pass (3A) | a project is eligible when it is idle, when no maintenance task of it is open, and when it has at least one commit since its last closed maintenance pass - a project that was never maintained counts every commit of its history |
+| qualifying commits | only commits touching code, tests, or runtime configuration count; `%DOC ---`/`%REQ ---` commits and commits touching only Markdown docs/changelogs, requirement/spec metadata, visual assets, or `package.json`/`package-lock.json` metadata are ignored |
+| the pass (3A) | a project is eligible when it is idle, when no maintenance task of it is open, when it has at least `--min-commits` (default `1`) qualifying commits since its last closed maintenance pass, and when its last closed pass is older than `--cooldown-hours` (default `24`; `0` disables cooldown, and never-maintained projects have no cooldown) |
 | the order | the eligible projects come first, the ones with the most changes before the ones with fewer, and the id breaks a tie - `--limit` takes the first of them |
 
 The projects are the ones that reqcoon registers in `.reqcoon/projects/*.json`, and the
@@ -208,7 +210,9 @@ runners land only the workspace repository.
 The pass of a project is a task of the chain `project-maintenance`, marked as batch work:
 `--model` names the model that runs it (the model of quotapus by default) and
 `--room-estimate` the share of the week it is expected to use. The body of the task names
-the commits of the project since its last pass - the changes the pass has to read.
+the qualifying commits of the project since its last pass and makes explicit that when a
+review finds no real drift, the worker may skip `Maintain`, verify tests at the clean base
+commit, and close cleanly with zero commits instead of inventing churn.
 
 ### The release status of a repository
 
