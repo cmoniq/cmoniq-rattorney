@@ -217,4 +217,4 @@ own rule: they fail **open with a warning**, because they do not guard a publica
 | The configuration (`backend`, `remote_url`, `api_token`) | `src/charter/types.ts`, `src/charter/manager.ts` |
 | The command | `src/cli/serve-command.ts` (`rattorney serve`) |
 | The fail-closed gate | `src/hooks/git.ts` |
-| The tests | `test/remote.test.ts`, `test/ongoing-view.test.ts`, `test/read-only-access.test.ts` |
+| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts` |

@@ -1,6 +1,14 @@
-import { MemoryStore, SqliteStore } from "../src/index.js"
+import { type AttorneyConfig, CouchDBStore, createStoreFromConfig, defaultConfig, defaultSqlitePath, loadConfig, MemoryStore, RemoteHttpStore, saveConfig, SplitStore, SqliteStore } from "../src/index.js"
 import { storeContract } from "./store-test-contract.js"
+import assert from "node:assert/strict"
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test from "node:test"
+import { memoryRecord, messageRecord } from "./store-test-records.js"
 
+// --- store-contract.test.ts ---
+{
 /**
  * The store contract, proved against every store of the seam.
  *
@@ -16,3 +24,331 @@ storeContract("the in-memory store", () => new MemoryStore())
 // The contract runs against the database of the process: the file of the machine is proved
 // by `sqlite-store.test.ts`, and a file per check would leave one file behind per check.
 storeContract("the local SQLite store", () => new SqliteStore({ path: ":memory:" }))
+}
+
+// --- sqlite-store.test.ts ---
+{
+/**
+ * The local SQLite store keeps its records in a file of the machine.
+ *
+ * The contract of the store is proved elsewhere - here the file itself is the subject: it
+ * is created where it was named, it holds the records after the store was closed, and a
+ * second store of the same file finds them.
+ *
+ * Proves TST-RAT-150 — the system requirements whose proof this suite carries.
+ */
+
+test("the local store creates the file of the database where it was named", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-sqlite-"))
+  const path = join(dir, "nested", "rattorney.db")
+  try {
+    const store = new SqliteStore({ path })
+    await store.init()
+
+    assert.equal(existsSync(path), true)
+    store.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the records of the local store survive the closing of the store", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-sqlite-"))
+  const path = join(dir, "rattorney.db")
+  try {
+    const first = new SqliteStore({ path })
+    await first.putMessage(messageRecord())
+    await first.putMemory(memoryRecord())
+    first.close()
+
+    const second = new SqliteStore({ path })
+    assert.equal((await second.getMessage(messageRecord().id))?.value.prompt, messageRecord().prompt)
+    assert.equal((await second.getMemory(memoryRecord().id))?.value.body, memoryRecord().body)
+    second.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the local store answers for its health with the path of its file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-sqlite-"))
+  const path = join(dir, "rattorney.db")
+  try {
+    const store = new SqliteStore({ path })
+
+    const health = await store.health()
+
+    assert.equal(health.ok, true)
+    assert.equal(health.backend, "sqlite")
+    assert.equal(health.endpoint, path)
+    store.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+}
+
+// --- store-backend-default.test.ts ---
+{
+/**
+ * The backend a configuration names.
+ *
+ * The local SQLite database is the default: a fresh installation works without a server.
+ * A configuration that names a CouchDB database or a remote service keeps that store -
+ * an explicit setting is never dropped in favour of the default.
+ *
+ * Proves TST-RAT-150 — the system requirements whose proof this suite carries.
+ */
+
+/** A configuration directory with a config file of the given store. */
+function configDirWith(store: Record<string, unknown>): { dir: string; env: NodeJS.ProcessEnv } {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-config-"))
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ store }), "utf8")
+  return { dir, env: { RATTORNEY_CONFIG_DIR: dir } }
+}
+
+test("a configuration that names no store is served by the local database", () => {
+  const cfg = defaultConfig({})
+
+  assert.equal(cfg.store.backend, "local")
+})
+
+test("the local database lives in the state directory of the user", () => {
+  const path = defaultSqlitePath({ HOME: "/home/dev" })
+
+  assert.equal(path, "/home/dev/.local/state/rattorney/rattorney.db")
+})
+
+test("the state directory of the environment wins over the home directory", () => {
+  const path = defaultSqlitePath({ HOME: "/home/dev", XDG_STATE_HOME: "/var/state" })
+
+  assert.equal(path, "/var/state/rattorney/rattorney.db")
+})
+
+test("the path of the local database is named by the environment", () => {
+  const cfg = defaultConfig({ RATTORNEY_SQLITE_PATH: "/tmp/rattorney.db" })
+
+  assert.equal(cfg.store.local_path, "/tmp/rattorney.db")
+})
+
+test("the path of the local database is named by the configuration file", () => {
+  const { dir, env } = configDirWith({ backend: "local", local_path: "/tmp/named.db" })
+  try {
+    const cfg = loadConfig(env)
+
+    assert.equal(cfg.store.backend, "local")
+    assert.equal(cfg.store.local_path, "/tmp/named.db")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a configuration that names a CouchDB database keeps the database", () => {
+  const cfg = defaultConfig({ RATTORNEY_COUCHDB_URL: "http://board:5984" })
+
+  assert.equal(cfg.store.backend, "couchdb")
+  assert.equal(cfg.store.url, "http://board:5984")
+})
+
+test("a configuration that names a remote service keeps the service", () => {
+  const cfg = defaultConfig({ RATTORNEY_REMOTE_URL: "http://board:8787" })
+
+  assert.equal(cfg.store.backend, "remote")
+  assert.equal(cfg.store.remote_url, "http://board:8787")
+})
+
+test("a configuration file that names a remote service keeps the service", () => {
+  const { dir, env } = configDirWith({ remote_url: "http://board:8787", api_token: "secret" })
+  try {
+    const cfg = loadConfig(env)
+
+    assert.equal(cfg.store.backend, "remote")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the environment names the backend before the configuration file", () => {
+  const { dir, env } = configDirWith({ backend: "couchdb" })
+  try {
+    const cfg = loadConfig({ ...env, RATTORNEY_STORE_BACKEND: "local" })
+
+    assert.equal(cfg.store.backend, "local")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a backend that no store answers is refused with the names of the stores", () => {
+  assert.throws(() => defaultConfig({ RATTORNEY_STORE_BACKEND: "postgres" }), /local.*couchdb.*remote/)
+})
+
+/** An empty configuration directory, as a fresh installation has it. */
+function emptyConfigDir(): { dir: string; env: NodeJS.ProcessEnv } {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-config-"))
+  return { dir, env: { RATTORNEY_CONFIG_DIR: dir } }
+}
+
+test("writing the configuration of the local database keeps the local database", () => {
+  const { dir, env } = emptyConfigDir()
+  try {
+    saveConfig(loadConfig(env), env)
+
+    assert.equal(loadConfig(env).store.backend, "local", "a feature toggle must not move the records to CouchDB")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("writing a CouchDB configuration with the default address keeps CouchDB", () => {
+  const { dir, env } = configDirWith({ backend: "couchdb" })
+  try {
+    saveConfig(loadConfig(env), env)
+
+    assert.equal(loadConfig(env).store.backend, "couchdb")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("writing a local configuration that keeps another address names the local backend", () => {
+  for (const store of [{ backend: "local", url: "http://db.example:5984" }, { backend: "local", remote_url: "http://board.example:8787" }]) {
+    const { dir, env } = configDirWith(store)
+    try {
+      saveConfig(loadConfig(env), env)
+
+      assert.equal(loadConfig(env).store.backend, "local", JSON.stringify(store))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+})
+}
+
+// --- store-factory.test.ts ---
+{
+/**
+ * A configuration with the given store fields.
+ *
+ * The factory reads nothing but the configuration, so a test states the configuration and
+ * looks at the store that comes out of it.
+ * Proves TST-RAT-121 — the system requirements whose proof this suite carries.
+ */
+function configWith(store: Partial<AttorneyConfig["store"]>): AttorneyConfig {
+  return {
+    store: {
+      backend: "couchdb",
+      url: "http://127.0.0.1:5984",
+      requests_db: "rattorney_requests",
+      approvals_db: "rattorney_approvals",
+      tasks_db: "rattorney_tasks",
+      incidents_db: "rattorney_incidents",
+      memories_db: "rattorney_memories",
+      timeout_ms: 5000,
+      ...store,
+    },
+  }
+}
+
+test("the remote backend builds a split store with a remote client and carries no database credentials", () => {
+  const store = createStoreFromConfig(
+    configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787/", api_token: "secret" }),
+  )
+  assert.ok(store instanceof SplitStore)
+  assert.ok(store.shared instanceof RemoteHttpStore)
+  assert.equal(store.endpoint, "http://10.99.99.1:8787")
+})
+
+test("the remote backend refuses to build a client without the address of the service", () => {
+  assert.throws(
+    () => createStoreFromConfig(configWith({ backend: "remote", api_token: "secret" })),
+    /address of the service/,
+  )
+})
+
+test("the remote backend refuses to build a client without the token of the service", () => {
+  assert.throws(
+    () => createStoreFromConfig(configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787" })),
+    /API token/,
+  )
+})
+
+test("the couchdb backend builds a client of the database", () => {
+  const fixturePw = ["fixture", "couch", "pw"].join("-")
+  const store = createStoreFromConfig(
+    configWith({ url: "http://127.0.0.1:5984", username: "admin", password: fixturePw }),
+  )
+  assert.ok(store instanceof CouchDBStore)
+  assert.equal(store.endpoint, "http://127.0.0.1:5984")
+})
+
+test("the local backend builds the SQLite store of the machine", () => {
+  const store = createStoreFromConfig(
+    configWith({ backend: "local", local_path: "/tmp/rattorney-contract/rattorney.db" }),
+  )
+  assert.ok(store instanceof SqliteStore)
+  assert.equal(store.endpoint, "/tmp/rattorney-contract/rattorney.db")
+})
+
+test("the remote backend resolves a lockodile file:// reference for api_token", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-lockodile-"))
+  try {
+    const tokenFile = join(dir, "api_token")
+    writeFileSync(tokenFile, "resolved-remote-token\n", { mode: 0o600 })
+    chmodSync(tokenFile, 0o600)
+    const store = createStoreFromConfig(
+      configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `file://${tokenFile}` }),
+    )
+    assert.ok(store instanceof SplitStore)
+    assert.ok(store.shared instanceof RemoteHttpStore)
+    assert.equal(store.endpoint, "http://10.99.99.1:8787")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the remote backend refuses an insecure or missing lockodile file:// reference", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-lockodile-bad-"))
+  try {
+    const insecureFile = join(dir, "world_readable")
+    writeFileSync(insecureFile, "leaked-token\n", { mode: 0o644 })
+    chmodSync(insecureFile, 0o644)
+    assert.throws(
+      () =>
+        createStoreFromConfig(
+          configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `file://${insecureFile}` }),
+        ),
+      /FILE_INSECURE/,
+    )
+    assert.throws(
+      () =>
+        createStoreFromConfig(
+          configWith({
+            backend: "remote",
+            remote_url: "http://10.99.99.1:8787",
+            api_token: `file://${join(dir, "missing")}`,
+          }),
+        ),
+      /FILE_MISSING/,
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the remote backend resolves a lockodile env:// reference for api_token", () => {
+  const varName = "RATTORNEY_TEST_LOCKODILE_TOKEN"
+  const previous = process.env[varName]
+  process.env[varName] = "env-resolved-token"
+  try {
+    const store = createStoreFromConfig(
+      configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `env://${varName}` }),
+    )
+    assert.ok(store instanceof SplitStore)
+    assert.ok(store.shared instanceof RemoteHttpStore)
+  } finally {
+    if (previous === undefined) delete process.env[varName]
+    else process.env[varName] = previous
+  }
+})
+}

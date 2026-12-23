@@ -6,6 +6,7 @@ import {
   isRattorneySelfCommand,
   toolChangesSomething,
 } from "../src/core/write-detect.js"
+import { REFUSED_REAL_WRITES, WRITE_DETECT_CORPUS } from "./write-detect-fixture.js"
 
 /** The directory the session works in.
  * Proves TST-RAT-002, TST-RAT-072 — the system requirements whose proof this suite carries.
@@ -263,4 +264,103 @@ test("PowerShell Set-Location is read-only unless paired with a write or redirec
   assert.equal(commandChangesSomething("set-location -LiteralPath 'C:\\Users\\dev\\other-repo' && pwd"), false)
   assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo && rm a.txt"), true)
   assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo > out.txt"), true)
+})
+
+test("TST-RAT-002: labelled write-detect corpus, real-world refusals, and revision filters match expected polarity", () => {
+  assert.ok(WRITE_DETECT_CORPUS.length >= 40, `${WRITE_DETECT_CORPUS.length} commands`)
+  for (const { command, expect } of WRITE_DETECT_CORPUS) {
+    assert.equal(commandChangesSomething(command), expect === "write", command)
+  }
+  const corpus = WRITE_DETECT_CORPUS.map((entry) => entry.command)
+  for (const command of REFUSED_REAL_WRITES) {
+    assert.ok(corpus.includes(command), command)
+    assert.equal(commandChangesSomething(command), true, command)
+  }
+  for (const command of [
+    "git branch --no-merged main --sort=-committerdate --format='%(refname:short) %(subject)'",
+    "git branch --contains HEAD",
+    "rattorney config show --json",
+  ]) {
+    assert.equal(commandChangesSomething(command), false, command)
+  }
+  for (const command of [
+    "git branch topic",
+    "git branch -r -d origin/topic",
+    "git branch --move old new",
+    "git branch --no-merged main && git branch topic",
+    "rattorney config set store.backend local",
+  ]) {
+    assert.equal(commandChangesSomething(command), true, command)
+  }
+})
+
+test("TST-RAT-002: read-only CLI inspection (journalctl, systemctl, tracehound, rizzstructions, substitutions) vs mutating forms", () => {
+  const reads = [
+    'journalctl --user -u taskybara --since "2026-12-21 01:30" --no-pager -o short-iso | grep -v -i -E "gateway serves" | uniq -c -f3 | tail -14 | cut -c1-230',
+    'ps -eo etime,args | grep -E "opencode run" | grep -v grep | cut -c1-150; echo "count: $(ps -eo args | grep -E \'opencode run\' | grep -v grep | wc -l)"',
+    "rattorney request status --session ses_example 2>&1 | grep -E '\"id\"|\"state\"' | paste - - - | head -20",
+    "journalctl --user -u taskybara -n 50 --no-pager",
+    "systemctl --user status taskybara --no-pager -n 20",
+    "systemctl --user is-active taskybara",
+    "systemctl --user list-timers",
+    "echo `date`",
+    "echo $(basename $(pwd))",
+    'echo "the head is $(git rev-parse HEAD)"',
+    "tracehound summary --json",
+    "tracehound problems --since 24h --json",
+    "tracehound session 4ce23e5d --siblings --json",
+    "tracehound check-skill",
+    "tracehound --help",
+    "rizzstructions onboard /workspace",
+    "rizzstructions onboard /workspace --json",
+    "rizzstructions validate --config /tmp/playbook --json",
+    "rizzstructions doctor --json",
+    "rizzstructions packs --json",
+    "rizzstructions trace --tail 20",
+    "rizzstructions version",
+    "rizzstructions help",
+    "rizzstructions --help",
+    "rizzstructions targets list --json",
+    "rizzstructions targets test --path src/index.ts --json",
+    "rizzstructions targets describe preact --json",
+    "rizzstructions skill list --json",
+    "rizzstructions domain list --json",
+    "rizzstructions reminder list --json",
+    "rizzstructions rizzplays show rattorney --json",
+  ]
+  const writes = [
+    "tracehound install-skill",
+    "tracehound remove-skill",
+    "tracehound uninstall",
+    "tracehound unknown-verb",
+    "rizzstructions",
+    "rizzstructions init --yes",
+    "rizzstructions update --json",
+    "rizzstructions uninstall",
+    "rizzstructions adopt rattorney",
+    "rizzstructions unadopt rattorney",
+    "rizzstructions focus --session s1 --abilities a",
+    "rizzstructions targets set preact --stdin",
+    "rizzstructions targets remove preact",
+    "rizzstructions skill set preact-workflow --stdin",
+    "rizzstructions skill remove preact-workflow",
+    "rizzstructions domain enable testing-and-reliability",
+    "rizzstructions reminder set r1 --stdin",
+    "rizzstructions rizzplays list --json",
+    "rizzstructions ide mcp wire",
+    "rizzstructions unknown-verb",
+    "journalctl --vacuum-time=2d",
+    "journalctl --user --rotate",
+    "systemctl --user restart taskybara",
+    "systemctl stop taskybara",
+    "echo $(rm -rf build)",
+    "echo `touch marker`",
+    'echo "$(cat a > b)"',
+    "h=$(mktemp -d)",
+    "$(echo rm) -rf build",
+    "echo $(ps -eo args",
+    "cat $(ls) > out.txt",
+  ]
+  for (const command of reads) assert.equal(commandChangesSomething(command), false, command)
+  for (const command of writes) assert.equal(commandChangesSomething(command), true, command)
 })

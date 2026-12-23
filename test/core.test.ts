@@ -1,25 +1,14 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {
-  MemoryStore,
-  RequestContractEngine,
-  STATE_ACCEPTED,
-  STATE_BLOCKED,
-  STATE_COMPLETE,
-  STATE_QUESTION,
-  STATE_READING,
-  STATE_REPORTED,
-  STATE_SUPERSEDED,
-  STATE_UNVALIDATED,
-  STATE_VALIDATED,
-  STATE_WORKING,
-  commandChangesSomething,
-  isRattorneySelfCommand,
-  toolChangesSomething,
-} from "../src/index.js"
+import { commandChangesSomething, isRattorneySelfCommand, MemoryStore, RequestContractEngine, STATE_ACCEPTED, STATE_BLOCKED, STATE_COMPLETE, STATE_QUESTION, STATE_READING, STATE_REPORTED, STATE_SUPERSEDED, STATE_UNVALIDATED, STATE_VALIDATED, STATE_WORKING, toolChangesSomething } from "../src/index.js"
 import { askedQuestionsOf } from "../src/core/questions.js"
 import { TEST_PROJECTS } from "./projects.js"
+import { REQUEST_OPEN, REQUEST_UNCONFIRMED } from "../src/core/states.js"
+import { createReadBudgetTool } from "../src/adapters/read-budget-tool.js"
+import { splitRequestChain } from "../src/core/request-chain.js"
 
+// --- core.test.ts ---
+{
 test("full happy path: prompt -> reading -> work -> validation with evidence -> response -> commit conclusion", async () => {
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store)
@@ -372,3 +361,247 @@ test("a reading keeps the requirements that govern the request, in the canonical
     { project: "rattorney", prqs: ["PRQ-RAT-001"], srqs: ["SRQ-RAT-015"] },
   ])
 })
+}
+
+// --- core-requirements.test.ts ---
+{
+test("a reading may cite the requirements of several projects", async () => {
+  const engine = new RequestContractEngine(new MemoryStore(), undefined, TEST_PROJECTS)
+  await engine.recordPrompt({ session: "ses_multi", prompt: "Bind two projects." })
+
+  const read = await engine.recordReading({
+    session: "ses_multi",
+    requests: [
+      {
+        "requested-action": "bind two projects",
+        "expected-result": "both projects are cited",
+        requirements: ["SRQ-RAT-015", "UC-HRN-001", "SRQ-HRN-025"],
+      },
+    ],
+  })
+
+  assert.equal(read.ok, true)
+  // Every id names its own project - the project comes from the prefix of the id.
+  assert.deepEqual(read.record?.requests[0].reading?.requirements, [
+    { project: "rattorney", srqs: ["SRQ-RAT-015"] },
+    { project: "simon_ide", ucs: ["UC-HRN-001"], srqs: ["SRQ-HRN-025"] },
+  ])
+})
+
+test("a reading without requirements keeps the shape it had before the binding existed", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_plain", prompt: "No requirement here." })
+
+  const read = await engine.recordReading({
+    session: "ses_plain",
+    requests: [{ "requested-action": "do the work", "expected-result": "the work is done" }],
+  })
+
+  assert.equal(read.ok, true)
+  // The field is left out entirely - a record of the old shape stays a record of that shape.
+  assert.equal("requirements" in (read.record?.requests[0].reading ?? {}), false)
+})
+
+test("a citation that cannot be resolved is refused", async () => {
+  const engine = new RequestContractEngine(new MemoryStore(), undefined, TEST_PROJECTS)
+  await engine.recordPrompt({ session: "ses_wrong", prompt: "Cite wrongly." })
+
+  // An id whose prefix names a project that this workspace does not register.
+  const unknownPrefix = await engine.recordReading({
+    session: "ses_wrong",
+    requests: [
+      {
+        "requested-action": "cite wrongly",
+        "expected-result": "the citation is refused",
+        requirements: ["SRQ-ZZZ-015"],
+      },
+    ],
+  })
+  assert.equal(unknownPrefix.ok, false)
+  assert.match(unknownPrefix.message, /ZZZ/)
+
+  // A value that is not a plain id at all.
+  await engine.recordPrompt({ session: "ses_shape", prompt: "Cite with the wrong shape." })
+  const notAnId = await engine.recordReading({
+    session: "ses_shape",
+    requests: [
+      {
+        "requested-action": "cite with the wrong shape",
+        "expected-result": "the citation is refused",
+        requirements: ["SRQ-RAT-015", { project: "rattorney", srqs: ["SRQ-RAT-015"] } as never],
+      },
+    ],
+  })
+  assert.equal(notAnId.ok, false)
+  // The refusal names the rule and the example of the rule.
+  assert.match(notAnId.message, /SRQ-RAT-140/)
+})
+
+test("read-only reqcoon lookups pass before reading while mutating reqcoon commands remain gated", () => {
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon search --project rattorney gate" }), false)
+  assert.equal(toolChangesSomething("bash", { command: "cd ~/simon_ide && reqcoon show SRQ-RAT-015 --chain --tests" }), false)
+  assert.equal(toolChangesSomething("bash", { command: 'reqcoon ontology "land on main" --json' }), false)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon ontology --check" }), false)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon ontology --json > graph.json" }), true)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon ontology land && reqcoon sync" }), true)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon report --root ~/simon_ide --json" }), false)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon attest --system rattorney" }), true)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon review --system rattorney --status fulfilled" }), true)
+  assert.equal(toolChangesSomething("bash", { command: "reqcoon search --project rattorney gate > out.txt" }), true)
+})
+}
+
+// --- engine-explicit-values.test.ts ---
+{
+/** An engine whose session carries one open request, and the id of that request. */
+async function engineWithOpenRequest(): Promise<{
+  engine: RequestContractEngine
+  store: MemoryStore
+  requestId: string
+}> {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: "ses_explicit", prompt: "Do the work." })
+  const read = await engine.recordReading({
+    session: "ses_explicit",
+    facts: "The work is described.",
+    requests: [{ "requested-action": "do the work", "expected-result": "the work is done" }],
+  })
+  assert.equal(read.ok, true)
+  return { engine, store, requestId: read.raisedIds![0] }
+}
+
+test("a value the caller gave is written as it was given, and only an absent value stays out", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  const given = await engine.recordPrompt({ session: "ses_given", prompt: "Do the work.", repo: "" })
+  assert.equal(given.repo, "")
+  const absent = await engine.recordPrompt({ session: "ses_absent", prompt: "Do the work." })
+  assert.equal(absent.repo, undefined)
+})
+
+test("the reason of a close is the one the caller gave; without one it is the default", async () => {
+  const { engine, store, requestId } = await engineWithOpenRequest()
+  await engine.closeRequests({ requestIds: [requestId], kind: "accepted", reason: "" })
+  const withEmptyReason = await store.findMessageByRequestId(requestId)
+  assert.equal(withEmptyReason?.requests[0].decision?.reason, "")
+
+  const other = await engineWithOpenRequest()
+  await other.engine.closeRequests({ requestIds: [other.requestId], kind: "accepted" })
+  const withoutReason = await other.store.findMessageByRequestId(other.requestId)
+  assert.equal(withoutReason?.requests[0].decision?.reason, "closed")
+})
+
+test("a turn that ended without a text has no response, and its requests become unconfirmed", async () => {
+  const { engine, store, requestId } = await engineWithOpenRequest()
+  const response = await engine.recordResponse({ session: "ses_explicit", response: "   " })
+  assert.equal(response, undefined)
+  const before = await store.findMessageByRequestId(requestId)
+  assert.equal(before?.response, undefined)
+
+  await engine.markUnconfirmed("ses_explicit")
+  const after = await store.findMessageByRequestId(requestId)
+  assert.equal(after?.requests[0].state, REQUEST_UNCONFIRMED)
+})
+
+test("a record that holds a response has an answer, even an empty one", async () => {
+  const { engine, store, requestId } = await engineWithOpenRequest()
+  const record = await store.findMessageByRequestId(requestId)
+  await store.putMessage({ ...record!, response: "" })
+
+  await engine.markUnconfirmed("ses_explicit")
+  const after = await store.findMessageByRequestId(requestId)
+  assert.equal(after?.requests[0].state, REQUEST_OPEN)
+})
+}
+
+// --- request-chain.test.ts ---
+{
+const SESSION = "ses_chain"
+const READING = `rattorney request reading --session ${SESSION} --json '{"requests":[{"requested-action":"fix | the; bug > now","expected-result":"done && green"}]}'`
+const BLOCKING = `rattorney request reading --session ${SESSION} --json '{"requests":[{"requested-action":"fix it","expected-result":"done","ambiguity":{"text":"which bug?","verdict":"Blocking"}}]}'`
+const CHAT = `rattorney request reading --session ${SESSION} --chat "thanks, nothing to do"`
+
+/** A session whose governing message has no reading yet. */
+async function unreadSession(): Promise<RequestContractEngine> {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: SESSION, prompt: "fix the bug", origin: "user" })
+  return engine
+}
+
+async function allowed(engine: RequestContractEngine, command: string): Promise<boolean> {
+  return (await engine.checkGate({ session: SESSION, tool: "bash", input: { command } })).allowed
+}
+
+test("a pipe and a redirect after the reading are allowed before any reading", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `${READING} 2>&1 | grep ok`), true)
+  assert.equal(await allowed(engine, `${READING} >/dev/null`), true)
+  assert.equal(await allowed(engine, `${CHAT} 2>&1 | tail -3`), true)
+})
+
+test("a write chained after a reading with a request is judged after the reading and allowed", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `${READING} && touch x`), true)
+  assert.equal(await allowed(engine, `${READING}; touch x`), true)
+  assert.equal(await allowed(engine, `${READING} || touch x`), true)
+  assert.equal(await allowed(engine, `${READING} > reading.json`), true, "the redirect into a file is a further command")
+})
+
+test("a write chained after a chat note is refused, because the chat note raises no work", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `${CHAT} && touch x`), false)
+})
+
+test("a write chained after a reading with a blocking ambiguity is refused", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `${BLOCKING} && touch x`), false)
+})
+
+test("a write chained after another rattorney request command is judged on the state that command leaves", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `rattorney request status --session ${SESSION} | head -3`), true)
+  assert.equal(await allowed(engine, `rattorney request status --session ${SESSION} && touch x`), false)
+
+  await engine.recordReading({ session: SESSION, requests: [{ "requested-action": "fix", "expected-result": "done" }] })
+  assert.equal(await allowed(engine, `rattorney request status --session ${SESSION} && touch x`), true)
+})
+
+test("a shell command that does not start with rattorney request is judged as before", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `cd /repo && ${READING}`), false)
+})
+
+test("a reading the gate cannot read from the command leaves the further commands on the state before it", async () => {
+  const engine = await unreadSession()
+  assert.equal(await allowed(engine, `rattorney request reading --session ${SESSION} --json "$(cat reading.json)" && touch x`), false)
+})
+
+test("the read budget charges nothing for the reading and judges the further commands after it (SRQ-RAT-140)", async () => {
+  const engine = await unreadSession()
+  const budget = createReadBudgetTool({ engine, limit: 1 })
+  const shell = (command: string) => ({ kind: "tool.before", ide: "claude-code", sessionId: SESSION, tool: "bash", command }) as const
+  const refused = async (command: string) => (await budget.handle(shell(command))).some((action) => action.kind === "refuse")
+
+  for (let i = 0; i < 3; i++) assert.equal(await refused(`${READING} 2>&1 | grep ok`), false)
+  assert.equal(await refused(`rattorney request status --session ${SESSION} >/dev/null`), false, "a redirect reads nothing")
+  assert.equal(await refused(`rattorney request status --session ${SESSION} | head -3`), false, "the first read of the budget")
+  assert.equal(await refused(`rattorney request status --session ${SESSION} | head -3`), true, "the read past the limit")
+})
+
+test("the rattorney request command ends at the first operator or redirect outside its quotes", () => {
+  assert.deepEqual(splitRequestChain(`${READING} 2>&1 | grep ok`)?.rest, "true 2>&1 | grep ok")
+  assert.equal(splitRequestChain(READING)?.rest, "")
+  assert.equal(splitRequestChain(`${READING} | grep ok`)?.words[2], "reading")
+  assert.equal(splitRequestChain(`cd x && ${READING}`), undefined)
+  assert.equal(splitRequestChain(`rattorney request reading --json "$(cat f)"`), undefined)
+})
+
+test("the refusal of a reading behind a cd names the shape that passes", async () => {
+  const engine = await unreadSession()
+  const gate = await engine.checkGate({ session: SESSION, tool: "bash", input: { command: `cd /repo && ${READING}` } })
+  assert.equal(gate.allowed, false)
+  assert.match(gate.reason ?? "", /run `rattorney request reading \.\.\.` as a command of its own, first, without a `cd` before it/)
+  const plain = await engine.checkGate({ session: SESSION, tool: "bash", input: { command: "touch x" } })
+  assert.doesNotMatch(plain.reason ?? "", /without a `cd`/)
+})
+}

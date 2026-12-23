@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnvironment } from "../src/core/git-environment.js"
@@ -42,6 +42,39 @@ export function makeFixture(t: { after: (fn: () => void) => void }): Fixture {
   git(["commit", "-q", "-m", "the first commit"])
   git(["push", "-q", "-u", "origin", "main"])
   return { root, repo, other: join(root, "other"), remote }
+}
+
+/**
+ * Reusable template builder for primary-realign tests: builds the remote + primary + equivalent
+ * upstream commit once, then clones the directory per test with a single `git remote set-url`.
+ */
+export function makeEquivalentTemplate(): {
+  readonly clone: (t: { after: (fn: () => void) => void }) => Fixture
+  readonly localSha: string
+  readonly cleanup: () => void
+} {
+  const noop = { after: () => {} }
+  const template = makeFixture(noop)
+  const localSha = commitLocalWork(template)
+  pushEquivalentCommit(template)
+  return {
+    localSha,
+    clone(t) {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-primary-realign-")))
+      t.after(() => rmSync(root, { recursive: true, force: true }))
+      cpSync(template.root, root, { recursive: true })
+      const repo = join(root, "repo")
+      const other = join(root, "other")
+      const remote = join(root, "remote.git")
+      const env = gitEnvironment()
+      execFileSync("git", ["remote", "set-url", "origin", remote], { cwd: repo, env })
+      execFileSync("git", ["remote", "set-url", "origin", remote], { cwd: other, env })
+      return { root, repo, other, remote }
+    },
+    cleanup() {
+      rmSync(template.root, { recursive: true, force: true })
+    },
+  }
 }
 
 /** The content of the commit that the split main carries. */

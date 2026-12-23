@@ -2,16 +2,12 @@ import { AT } from "./work-helpers.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
-import {
-  CouchDBStore,
-  ConflictError,
-  MemoryStore,
-  SchemaVersionError,
-  WorkEngine,
-  isTaskReady,
-} from "../src/index.js"
+import { ConflictError, CouchDBStore, deriveShortTaskId, handleRattorneyMcpRequest, isTaskReady, type JsonRpcResponse, MemoryStore, type OpenRemediationTaskWarning, type RattorneyMcpDeps, RequestContractEngine, SchemaVersionError, WorkEngine } from "../src/index.js"
 import { startCouchdbFixture } from "./couchdb-fixture.js"
+import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
+// --- work-incidents-and-moves.test.ts ---
+{
 test("an incident is stored, linked to its remediation task and resolved", async () => {
   const store = new MemoryStore()
   const engine = new WorkEngine(store)
@@ -250,3 +246,357 @@ test("the CouchDB store persists tasks and incidents like the memory store", asy
   assert.equal(readIncident?.title, "Couch incident")
   assert.equal(readIncident?.severity, "critical")
 })
+}
+
+// --- incident-open-task-warnings.test.ts ---
+{
+async function callMcp(
+  deps: RattorneyMcpDeps,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  const res = (await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    deps,
+  )) as JsonRpcResponse
+  assert.equal(res.error, undefined, res.error?.message)
+  const result = res.result as { content?: Array<{ type: string; text?: string }> }
+  return result.content?.[0]?.text ?? ""
+}
+
+test("WorkEngine warns when resolving an incident with open, ongoing, or blocked remediation tasks", async () => {
+  const store = new MemoryStore()
+  const engine = new WorkEngine(store)
+
+  const openTask = (await engine.createTask({ title: "Open repair", project: "rattorney" })).value!
+  const ongoingTask = (await engine.createTask({ title: "Ongoing repair", project: "rattorney" })).value!
+  await engine.claimTask({ taskId: ongoingTask.id, sessionId: "ses_inc" })
+  const blockedTask = (await engine.createTask({ title: "Blocked repair", project: "rattorney" })).value!
+  await engine.updateTask(blockedTask.id, { status: "blocked" })
+  const backlogTask = (
+    await engine.createTask({ title: "Backlog follow-up", project: "rattorney", status: "backlog" })
+  ).value!
+  const doneTask = (await engine.createTask({ title: "Done repair", project: "rattorney" })).value!
+  await engine.closeTask({ taskId: doneTask.id, resolution: "completed" })
+
+  const incident = (
+    await engine.createIncident({
+      title: "Zombie task incident",
+      project: "rattorney",
+      remediationTaskIds: [
+        openTask.id,
+        ongoingTask.id,
+        blockedTask.id,
+        backlogTask.id,
+        doneTask.id,
+        "task:missing-id",
+      ],
+    })
+  ).value!
+
+  // Non-terminal update does not warn.
+  const investigating = await engine.updateIncident(incident.id, { status: "investigating" })
+  assert.equal(investigating.ok, true)
+  assert.equal(investigating.warning, undefined)
+  assert.equal(investigating.openRemediationTasks, undefined)
+
+  // Resolving surfaces only open, ongoing, and blocked remediation tasks.
+  const resolved = await engine.resolveIncident({
+    incidentId: incident.id,
+    rootCause: "fixed directly",
+  })
+  assert.equal(resolved.ok, true)
+  assert.equal(resolved.value?.status, "resolved")
+  assert.equal(resolved.openRemediationTasks?.length, 3)
+
+  const openShort = deriveShortTaskId(openTask.id)
+  const ongoingShort = deriveShortTaskId(ongoingTask.id)
+  const blockedShort = deriveShortTaskId(blockedTask.id)
+  assert.deepEqual(
+    resolved.openRemediationTasks?.map((item) => ({ shortId: item.shortId, status: item.status })),
+    [
+      { shortId: openShort, status: "open" },
+      { shortId: ongoingShort, status: "ongoing" },
+      { shortId: blockedShort, status: "blocked" },
+    ],
+  )
+  assert.match(resolved.warning ?? "", new RegExp(openShort))
+  assert.match(resolved.warning ?? "", new RegExp(ongoingShort))
+  assert.match(resolved.warning ?? "", new RegExp(blockedShort))
+  assert.match(resolved.warning ?? "", /\[open\]/)
+  assert.match(resolved.warning ?? "", /\[ongoing\]/)
+  assert.match(resolved.warning ?? "", /\[blocked\]/)
+  assert.match(resolved.warning ?? "", new RegExp(`rattorney task close ${openShort}`))
+  assert.match(resolved.warning ?? "", /close_task/)
+})
+
+test("CLI incident update warns on stdout JSON and stderr when resolving with open remediation tasks", async () => {
+  const store = new MemoryStore()
+  const engine = new WorkEngine(store)
+
+  const openTask = (await engine.createTask({ title: "Verify CLI fix", project: "rattorney" })).value!
+  const blockedTask = (await engine.createTask({ title: "Unblock pipeline", project: "rattorney" })).value!
+  await engine.updateTask(blockedTask.id, { status: "blocked" })
+  const incident = (
+    await engine.createIncident({
+      title: "CLI silent resolve",
+      project: "rattorney",
+      remediationTaskIds: [blockedTask.id],
+    })
+  ).value!
+
+  // Combined --link-task and --status resolved surfaces both the existing and newly linked tasks.
+  const run = await runCliCapture(
+    ["incident", "update", incident.id, "--link-task", openTask.id, "--status", "resolved"],
+    store,
+  )
+  assert.equal(run.code, 0, run.err)
+
+  const parsed = parseMarkedJson(run.out) as {
+    status: string
+    openRemediationTasks?: OpenRemediationTaskWarning[]
+    warning?: string
+  }
+  assert.equal(parsed.status, "resolved")
+  assert.equal(parsed.openRemediationTasks?.length, 2)
+
+  const blockedShort = deriveShortTaskId(blockedTask.id)
+  const openShort = deriveShortTaskId(openTask.id)
+  assert.deepEqual(
+    parsed.openRemediationTasks?.map((item) => item.shortId),
+    [blockedShort, openShort],
+  )
+  assert.match(parsed.warning ?? "", new RegExp(`rattorney task close ${blockedShort}`))
+  assert.match(parsed.warning ?? "", new RegExp(`rattorney task close ${openShort}`))
+  assert.match(run.err, /WARNING:/)
+  assert.match(run.err, new RegExp(blockedShort))
+  assert.match(run.err, new RegExp(openShort))
+  assert.match(run.err, /close_task/)
+
+  // Closing both tasks and resolving again emits no warning.
+  await engine.closeTask({ taskId: openTask.id })
+  await engine.closeTask({ taskId: blockedTask.id })
+  const clean = await runCliCapture(
+    ["incident", "update", incident.id, "--status", "resolved"],
+    store,
+  )
+  assert.equal(clean.code, 0, clean.err)
+  const cleanParsed = parseMarkedJson(clean.out) as Record<string, unknown>
+  assert.equal(cleanParsed.openRemediationTasks, undefined)
+  assert.equal(cleanParsed.warning, undefined)
+  assert.equal(clean.err.includes("WARNING:"), false)
+})
+
+test("MCP update_incident warns with shortId, status, and close way-out when resolving with open linked tasks", async () => {
+  const store = new MemoryStore()
+  const work = new WorkEngine(store)
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work,
+    defaultSession: "ses_mcp_inc_warn",
+    warn: () => {},
+  }
+
+  const ongoingTask = (await work.createTask({ title: "Patch reqflect CLI", project: "reqflect" })).value!
+  await work.claimTask({ taskId: ongoingTask.id, sessionId: "ses_other" })
+  const shortId = deriveShortTaskId(ongoingTask.id)
+
+  const opened = parseMarkedJson(
+    await callMcp(deps, "report_incident", {
+      title: "reqflect publish regression",
+      project: "reqflect",
+      severity: "high",
+    }),
+  ) as { id: string }
+
+  // Updating to investigating with a short task id link does not warn.
+  const invText = await callMcp(deps, "update_incident", {
+    id: opened.id,
+    status: "investigating",
+    linkTask: shortId,
+  })
+  const invJson = parseMarkedJson(invText) as Record<string, unknown>
+  assert.equal(invJson.openRemediationTasks, undefined)
+  assert.equal(invJson.warning, undefined)
+
+  // Resolving warns with structured openRemediationTasks and readable way-out text.
+  const resText = await callMcp(deps, "update_incident", {
+    id: opened.id,
+    status: "resolved",
+    rootCause: "fixed in 0.2.1",
+  })
+  const resJson = parseMarkedJson(resText) as {
+    status: string
+    openRemediationTasks?: OpenRemediationTaskWarning[]
+    warning?: string
+  }
+  assert.equal(resJson.status, "resolved")
+  assert.equal(resJson.openRemediationTasks?.length, 1)
+  assert.equal(resJson.openRemediationTasks?.[0].shortId, shortId)
+  assert.equal(resJson.openRemediationTasks?.[0].status, "ongoing")
+  assert.equal(resJson.openRemediationTasks?.[0].wayOut, `rattorney task close ${shortId}`)
+  assert.match(resJson.warning ?? "", new RegExp(shortId))
+  assert.match(resJson.warning ?? "", /\[ongoing\]/)
+  assert.match(resJson.warning ?? "", /Patch reqflect CLI/)
+  assert.match(resJson.warning ?? "", new RegExp(`rattorney task close ${shortId}`))
+  assert.match(resJson.warning ?? "", /close_task/)
+})
+}
+
+// --- verification-rename.test.ts ---
+{
+/**
+ * Proves verification check renaming across WorkEngine (all validation & fencing rules)
+ * plus CLI and MCP surface wiring.
+ */
+
+async function taskWithChecks(store: MemoryStore): Promise<string> {
+  const work = new WorkEngine(store)
+  const created = await work.createTask({
+    title: "A task with two checks",
+    project: "demo",
+    body: "The body of the task.",
+    verification: [{ check: "the first check" }, { check: "the second check" }],
+  })
+  assert.ok(created.value, created.detail)
+  await work.updateVerification({
+    taskId: created.value.id,
+    index: 2,
+    status: "passed",
+    comment: "the evidence of the second check",
+  })
+  await work.addTaskNote({ taskId: created.value.id, text: "a note of the task" })
+  return created.value.id
+}
+
+async function storedTask(store: MemoryStore, taskId: string) {
+  const task = (await store.getTask(taskId))?.value
+  assert.ok(task, `task ${taskId} is in the store`)
+  return task
+}
+
+test("WorkEngine renames checks by index or text, preserving status/comment/body/notes, and refuses invalid or fenced renames", async () => {
+  const store = new MemoryStore()
+  const taskId = await taskWithChecks(store)
+  const work = new WorkEngine(store)
+
+  // Rename by 1-based index preserves status, comment, other checks, body, and notes.
+  const byIndex = await work.renameVerification({ taskId, index: 2, newCheck: "the renamed check" })
+  assert.equal(byIndex.ok, true, byIndex.detail)
+  assert.equal(byIndex.value?.verification[1].check, "the renamed check")
+  assert.equal(byIndex.value?.verification[1].status, "passed")
+  assert.equal(byIndex.value?.verification[1].comment, "the evidence of the second check")
+  assert.equal(byIndex.value?.verification[0].check, "the first check")
+  assert.equal(byIndex.value?.body, "The body of the task.")
+  assert.equal(byIndex.value?.notes.length, 1)
+
+  // Rename by exact text.
+  const byText = await work.renameVerification({
+    taskId,
+    check: "the first check",
+    newCheck: "the first check, corrected",
+  })
+  assert.equal(byText.ok, true, byText.detail)
+  assert.equal((await storedTask(store, taskId)).verification[0].check, "the first check, corrected")
+
+  // Duplicate target text, empty text, and missing task are refused without mutation.
+  const dup = await work.renameVerification({ taskId, index: 1, newCheck: "the renamed check" })
+  assert.equal(dup.ok, false)
+  assert.equal(dup.reason, "invalid-target")
+
+  const empty = await work.renameVerification({ taskId, index: 1, newCheck: "   " })
+  assert.equal(empty.ok, false)
+  assert.equal(empty.reason, "invalid-target")
+
+  const missing = await work.renameVerification({ taskId: "task:there-is-no-such-task", index: 1, newCheck: "x" })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.reason, "not-found")
+
+  // Fenced claim: expired/replaced session and stale attempt are both refused.
+  const first = new Date("2026-12-01T10:00:00.000Z")
+  const later = new Date("2026-12-01T11:00:00.000Z")
+  await work.claimTask({ taskId, sessionId: "ses_first", now: first })
+  await work.claimTask({ taskId, sessionId: "ses_second", now: later })
+
+  const other = await work.renameVerification({ taskId, index: 1, newCheck: "a new text", sessionId: "ses_first", attempt: 1, now: later })
+  assert.equal(other.ok, false)
+  assert.equal(other.reason, "fenced")
+
+  const stale = await work.renameVerification({ taskId, index: 1, newCheck: "a new text", sessionId: "ses_second", attempt: 1, now: later })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.reason, "fenced")
+  assert.equal((await storedTask(store, taskId)).verification[0].check, "the first check, corrected")
+})
+
+test("CLI task rename-check wires index/text flags, rejects both-or-neither, and surfaces engine refusals", async () => {
+  const store = new MemoryStore()
+  const taskId = await taskWithChecks(store)
+
+  const renamed = await runCliCapture(
+    ["task", "rename-check", taskId, "--index", "2", "--new-check", "the renamed check", "--session", "ses_cli"],
+    store,
+  )
+  assert.equal(renamed.code, 0, renamed.err)
+  assert.match(renamed.out, /"total": 2/)
+  const afterIndex = await storedTask(store, taskId)
+  assert.equal(afterIndex.verification[1].check, "the renamed check")
+  assert.equal(afterIndex.verification[1].status, "passed")
+  assert.equal(afterIndex.verification[1].comment, "the evidence of the second check")
+
+  const byText = await runCliCapture(
+    ["task", "rename-check", taskId, "--check", "the first check", "--new-check", "the first check, corrected", "--session", "ses_cli"],
+    store,
+  )
+  assert.equal(byText.code, 0, byText.err)
+  assert.equal((await storedTask(store, taskId)).verification[0].check, "the first check, corrected")
+
+  // CLI-only argument XOR validation (both or neither -> exit 2).
+  const both = await runCliCapture(
+    ["task", "rename-check", taskId, "--index", "1", "--check", "the first check, corrected", "--new-check", "x", "--session", "ses_cli"],
+    store,
+  )
+  assert.equal(both.code, 2, both.out)
+
+  const neither = await runCliCapture(["task", "rename-check", taskId, "--new-check", "x", "--session", "ses_cli"], store)
+  assert.equal(neither.code, 2, neither.out)
+
+  // Engine refusal propagates as exit 1 with message.
+  const refused = await runCliCapture(
+    ["task", "rename-check", taskId, "--index", "1", "--new-check", "the renamed check", "--session", "ses_cli"],
+    store,
+  )
+  assert.equal(refused.code, 1, refused.out)
+  assert.match(refused.err, /the renamed check/)
+})
+
+test("MCP update_task renames a verification check while keeping status and comment", async () => {
+  const store = new MemoryStore()
+  const taskId = await taskWithChecks(store)
+  const deps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    defaultSession: "ses_mcp_work",
+    warn: () => {},
+  }
+
+  const res = await handleRattorneyMcpRequest(
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "update_task", arguments: { id: taskId, verification: { index: 2, newCheck: "the renamed check" } } },
+    },
+    deps,
+  )
+  assert.ok(res)
+  const result = res.result as { content?: Array<{ type: string; text?: string }> }
+  assert.doesNotMatch(result.content?.[0]?.text ?? "", /could not be updated/)
+
+  const task = await storedTask(store, taskId)
+  assert.equal(task.verification[1].check, "the renamed check")
+  assert.equal(task.verification[1].status, "passed")
+  assert.equal(task.verification[1].comment, "the evidence of the second check")
+})
+}

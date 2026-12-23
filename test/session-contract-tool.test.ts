@@ -1,15 +1,19 @@
-/**
- * Tests for the IDE-agnostic rattorney session contract tool (SRQ-RAT-002, 017, 072, 075, 139).
- */
-
 import assert from "node:assert/strict"
 import test from "node:test"
-import type { AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
+import { type AgenticIde, createOpenCodeAdapter, createOpenCodeToolHost, runHook, type ToolHost, translateOpenCodePayload } from "@cmoniq/cmoniq-ide-adapter"
 import { RequestContractEngine } from "../src/core/engine.js"
 import { WorkEngine } from "../src/core/work-engine.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createDefaultReadBudgetTool, createDefaultSessionContractTool } from "../src/index.js"
 
+// --- session-contract-tool.test.ts ---
+{
 function setup(overrides?: Partial<Parameters<typeof createSessionContractTool>[0]>) {
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store, new WorkEngine(store))
@@ -232,3 +236,355 @@ test("exempts rattorney request/memory MCP tools and gates mutating MCP tools be
   assert.equal((await mcpCall("rattorney", "create_task", { title: "x" }))[0]?.kind, "refuse")
   assert.equal((await mcpCall("cloudflare", "delete_worker", { id: "w1" }))[0]?.kind, "refuse")
 })
+}
+
+// --- session-contract-host.test.ts ---
+{
+function setup(overrides?: Partial<Parameters<typeof createSessionContractTool>[0]>) {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({
+    engine,
+    store,
+    defaultCwd: "/primary",
+    resolveFacts: (dir) => ({
+      repoRoot: dir,
+      repoCommon: `${dir}/.git`,
+      gitDir: `${dir}/.git/worktrees/session`,
+      branch: "session/test",
+      isPrimaryCheckout: false,
+    }),
+    guardMode: () => "off",
+    checkoutGuardMode: () => "off",
+    publishContract: async () => {},
+    ...overrides,
+  })
+  return { store, engine, tool }
+}
+
+function hostOf(directory: () => string): ToolHost {
+  return {
+    ide: "opencode",
+    resolveSessionDirectory: async () => directory(),
+  }
+}
+
+test("the contract tool records the prompt in the checkout the host names", async () => {
+  const { engine, tool } = setup()
+
+  tool.attach?.(hostOf(() => "/worktrees/session-1"))
+  await tool.handle({ kind: "prompt", ide: "opencode", sessionId: "s1", prompt: "fix the bug", origin: "user", marks: [], ideDetails: {}, sources: {} })
+
+  const record = await engine.governingRecord("s1")
+  assert.ok(record, "the prompt is on record")
+  assert.equal(record.repo, "/worktrees/session-1")
+})
+
+test("the contract tool judges a write in the checkout the host names", async () => {
+  const { engine, tool } = setup()
+
+  tool.attach?.(hostOf(() => "/worktrees/session-1"))
+  await tool.handle({ kind: "prompt", ide: "opencode", sessionId: "s1", prompt: "fix the bug", origin: "user", marks: [], ideDetails: {}, sources: {} })
+  await engine.recordReading({
+    session: "s1",
+    facts: "bug",
+    requests: [{ "requested-action": "fix", "expected-result": "fixed" }],
+  })
+
+  const checkout = await tool.handle({
+    kind: "tool.before",
+    ide: "opencode",
+    sessionId: "s1",
+    tool: "edit",
+    path: "/worktrees/session-1/src/app.ts",
+  })
+  assert.deepEqual(checkout, [], "the write in the worktree of the session is allowed")
+})
+
+test("the contract tool asks the host for the checkout of the session", async () => {
+  const { tool } = setup()
+  const asked: string[] = []
+  tool.attach?.({
+    ide: "opencode",
+    resolveSessionDirectory: async (sessionId) => {
+      asked.push(sessionId)
+      return "/worktrees/session-1"
+    },
+  })
+
+  await tool.handle({ kind: "prompt", ide: "opencode", sessionId: "s1", prompt: "fix the bug", origin: "user", marks: [], ideDetails: {}, sources: {} })
+
+  assert.deepEqual(asked, ["s1"], "the tool asks the IDE where the session works")
+})
+}
+
+// --- session-contract-end-of-turn.test.ts ---
+{
+const SAMPLE_REQUEST = {
+  "requested-action": "Fix the login bug",
+  "expected-result": "Login succeeds with valid credentials",
+}
+
+test("session.end records the final assistant answer on the request contract", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({ engine, store })
+
+  const messages: unknown[] = []
+  tool.attach?.(
+    createOpenCodeToolHost(
+      {
+        session: {
+          context: async () => messages,
+        },
+      },
+      process.cwd(),
+    ),
+  )
+
+  await tool.handle({
+    kind: "prompt",
+    ide: "opencode",
+    sessionId: "ses_reply",
+    prompt: "fix login",
+    origin: "user",
+    marks: [],
+    ideDetails: {},
+    sources: {},
+  })
+  const reading = await engine.recordReading({ session: "ses_reply", requests: [SAMPLE_REQUEST] })
+  assert.equal(reading.ok, true)
+  const reqId = reading.record!.requests[0].id
+  await engine.recordValidation({
+    session: "ses_reply",
+    requestId: reqId,
+    verdict: "completed",
+    expectedResult: SAMPLE_REQUEST["expected-result"],
+    evidence: "login test passed",
+  })
+
+  const reply = "**Requests in this message**\n- Fixed login.\n\n### tl;dr\nDone."
+  messages.push({ type: "assistant", text: reply })
+
+  await tool.handle({ kind: "session.end", ide: "opencode", sessionId: "ses_reply", reason: "idle" })
+
+  const record = await engine.currentRecord("ses_reply")
+  assert.equal(record?.response, reply)
+})
+
+test("session.end marks an unanswered turn as unconfirmed (both OpenCode and hook-per-process IDEs)", async () => {
+  for (const ide of ["opencode", "claude-code", "antigravity", "codex"] as const) {
+    const store = new MemoryStore()
+    const engine = new RequestContractEngine(store, new WorkEngine(store))
+    const tool = createSessionContractTool({ engine, store })
+    if (ide === "opencode") {
+      tool.attach?.(
+        createOpenCodeToolHost(
+          { session: { context: async () => [] } },
+          process.cwd(),
+        ),
+      )
+    }
+
+    const sessionId = `ses_unanswered_${ide}`
+    await tool.handle({
+      kind: "prompt",
+      ide,
+      sessionId,
+      prompt: "do something",
+      origin: "user",
+      marks: [],
+      ideDetails: {},
+      sources: {},
+    })
+    await engine.recordReading({ session: sessionId, requests: [SAMPLE_REQUEST] })
+
+    await tool.handle({ kind: "session.end", ide, sessionId, reason: "idle" })
+
+    const record = await engine.currentRecord(sessionId)
+    assert.equal(record?.requests[0]?.state, "unconfirmed", `${ide}: unanswered turn is marked unconfirmed`)
+  }
+})
+
+test("session.end sends 1-shot compliance auto-repair as a program prompt, not a user prompt", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({ engine, store })
+
+  const sent: Array<{ sessionID: string; text: string; metadata?: Record<string, unknown> }> = []
+  const messages: unknown[] = []
+  tool.attach?.(
+    createOpenCodeToolHost(
+      {
+        session: {
+          context: async () => messages,
+          synthetic: async (input) => {
+            sent.push(input)
+          },
+        },
+      },
+      process.cwd(),
+    ),
+  )
+
+  await tool.handle({
+    kind: "prompt",
+    ide: "opencode",
+    sessionId: "ses_repair",
+    prompt: "fix login",
+    origin: "user",
+    marks: [],
+    ideDetails: {},
+    sources: {},
+  })
+  const reading = await engine.recordReading({ session: "ses_repair", requests: [SAMPLE_REQUEST] })
+  assert.equal(reading.ok, true)
+  const governingBefore = await engine.governingRecord("ses_repair")
+
+  // Agent replies without calling validate_request and without the opening header.
+  messages.push({ type: "assistant", text: "All done!" })
+  await tool.handle({ kind: "session.end", ide: "opencode", sessionId: "ses_repair", reason: "idle" })
+
+  assert.equal(sent.length, 1, "1-shot compliance repair prompt is sent")
+  assert.equal(sent[0].sessionID, "ses_repair")
+  assert.equal(sent[0].metadata?.origin, "program", "repair prompt carries origin=program")
+  assert.match(sent[0].text, /validate_request/)
+  assert.match(sent[0].text, /\*\*Requests in this message\*\*/)
+
+  // Feed the sent synthetic prompt back through ide-adapter translation and sessionContractTool:
+  // it must be classified as a program prompt and leave the governing record untouched.
+  const translated = translateOpenCodePayload({
+    kind: "prompt",
+    payload: {
+      sessionID: sent[0].sessionID,
+      prompt: { text: sent[0].text },
+      metadata: sent[0].metadata,
+    },
+  })
+  assert.equal(translated.ok, true)
+  assert.equal(translated.event?.kind, "prompt")
+  if (translated.ok && translated.event?.kind === "prompt") {
+    assert.equal(translated.event.origin, "program")
+    await tool.handle(translated.event)
+  }
+
+  const governingAfter = await engine.governingRecord("ses_repair")
+  assert.equal(governingAfter?.id, governingBefore?.id, "program repair prompt does not open a new governing turn")
+
+  // A second session.end on the same record must NOT send a second repair prompt.
+  await tool.handle({ kind: "session.end", ide: "opencode", sessionId: "ses_repair", reason: "idle" })
+  assert.equal(sent.length, 1, "compliance repair is strictly 1-shot per record")
+})
+}
+
+// --- ide-hooks-coverage.test.ts ---
+{
+/**
+ * The hooks the registry of the tools of the machine names.
+ *
+ * The registry holds `createDefaultSessionContractTool` and `createDefaultReadBudgetTool` for
+ * rattorney; the IDE adapter loads them by that name and drives them with the events of the
+ * IDE. The hooks have to cover what the OpenCode adapter of rattorney does on the events:
+ * the contract gate and its refusals, the publication of the contract state to
+ * rizzstructions, and the read budget.
+ */
+
+const SESSION = "ses_ide_hooks"
+
+/** The events of an OpenCode session, in the shape the IDE delivers them. */
+function promptEvent(text: string): unknown {
+  return { kind: "prompt", payload: { sessionID: SESSION, prompt: { text } } }
+}
+
+function toolEvent(tool: string, input: Record<string, unknown>): unknown {
+  return { kind: "tool.before", payload: { sessionID: SESSION, tool, input } }
+}
+
+/** The reason of a refusal of the hook. */
+async function refusalOf(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run()
+    return ""
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err)
+  }
+}
+
+test("the hooks the registry names cover the gate, the refusals, the publication and the read budget", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-ide-hooks-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  // The service that receives the state of the contract.
+  const published: Array<{ path: string; body: Record<string, unknown> }> = []
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on("data", (chunk) => chunks.push(chunk as Buffer))
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8")
+      published.push({ path: req.url ?? "", body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {} })
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end("{}")
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+  const port = (server.address() as AddressInfo).port
+
+  // The machine the hooks run in: its own configuration, its own store, its own state.
+  const stateDir = join(tmp, "rizzstructions")
+  mkdirSync(stateDir, { recursive: true })
+  writeFileSync(join(stateDir, "service.json"), JSON.stringify({ url: `http://127.0.0.1:${port}` }), "utf8")
+  const previousEnv = { ...process.env }
+  Object.assign(process.env, {
+    RATTORNEY_CONFIG_DIR: join(tmp, "config"),
+    RATTORNEY_STORE_BACKEND: "local",
+    RATTORNEY_SQLITE_PATH: join(tmp, "store.sqlite"),
+    RATTORNEY_READ_BUDGET_DIR: join(tmp, "read-budget"),
+    RATTORNEY_REQUIREMENT_SEARCH_DIR: join(tmp, "requirement-search"),
+    RIZZSTRUCTIONS_STATE_DIR: stateDir,
+  })
+  t.after(() => {
+    process.env = previousEnv
+  })
+
+  const contractHook = createDefaultSessionContractTool()
+  const readBudgetHook = createDefaultReadBudgetTool()
+  const adapter = createOpenCodeAdapter(
+    { session: { synthetic: async () => {} }, permission: { assert: async () => {} } },
+    { cwd: process.cwd() },
+  )
+
+  // 1. The prompt of Simon is recorded, and the state of the contract is published.
+  await runHook({ adapter, tools: [contractHook], payload: promptEvent("Simon wants the notes.") })
+  assert.ok(published.length > 0, "the state of the contract is published to the service")
+  assert.ok(
+    published.some((entry) => JSON.stringify(entry.body).includes(SESSION)),
+    "the publication names the session",
+  )
+
+  // 2. The gate refuses a write that arrives before the reading, and the refusal names
+  //    the way out and the session the call has to use.
+  const refusal = await refusalOf(() =>
+    runHook({
+      adapter,
+      tools: [contractHook],
+      payload: toolEvent("write", { filePath: join(process.cwd(), "notes.txt") }),
+    }),
+  )
+  assert.match(refusal, /read_request/, "the refusal names the way out")
+  assert.match(refusal, new RegExp(SESSION), "the refusal names the session of the call")
+
+  // 3. The read budget counts the reads of the turn and refuses the ones past the limit.
+  let readRefusal = ""
+  for (let attempt = 0; attempt < 12 && !readRefusal; attempt++) {
+    readRefusal = await refusalOf(() =>
+      runHook({
+        adapter,
+        tools: [readBudgetHook],
+        payload: toolEvent("read", { filePath: join(process.cwd(), "notes.txt") }),
+      }),
+    )
+  }
+  assert.match(readRefusal, /read is not allowed|REFUSED/, "the reads past the limit are refused")
+})
+}

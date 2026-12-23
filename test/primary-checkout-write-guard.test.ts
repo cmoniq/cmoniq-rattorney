@@ -1,28 +1,24 @@
-/**
- * Tests for SRQ-RAT-075: strict primary-checkout write guard through ide-adapter.
- *
- * Covers default `block` when `.rattorney/worktree.json` is declared, explicit overrides,
- * cross-checkout absolute paths targeting the primary checkout, mutating shell commands
- * running inside the primary checkout, `cd`/`git -C` worktree commands, `link_dirs`
- * exemptions, and refusal messages naming the session worktree or `create_session_worktree`.
- */
-
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import test from "node:test"
+import test, { afterEach, describe, it } from "node:test"
 import type { AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
-import { resolveCheckoutGuardMode } from "../src/core/checkout-guard.js"
+import { resolveCheckoutGuardMode, targetsPrimaryCheckout } from "../src/core/checkout-guard.js"
 import { RequestContractEngine } from "../src/core/engine.js"
 import { WorkEngine } from "../src/core/work-engine.js"
 import { readWorktreeFacts } from "../src/hooks/git.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { createSessionWorktree } from "../src/worktree/create-session-worktree.js"
 import { makeRepo, makeWorktree } from "./worktree-helpers.js"
+import { commandWrites } from "../src/core/write-detect-commands.js"
+import { extractWrittenPaths } from "../src/core/write-detect.js"
+import { readWorktreeConfig } from "../src/worktree/worktree-config.js"
 
+// --- primary-checkout-write-guard.test.ts ---
+{
 function withCleanGuardEnv(t: test.TestContext): void {
   const prevMain = process.env.RATTORNEY_GUARD_MAIN
   const prevCheckout = process.env.RATTORNEY_GUARD_CHECKOUT
@@ -370,4 +366,285 @@ test("blocks adversarial edge cases: redirected rattorney command, subdirectory 
     path: join(repo, "brand-new-dir", "nested", "file.ts"),
   })
   assert.equal(crossRepo[0]?.kind, "refuse")
+})
+}
+
+// --- primary-checkout-nested-repo.test.ts ---
+{
+function withCleanGuardEnv(t: test.TestContext): void {
+  const prevMain = process.env.RATTORNEY_GUARD_MAIN
+  const prevCheckout = process.env.RATTORNEY_GUARD_CHECKOUT
+  process.env.RATTORNEY_GUARD_MAIN = "off"
+  delete process.env.RATTORNEY_GUARD_CHECKOUT
+  t.after(() => {
+    if (prevMain === undefined) delete process.env.RATTORNEY_GUARD_MAIN
+    else process.env.RATTORNEY_GUARD_MAIN = prevMain
+    if (prevCheckout === undefined) delete process.env.RATTORNEY_GUARD_CHECKOUT
+    else process.env.RATTORNEY_GUARD_CHECKOUT = prevCheckout
+  })
+}
+
+function declareWorktreeConfig(repo: string): void {
+  mkdirSync(join(repo, ".rattorney"), { recursive: true })
+  writeFileSync(
+    join(repo, ".rattorney", "worktree.json"),
+    JSON.stringify({ copy_dirs: [], link_dirs: ["06_agents_working_directory"], isolated_branches: [] }),
+  )
+}
+
+test("does not treat nested independent git repositories as the parent repo's primary checkout", async (t) => {
+  withCleanGuardEnv(t)
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-guard-nested-repo-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  const parent = makeRepo(tmp, "parent")
+  declareWorktreeConfig(parent)
+  const nestedParentDir = join(parent, "02_configs")
+  mkdirSync(nestedParentDir, { recursive: true })
+  const nestedPlain = makeRepo(nestedParentDir, "secrets")
+  const nestedGuarded = makeRepo(nestedParentDir, "guarded-nested")
+  declareWorktreeConfig(nestedGuarded)
+
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({ engine, store, defaultCwd: parent })
+  await tool.handle({ kind: "session.start", ide: "antigravity", sessionId: "s_nested", cwd: parent })
+  await tool.handle({
+    kind: "prompt",
+    ide: "antigravity",
+    sessionId: "s_nested",
+    cwd: parent,
+    prompt: "edit nested repo file",
+    origin: "user",
+    marks: [],
+    ideDetails: {},
+    sources: {},
+  })
+  await engine.recordReading({
+    session: "s_nested",
+    facts: "edit",
+    requests: [{ "requested-action": "edit nested repo file", "expected-result": "file edited" }],
+  })
+
+  // 1. Write inside a nested independent git repo without worktree discipline -> NOT refused by parent.
+  const nestedWrite = await tool.handle({
+    kind: "tool.before",
+    ide: "antigravity",
+    sessionId: "s_nested",
+    cwd: parent,
+    tool: "edit_file",
+    path: join(nestedPlain, "README.md"),
+  })
+  assert.notEqual(nestedWrite[0]?.kind, "refuse")
+
+  // 2. Shell command targeting the nested repo -> NOT refused by parent.
+  const nestedShell = await tool.handle({
+    kind: "tool.before",
+    ide: "antigravity",
+    sessionId: "s_nested",
+    cwd: parent,
+    tool: "run_command",
+    command: `cd ${nestedPlain} && git commit -m "update"`,
+  })
+  assert.notEqual(nestedShell[0]?.kind, "refuse")
+
+  // 3. Regular file in parent primary checkout -> still refused.
+  const parentWrite = await tool.handle({
+    kind: "tool.before",
+    ide: "antigravity",
+    sessionId: "s_nested",
+    cwd: parent,
+    tool: "edit_file",
+    path: join(nestedParentDir, "regular.md"),
+  })
+  assert.equal(parentWrite[0]?.kind, "refuse")
+
+  // 4. Nested independent git repo that declares its own .rattorney/worktree.json -> still refused by its own guard.
+  const guardedNestedWrite = await tool.handle({
+    kind: "tool.before",
+    ide: "antigravity",
+    sessionId: "s_nested",
+    cwd: parent,
+    tool: "edit_file",
+    path: join(nestedGuarded, "a.ts"),
+  })
+  assert.equal(guardedNestedWrite[0]?.kind, "refuse")
+})
+}
+
+// --- primary-checkout-non-fs-tools.test.ts ---
+{
+test("allows non-filesystem mutating MCP and UI tools in the primary checkout while blocking pathless file-write tools", async (t) => {
+  const prevMain = process.env.RATTORNEY_GUARD_MAIN
+  const prevCheckout = process.env.RATTORNEY_GUARD_CHECKOUT
+  process.env.RATTORNEY_GUARD_MAIN = "off"
+  delete process.env.RATTORNEY_GUARD_CHECKOUT
+  t.after(() => {
+    if (prevMain === undefined) delete process.env.RATTORNEY_GUARD_MAIN
+    else process.env.RATTORNEY_GUARD_MAIN = prevMain
+    if (prevCheckout === undefined) delete process.env.RATTORNEY_GUARD_CHECKOUT
+    else process.env.RATTORNEY_GUARD_CHECKOUT = prevCheckout
+  })
+
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-guard-nonfs-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  const repo = makeRepo(tmp, "repo")
+  mkdirSync(join(repo, ".rattorney"), { recursive: true })
+  writeFileSync(
+    join(repo, ".rattorney", "worktree.json"),
+    JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }, null, 2),
+  )
+
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({ engine, store, defaultCwd: repo })
+  await tool.handle({ kind: "session.start", ide: "opencode", sessionId: "s_nonfs", cwd: repo })
+  await tool.handle({
+    kind: "prompt",
+    ide: "opencode",
+    sessionId: "s_nonfs",
+    cwd: repo,
+    prompt: "update task after landing",
+    origin: "user",
+    marks: [],
+    ideDetails: {},
+    sources: {},
+  })
+  await engine.recordReading({
+    session: "s_nonfs",
+    facts: "Landing finished and task metadata is still open.",
+    requests: [{ "requested-action": "update task", "expected-result": "task updated" }],
+  })
+
+  for (const toolName of [
+    "update_task",
+    "create_task",
+    "rattorney_update_task",
+    "rattorney_create_task",
+    "close_task",
+    "update_steps",
+  ]) {
+    const actions = await tool.handle({
+      kind: "tool.before",
+      ide: "opencode",
+      sessionId: "s_nonfs",
+      cwd: repo,
+      tool: toolName,
+      input: { id: "t-123", title: "follow-up" },
+    })
+    assert.deepEqual(actions, [], `${toolName} without a file path must not be blocked on primary checkout`)
+  }
+
+  // Known file-write tools without an extractable path still block on primary checkout.
+  const pathlessFileWrite = await tool.handle({
+    kind: "tool.before",
+    ide: "opencode",
+    sessionId: "s_nonfs",
+    cwd: repo,
+    tool: "apply_patch",
+    input: { patch: "*** Begin Patch\n*** End Patch" },
+  })
+  assert.equal(pathlessFileWrite[0]?.kind, "refuse")
+
+  // A mutating MCP tool that explicitly passes a path inside the primary checkout still blocks.
+  const explicitPathWrite = await tool.handle({
+    kind: "tool.before",
+    ide: "opencode",
+    sessionId: "s_nonfs",
+    cwd: repo,
+    tool: "custom_update_file",
+    path: join(repo, "src", "file.ts"),
+  })
+  assert.equal(explicitPathWrite[0]?.kind, "refuse")
+})
+}
+
+describe("primary-checkout-safe-commands", () => {
+const tempDirs: string[] = []
+afterEach(() => {
+  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+})
+
+describe("SRQ-RAT-075: destination path resolution and safe_commands exemptions", () => {
+  const primaryRoot = "/tmp/fake-primary-repo"
+  const worktreeDir = "/tmp/fake-worktree-repo"
+
+  it("resolves $HOME and ~ on destination paths without misclassifying ln/cp sources as writes", () => {
+    const home = process.env["HOME"] ?? homedir()
+    const lnCmd = `ln -sf ${primaryRoot}/08_devOps_projects/wotter/config/workstation.json "$HOME/.config/wotter/config.json"`
+    assert.deepEqual(extractWrittenPaths("run_command", { CommandLine: lnCmd }, worktreeDir), [
+      `${home}/.config/wotter/config.json`,
+    ])
+    assert.equal(
+      targetsPrimaryCheckout({
+        tool: "run_command",
+        input: { CommandLine: lnCmd },
+        cwd: worktreeDir,
+        primaryRoot,
+        linkDirs: [],
+        rawWrittenPaths: extractWrittenPaths("run_command", { CommandLine: lnCmd }, worktreeDir),
+      }),
+      false,
+    )
+
+    const cpTilde = `cp ${primaryRoot}/README.md ~/.local/share/readme-copy.md`
+    assert.deepEqual(extractWrittenPaths("run_command", { CommandLine: cpTilde }, worktreeDir), [
+      `${home}/.local/share/readme-copy.md`,
+    ])
+
+    // Unresolved destination variable must NOT fall back to the read-only source path!
+    const unknownDest = `ln -sf ${primaryRoot}/foo "$UNSET_TARGET_DIR/bar"`
+    assert.deepEqual(extractWrittenPaths("run_command", { CommandLine: unknownDest }, worktreeDir), [])
+  })
+
+  it("exempts configured safe_commands in the primary checkout while blocking redirects, substitutions, and chained writes", () => {
+    const check = (command: string, safeCommands: readonly string[] = ["wotter"]) =>
+      targetsPrimaryCheckout({
+        tool: "run_command",
+        input: { CommandLine: command },
+        cwd: primaryRoot,
+        primaryRoot,
+        linkDirs: [],
+        safeCommands,
+        rawWrittenPaths: extractWrittenPaths("run_command", { CommandLine: command }, primaryRoot),
+      })
+
+    assert.equal(check("wotter status"), false)
+    assert.equal(check("wotter update pkg-wotter"), false)
+    assert.equal(check("/home/dev/.local/bin/wotter update"), false)
+    assert.equal(check("wotter update", []), true)
+    assert.equal(check("npm run build"), true)
+    assert.equal(check(`wotter update > ${primaryRoot}/out.txt`), true)
+    assert.equal(check(`wotter update $(touch ${primaryRoot}/x)`), true)
+    assert.equal(check(`wotter update && rm -f ${primaryRoot}/README.md`), true)
+  })
+
+  it("parses safe_commands from .rattorney/worktree.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rattorney-wt-cfg-"))
+    tempDirs.push(dir)
+    mkdirSync(join(dir, ".rattorney"), { recursive: true })
+    writeFileSync(
+      join(dir, ".rattorney", "worktree.json"),
+      JSON.stringify({ link_dirs: ["shared"], safe_commands: ["wotter"] }),
+    )
+    const cfg = readWorktreeConfig(dir)
+    assert.deepEqual(cfg.linkDirs, ["shared"])
+    assert.deepEqual(cfg.safeCommands, ["wotter"])
+  })
+
+  it("classifies wotter status, check, and help as read-only while treating update, serve, and unknown forms as writes", () => {
+    assert.equal(commandWrites("wotter status"), false)
+    assert.equal(commandWrites("wotter status --versions --json"), false)
+    assert.equal(commandWrites("wotter --config /tmp/wotter.json status"), false)
+    assert.equal(commandWrites("wotter check --config config/workstation.json"), false)
+    assert.equal(commandWrites("wotter help"), false)
+    assert.equal(commandWrites("wotter --help"), false)
+    assert.equal(commandWrites("wotter update"), true)
+    assert.equal(commandWrites("wotter update pkg-wotter"), true)
+    assert.equal(commandWrites("wotter serve"), true)
+    assert.equal(commandWrites("wotter"), true)
+    assert.equal(commandWrites("wotter bogus"), true)
+  })
+})
 })

@@ -186,10 +186,10 @@ const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> 
   { argv: ["reqflect"], command: "reqflect", usage: "rattorney reqflect <command> [options]" },
 ]
 
-for (const { argv, command, usage } of USAGE_REFUSALS) {
-  test(`the refusal of \`${argv.join(" ")}\` names the command, the cause and the way out`, async () => {
+test("every command called without required arguments names the command, cause, and usage", async () => {
+  for (const { argv, command, usage } of USAGE_REFUSALS) {
     const { code, stderr } = await runCliCapturingErrors(argv)
-    assert.equal(code, 2)
+    assert.equal(code, 2, argv.join(" "))
     assert.equal(
       stderr,
       [
@@ -198,9 +198,10 @@ for (const { argv, command, usage } of USAGE_REFUSALS) {
         `  ${usage}`,
         "",
       ].join("\n"),
+      argv.join(" "),
     )
-  })
-}
+  }
+})
 
 /** The refusal of a value that the command does not take: the verdict and the known values. */
 const UNKNOWN_VALUE_REFUSALS: Array<{ argv: string[]; subject: string; value: string; known: string }> = [
@@ -211,10 +212,10 @@ const UNKNOWN_VALUE_REFUSALS: Array<{ argv: string[]; subject: string; value: st
   { argv: ["task", "update", "task:2026-12-08-nope", "--status", "weird"], subject: "status", value: "weird", known: "backlog, open, ongoing, blocked" },
 ]
 
-for (const { argv, subject, value, known } of UNKNOWN_VALUE_REFUSALS) {
-  test(`the refusal of \`${argv.join(" ")}\` names the value and the known values`, async () => {
+test("unknown enum values name the invalid value and the known values", async () => {
+  for (const { argv, subject, value, known } of UNKNOWN_VALUE_REFUSALS) {
     const { code, stderr } = await runCliCapturingErrors(argv)
-    assert.equal(code, 2)
+    assert.equal(code, 2, argv.join(" "))
     assert.equal(
       stderr,
       [
@@ -222,9 +223,10 @@ for (const { argv, subject, value, known } of UNKNOWN_VALUE_REFUSALS) {
         `Known values: ${known}.`,
         "",
       ].join("\n"),
+      argv.join(" "),
     )
-  })
-}
+  }
+})
 
 /** The refusal of a record that is not in the store: the verdict and the place that was looked up. */
 const NOT_FOUND_REFUSALS: Array<{ argv: string[]; subject: string; id: string; where: string }> = [
@@ -234,10 +236,10 @@ const NOT_FOUND_REFUSALS: Array<{ argv: string[]; subject: string; id: string; w
   { argv: ["memory", "show", "mem_2026-11-28_nope"], subject: "memory", id: "mem_2026-11-28_nope", where: "the memories of this store" },
 ]
 
-for (const { argv, subject, id, where } of NOT_FOUND_REFUSALS) {
-  test(`the refusal of \`${argv.join(" ")}\` names the record and the place that was looked up`, async () => {
+test("not-found refusals name the record, store, and nearest ID when prefix is dropped or typoed", async () => {
+  for (const { argv, subject, id, where } of NOT_FOUND_REFUSALS) {
     const { code, stderr } = await runCliCapturingErrors(argv)
-    assert.equal(code, 1)
+    assert.equal(code, 1, argv.join(" "))
     assert.equal(
       stderr,
       [
@@ -245,26 +247,81 @@ for (const { argv, subject, id, where } of NOT_FOUND_REFUSALS) {
         `Looked in ${where}.`,
         "",
       ].join("\n"),
+      argv.join(" "),
     )
-  })
-}
+  }
 
-test("the refusal of a task that is not there names the nearest task when one can be computed", async () => {
+  // Nearest-ID hints for typoed or prefix-dropped task, incident, and memory IDs.
   const store = new MemoryStore()
   await runCliInStore(["task", "create", "--project", "rattorney", "--title", "Alpha work"], store)
-  // The id of a task carries the day it was created, so the expected nearest task is read
-  // from the store instead of being written with the day the test was written.
-  const [created] = await store.listTasks()
-  const missing = created.value.id.replace(/-work$/, "").slice(0, -1)
-  const { code, stderr } = await runCliInStore(["task", "show", missing], store)
-  assert.equal(code, 1)
+  const [createdTask] = await store.listTasks()
+  const missingTask = createdTask.value.id.replace(/-work$/, "").slice(0, -1)
+  const taskHint = await runCliInStore(["task", "show", missingTask], store)
+  assert.equal(taskHint.code, 1)
   assert.equal(
-    stderr,
+    taskHint.stderr,
     [
-      `REFUSED: no task ${missing} was found.`,
+      `REFUSED: no task ${missingTask} was found.`,
       "Looked in the tasks of this store.",
-      `The nearest is ${created.value.id}.`,
-      `  rattorney task show ${created.value.id}`,
+      `The nearest is ${createdTask.value.id}.`,
+      `  rattorney task show ${createdTask.value.id}`,
+      "",
+    ].join("\n"),
+  )
+
+  const bareTask = createdTask.value.id.replace(/^task:/, "")
+  const bareTaskRes = await runCliInStore(["task", "show", bareTask], store)
+  assert.equal(bareTaskRes.code, 1)
+  assert.equal(
+    bareTaskRes.stderr,
+    [
+      `REFUSED: no task ${bareTask} was found.`,
+      "Looked in the tasks of this store.",
+      `The nearest is ${createdTask.value.id}.`,
+      `  rattorney task show ${createdTask.value.id}`,
+      "",
+    ].join("\n"),
+  )
+
+  await runCliInStore(["incident", "open", "--project", "rattorney", "--title", "Prefix drop", "--severity", "low"], store)
+  const [createdInc] = await store.listIncidents()
+  const bareInc = createdInc.value.id.replace(/^inc:/, "")
+  const incShow = await runCliInStore(["incident", "show", bareInc], store)
+  assert.equal(incShow.code, 1)
+  assert.equal(
+    incShow.stderr,
+    [
+      `REFUSED: no incident ${bareInc} was found.`,
+      "Looked in the incidents of this store.",
+      `The nearest is ${createdInc.value.id}.`,
+      `  rattorney incident show ${createdInc.value.id}`,
+      "",
+    ].join("\n"),
+  )
+  const incUpdate = await runCliInStore(["incident", "update", bareInc, "--status", "investigating"], store)
+  assert.equal(incUpdate.code, 1)
+  assert.equal(
+    incUpdate.stderr,
+    [
+      `REFUSED: no incident ${bareInc} was found.`,
+      "Looked in the incidents of this store.",
+      `The nearest is ${createdInc.value.id}.`,
+      "",
+    ].join("\n"),
+  )
+
+  await runCliInStore(["memory", "add", "--title", "Prefix lesson", "--body", "Keep prefixes."], store)
+  const [createdMem] = await store.listMemories()
+  const bareMem = createdMem.value.id.replace(/^mem_/, "")
+  const memShow = await runCliInStore(["memory", "show", bareMem], store)
+  assert.equal(memShow.code, 1)
+  assert.equal(
+    memShow.stderr,
+    [
+      `REFUSED: no memory ${bareMem} was found.`,
+      "Looked in the memories of this store.",
+      `The nearest is ${createdMem.value.id}.`,
+      `  rattorney memory show ${createdMem.value.id}`,
       "",
     ].join("\n"),
   )
@@ -278,13 +335,13 @@ const FAILED_REFUSALS: Array<{ argv: string[]; action: string; cause: string }> 
   { argv: ["task", "update", "task:2026-12-08-nope", "--expect", "x", "--blocked-by", "a"], action: "updating the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
 ]
 
-for (const { argv, action, cause } of FAILED_REFUSALS) {
-  test(`the refusal of \`${argv.join(" ")}\` names what did not happen and why`, async () => {
+test("failed command steps name what did not happen and why", async () => {
+  for (const { argv, action, cause } of FAILED_REFUSALS) {
     const { code, stderr } = await runCliCapturingErrors(argv)
-    assert.equal(code, 1)
-    assert.equal(stderr, [`ERROR: ${action} did not happen.`, cause, ""].join("\n"))
-  })
-}
+    assert.equal(code, 1, argv.join(" "))
+    assert.equal(stderr, [`ERROR: ${action} did not happen.`, cause, ""].join("\n"), argv.join(" "))
+  }
+})
 
 /** The refusal of a command that is missing a flag: the verdict, the cause and the way out. */
 const MISSING_FLAG_REFUSALS: Array<{ argv: string[]; verdict: string; why: string; wayOut?: string }> = [
@@ -302,15 +359,15 @@ const MISSING_FLAG_REFUSALS: Array<{ argv: string[]; verdict: string; why: strin
   { argv: ["task", "verify", "task:2026-12-08-nope", "--status", "passed", "--index", "x"], verdict: "REFUSED: rattorney task verify needs a 1-based index.", why: '--index must be a 1-based integer, but "x" is not one.' },
 ]
 
-for (const { argv, verdict, why, wayOut } of MISSING_FLAG_REFUSALS) {
-  test(`the refusal of \`${argv.join(" ")}\` names the flag that is missing and the way out`, async () => {
+test("missing-flag refusals name the missing flag, cause, and way out", async () => {
+  for (const { argv, verdict, why, wayOut } of MISSING_FLAG_REFUSALS) {
     const { code, stderr } = await runCliCapturingErrors(argv)
-    assert.equal(code, 2)
-    assert.equal(stderr.split("\n")[0], verdict)
-    assert.equal(stderr.split("\n")[1], why)
-    if (wayOut !== undefined) assert.equal(stderr.split("\n")[2], wayOut)
-  })
-}
+    assert.equal(code, 2, argv.join(" "))
+    assert.equal(stderr.split("\n")[0], verdict, argv.join(" "))
+    assert.equal(stderr.split("\n")[1], why, argv.join(" "))
+    if (wayOut !== undefined) assert.equal(stderr.split("\n")[2], wayOut, argv.join(" "))
+  }
+})
 
 test("the refusal of a task update that sets the status of a closed task names the way out", async () => {
   const { code, stderr } = await runCliCapturingErrors(["task", "update", "task:2026-12-08-nope", "--status", "resolved"])

@@ -169,16 +169,16 @@ test("every feature that is on carries its words, and with every feature on all 
   }
 })
 
-for (const feature of FEATURE_KEYS) {
-  test(`with ${feature} off, no skill says a word of it`, () => {
+test("with any single feature off, no skill says a word of it across every IDE", () => {
+  for (const feature of FEATURE_KEYS) {
     for (const ide of [undefined, "opencode", "claude-code", "antigravity"] as const) {
       const { text } = compile({ features: withDependents(feature), ...(ide ? { ide } : {}) })
       for (const marker of FEATURE_MARKERS[feature]) {
         assert.ok(!text.includes(marker), `"${marker}" is still there with ${feature} off (${ide ?? "no IDE"})`)
       }
     }
-  })
-}
+  }
+})
 
 test("with every feature off only the always-available tool skills are left", () => {
   const off = Object.fromEntries(FEATURE_KEYS.map((key) => [key, false])) as unknown as FeaturesConfig
@@ -392,4 +392,29 @@ test("request and configuration guides wait for relevant work", () => {
     assert.ok(!matches("do 1."))
     assert.ok(matches(prompt))
   }
+})
+
+test("TST-RAT-190: refused close of a landed task triggers confirm-delivery instruction and manage-tasks names it", () => {
+  const confirmId = "rattorney-confirm-delivery-after-repair"
+  const confirmCmd = "rattorney task confirm-delivery"
+  const closeCmd = "rattorney task close"
+  const closeRefusal = "Complete delivery and confirm the landed revision on main before closing."
+
+  const play = rizzplayOf({ ...DEFAULT_FEATURES, tasks: true })
+  const instruction = play.conditionalInstructions.find((entry) => entry.id === confirmId)
+  assert.ok(instruction !== undefined, `${confirmId} is no instruction of the deck`)
+  assert.deepEqual(instruction.on, ["tool.after"])
+  const pattern = instruction.trigger?.when?.outputMatches
+  assert.ok(pattern !== undefined, `${confirmId} has no output trigger`)
+  assert.match(`REFUSED: ${closeRefusal}`, new RegExp(pattern, "i"))
+  assert.doesNotMatch("Task t-1 closed as completed.", new RegExp(pattern, "i"))
+  for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
+    assert.ok(form.includes(confirmCmd) && form.includes(closeCmd), `a form of ${confirmId} misses a command: ${form}`)
+  }
+
+  const skill = play.skills.find((entry) => entry.id === "manage-tasks")
+  assert.ok(skill !== undefined)
+  assert.ok(JSON.stringify(skill).includes(confirmCmd), "manage-tasks does not name the confirmation")
+  const off = rizzplayOf({ ...DEFAULT_FEATURES, tasks: false })
+  assert.ok(!off.conditionalInstructions.some((entry) => entry.id === confirmId), `${confirmId} is still there without tasks`)
 })

@@ -1,29 +1,15 @@
-import { BODY, sha256, captureCli } from "./memory-helpers.js"
+import { BODY, captureCli, sha256 } from "./memory-helpers.js"
 import test from "node:test"
 import assert from "node:assert/strict"
-import {
-  randomBytes,
-} from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import {
-  ConflictError,
-  CouchDBStore,
-  handleRattorneyMcpRequest,
-  importMemoryCorpus,
-  makeMemoryId,
-  MemoryEngine,
-  MemoryStore,
-  memoryDateFromId,
-  parseMemoryMetadata,
-  RequestContractEngine,
-  WorkEngine,
-  type JsonRpcResponse,
-  type RattorneyMcpDeps,
-} from "../src/index.js"
+import { ConflictError, CouchDBStore, handleRattorneyMcpRequest, importMemoryCorpus, type JsonRpcResponse, makeMemoryId, memoryDateFromId, MemoryEngine, MemoryStore, parseMemoryMetadata, type RattorneyMcpDeps, RequestContractEngine, WorkEngine } from "../src/index.js"
 import { startCouchdbFixture } from "./couchdb-fixture.js"
 
+// --- memory.test.ts ---
+{
 test("a memory keeps its Markdown verbatim and is found by its id", async () => {
   const store = new MemoryStore()
   const engine = new MemoryEngine(store)
@@ -352,3 +338,32 @@ test("the MCP tools write, list, read and search a memory", async () => {
   const found = (await call("search_memories", { query: "harness" })) as Array<{ id: string }>
   assert.equal(found.length, 1)
 })
+}
+
+// --- memory-adapter.test.ts ---
+{
+test("a refused memory write is an error, not a warning that reads like a result", async () => {
+  // The MCP server: the refusal is a JSON-RPC error.
+  const store = new MemoryStore()
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    defaultSession: "ses_mem",
+    warn: () => {},
+  }
+  const call = async (args: Record<string, unknown>): Promise<JsonRpcResponse> =>
+    (await handleRattorneyMcpRequest(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "add_memory", arguments: args } },
+      deps,
+    )) as JsonRpcResponse
+
+  const first = await call({ body: BODY })
+  assert.ok(first.result)
+
+  const second = await call({ body: BODY })
+  assert.equal(second.result, undefined)
+  assert.match(second.error?.message ?? "", /already exists/)
+  assert.equal(second.error?.code, -32001)
+})
+}
