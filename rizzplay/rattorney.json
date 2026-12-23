@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "18fa46ce2aaea0b4a2664d8d6e614f4aee6a7795ca60dba968cb3ae47adfbca4",
+  "inputHash": "c43e691615c3aed956aabeef7b71f0598c7d28bd84eb17b4b94d92bd999555bf",
   "readOnly": true,
   "skills": [
     {
@@ -249,7 +249,7 @@
       "priority": "normal",
       "forms": {
         "full": "Work that spans sessions lives in a task. Claim the task before you work on it, record every check with\nthe evidence you observed, leave a `handoff` note for what you could not verify, and close the task only\nwhen its checklist holds.",
-        "brief": "Claim the task, record every check with evidence, never mark an unrun check passed.",
+        "brief": "For multi-session work with a task, claim it, record every check with evidence, and never mark an unrun check passed.",
         "nudge": "Keep the task current."
       },
       "standaloneFallback": {

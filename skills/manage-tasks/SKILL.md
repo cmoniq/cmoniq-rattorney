@@ -62,7 +62,7 @@ default. Use one session id for the whole conversation.
 
 > [!NOTE]
 >
-> **Task management**: Claim the task, record every check with evidence, never mark an unrun check passed.
+> **Task management**: For multi-session work with a task, claim it, record every check with evidence, and never mark an unrun check passed.
 
 > [!IMPORTANT]
 >

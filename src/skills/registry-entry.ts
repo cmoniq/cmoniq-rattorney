@@ -50,6 +50,9 @@ export const RATTORNEY_MCP_SERVER: CmoniqMcpServer = {
   command: "rattorney",
   args: ["mcp"],
   ideOverrides: {
+    "claude-code": {
+      alwaysLoad: true,
+    },
     codex: {
       args: ["mcp", "--require-session"],
       enabledTools: [

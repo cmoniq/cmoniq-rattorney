@@ -307,3 +307,89 @@ test("the stdio server answers a tools/list frame with a single JSON-RPC respons
   assert.equal(frame.id, 1)
   assert.equal(frame.result.tools.length, 26)
 })
+
+test("tools/list marks only secondary tools deferred via _meta and omits schema aliases while handlers still accept them", async (t) => {
+  const catalogDir = mkdtempSync(join(tmpdir(), "mcp-meta-catalog-"))
+  t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
+  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+  writeAbilityCatalog(["domain:general-development"], env)
+  const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
+
+  const list = await request(deps, "tools/list")
+  assert.ok(list)
+  const tools = (
+    list.result as {
+      tools: Array<{
+        name: string
+        inputSchema: { properties?: Record<string, unknown> }
+        _meta?: Record<string, unknown>
+      }>
+    }
+  ).tools
+
+  const eager = tools
+    .filter((tool) => tool._meta?.["anthropic/alwaysLoad"] !== false)
+    .map((tool) => tool.name)
+    .sort()
+  assert.deepEqual(eager, [
+    "focus_work",
+    "get_memory",
+    "read_request",
+    "search_memories",
+    "validate_request",
+  ])
+
+  const deferred = tools
+    .filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === false)
+    .map((tool) => tool.name)
+    .sort()
+  assert.equal(deferred.length, 21)
+  for (const deferredName of [
+    "add_memory",
+    "claim_task",
+    "clarify_request",
+    "close_requests",
+    "close_task",
+    "create_session_worktree",
+    "create_task",
+    "get_incident",
+    "get_request_thread",
+    "get_task",
+    "get_task_history",
+    "list_incidents",
+    "list_memories",
+    "list_open_requests",
+    "list_ready_tasks",
+    "list_session_requests",
+    "list_tasks",
+    "release_task",
+    "report_incident",
+    "update_incident",
+    "update_task",
+  ]) {
+    assert.ok(deferred.includes(deferredName), `${deferredName} should be deferred via _meta`)
+  }
+
+  const clarifySchema = tools.find((entry) => entry.name === "clarify_request")?.inputSchema.properties ?? {}
+  assert.equal("questions" in clarifySchema, true)
+  assert.equal("question" in clarifySchema, false)
+
+  const closeSchema = tools.find((entry) => entry.name === "close_requests")?.inputSchema.properties ?? {}
+  assert.equal("requestIds" in closeSchema, true)
+  assert.equal("ids" in closeSchema, false)
+
+  // Handlers keep accepting the legacy aliases (`question` and `ids`).
+  await callTool(deps, "read_request", {
+    prompt: "Check aliases.",
+    requests: [{ title: "Check aliases", "requested-action": "Check it", "expected-result": "Verified" }],
+  })
+  const rec = await deps.engine.currentRecord(SESSION)
+  assert.ok(rec && rec.requests.length === 1)
+  const raisedId = rec.requests[0].id
+
+  const clarified = await callTool(deps, "clarify_request", { question: "Keep legacy alias?" })
+  assert.match(toolText(clarified), /1 clarification question\(s\) recorded/)
+
+  const closed = await callTool(deps, "close_requests", { ids: [raisedId], kind: "superseded" })
+  assert.match(toolText(closed), /1 request\(s\) concluded\./)
+})

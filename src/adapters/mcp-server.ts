@@ -12,7 +12,7 @@ import { featureForTool } from "./opencode-tool-names.js"
 import { textResult } from "./mcp-results.js"
 import { REQUEST_TOOL_HANDLERS, withMcpSessionCheckout } from "./mcp-request-handlers.js"
 import { publishContractState, resolveSession } from "./mcp-session.js"
-import { RATTORNEY_MCP_TOOLS } from "./mcp-tools.js"
+import { RATTORNEY_MCP_TOOLS, withClaudeDeferralMeta } from "./mcp-tools.js"
 import type { JsonRpcRequest, JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 import { resolveWorkToolArgs } from "./task-short-id.js"
 import { WORK_TOOL_HANDLERS } from "./mcp-work-handlers.js"
@@ -136,10 +136,24 @@ function filterMcpTools(
     }
     return tool
   }).map(tool => {
-    if (!requireSession || !SESSION_SCOPED_REQUEST_TOOLS.has(tool.name)) return tool
-    const schema = tool.inputSchema as Record<string, unknown>
-    const required = Array.isArray(schema.required) ? schema.required : []
-    return { ...tool, inputSchema: { ...schema, required: [...new Set([...required, "session"])] } }
+    const withSession =
+      !requireSession || !SESSION_SCOPED_REQUEST_TOOLS.has(tool.name)
+        ? tool
+        : {
+            ...tool,
+            inputSchema: {
+              ...(tool.inputSchema as Record<string, unknown>),
+              required: [
+                ...new Set([
+                  ...(Array.isArray((tool.inputSchema as Record<string, unknown>).required)
+                    ? ((tool.inputSchema as Record<string, unknown>).required as string[])
+                    : []),
+                  "session",
+                ]),
+              ],
+            },
+          }
+    return withClaudeDeferralMeta(withSession)
   })
 }
 

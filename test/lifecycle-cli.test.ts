@@ -109,6 +109,7 @@ test("the install writes the configuration, the store, the charter and the skill
     assert.ok(entry.inputsHash, "the delivery through rizzler did not write the hash of the inputs")
     assert.equal(entry.mcpServer?.command, "rattorney")
     assert.deepEqual(entry.mcpServer?.args, ["mcp"])
+    assert.equal(entry.mcpServer?.ideOverrides?.["claude-code"]?.alwaysLoad, true)
     assert.deepEqual(entry.mcpServer?.ideOverrides?.["codex"]?.args, ["mcp", "--require-session"])
     assert.equal(entry.ideHooks?.[0]?.create, "createDefaultSessionContractTool")
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "Claude Code plugin slot was not installed")

@@ -34,7 +34,7 @@ export type RequestToolName = (typeof REQUEST_TOOL_NAMES)[number]
  */
 export const SESSION_PROPERTY = {
   type: "string",
-  description: "Conversation session id.",
+  description: "Session id.",
 }
 
 /** The descriptions of the request tools - one text per tool, for every face. */
@@ -213,7 +213,6 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
         properties: {
           request: { type: "string" },
           questions: { type: "array", items: { type: "string" }, description: "Clarifying questions." },
-          question: { type: "string", description: "Single question alias." },
         },
         additionalProperties: false,
       }
@@ -275,7 +274,6 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
             items: DECISION_ITEM_SCHEMA,
           },
           requestIds: { type: "array", items: { type: "string" } },
-          ids: { type: "array", items: { type: "string" }, description: "Alias for requestIds." },
           kind: { type: "string", enum: ["accepted", "superseded"], description: "Default: accepted." },
           reason: { type: "string" },
         },

@@ -1330,7 +1330,7 @@
       "priority": "normal",
       "forms": {
         "fullFile": "files/task-management.md",
-        "brief": "Claim the task, record every check with evidence, never mark an unrun check passed.",
+        "brief": "For multi-session work with a task, claim it, record every check with evidence, and never mark an unrun check passed.",
         "nudge": "Keep the task current."
       },
       "standaloneFallback": {
