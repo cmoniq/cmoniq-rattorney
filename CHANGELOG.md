@@ -4,6 +4,20 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.8.0 - 2026-12-24
+
+### Added
+
+- Derive the active IDE program from `@cmoniq/cmoniq-ide-adapter` and gate MCP `focus_work` exposure on single-owner `focusWorkOwner` resolution via the shared Cmoniq tools registry.
+
+### Changed
+
+- Require `@cmoniq/cmoniq-ide-adapter` `^0.9.0`.
+
+### Fixed
+
+- Gate requirement search prompts and `reqcoon` lookup adapters on both `reqcoon` registry enablement and the `reqcoonLookup` feature toggle.
+
 ## 0.7.0 - 2026-12-24
 
 ### Added
