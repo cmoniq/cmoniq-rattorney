@@ -39,11 +39,11 @@ export const HELP_FLAGS = new Set(["--help", "-h", "--version"])
  */
 export const KNOWN_WRITE_COMMANDS = new Set([
   "rm", "rmdir", "cp", "mv", "install", "mkdir", "touch", "tee", "chmod", "chown",
-  "dd", "truncate", "shred", "ln", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv",
+  "dd", "truncate", "shred", "ln", "npm", "pnpm", "yarn", "pip", "pip3", "uv",
   "apt", "apt-get", "brew", "docker", "podman", "service", "ssh", "scp",
   "rsync", "sftp", "curl", "wget", "python", "python3", "node", "nodejs", "bun", "deno",
   "kill", "pkill", "killall", "tar", "unzip", "zip", "gzip", "gunzip", "make", "cmake",
-  "tsc", "pytest", "cargo", "go", "mvn", "gradle",
+  "pytest", "cargo", "go", "mvn", "gradle",
 ])
 
 /** The commands that run the command that follows them instead of doing a thing of their own. */
@@ -103,6 +103,12 @@ export const GIT_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
     !args.some((arg) => ["--get", "--get-all", "--get-regexp", "--list", "-l"].includes(arg)),
   reflog: (args) => args.some((arg) => ["expire", "delete"].includes(arg)),
   diff: (args) => args.some((arg) => arg === "--output" || arg.startsWith("--output=")),
+  // `git apply` with `--stat`, `--numstat`, `--summary`, or `--check` only inspects unless `--apply` is also given.
+  apply: (args) => {
+    const hasReadOnlyFlag = args.some((arg) => ["--stat", "--numstat", "--summary", "--check"].includes(arg))
+    const forcesApply = args.some((arg) => arg === "--apply")
+    return !hasReadOnlyFlag || forcesApply
+  },
 }
 
 /** The flags of journalctl that change the journal; every other flag only reads it. */
@@ -243,6 +249,71 @@ function rizzstructionsWrites(args: string[]): boolean {
   return verb === undefined || !readVerbs.has(verb)
 }
 
+/** Strictly read-only top-level subcommands of `ide-adapter`. */
+const IDE_ADAPTER_READ_SUBCOMMANDS = new Set(["doctor", "version", "help"])
+
+/** Strictly read-only `<group> <verb>` subcommands of `ide-adapter`. */
+const IDE_ADAPTER_READ_GROUP_VERBS: Record<string, Set<string>> = {
+  tools: new Set(["status", "list"]),
+  mcp: new Set(["status", "list"]),
+  hooks: new Set(["status", "list"]),
+  permissions: new Set(["status", "list"]),
+}
+
+/** Value-taking flags on read-only `ide-adapter` invocations. */
+const IDE_ADAPTER_VALUE_FLAGS = new Set(["--ide", "--config", "--dir", "--repo", "--home"])
+
+/** Whether an `ide-adapter` CLI invocation writes or runs an unknown subcommand. */
+function ideAdapterWrites(args: string[]): boolean {
+  if (args.some((arg) => HELP_FLAGS.has(arg))) return false
+  const positionals: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (IDE_ADAPTER_VALUE_FLAGS.has(arg)) {
+      i += 1
+      continue
+    }
+    if (arg.startsWith("-")) continue
+    positionals.push(arg)
+    if (positionals.length >= 2) break
+  }
+  const sub = positionals[0]
+  if (sub === undefined) return true
+  if (IDE_ADAPTER_READ_SUBCOMMANDS.has(sub)) return false
+  const readVerbs = IDE_ADAPTER_READ_GROUP_VERBS[sub]
+  if (!readVerbs) return true
+  const verb = positionals[1]
+  return verb === undefined || !readVerbs.has(verb)
+}
+
+/** Flags that strictly query version or help without executing or compiling code. */
+const VERSION_OR_HELP_FLAGS = new Set(["--version", "-v", "-V", "--help", "-h"])
+
+/** Well-known local dev binaries safe to probe with a sole version/help flag via `npx`. */
+const NPX_VERSION_PROBE_TOOLS = new Set([
+  "tsc", "mocha", "karma", "jest", "vitest", "eslint", "prettier", "biome", "oxlint",
+  "babel", "rollup", "webpack", "vite", "esbuild", "tsx", "ts-node", "playwright",
+])
+
+/** Whether `tsc` does anything beyond a single version/help probe. */
+function tscWrites(args: string[]): boolean {
+  return !(args.length === 1 && VERSION_OR_HELP_FLAGS.has(args[0]))
+}
+
+/**
+ * Whether `npx` does anything beyond `npx --version/--help` or `npx [--no-install] <known-tool> --version/--help`.
+ * Rejects `-y`/`--yes`, unknown packages (which npx could download), and any extra flags or files.
+ */
+function npxWrites(args: string[]): boolean {
+  if (args.length === 1 && VERSION_OR_HELP_FLAGS.has(args[0])) return false
+  let idx = 0
+  if (args[idx] === "--no-install" || args[idx] === "--no") idx += 1
+  if (args.length - idx !== 2) return true
+  const tool = args[idx]
+  const flag = args[idx + 1]
+  return !(NPX_VERSION_PROBE_TOOLS.has(tool) && VERSION_OR_HELP_FLAGS.has(flag))
+}
+
 export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = {
   tracehound: (args) => {
     const sub = args[0]
@@ -251,6 +322,9 @@ export const COMMAND_WRITE_FORMS: Record<string, (args: string[]) => boolean> = 
     return !TRACEHOUND_READ_SUBCOMMANDS.has(sub)
   },
   rizzstructions: rizzstructionsWrites,
+  "ide-adapter": ideAdapterWrites,
+  tsc: tscWrites,
+  npx: npxWrites,
   find: (args) => args.some((arg) => MUTATING_FIND_FLAGS.has(arg)),
   sort: (args) =>
     args.some((arg) => arg === "--output" || arg.startsWith("--output=") || /^-[^-]*o/.test(arg)),

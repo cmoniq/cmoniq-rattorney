@@ -117,11 +117,67 @@ export async function withMcpSessionCheckout<T>(
   return fn(scopeDepsToRepo(deps, repo))
 }
 
+/** Canonical UUID shape emitted by IDE session hooks (Claude Code, Antigravity, Codex). */
+const UUID_SESSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Maximum Levenshtein distance treated as a likely session-ID typo against an active waiting session. */
+const MAX_SESSION_TYPO_DISTANCE = 6
+
+/** Bounded Levenshtein edit distance; returns `maxDistance + 1` early when the strings diverge beyond the cap. */
+function boundedEditDistance(left: string, right: string, maxDistance: number): number {
+  if (left === right) return 0
+  if (Math.abs(left.length - right.length) > maxDistance) return maxDistance + 1
+  let prev = Array.from({ length: right.length + 1 }, (_, idx) => idx)
+  for (let i = 1; i <= left.length; i += 1) {
+    const curr = new Array<number>(right.length + 1)
+    curr[0] = i
+    let rowMin = i
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1
+      const best = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+      curr[j] = best
+      if (best < rowMin) rowMin = best
+    }
+    if (rowMin > maxDistance) return maxDistance + 1
+    prev = curr
+  }
+  return prev[right.length]
+}
+
+/** Active unread message records waiting for a reading in the same workspace (excluding `excludeSession`). */
+async function findWorkspaceWaitingRecords(
+  deps: RattorneyMcpDeps,
+  excludeSession: string,
+): Promise<Array<{ readonly session: string; readonly ide?: string }>> {
+  if (!deps.repoRoot) return []
+  try {
+    const facts = readWorktreeFacts(deps.repoRoot)
+    const records = facts?.repoCommon
+      ? await deps.store.listAllMessages({ repoCommon: facts.repoCommon })
+      : await deps.store.listAllMessages({ repo: facts?.repoRoot ?? deps.repoRoot })
+    const seen = new Set<string>()
+    const waiting: Array<{ readonly session: string; readonly ide?: string }> = []
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i]
+      if (!rec || rec.session === excludeSession || seen.has(rec.session)) continue
+      if (rec.requests.length === 0 && !rec.response && !rec.interrupted) {
+        seen.add(rec.session)
+        waiting.push({ session: rec.session, ide: rec.ide })
+      }
+    }
+    return waiting
+  } catch {
+    return []
+  }
+}
+
 /**
  * Open the record of the message the call answers.
  *
  * The MCP server is not the IDE: it does not hold the context of the session. The prompt of
- * the call is the message itself, and the record is opened from it.
+ * the call is the message itself, and the record is opened from it — unless another unread
+ * session is already waiting in this workspace and the caller likely mistyped or guessed the
+ * session id, in which case we surface the active session id instead of creating a phantom record.
  */
 async function openRecordFromPrompt(
   session: string,
@@ -129,6 +185,38 @@ async function openRecordFromPrompt(
   deps: RattorneyMcpDeps,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const prompt = typeof args.prompt === "string" ? args.prompt.trim() : ""
+  const waiting = await findWorkspaceWaitingRecords(deps, session)
+  if (waiting.length > 0) {
+    let closest: { readonly session: string; readonly dist: number } | undefined
+    for (const candidate of waiting) {
+      const dist = boundedEditDistance(session, candidate.session, MAX_SESSION_TYPO_DISTANCE)
+      if (dist <= MAX_SESSION_TYPO_DISTANCE && (!closest || dist < closest.dist)) {
+        closest = { session: candidate.session, dist }
+      }
+    }
+    if (closest) {
+      return {
+        ok: false,
+        message: `REFUSED: session "${session}" closely matches active unread session "${closest.session}" in this workspace (likely a session id typo). Call read_request with session: "${closest.session}" and omit "prompt".`,
+      }
+    }
+    if (!prompt) {
+      const listed = waiting.map((entry) => `"${entry.session}"`).join(", ")
+      return {
+        ok: false,
+        message: `No open request record for session "${session}". Active unread session(s) in this workspace: ${listed}. Call read_request with the matching session id (omit "prompt"), or omit "session" when unambiguous.`,
+      }
+    }
+    if (!UUID_SESSION_PATTERN.test(session)) {
+      const hookWaiting = waiting.find((entry) => entry.ide !== undefined && UUID_SESSION_PATTERN.test(entry.session))
+      if (hookWaiting) {
+        return {
+          ok: false,
+          message: `REFUSED: session "${session}" does not match active IDE session "${hookWaiting.session}" waiting for a reading in this workspace. Call read_request with session: "${hookWaiting.session}" and omit "prompt".`,
+        }
+      }
+    }
+  }
   if (!prompt) {
     return {
       ok: false,

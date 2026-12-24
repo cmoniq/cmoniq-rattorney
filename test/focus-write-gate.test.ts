@@ -237,6 +237,70 @@ test("SRQ-AIA-013 + Codex wiring: tools/list shows dynamic menu, hides focus wit
   assert.equal(emptyTools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus, undefined)
   assert.ok(RATTORNEY_MCP_SERVER.ideOverrides?.codex?.enabledTools?.includes("focus_work"))
 })
+
+test("cold-start deadlock regression: tools/list exposes focus_work when rizzstructions is configured before ability-catalog.json exists", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "rat-cold-focus-"))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const cfgDir = join(scratch, ".config", "rizzstructions")
+  const stateDir = join(scratch, "focus-state")
+  const { mkdirSync } = await import("node:fs")
+  mkdirSync(cfgDir, { recursive: true })
+  writeFileSync(join(cfgDir, "targets.json"), JSON.stringify({ targets: {} }), "utf8")
+
+  const coldEnv: NodeJS.ProcessEnv = {
+    HOME: scratch,
+    XDG_CONFIG_HOME: join(scratch, ".config"),
+    CMONIQ_WORK_FOCUS_STATE_DIR: stateDir,
+  }
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const deps: RattorneyMcpDeps = { engine, store, work: new WorkEngine(store), defaultSession: "ses-cold", env: coldEnv, warn: () => {} }
+
+  const listRes = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps)
+  const tools = (listRes!.result as { tools: Array<{ name: string; inputSchema?: { properties?: Record<string, unknown> } }> }).tools
+  assert.equal(tools.some((item) => item.name === "focus_work"), true, "focus_work must be exposed on cold start when rizzstructions targets.json exists")
+  assert.ok(tools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus, "read_request.focus must be exposed on cold start")
+})
+
+test("session-ID typo & guessed-slug guard: refuses phantom prompt session when workspace has an active waiting IDE session", async (t) => {
+  const repoDir = mkdtempSync(join(tmpdir(), "rat-typo-repo-"))
+  t.after(() => rmSync(repoDir, { recursive: true, force: true }))
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const realSession = "2a4802dc-c128-4f4f-91d8-8086b53fd7b9"
+  await engine.recordPrompt({ session: realSession, prompt: "Support cleanup functions for refs", repo: repoDir, ide: "claude-code" })
+
+  const deps: RattorneyMcpDeps = { engine, store, work: new WorkEngine(store), repoRoot: repoDir, defaultSession: realSession, warn: () => {} }
+
+  // 1. 4-char UUID typo without prompt -> hints exact active session and does NOT steer to prompt.
+  const typoNoPrompt = await callMcp(deps, "read_request", {
+    session: "2a4803fc-2c28-4d3f-91d8-8086b53fd7b9",
+    requests: [{ title: "Cleanup refs", "requested-action": "Implement", "expected-result": "Passes" }],
+  }, 1)
+  assert.match(typoNoPrompt, new RegExp(realSession))
+  assert.doesNotMatch(typoNoPrompt, /Call read_request again with "prompt"/)
+  assert.equal((await store.listMessagesBySession("2a4803fc-2c28-4d3f-91d8-8086b53fd7b9")).length, 0)
+
+  // 2. 1-char UUID drop WITH prompt -> refuses phantom session creation and names real session.
+  const typoWithPrompt = await callMcp(deps, "read_request", {
+    session: "2a4802dc-128-4f4f-91d8-8086b53fd7b9",
+    prompt: "Support cleanup functions for refs",
+    requests: [{ title: "Cleanup refs", "requested-action": "Implement", "expected-result": "Passes" }],
+  }, 2)
+  assert.match(typoWithPrompt, /REFUSED/i)
+  assert.match(typoWithPrompt, new RegExp(realSession))
+  assert.equal((await store.listMessagesBySession("2a4802dc-128-4f4f-91d8-8086b53fd7b9")).length, 0)
+
+  // 3. Invented non-UUID slug WITH prompt -> refuses phantom session while real IDE UUID session awaits reading.
+  const slugWithPrompt = await callMcp(deps, "read_request", {
+    session: "preact-ref-cleanup",
+    prompt: "Support cleanup functions for refs",
+    requests: [{ title: "Cleanup refs", "requested-action": "Implement", "expected-result": "Passes" }],
+  }, 3)
+  assert.match(slugWithPrompt, /REFUSED/i)
+  assert.match(slugWithPrompt, new RegExp(realSession))
+  assert.equal((await store.listMessagesBySession("preact-ref-cleanup")).length, 0)
+})
 }
 
 // --- reading-guard-deadlock.test.ts ---

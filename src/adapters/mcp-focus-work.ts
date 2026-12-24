@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import {
   FOCUS_WORK_ARGUMENT_SCHEMA,
   FOCUS_WORK_DESCRIPTION,
   FOCUS_WORK_TOOL_NAME,
   focusWorkDescription,
+  readAbilityCatalog,
   resolveFocusInput,
   writeFocus,
   type FocusWorkOptions,
@@ -34,6 +38,44 @@ export const FOCUS_WORK_TOOL = {
     required: [...FOCUS_WORK_ARGUMENT_SCHEMA.required],
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+}
+
+/**
+ * Whether rizzstructions is configured in `env` and may publish an ability catalog after MCP boot.
+ *
+ * Inspects strictly paths rooted in `env` (`RIZZSTRUCTIONS_CONFIG_DIR`, `XDG_CONFIG_HOME`, `HOME`)
+ * so isolated standalone environments without rizzstructions keep `focus_work` hidden while cold
+ * sessions with rizzstructions installed expose `focus_work` before the first `UserPromptSubmit`
+ * writes `ability-catalog.json`.
+ */
+function isRizzstructionsConfigured(env: NodeJS.ProcessEnv): boolean {
+  if (env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off") return false
+  const configBase = env.XDG_CONFIG_HOME?.trim()
+    ? env.XDG_CONFIG_HOME.trim()
+    : env.HOME?.trim()
+      ? join(env.HOME.trim(), ".config")
+      : undefined
+  if (configBase) {
+    const toolsPath = join(configBase, "cmoniq", "tools.json")
+    if (existsSync(toolsPath)) {
+      try {
+        const entry = readCmoniqToolsRegistry(toolsPath).tools.rizzstructions
+        if (entry && entry.enabled !== false) return true
+      } catch {
+        // Ignore unreadable tools registry and fall through to targets.json check.
+      }
+    }
+  }
+  const rizzConfigDir =
+    env.RIZZSTRUCTIONS_CONFIG_DIR?.trim() ||
+    (configBase ? join(configBase, "rizzstructions") : undefined)
+  return Boolean(rizzConfigDir && existsSync(join(rizzConfigDir, "targets.json")))
+}
+
+/** Whether `focus_work` and `read_request.focus` should be exposed by the MCP server for `env`. */
+export function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
+  const effectiveEnv = env ?? process.env
+  return readAbilityCatalog(effectiveEnv) !== undefined || isRizzstructionsConfigured(effectiveEnv)
 }
 
 /** Build the `focus_work` tool descriptor with the dynamic domain/profile menu for an environment. */

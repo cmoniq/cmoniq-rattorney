@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { focusWorkDescription, readAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+import { focusWorkDescription } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { listRegisteredProjects } from "../core/requirement-search.js"
@@ -8,6 +8,7 @@ import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
 import { causeOf } from "../logging/output.js"
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
+import { focusWorkToolAvailable } from "./mcp-focus-work.js"
 import { featureForTool } from "./opencode-tool-names.js"
 import { textResult } from "./mcp-results.js"
 import { REQUEST_TOOL_HANDLERS, withMcpSessionCheckout } from "./mcp-request-handlers.js"
@@ -75,10 +76,6 @@ const FEATURE_ENABLE_FLAGS: Readonly<Record<FeatureKey, string>> = {
 function worktreeToolAvailable(features: FeaturesConfig, repoRoot?: string): boolean {
   if (features.worktrees) return true
   return typeof repoRoot === "string" && repoRoot.length > 0 && existsSync(join(repoRoot, ".rattorney", "worktree.json"))
-}
-
-function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
-  return readAbilityCatalog(env ?? process.env) !== undefined
 }
 
 function reqcoonPropertiesActive(features: FeaturesConfig, repoRoot?: string): boolean {
