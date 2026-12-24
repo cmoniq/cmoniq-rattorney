@@ -4,6 +4,28 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.7.0 - 2026-12-24
+
+### Added
+
+- Add opt-in telemetry (`rattorney telemetry`), feedback submission (`rattorney feedback`), `doctor` telemetry status, opt-in lifecycle pulses, and pre-idle check-in advisories on `close_task`.
+- Implement write-time work-focus gating, atomic `read_request` focus parameters (`profile`, `abilities`, `none`), automatic session binding, and Codex `focus_work` wiring.
+- Gate the `contract.requirement-search` charter clause on whether `reqcoon` is registered in the local tools registry.
+
+### Changed
+
+- Enforce write-time `reqcoon` requirement-lookup coverage on tracked project paths and record all `reqcoon` lookups.
+- Set Tier 1 `alwaysLoad` MCP metadata, hide schema aliases, and recompile the `rattorney` rizzplay and `manage-tasks` skill for the scoped task-management brief.
+- Require `@cmoniq/cmoniq-config` `^0.5.0`, `@cmoniq/cmoniq-logging` `^0.7.0`, and `@cmoniq/cmoniq-ide-adapter` `^0.8.0`.
+
+### Fixed
+
+- Persist per-session guard warnings across `cli-daemon` respawns and whitelist strictly read-only `rizzstructions` CLI subcommands.
+
+### Documentation
+
+- Document `rattorney telemetry`, `rattorney feedback`, `focus_work` options, write-time focus and `reqcoonLookup` gates, and `reqcoon`-gated charter clauses across `README.md`, `docs/reference.md`, and `llms.txt`.
+
 ## 0.6.0 - 2026-12-23
 
 ### Added

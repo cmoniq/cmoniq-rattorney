@@ -3,7 +3,7 @@
   "name": "io.github.cmoniq/rattorney",
   "title": "rattorney (Cmoniq)",
   "description": "Request contracts, tasks, memories, and worktree landing",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "repository": {
     "url": "https://github.com/cmoniq/cmoniq-rattorney",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "@cmoniq/cmoniq-rattorney",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "transport": {
         "type": "stdio"
       },

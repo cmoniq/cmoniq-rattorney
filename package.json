@@ -1,7 +1,7 @@
 {
   "name": "@cmoniq/cmoniq-rattorney",
   "mcpName": "io.github.cmoniq/rattorney",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Request contracts, tasks, memories, and worktree landing",
   "keywords": [
     "cmoniq",
