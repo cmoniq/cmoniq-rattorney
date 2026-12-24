@@ -160,7 +160,7 @@ The four lifecycle commands install rattorney, bring it up to date, check it, an
 | `tasks` | `true` | Task queue, leases/claims, dependencies, verification checklists, and focus steps |
 | `incidents` | `true` | Incident tracking, root-cause records, and repair-task links |
 | `memories` | `true` | Searchable persistent memories with supersession links |
-| `reqcoonLookup` | `true` | Write-time requirement coverage gate on tracked implementation/specification paths and freshness checks when workspace registers reqcoon projects; the effective charter includes `contract.requirement-search` only while `reqcoon` is registered and enabled in `~/.config/cmoniq/cmoniq-tools.json` |
+| `reqcoonLookup` | `true` | Write-time requirement coverage gate on tracked implementation/specification paths, freshness checks, MCP `requirements`/`concepts` schema fields, and the `contract.requirement-search` charter clause — all active only while **both** `reqcoon` is registered and enabled in `~/.config/cmoniq/cmoniq-tools.json` and `reqcoonLookup` is `true` (`SRQ-REQ-081`) |
 | `commitGate` | `true` | Tree-bound `pre-commit` approval tokens and repository commit ledger |
 | `commitFormat` | `false` | Optional declarative `commit-msg` header syntax and area-prefix gate (requires `commitGate`) |
 | `worktrees` | `false` | Linked session worktrees (`rattorney worktree`) and safe landing (`rattorney land`) |
@@ -198,7 +198,7 @@ The four lifecycle commands install rattorney, bring it up to date, check it, an
 
 ## MCP Server (26 Tools)
 
-`rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools and inactive schema properties (`requirements`/`concepts` without reqcoon projects; `taskFocus`/`focusStep` without an ability catalog) to match active `features` and workspace capabilities, and automatically enforces a required `session` parameter when started with `--require-session`.
+`rattorney mcp` runs a JSON-RPC 2.0 stdio server (protocol `2024-11-05`) that filters exposed tools and inactive schema properties (`requirements`/`concepts` when `reqcoon` is not registered/enabled, `reqcoonLookup` is off, or the workspace registers no reqcoon projects; `taskFocus`/`focusStep` without an ability catalog) to match active `features` and workspace capabilities, automatically enforces a required `session` parameter when started with `--require-session`, and derives the published `rizzstructions` `program` tag automatically via `@cmoniq/cmoniq-ide-adapter`'s `detectAgenticIde` across OpenCode, Claude Code, Antigravity, and Codex when `RATTORNEY_PROGRAM` is unset (`SRQ-RAT-139`).
 
 <details>
 <summary><strong>All 26 MCP tools by domain</strong></summary>
@@ -206,7 +206,7 @@ The four lifecycle commands install rattorney, bring it up to date, check it, an
 | Domain | Tools |
 | :--- | :--- |
 | Request contract (7) | `read_request`, `clarify_request`, `validate_request` (single item or batch `validations[]`; `expected-result` optional), `list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests` |
-| Worktree &amp; focus (2) | `create_session_worktree` (exposed when `worktrees` is enabled or `.rattorney/worktree.json` exists), `focus_work` (exposed with dynamic profile/domain menu when an ability catalog exists; accepts `profile`, `abilities`, or `none: true`, and `read_request` accepts optional `focus`; enforced at write time on unfocused open requests) |
+| Worktree &amp; focus (2) | `create_session_worktree` (exposed when `worktrees` is enabled or `.rattorney/worktree.json` exists), `focus_work` (exposed once via `focusWorkOwner === "rattorney"` when `cmoniq-tools.json` exists and an ability catalog or native IDE skill fallback resolves via `resolveAbilityCatalog`; accepts `profile`, `abilities`, or `none: true`, and `read_request` accepts optional `focus`; enforced at write time on unfocused open requests) |
 | Tasks (9) | `create_task`, `list_tasks`, `list_ready_tasks`, `get_task`, `get_task_history`, `claim_task`, `release_task`, `update_task`, `close_task` |
 | Incidents (4) | `report_incident`, `list_incidents`, `get_incident`, `update_incident` |
 | Memories (4) | `add_memory`, `list_memories`, `get_memory`, `search_memories` |

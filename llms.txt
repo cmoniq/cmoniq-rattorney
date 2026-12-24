@@ -26,4 +26,4 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 ## Works with
 - [squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant): Re-read task snapshots drop out: only the latest view of each task stays in context.
 - [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Task focus steps automatically lock and unload active agent abilities in your IDE.
-- [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Readings bind to live workspace requirements — stale requirement text or skipped searches are caught before editing begins.
+- [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Tracked writes bind to live workspace requirements — missing project lookups or stale requirement text are caught before code changes land (active only while `reqcoon` is registered and enabled in `cmoniq-tools.json` and `reqcoonLookup` is `true`).

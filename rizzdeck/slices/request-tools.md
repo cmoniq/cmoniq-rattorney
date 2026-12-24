@@ -1,4 +1,6 @@
 The same steps as agent tools: `read_request`, `clarify_request`, `validate_request`,
-`list_session_requests`, `get_request_thread`, `list_open_requests` and `close_requests`.
+`list_session_requests`, `get_request_thread`, `list_open_requests`, `close_requests`, and
+(when an ability catalog exists and `rattorney` owns focus) `focus_work` (`profile`, `abilities`,
+or `none: true`; `read_request` also accepts optional `focus`).
 `validate_request` accepts either a single `request`/`verdict` or a batch `validations: [{ request, verdict, evidence }]`
 array (omit `expected-result` unless refining the recorded text).
