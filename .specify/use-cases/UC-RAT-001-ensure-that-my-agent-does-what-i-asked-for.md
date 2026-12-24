@@ -1,19 +1,17 @@
 ---
 title: "UC-RAT-001 — Ensure that my agent does what I asked for"
 draft_state: ai-generated
-verified: 2026-12-10
+verified: 2026-12-24
 ai_reason: "Updated during Wave B4 requirements review (2026-12-10) and aligned with SRQ-RAT-126: focused on request readings, requirement grounding, blocking questions, carried judgement-needed decisions, and pre-work read/write gates via ide-adapter."
 ---
 
 # UC-RAT-001 — Ensure that my agent does what I asked for
 
-> **Status:** Mostly built. Read-budget enforcement runs on `ide-adapter`; write-gate and requirement-search session hooks migrate off OpenCode-only in `t-4aae36`.
+> **Status:** Built. Pre-reading read-budget, write-gate, focus-gate, and requirement-grounding session hooks all run through `ide-adapter`.
 >
 > **Required by:** [PRQ-RAT-001](../intent/PRQ-RAT-001-agents-do-what-the-developer-asked-for.md), [PRQ-RAT-002](../intent/PRQ-RAT-002-finish-work-without-waiting.md), [PRQ-RAT-003](../intent/PRQ-RAT-003-problems-stay-visible.md)
 >
-> **Realised by:** `src/core/engine.ts`, `src/core/questions.ts`, `src/core/requirement-refs.ts`, `src/core/requirement-search.ts`, `src/core/write-detect.ts`, `src/adapters/read-budget-tool.ts`, `src/adapters/opencode.ts`
->
-> **Needs before it can be realised:** migration of remaining session hooks onto `ide-adapter` (`t-4aae36`)
+> **Realised by:** `src/core/engine.ts`, `src/core/questions.ts`, `src/core/requirement-refs.ts`, `src/core/requirement-context.ts`, `src/core/requirement-gate.ts`, `src/core/requirement-search.ts`, `src/core/write-detect.ts`, `src/adapters/read-budget-tool.ts`, `src/adapters/session-contract-tool.ts`, `src/adapters/request-tool-core.ts`
 
 ## The story
 
@@ -35,7 +33,7 @@ The agent works with rattorney connected through `ide-adapter`, and the store is
 
 1. The developer sends a message.
 2. Before recording a reading, rattorney enforces the charter's pre-reading read budget through `ide-adapter`, attaching remaining-read countdown warnings to allowed reads and refusing reads beyond the limit.
-3. Where the workspace has registered requirements, the agent searches requirements first, and records how the agent understands the request, citing valid requirement references.
+3. The agent records how the agent understands the request, citing valid requirement references where requirements govern the work; while `reqcoon` is registered and enabled and the workspace registers projects, tracked edits require a fresh requirement context covering the owning project (`SRQ-RAT-187`, `SRQ-RAT-188`).
 4. While the latest message blocks writes, rattorney blocks detected writes through `ide-adapter`.
 5. Once the reading is recorded with no blocking question, the agent works and records a validation with expected result and evidence.
 
@@ -57,6 +55,6 @@ The agent works with rattorney connected through `ide-adapter`, and the store is
 | # | Criterion | How it is checked |
 |---|---|---|
 | 1 | Chat notes are accepted for no-change messages and replaced when a request is recorded | test |
-| 2 | Requirement references are preserved, and task readings without a prior requirement search are refused in tracked workspaces | test |
+| 2 | Valid requirement references are preserved on readings, and tracked writes in workspaces with registered `reqcoon` projects require a fresh covering requirement context | test |
 | 3 | Blocking questions stay ordered, unresolved, and visible, prevent auto-acceptance, and do not block unrelated requests | test |
 | 4 | Pre-reading read budgets and write blocks are enforced through `ide-adapter` | test |

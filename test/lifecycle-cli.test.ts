@@ -4,7 +4,20 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { cmoniqToolsPath, enableTelemetryDailyPulse, readCmoniqToolsRegistry, readUsageState, recordUsageActivity, telemetryUsageStatePath, writeUsageState } from "@cmoniq/cmoniq-config"
+import {
+  CI_ENV,
+  CMONIQ_DISABLED_ENV,
+  CMONIQ_TELEMETRY_ENV,
+  cmoniqToolsPath,
+  createInitialUsageState,
+  DO_NOT_TRACK_ENV,
+  enableTelemetryDailyPulse,
+  readCmoniqToolsRegistry,
+  readUsageState,
+  recordUsageActivity,
+  telemetryUsageStatePath,
+  writeUsageState,
+} from "@cmoniq/cmoniq-config"
 import { isolatedIdeEnv, pluginSlotRoot } from "@cmoniq/cmoniq-ide-adapter"
 import { charterPath, configPath, packageHooksDir, rattorneyRizzdeckDir, runCli } from "../src/index.js"
 import { captureStreams } from "./cli-capture.js"
@@ -496,6 +509,17 @@ test("close_task appends pre-idle check-in advisory ONLY for resolution=complete
     assert.equal(evaluateCloseTaskCheckIn({ resolution: "superseded", sessionId: "s1", env, now: "2026-12-23T09:05:00.000Z" }), null)
     assert.equal(evaluateCloseTaskCheckIn({ resolution: "dropped", sessionId: "s1", env, now: "2026-12-23T09:05:00.000Z" }), null)
 
+    // CI hard-override suppresses check-in without stamping cooldown
+    assert.equal(
+      evaluateCloseTaskCheckIn({
+        resolution: "completed",
+        sessionId: "s1",
+        env: { ...env, [CI_ENV]: "true" },
+        now: "2026-12-23T09:05:30.000Z",
+      }),
+      null,
+    )
+
     // Completed resolution fires advisory once and stamps cooldown
     const advisory = evaluateCloseTaskCheckIn({ resolution: "completed", sessionId: "s1", env, now: "2026-12-23T09:06:00.000Z" })
     assert.ok(advisory !== null && advisory.includes("[cmoniq-checkin]"))
@@ -518,18 +542,39 @@ test("close_task appends pre-idle check-in advisory ONLY for resolution=complete
     const engine = new RequestContractEngine(store, work)
     const created = await work.createTask({ title: "Done task", project: "rattorney", body: "Ship it" })
     assert.ok(created.ok && created.value)
-    const prevXdgState = process.env.XDG_STATE_HOME
-    const prevXdgCfg = process.env.XDG_CONFIG_HOME
+    // Isolate process.env from host/CI telemetry suppression switches (CI=true on GitHub Actions,
+    // DO_NOT_TRACK, CMONIQ_TELEMETRY, CMONIQ_DISABLED), suite tools-file override, and batch-runner origin.
+    const clearedEnvVars = [
+      CI_ENV,
+      DO_NOT_TRACK_ENV,
+      CMONIQ_TELEMETRY_ENV,
+      CMONIQ_DISABLED_ENV,
+      "CMONIQ_TOOLS_FILE",
+      "TASKYBARA_TASK_ID",
+    ] as const
+    const savedEnv = new Map<string, string | undefined>()
+    for (const key of ["XDG_STATE_HOME", "XDG_CONFIG_HOME", ...clearedEnvVars]) {
+      savedEnv.set(key, process.env[key])
+    }
     process.env.XDG_STATE_HOME = env.XDG_STATE_HOME
     process.env.XDG_CONFIG_HOME = env.XDG_CONFIG_HOME
+    for (const key of clearedEnvVars) delete process.env[key]
     try {
-      // Re-seed fresh cooldown-free high-usage state for MCP call
-      let mcpState = recordUsageActivity(readUsageState(usagePath), { at: "2026-12-22T09:00:00.000Z", sessions: 6, runs: 40 })
-      mcpState = {
-        ...recordUsageActivity(mcpState, { at: new Date().toISOString(), sessions: 5, runs: 40, toolCalls: 5 }),
-        lastCheckInAt: null,
-        pendingCheckInAt: null,
-      }
+      // Re-seed fresh cooldown-free, calibration-fresh high-usage state relative to today so
+      // earlier same-block closures and the 3-day rolling window never starve the MCP check.
+      const msPerDay = 24 * 60 * 60 * 1000
+      const nowMs = Date.now()
+      let mcpState = recordUsageActivity(createInitialUsageState(), {
+        at: new Date(nowMs - msPerDay).toISOString(),
+        sessions: 6,
+        runs: 40,
+      })
+      mcpState = recordUsageActivity(mcpState, {
+        at: new Date(nowMs).toISOString(),
+        sessions: 5,
+        runs: 40,
+        toolCalls: 5,
+      })
       writeUsageState(usagePath, mcpState)
       const mcpRes = (await WORK_TOOL_HANDLERS.close_task!(
         { id: created.value.id, resolution: "completed", force: true, session: "s-mcp" },
@@ -542,10 +587,10 @@ test("close_task appends pre-idle check-in advisory ONLY for resolution=complete
       assert.equal(closedSummary.status, "resolved")
       assert.match(mcpRes.content[1]!.text, /\[cmoniq-checkin\]/)
     } finally {
-      if (prevXdgState === undefined) delete process.env.XDG_STATE_HOME
-      else process.env.XDG_STATE_HOME = prevXdgState
-      if (prevXdgCfg === undefined) delete process.env.XDG_CONFIG_HOME
-      else process.env.XDG_CONFIG_HOME = prevXdgCfg
+      for (const [key, value] of savedEnv) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
