@@ -20,6 +20,7 @@ and the changelog cannot drift apart.
 
 ### Fixed
 
+- Prevent cold-start `focus_work` deadlocks, UUID-typo phantom sessions, and benign read refusals.
 - Persist per-session guard warnings across `cli-daemon` respawns and whitelist strictly read-only `rizzstructions` CLI subcommands.
 
 ### Documentation
