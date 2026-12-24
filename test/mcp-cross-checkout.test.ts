@@ -73,12 +73,20 @@ test("offline global MCP server started outside the repo reads, validates, and c
   assert.equal(deniedBefore[0]?.kind, "refuse")
 
   // Simulate Antigravity Desktop spawning `rattorney mcp` from an unrelated non-repo cwd.
+  const registryPath = join(unrelatedDir, "cmoniq-tools.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }),
+    "utf8",
+  )
+
   const mcpDeps: RattorneyMcpDeps = {
     engine: new RequestContractEngine(store),
     store,
     work: new WorkEngine(store),
     defaultSession: "antigravity",
     repoRoot: unrelatedDir,
+    env: { ...process.env, CMONIQ_TOOLS_FILE: registryPath },
     warn: () => {},
   }
   const readRes = await callMcp(mcpDeps, "read_request", {
@@ -209,12 +217,20 @@ test("offline global MCP server sees the newest record after a session moves to 
     repo: worktree,
   })
 
+  const registryPath = join(unrelatedDir, "cmoniq-tools.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }),
+    "utf8",
+  )
+
   const mcpDeps: RattorneyMcpDeps = {
     engine: new RequestContractEngine(store),
     store,
     work: new WorkEngine(store),
     defaultSession: "antigravity",
     repoRoot: unrelatedDir,
+    env: { ...process.env, CMONIQ_TOOLS_FILE: registryPath },
     warn: () => {},
   }
   const readRes = await callMcp(mcpDeps, "read_request", { session: sessionId, chat: "no task - read-only" })
@@ -242,12 +258,20 @@ test("online global MCP server resolves the session record repo for Reqcoon pref
 
   await engine.recordPrompt({ session: sessionId, prompt: "Implement demo feature", repo })
 
+  const registryPath = join(unrelatedDir, "cmoniq-tools.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }),
+    "utf8",
+  )
+
   const mcpDeps: RattorneyMcpDeps = {
     engine: new RequestContractEngine(store),
     store,
     work: new WorkEngine(store),
     defaultSession: "antigravity",
     repoRoot: unrelatedDir,
+    env: { ...process.env, CMONIQ_TOOLS_FILE: registryPath },
     warn: () => {},
   }
 

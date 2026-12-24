@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
+import { cmoniqToolsPath, readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import {
   FOCUS_WORK_ARGUMENT_SCHEMA,
   FOCUS_WORK_DESCRIPTION,
   FOCUS_WORK_TOOL_NAME,
   focusWorkDescription,
-  readAbilityCatalog,
+  focusWorkOwner,
+  resolveAbilityCatalog,
   resolveFocusInput,
   writeFocus,
   type FocusWorkOptions,
@@ -50,32 +51,37 @@ export const FOCUS_WORK_TOOL = {
  */
 function isRizzstructionsConfigured(env: NodeJS.ProcessEnv): boolean {
   if (env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off") return false
+  const toolsPath = cmoniqToolsPath(env)
+  if (existsSync(toolsPath)) {
+    try {
+      const registry = readCmoniqToolsRegistry(toolsPath)
+      if (registry.enabled !== false) {
+        const entry = registry.tools.rizzstructions
+        if (entry && entry.enabled !== false) return true
+      }
+    } catch {
+      // Ignore unreadable tools registry and fall through to targets.json check.
+    }
+  }
   const configBase = env.XDG_CONFIG_HOME?.trim()
     ? env.XDG_CONFIG_HOME.trim()
     : env.HOME?.trim()
       ? join(env.HOME.trim(), ".config")
       : undefined
-  if (configBase) {
-    const toolsPath = join(configBase, "cmoniq", "tools.json")
-    if (existsSync(toolsPath)) {
-      try {
-        const entry = readCmoniqToolsRegistry(toolsPath).tools.rizzstructions
-        if (entry && entry.enabled !== false) return true
-      } catch {
-        // Ignore unreadable tools registry and fall through to targets.json check.
-      }
-    }
-  }
   const rizzConfigDir =
     env.RIZZSTRUCTIONS_CONFIG_DIR?.trim() ||
     (configBase ? join(configBase, "rizzstructions") : undefined)
   return Boolean(rizzConfigDir && existsSync(join(rizzConfigDir, "targets.json")))
 }
 
-/** Whether `focus_work` and `read_request.focus` should be exposed by the MCP server for `env`. */
+/** Whether `focus_work` and `read_request.focus` should be exposed by the MCP server for `env` (SRQ-AIA-014). */
 export function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
   const effectiveEnv = env ?? process.env
-  return readAbilityCatalog(effectiveEnv) !== undefined || isRizzstructionsConfigured(effectiveEnv)
+  const toolsPath = cmoniqToolsPath(effectiveEnv)
+  if (existsSync(toolsPath) && focusWorkOwner(effectiveEnv) !== "rattorney") {
+    return false
+  }
+  return resolveAbilityCatalog({ env: effectiveEnv }) !== undefined || isRizzstructionsConfigured(effectiveEnv)
 }
 
 /** Build the `focus_work` tool descriptor with the dynamic domain/profile menu for an environment. */

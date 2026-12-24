@@ -30,6 +30,7 @@ import { readBudgetRefusal, readBudgetWarning, readLimitOf } from "./read-budget
 import { loadCharter } from "../charter/manager.js"
 import { loadFeatures } from "../charter/config.js"
 import { DEFAULT_FEATURES } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
@@ -251,11 +252,12 @@ export function createDefaultReadBudgetTool(): Tool {
     // Fail open when configuration cannot be read.
   }
   const store = resolveDefaultStore()
+  const reqcoonActive = isReqcoonActive(features)
   const engine = new RequestContractEngine(
     store,
     new WorkEngine(store),
-    features.reqcoonLookup ? requirementProjectsFor(process.cwd()) : undefined,
-    features.reqcoonLookup ? createRequirementLookup({ root: process.cwd() }) : undefined,
+    reqcoonActive ? requirementProjectsFor(process.cwd()) : undefined,
+    reqcoonActive ? createRequirementLookup({ root: process.cwd() }) : undefined,
   )
   let limit = 0
   if (features.requests) {

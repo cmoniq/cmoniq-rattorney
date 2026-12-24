@@ -139,6 +139,12 @@ function workspaceOf(tmp: string): string {
   return workspace
 }
 
+function reqcoonRegistryEnv(tmp: string): NodeJS.ProcessEnv {
+  const file = join(tmp, "cmoniq-tools.json")
+  writeFileSync(file, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }), "utf8")
+  return { ...process.env, CMONIQ_TOOLS_FILE: file }
+}
+
 test("TST-RAT-188: a write in this session never uses the requirement lookup of another session", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "rattorney-gate-other-"))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -152,7 +158,7 @@ test("TST-RAT-188: a write in this session never uses the requirement lookup of 
 
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store)
-  const tool = createSessionContractTool({ engine, store, defaultCwd: workspace, publishContract: async () => {} })
+  const tool = createSessionContractTool({ engine, store, defaultCwd: workspace, focusEnv: reqcoonRegistryEnv(tmp), publishContract: async () => {} })
 
   recordRequirementSearch("ses_other", { query: "requirement context", matches: 4, projects: ["rattorney"] })
   await engine.recordPrompt({ session: "ses_other", prompt: "The other work.", repo: workspace })
@@ -321,7 +327,9 @@ test("TST-RAT-188: project-scoped lookup unlocks its project and still gates wri
 
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store, undefined, requirementProjectsFor(root))
-  const hook = createSessionContractTool({ engine, store, defaultCwd: root, publishContract: async () => {} })
+  const regFile = join(tmp, "cmoniq-tools.json")
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }), "utf8")
+  const hook = createSessionContractTool({ engine, store, defaultCwd: root, focusEnv: { ...process.env, CMONIQ_TOOLS_FILE: regFile }, publishContract: async () => {} })
 
   await hook.handle({
     kind: "prompt",
@@ -382,7 +390,9 @@ test("TST-RAT-188: re-editing a previously covered file passes without continues
 
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store, undefined, requirementProjectsFor(root))
-  const hook = createSessionContractTool({ engine, store, defaultCwd: root, publishContract: async () => {} })
+  const regFile = join(tmp, "cmoniq-tools.json")
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }), "utf8")
+  const hook = createSessionContractTool({ engine, store, defaultCwd: root, focusEnv: { ...process.env, CMONIQ_TOOLS_FILE: regFile }, publishContract: async () => {} })
 
   // Turn 1: look up rattorney, edit requirement-gate.ts, record written path.
   await hook.handle({ kind: "prompt", ide: "opencode", sessionId: "ses_re", prompt: "Fix gate.", origin: "user", marks: [], ideDetails: {}, sources: {} })
@@ -520,13 +530,17 @@ test("a tracked write in a workspace that registers requirements waits for a req
 
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store, undefined, requirementProjectsFor(tmp))
-  const tool = createSessionContractTool({ engine, store, defaultCwd: tmp, publishContract: async () => {} })
+  const regFile = join(tmp, "cmoniq-tools.json")
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }), "utf8")
+  const focusEnv = { ...process.env, CMONIQ_TOOLS_FILE: regFile }
+  const tool = createSessionContractTool({ engine, store, defaultCwd: tmp, focusEnv, publishContract: async () => {} })
   const deps: RattorneyMcpDeps = {
     engine,
     store,
     work: new WorkEngine(store),
     defaultSession: "ses_r",
     repoRoot: tmp,
+    env: focusEnv,
     warn: () => {},
   }
 

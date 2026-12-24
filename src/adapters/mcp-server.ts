@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { focusWorkDescription } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { listRegisteredProjects } from "../core/requirement-search.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
@@ -78,8 +79,12 @@ function worktreeToolAvailable(features: FeaturesConfig, repoRoot?: string): boo
   return typeof repoRoot === "string" && repoRoot.length > 0 && existsSync(join(repoRoot, ".rattorney", "worktree.json"))
 }
 
-function reqcoonPropertiesActive(features: FeaturesConfig, repoRoot?: string): boolean {
-  if (!features.reqcoonLookup) return false
+function reqcoonPropertiesActive(
+  features: FeaturesConfig,
+  repoRoot?: string,
+  env?: NodeJS.ProcessEnv,
+): boolean {
+  if (!isReqcoonActive(features, env)) return false
   if (typeof repoRoot !== "string" || repoRoot.length === 0) return true
   return listRegisteredProjects(repoRoot).length > 0
 }
@@ -91,7 +96,7 @@ function filterMcpTools(
   const requireSession = deps.requireSession === true
   const showWorktree = worktreeToolAvailable(features, deps.repoRoot)
   const showFocusWork = focusWorkToolAvailable(deps.env)
-  const showReqcoon = reqcoonPropertiesActive(features, deps.repoRoot)
+  const showReqcoon = reqcoonPropertiesActive(features, deps.repoRoot, deps.env)
   return RATTORNEY_MCP_TOOLS.filter((tool) => {
     if (tool.name === "create_session_worktree") return showWorktree
     if (tool.name === "focus_work") return showFocusWork

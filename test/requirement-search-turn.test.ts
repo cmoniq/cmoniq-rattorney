@@ -32,6 +32,16 @@ async function recordReading(deps: RattorneyMcpDeps, args: Record<string, unknow
   return result.content?.[0]?.text ?? ""
 }
 
+function reqcoonEnabledEnv(tmp: string): NodeJS.ProcessEnv {
+  const file = join(tmp, "cmoniq-tools.json")
+  writeFileSync(
+    file,
+    JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }),
+    "utf8",
+  )
+  return { ...process.env, CMONIQ_TOOLS_FILE: file }
+}
+
 test("the tracked write of a workspace with requirements waits for the requirement lookup", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "rattorney-requirement-search-"))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -48,7 +58,8 @@ test("the tracked write of a workspace with requirements waits for the requireme
 
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store)
-  const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, publishContract: async () => {} })
+  const focusEnv = reqcoonEnabledEnv(tmp)
+  const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, focusEnv, publishContract: async () => {} })
   const adapter = createOpenCodeAdapter(
     { session: { synthetic: async () => {} }, permission: { assert: async () => {} } },
     { cwd: workspace },
@@ -120,7 +131,8 @@ for (const lookup of AG_LOOKUPS) {
     const session = `ag-${lookup.name}`
     const store = new MemoryStore()
     const engine = new RequestContractEngine(store)
-    const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, publishContract: async () => {} })
+    const focusEnv = reqcoonEnabledEnv(tmp)
+    const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, focusEnv, publishContract: async () => {} })
     const adapter = createAntigravityAdapter()
 
     await runHook({
@@ -337,7 +349,9 @@ for (const [index, search] of SEARCHES.entries()) {
 
     const store = new MemoryStore()
     const engine = new RequestContractEngine(store)
-    const hook = createSessionContractTool({ engine, store, defaultCwd: tmp, publishContract: async () => {} })
+    const regFile = join(tmp, "cmoniq-tools.json")
+    writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }), "utf8")
+    const hook = createSessionContractTool({ engine, store, defaultCwd: tmp, focusEnv: { ...process.env, CMONIQ_TOOLS_FILE: regFile }, publishContract: async () => {} })
     const adapter = createClaudeCodeAdapter()
     // One session per case: the searches of a session stay in the memory of the process.
     const session = `${SESSION}-${index}`
@@ -386,5 +400,49 @@ test("TST-RAT-187: a non-reqcoon command mentioning reqcoon search is not record
   })
 
   assert.deepEqual(requirementSearchesOfTurn(session, stateDir), [])
+})
+
+test("SRQ-REQ-081: requirement write gate obeys all three reqcoon registry states", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-srq-req-081-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const workspace = join(tmp, "workspace")
+  mkdirSync(join(workspace, ".reqcoon", "projects"), { recursive: true })
+  writeFileSync(
+    join(workspace, ".reqcoon", "projects", "rattorney.json"),
+    JSON.stringify({ system: { id: "rattorney", prefix: "RAT" }, coverage: { tracked_impl: ["src"] } }) + "\n",
+    "utf8",
+  )
+  const previous = process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
+  process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = join(tmp, "requirement-search")
+  t.after(() => {
+    if (previous === undefined) delete process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR
+    else process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR = previous
+  })
+
+  const regFile = join(tmp, "cmoniq-tools.json")
+  const env = { ...process.env, CMONIQ_TOOLS_FILE: regFile }
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: "ses-081", prompt: "edit src/app.ts", repo: workspace })
+  await engine.recordReading({
+    session: "ses-081",
+    requests: [{ "requested-action": "edit src/app.ts", "expected-result": "src/app.ts edited" }],
+  })
+  const hook = createSessionContractTool({ engine, store, defaultCwd: workspace, focusEnv: env, publishContract: async () => {} })
+
+  // 1. Unregistered -> write passes without reqcoon lookup
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { rattorney: { package: "@cmoniq/cmoniq-rattorney" } } }))
+  let res = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: "ses-081", tool: "edit_file", path: join(workspace, "src/app.ts") })
+  assert.equal(res.length, 0, "unregistered reqcoon does not gate writes")
+
+  // 2. Registered but disabled -> write passes without reqcoon lookup
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: false } } }))
+  res = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: "ses-081", tool: "edit_file", path: join(workspace, "src/app.ts") })
+  assert.equal(res.length, 0, "disabled reqcoon does not gate writes")
+
+  // 3. Registered and enabled -> write requires reqcoon lookup
+  writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }))
+  res = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: "ses-081", tool: "edit_file", path: join(workspace, "src/app.ts") })
+  assert.equal(res[0]?.kind, "refuse", "enabled reqcoon gates writes until searched")
 })
 }

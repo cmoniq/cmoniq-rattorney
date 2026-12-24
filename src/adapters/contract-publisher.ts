@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { readFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { detectAgenticIde, readFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { join } from "node:path"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { MessageRecord } from "../core/model.js"
@@ -98,7 +98,8 @@ export interface ContractPublisher {
 export function createContractPublisher(options: ContractPublisherOptions): ContractPublisher {
   const env = options.env ?? process.env
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const program = options.program ?? (env.RATTORNEY_PROGRAM?.trim() || DEFAULT_PROGRAM)
+  const detectedIde = detectAgenticIde(env, { probeProcessTree: options.env === undefined })
+  const program = options.program ?? (env.RATTORNEY_PROGRAM?.trim() || detectedIde || DEFAULT_PROGRAM)
 
   return {
     async publish(session: string, input?: ContractPublicationInput): Promise<void> {

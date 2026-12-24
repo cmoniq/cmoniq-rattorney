@@ -8,6 +8,7 @@
 import type { AgenticIde, Tool } from "@cmoniq/cmoniq-ide-adapter"
 import { loadFeatures } from "../charter/config.js"
 import { DEFAULT_FEATURES } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { WorkEngine } from "../core/work-engine.js"
@@ -26,11 +27,12 @@ export function createDefaultSessionContractTool(): Tool {
     // Fail open when configuration cannot be read.
   }
   const store = resolveDefaultStore()
+  const reqcoonActive = isReqcoonActive(features)
   const engine = new RequestContractEngine(
     store,
     new WorkEngine(store),
-    features.reqcoonLookup ? requirementProjectsFor(process.cwd()) : undefined,
-    features.reqcoonLookup ? createRequirementLookup({ root: process.cwd() }) : undefined,
+    reqcoonActive ? requirementProjectsFor(process.cwd()) : undefined,
+    reqcoonActive ? createRequirementLookup({ root: process.cwd() }) : undefined,
   )
   const publishers = new Map<AgenticIde, ReturnType<typeof createContractPublisher>>()
   return createSessionContractTool({

@@ -5,6 +5,7 @@ import { withSessionContext } from "../logging/context.js"
 import { getLogger } from "../logging/logger.js"
 import { loadConfig, loadFeatures } from "../charter/config.js"
 import type { FeatureKey, FeaturesConfig } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { runRattorneyMcpServer } from "../adapters/mcp-server.js"
@@ -246,7 +247,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     const engine = new RequestContractEngine(
       store,
       work,
-      features.reqcoonLookup ? requirementProjectsFor(repoRoot) : undefined,
+      isReqcoonActive(features) ? requirementProjectsFor(repoRoot) : undefined,
     )
 
     try {
@@ -308,7 +309,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   const engine = new RequestContractEngine(
     store,
     work,
-    features.reqcoonLookup ? requirementProjectsFor(process.cwd()) : undefined,
+    isReqcoonActive(features) ? requirementProjectsFor(process.cwd()) : undefined,
   )
 
   if (group === "task") {

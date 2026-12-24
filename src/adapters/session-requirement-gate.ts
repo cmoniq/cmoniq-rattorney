@@ -5,6 +5,7 @@ import { findRequirementWorkspace, readRequirementLookup } from "../core/require
 import { resolveTrackedTargets } from "../core/requirement-surface.js"
 import { checkRequirementWriteGate, contextCoversProject } from "../core/requirement-write-gate.js"
 import type { FeaturesConfig } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { REQUIREMENT_CONTEXT_UNCHECKED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
@@ -25,8 +26,9 @@ export async function recordSessionRequirementLookup(params: {
   readonly input: Record<string, unknown>
   readonly repoRoot?: string
   readonly features?: FeaturesConfig
+  readonly env?: NodeJS.ProcessEnv
 }): Promise<boolean> {
-  if (params.features && !params.features.reqcoonLookup) return false
+  if (!isReqcoonActive(params.features, params.env)) return false
   const projectsMap = params.repoRoot ? requirementProjectsFor(params.repoRoot) : undefined
   const parsed = readRequirementLookup(params.tool, params.input, projectsMap)
   if (!parsed) return false
@@ -66,9 +68,10 @@ export async function evaluateRequirementWriteGate(params: {
   readonly repoRoot: string
   readonly written: readonly string[]
   readonly features?: FeaturesConfig
+  readonly env?: NodeJS.ProcessEnv
   readonly log?: (line: string) => void
 }): Promise<{ readonly allowed: true } | { readonly allowed: false; readonly reason: string }> {
-  if (params.features && !params.features.reqcoonLookup) return { allowed: true }
+  if (!isReqcoonActive(params.features, params.env)) return { allowed: true }
   if (params.written.length === 0) return { allowed: true }
   if (!findRequirementWorkspace(params.repoRoot)) return { allowed: true }
 

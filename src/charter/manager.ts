@@ -1,11 +1,10 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import {
-  cmoniqToolsPath,
-  readCmoniqToolsRegistry,
   readJsonConfig,
   writeJsonConfigAtomic,
 } from "@cmoniq/cmoniq-config"
+import { isReqcoonEnabledInRegistry } from "./reqcoon-registry.js"
 import { KNOWN_ENFORCERS, SIMONS_CHARTER } from "./default-charter.js"
 import {
   assertNoLegacyToml,
@@ -38,28 +37,13 @@ export {
   configDir,
   configPath,
   defaultConfig,
+  isReqcoonEnabledInRegistry,
   loadConfig,
   loadFeatures,
   saveConfig,
 }
 
 const VALID_SECTIONS = new Set<ClauseSection>(["scope", "request-contract", "commit-gate", "worktree"])
-
-/** Registry tool key for Reqcoon in `~/.config/cmoniq/cmoniq-tools.json` (SRQ-RAT-174). */
-const REQCOON_REGISTRY_KEY = "reqcoon"
-
-/**
- * Tells whether `reqcoon` is registered and enabled in the Cmoniq tools registry (SRQ-RAT-174).
- *
- * An absent `enabled` property on a registered tool means enabled; a missing registry file,
- * global `enabled: false`, missing `reqcoon` entry, or `tools.reqcoon.enabled: false` returns `false`.
- */
-export function isReqcoonEnabledInRegistry(env: NodeJS.ProcessEnv = process.env): boolean {
-  const registry = readCmoniqToolsRegistry(cmoniqToolsPath(env))
-  if (registry.enabled === false) return false
-  if (!Object.hasOwn(registry.tools, REQCOON_REGISTRY_KEY)) return false
-  return registry.tools[REQCOON_REGISTRY_KEY]?.enabled !== false
-}
 
 /** Validate a parsed user charter before merging it with the shipped default. */
 export function validateCharter(raw: Record<string, unknown>): { errors: string[]; parsed?: Partial<Charter> } {

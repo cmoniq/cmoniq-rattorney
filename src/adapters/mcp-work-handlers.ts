@@ -16,6 +16,7 @@ import { runGetTaskHistory } from "./mcp-task-history.js"
 import { runGetTask } from "./mcp-task.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 import { mergeFeatures } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import {
@@ -46,7 +47,7 @@ function requirementOptionsOf(
 ): TaskRequirementOptions {
   const features = mergeFeatures(deps.features)
   const root = deps.repoRoot
-  if (!features.reqcoonLookup || !root) return {}
+  if (!isReqcoonActive(features, deps.env) || !root) return {}
   return {
     projects: requirementProjectsFor(root),
     lookup: createRequirementLookup({ root }),

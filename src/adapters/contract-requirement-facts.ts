@@ -1,4 +1,5 @@
 import type { FeaturesConfig } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { RequirementContextStatus } from "../core/requirement-context.js"
 import { findRequirementWorkspace, listRegisteredProjectIds } from "../core/requirement-search.js"
@@ -18,8 +19,9 @@ export async function requirementFactsOf(params: {
   repoRoot: string
   engine: RequestContractEngine
   features?: FeaturesConfig
+  env?: NodeJS.ProcessEnv
 }): Promise<ContractRequirementFacts> {
-  if (params.features && !params.features.reqcoonLookup) {
+  if (!isReqcoonActive(params.features, params.env)) {
     return { registered: false, searched: false, projects: [] }
   }
   if (!findRequirementWorkspace(params.repoRoot)) {

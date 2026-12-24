@@ -138,12 +138,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
     sessionId: string,
     checkout: ResolvedSessionCheckout,
   ): Promise<ContractRequirementFacts> =>
-    await requirementFactsOf({
-      sessionId,
-      repoRoot: checkout.repoRoot,
-      engine: deps.engine,
-      features: deps.features,
-    })
+    await requirementFactsOf({ sessionId, repoRoot: checkout.repoRoot, engine: deps.engine, features: deps.features, env: deps.focusEnv })
 
   return {
     id: "rattorney-session-contract",
@@ -218,12 +213,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           try {
             const checkout = await checkoutOf(event.sessionId, event.cwd)
             await recordSessionRequirementLookup({
-              engine: deps.engine,
-              sessionId: event.sessionId,
-              tool,
-              input,
-              repoRoot: checkout.repoRoot,
-              features: deps.features,
+              engine: deps.engine, sessionId: event.sessionId, tool, input, repoRoot: checkout.repoRoot, features: deps.features, env: deps.focusEnv,
             })
           } catch (err) {
             deps.onFailOpen?.("requirement-lookup", err)
@@ -308,12 +298,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           actions.push(...scope.notices)
 
           const reqGate = await evaluateRequirementWriteGate({
-            engine: deps.engine,
-            sessionId: event.sessionId,
-            repoRoot,
-            written,
-            features: deps.features,
-            log: deps.log,
+            engine: deps.engine, sessionId: event.sessionId, repoRoot, written, features: deps.features, env: deps.focusEnv, log: deps.log,
           })
           if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
 

@@ -611,11 +611,25 @@ test("MCP tools/list keeps tasks/incidents/memories while compressing schema and
     JSON.stringify(plainTools.find((tool) => tool.name === "validate_request")).length
   assert.ok(coreBytes < 4_200, `expected read_request+validate_request < 4200B, got ${coreBytes}B`)
 
-  // Repo with .reqcoon manifest and ability catalog exposes requirements, concepts, taskFocus, and focusStep.
-  writeAbilityCatalog(["domain:general-development"], envWithoutCatalog)
+  // Repo with .reqcoon manifest, registered reqcoon, and ability catalog exposes requirements, concepts, taskFocus, and focusStep.
+  const registryPath = join(scratch, "cmoniq-tools.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({
+      version: 1,
+      tools: {
+        rattorney: { package: "@cmoniq/cmoniq-rattorney", enabled: true },
+        reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true },
+        rizzstructions: { package: "@cmoniq/cmoniq-rizzstructions", enabled: true },
+      },
+    }),
+    "utf8",
+  )
+  const envWithCatalog = { ...envWithoutCatalog, CMONIQ_TOOLS_FILE: registryPath }
+  writeAbilityCatalog(["domain:general-development"], envWithCatalog)
   const fullRes = await handleRattorneyMcpRequest(
     { jsonrpc: "2.0", id: 2, method: "tools/list" },
-    makeDeps({ repoRoot: reqRepo, env: envWithoutCatalog }),
+    makeDeps({ repoRoot: reqRepo, env: envWithCatalog }),
   )
   const fullTools = (
     fullRes?.result as {
@@ -633,5 +647,66 @@ test("MCP tools/list keeps tasks/incidents/memories while compressing schema and
   assert.equal("requirements" in fullUpdateProps, true)
   assert.equal("taskFocus" in fullUpdateProps, true)
   assert.equal("focusStep" in fullUpdateProps, true)
+  assert.equal(fullTools.some((tool) => tool.name === "focus_work"), true)
+
+  // SRQ-REQ-081 & SRQ-AIA-014: disabling reqcoon hides requirement properties; disabling rattorney hides focus_work.
+  writeFileSync(
+    registryPath,
+    JSON.stringify({
+      version: 1,
+      tools: {
+        rattorney: { package: "@cmoniq/cmoniq-rattorney", enabled: false },
+        reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: false },
+        rizzstructions: { package: "@cmoniq/cmoniq-rizzstructions", enabled: true },
+      },
+    }),
+    "utf8",
+  )
+  const disabledRes = await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 3, method: "tools/list" },
+    makeDeps({ repoRoot: reqRepo, env: envWithCatalog }),
+  )
+  const disabledTools = (
+    disabledRes?.result as {
+      tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>
+    }
+  ).tools
+  const disabledReadProps = (
+    (disabledTools.find((tool) => tool.name === "read_request")!.inputSchema.properties.requests as {
+      items: { properties: Record<string, unknown> }
+    }).items.properties
+  )
+  assert.equal("requirements" in disabledReadProps, false)
+  assert.equal("concepts" in disabledReadProps, false)
+  assert.equal(disabledTools.some((tool) => tool.name === "focus_work"), false)
+})
+
+test("SRQ-RAT-139: contract publisher derives agentic IDE automatically from ide-adapter env", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rattorney-contract-ide-"))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const service = await startFakeService(t, stateDir)
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  await engine.recordPrompt({ session: "ses-ide", prompt: "publish with detected ide" })
+  await engine.recordReading({
+    session: "ses-ide",
+    requests: [{ "requested-action": "detect ide", "expected-result": "program matches ide" }],
+  })
+
+  for (const [envPatch, expectedProgram] of [
+    [{ ANTIGRAVITY_CONVERSATION_ID: "ses-ide" }, "antigravity"],
+    [{ CLAUDE_CODE_SESSION_ID: "ses-ide" }, "claude-code"],
+    [{ CODEX_THREAD_ID: "ses-ide" }, "codex"],
+    [{ OPENCODE_SESSION_ID: "ses-ide" }, "opencode"],
+  ] as const) {
+    const publisher = createContractPublisher({
+      engine,
+      store,
+      env: { RIZZSTRUCTIONS_STATE_DIR: stateDir, ...envPatch },
+    })
+    await publisher.publish("ses-ide")
+    assert.equal(service.publications.at(-1)?.program, expectedProgram)
+  }
 })
 }

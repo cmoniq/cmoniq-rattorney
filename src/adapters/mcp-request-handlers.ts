@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { mergeFeatures } from "../charter/features.js"
+import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { governingOf } from "../core/target-record.js"
@@ -68,7 +69,7 @@ async function sessionRepoFromStore(
  */
 function engineOf(deps: RattorneyMcpDeps, root: string | undefined): RequestContractEngine {
   const features = mergeFeatures(deps.features)
-  if (!features.reqcoonLookup || !root) return deps.engine
+  if (!isReqcoonActive(features, deps.env) || !root) return deps.engine
   return new RequestContractEngine(
     deps.store,
     deps.work,

@@ -281,6 +281,14 @@ test("TST-RAT-187: the CLI and the MCP server take the requirement ids of a task
     JSON.stringify({ system: { id: "rattorney", prefix: "RAT" } }),
     "utf8",
   )
+  const registryPath = join(workspaceDir, "cmoniq-tools.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }),
+    "utf8",
+  )
+  const previousToolsFile = process.env.CMONIQ_TOOLS_FILE
+  process.env.CMONIQ_TOOLS_FILE = registryPath
   const originalCwd = process.cwd()
   process.chdir(workspaceDir)
   try {
@@ -337,6 +345,8 @@ test("TST-RAT-187: the CLI and the MCP server take the requirement ids of a task
     }
   } finally {
     process.chdir(originalCwd)
+    if (previousToolsFile === undefined) delete process.env.CMONIQ_TOOLS_FILE
+    else process.env.CMONIQ_TOOLS_FILE = previousToolsFile
     rmSync(workspaceDir, { recursive: true, force: true })
   }
 })
