@@ -412,3 +412,31 @@ test("TST-RAT-002: read-only CLI inspection (journalctl, systemctl, tracehound, 
   for (const command of reads) assert.equal(commandChangesSomething(command), false, command)
   for (const command of writes) assert.equal(commandChangesSomething(command), true, command)
 })
+
+test("TST-RAT-002: a backtick or a dollar behind a backslash is text, and the command around it is judged", () => {
+  const reads = [
+    'grep -rn "\\`use\\`" docs',
+    'echo "\\$(date)"',
+    "echo \\`date\\`",
+    'echo "\\`x\\` $(git rev-parse HEAD)"',
+  ]
+  const writes = [
+    'git commit -m "use \\`x\\`"',
+    'echo "\\`x\\`" > out.txt',
+    'echo "\\`x\\`"; rm x',
+    'echo "\\`x\\` $(rm -rf build)"',
+    'bash -c "echo \\$(rm x)"',
+    'echo "$(echo "\\`"; rm x)"',
+  ]
+  for (const command of reads) assert.equal(commandChangesSomething(command), false, command)
+  for (const command of writes) assert.equal(commandChangesSomething(command), true, command)
+})
+
+test("TST-RAT-002: every mix of quotes, backslashes and substitutions gets a verdict", () => {
+  const signs = ["`", "\\", '"', "'", "$(", ")", " ", "a"]
+  let endings = [""]
+  for (let length = 1; length <= 5; length++) {
+    endings = endings.flatMap((ending) => signs.map((sign) => ending + sign))
+    for (const ending of endings) assert.equal(typeof commandChangesSomething(`echo ${ending}`), "boolean", ending)
+  }
+})

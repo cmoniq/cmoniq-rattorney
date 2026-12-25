@@ -1,7 +1,45 @@
-import { mkdtempSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+import { type FocusProfiles, writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+
+/** The variables that lead a test to the focus state and to the tools of its own machine. */
+export interface FocusMachineEnv {
+  readonly CMONIQ_WORK_FOCUS_STATE_DIR: string
+  readonly CMONIQ_TOOLS_FILE: string
+}
+
+/**
+ * A machine without tools and without an ability catalog.
+ *
+ * A test that names no registry of the tools reads the one of the person who runs it, and then
+ * answers differently on every machine.
+ */
+export function emptyFocusMachine(dir: string): FocusMachineEnv {
+  return { CMONIQ_WORK_FOCUS_STATE_DIR: dir, CMONIQ_TOOLS_FILE: join(dir, "cmoniq-tools.json") }
+}
+
+/**
+ * Publish an ability catalog the way a machine with rattorney and rizzstructions holds it.
+ *
+ * The published catalog counts only while rizzstructions is registered and enabled
+ * (SRQ-AIA-013), so the registry of the tools lies beside the catalog.
+ */
+export function publishCatalog(
+  dir: string,
+  abilities: readonly string[],
+  focusProfiles?: FocusProfiles,
+): FocusMachineEnv {
+  const env = emptyFocusMachine(dir)
+  mkdirSync(dir, { recursive: true })
+  writeAbilityCatalog(abilities, { ...env }, focusProfiles)
+  const tools = {
+    rattorney: { package: "@cmoniq/cmoniq-rattorney", enabled: true },
+    rizzstructions: { package: "@cmoniq/cmoniq-rizzstructions", enabled: true },
+  }
+  writeFileSync(env.CMONIQ_TOOLS_FILE, JSON.stringify({ version: 1, tools }), "utf8")
+  return env
+}
 
 /**
  * Seed an isolated ability catalog (with focus profiles) for batch-task tests without leaking

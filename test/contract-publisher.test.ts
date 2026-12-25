@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { buildContractState, createContractPublisher, createSessionContractTool, handleRattorneyMcpRequest, MemoryStore, type RattorneyMcpDeps, RequestContractEngine, runCli, startRattorneyHttpServer, type Store, WorkEngine } from "../src/index.js"
 import { serviceEnv, startFakeService } from "./service-fixtures.js"
 import { writeAbilityCatalog, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { emptyFocusMachine, publishCatalog } from "./seed-focus-catalog.js"
 import { isRizzstructionsActive, standaloneContractCueText } from "../src/adapters/contract-publisher.js"
 
 // --- contract-publisher.test.ts ---
@@ -411,7 +412,7 @@ test("MCP tools/list hides create_session_worktree and focus_work when unavailab
   mkdirSync(join(worktreeRepo, ".rattorney"), { recursive: true })
   writeFileSync(join(worktreeRepo, ".rattorney", "worktree.json"), "{}\n", "utf8")
 
-  const envWithoutCatalog = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+  const envWithoutCatalog = { ...emptyFocusMachine(catalogDir) }
 
   // Default standalone repo without worktrees feature, worktree.json, or ability catalog: both hidden.
   const plainList = await handleRattorneyMcpRequest(
@@ -433,10 +434,10 @@ test("MCP tools/list hides create_session_worktree and focus_work when unavailab
   assert.equal(wtNames.includes("focus_work"), false)
 
   // Global worktrees=true plus ability catalog exposes both tools.
-  writeAbilityCatalog(["domain:general-development"], envWithoutCatalog)
+  const envWithCatalog = { ...publishCatalog(catalogDir, ["domain:general-development"]) }
   const fullList = await handleRattorneyMcpRequest(
     { jsonrpc: "2.0", id: 3, method: "tools/list" },
-    makeDeps({ repoRoot: emptyRepo, features: { worktrees: true }, env: envWithoutCatalog }),
+    makeDeps({ repoRoot: emptyRepo, features: { worktrees: true }, env: envWithCatalog }),
   )
   const fullNames = (fullList?.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name)
   assert.equal(fullNames.includes("create_session_worktree"), true)
@@ -571,7 +572,7 @@ test("MCP tools/list keeps tasks/incidents/memories while compressing schema and
   mkdirSync(join(reqRepo, ".reqcoon", "projects"), { recursive: true })
   writeFileSync(join(reqRepo, ".reqcoon", "projects", "demo.json"), JSON.stringify({ id: "demo" }), "utf8")
 
-  const envWithoutCatalog = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
+  const envWithoutCatalog = { ...emptyFocusMachine(catalogDir) }
 
   // Plain repo without .reqcoon or ability catalog keeps all 24 task/incident/memory/request tools while pruning inactive properties.
   const plainRes = await handleRattorneyMcpRequest(

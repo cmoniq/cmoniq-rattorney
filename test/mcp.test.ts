@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Readable } from "node:stream"
-import { createOpenCodeAdapter, readFocus, runHook, writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+import { createOpenCodeAdapter, readFocus, runHook } from "@cmoniq/cmoniq-ide-adapter"
+import { publishCatalog } from "./seed-focus-catalog.js"
 import { parseMarkedJson } from "./work-cli-helpers.js"
 import { CouchDBStore, createSessionContractTool, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, RATTORNEY_MCP_TOOLS, type RattorneyMcpDeps, RequestContractEngine, runRattorneyMcpServer, WorkEngine } from "../src/index.js"
 import { execFileSync } from "node:child_process"
@@ -59,8 +60,7 @@ function toolPayload(res: JsonRpcResponse): unknown {
 test("initialize and tools/list expose the request-contract tools and the work tools", async (t) => {
   const catalogDir = mkdtempSync(join(tmpdir(), "mcp-test-catalog-"))
   t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
-  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
-  writeAbilityCatalog(["domain:general-development"], env)
+  const env = { ...publishCatalog(catalogDir, ["domain:general-development"]) }
   const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
 
   const init = await request(deps, "initialize")
@@ -279,8 +279,7 @@ test("a notification is answered with nothing", async () => {
 test("the stdio server answers a tools/list frame with a single JSON-RPC response", async (t) => {
   const catalogDir = mkdtempSync(join(tmpdir(), "mcp-stdio-catalog-"))
   t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
-  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
-  writeAbilityCatalog(["domain:general-development"], env)
+  const env = { ...publishCatalog(catalogDir, ["domain:general-development"]) }
   const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
   const chunks: string[] = []
   const input = Readable.from([`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`])
@@ -305,8 +304,7 @@ test("the stdio server answers a tools/list frame with a single JSON-RPC respons
 test("tools/list marks only secondary tools deferred via _meta and omits schema aliases while handlers still accept them", async (t) => {
   const catalogDir = mkdtempSync(join(tmpdir(), "mcp-meta-catalog-"))
   t.after(() => rmSync(catalogDir, { recursive: true, force: true }))
-  const env = { CMONIQ_WORK_FOCUS_STATE_DIR: catalogDir }
-  writeAbilityCatalog(["domain:general-development"], env)
+  const env = { ...publishCatalog(catalogDir, ["domain:general-development"]) }
   const deps: RattorneyMcpDeps = { ...makeDeps(), features: { worktrees: true }, env }
 
   const list = await request(deps, "tools/list")
@@ -405,10 +403,19 @@ function makeDeps(): RattorneyMcpDeps {
   }
 }
 
-/** The state directory of the focus - a folder of the test, never the state of the machine. */
-function useTempStateDir(): string {
+/** The state directory of the focus and its catalog - a folder of the test, never the state of the machine. */
+function useTempCatalog(t: test.TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), "focus-work-"))
-  process.env.CMONIQ_WORK_FOCUS_STATE_DIR = dir
+  const machine = publishCatalog(dir, ["domain:general-development"])
+  const before = Object.keys(machine).map((name) => [name, process.env[name]] as const)
+  Object.assign(process.env, machine)
+  t.after(() => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    rmSync(dir, { recursive: true, force: true })
+  })
   return dir
 }
 
@@ -420,9 +427,8 @@ function toolText(res: JsonRpcResponse): string {
   return first.text ?? ""
 }
 
-test("the server offers the tool that names the work of the session when a catalog exists", async () => {
-  const dir = useTempStateDir()
-  writeAbilityCatalog(["domain:general-development"], { CMONIQ_WORK_FOCUS_STATE_DIR: dir })
+test("the server offers the tool that names the work of the session when a catalog exists", async (t) => {
+  useTempCatalog(t)
   const deps = makeDeps()
   const list = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps)
   assert.ok(list)
@@ -430,10 +436,9 @@ test("the server offers the tool that names the work of the session when a catal
   assert.ok(tools.some((tool) => tool.name === "focus_work"))
 })
 
-test("the tool sets the focus of the session", async () => {
-  const dir = useTempStateDir()
+test("the tool sets the focus of the session", async (t) => {
+  const dir = useTempCatalog(t)
   const deps = makeDeps()
-  writeAbilityCatalog(["domain:general-development"], { CMONIQ_WORK_FOCUS_STATE_DIR: dir })
 
   const res = await handleRattorneyMcpRequest(
     {
@@ -450,10 +455,9 @@ test("the tool sets the focus of the session", async () => {
   assert.deepEqual(focus?.abilities, ["domain:general-development"])
 })
 
-test("the tool refuses a name that the catalog does not hold", async () => {
-  const dir = useTempStateDir()
+test("the tool refuses a name that the catalog does not hold", async (t) => {
+  const dir = useTempCatalog(t)
   const deps = makeDeps()
-  writeAbilityCatalog(["domain:general-development"], { CMONIQ_WORK_FOCUS_STATE_DIR: dir })
 
   const res = await handleRattorneyMcpRequest(
     {

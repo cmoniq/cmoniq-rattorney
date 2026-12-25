@@ -315,7 +315,10 @@ export function commandChangesSomething(command: string): boolean {
     const substitutions = splitCommandSubstitutions(target)
     // A substitution that does not close runs what the check cannot see.
     if (!substitutions) return true
-    return substitutions.inner.some(commandChangesSomething) || commandChangesSomething(substitutions.outer)
+    // A backtick or a dollar behind a backslash is text and opens no substitution.
+    if (substitutions.inner.length > 0) {
+      return substitutions.inner.some(commandChangesSomething) || commandChangesSomething(substitutions.outer)
+    }
   }
   return commandsOf(target).some((part) => commandWrites(part))
 }

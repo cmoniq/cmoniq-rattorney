@@ -1,12 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { handleRattorneyMcpRequest, MemoryStore, RequestContractEngine, WorkEngine } from "../src/index.js"
 import { type AbilityCatalogData, type PublishedFocusState, readTaskFocusLock } from "../src/core/task-focus.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
-import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+import { publishCatalog, seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 import { readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
 
@@ -34,9 +34,8 @@ const CATALOG: AbilityCatalogData = {
 function makeIsolatedFocusEnv(t: test.TestContext): NodeJS.ProcessEnv {
   const dir = mkdtempSync(join(tmpdir(), "rattorney-task-focus-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, "abilities.json"), `${JSON.stringify(CATALOG, null, 2)}\n`, "utf8")
-  return { ...process.env, CMONIQ_WORK_FOCUS_STATE_DIR: dir, RATTORNEY_CONTRACT_PUBLISH: "off" }
+  const machine = publishCatalog(dir, CATALOG.abilities, CATALOG.focusProfiles)
+  return { ...process.env, ...machine, RATTORNEY_CONTRACT_PUBLISH: "off" }
 }
 
 function makeEngine(env: NodeJS.ProcessEnv) {
@@ -180,13 +179,6 @@ test("SRQ-RAT-181: requires taskFocus on batch and audit-plans tasks, optional o
 
 test("SRQ-RAT-181/182: MCP tools enforce taskFocus, focus_work lock, focusStep, and close gate", async (t) => {
   const env = makeIsolatedFocusEnv(t)
-  const prevDir = process.env.CMONIQ_WORK_FOCUS_STATE_DIR
-  process.env.CMONIQ_WORK_FOCUS_STATE_DIR = env.CMONIQ_WORK_FOCUS_STATE_DIR
-  t.after(() => {
-    if (prevDir === undefined) delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
-    else process.env.CMONIQ_WORK_FOCUS_STATE_DIR = prevDir
-  })
-
   const store = new MemoryStore()
   const work = new WorkEngine(store, undefined, { env })
   const deps = {
@@ -194,6 +186,7 @@ test("SRQ-RAT-181/182: MCP tools enforce taskFocus, focus_work lock, focusStep, 
     store,
     work,
     defaultSession: "ses_mcp_focus",
+    env,
     warn: () => {},
   }
   const call = async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
@@ -316,9 +309,8 @@ const CATALOG: AbilityCatalogData = {
 function makeIsolatedFocusEnv(t: test.TestContext): NodeJS.ProcessEnv {
   const dir = mkdtempSync(join(tmpdir(), "rattorney-task-focus-life-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, "abilities.json"), `${JSON.stringify(CATALOG, null, 2)}\n`, "utf8")
-  return { ...process.env, CMONIQ_WORK_FOCUS_STATE_DIR: dir, RATTORNEY_CONTRACT_PUBLISH: "off" }
+  const machine = publishCatalog(dir, CATALOG.abilities, CATALOG.focusProfiles)
+  return { ...process.env, ...machine, RATTORNEY_CONTRACT_PUBLISH: "off" }
 }
 
 function makeEngine(env: NodeJS.ProcessEnv) {

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { describe, it } from "node:test"
-import { readFocus, writeAbilityCatalog, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { createReadBudgetTool, createSessionContractTool, evaluateFocusWriteGate, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, RATTORNEY_MCP_SERVER, type RattorneyMcpDeps, RequestContractEngine, runPostCommitHook, runPreCommitHook, validateAndApproveRequest, WorkEngine } from "../src/index.js"
 import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
 import { readTaskFocusLock } from "../src/core/task-focus.js"
@@ -13,24 +13,24 @@ import { splitRequestChain } from "../src/core/request-chain.js"
 import { commandChangesSomething, isRattorneySelfCommand } from "../src/core/write-detect-commands.js"
 import { decideWriteGate } from "../src/core/write-gate.js"
 import { git, makeSplitClient, portOf, scratchDir, scratchRepo, SESSION, startBoard } from "./offline-fixtures.js"
+import { emptyFocusMachine, publishCatalog } from "./seed-focus-catalog.js"
 
 // --- focus-write-gate.test.ts ---
 {
 function makeFocusEnv(t: test.TestContext, seedCatalog = true): NodeJS.ProcessEnv {
   const dir = mkdtempSync(join(tmpdir(), "rattorney-focus-gate-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const env: NodeJS.ProcessEnv = { ...process.env, CMONIQ_WORK_FOCUS_STATE_DIR: dir, RATTORNEY_CONTRACT_PUBLISH: "off" }
-  if (seedCatalog) {
-    writeAbilityCatalog(
-      ["domain:general-development", "domain:requirements-engineering", "skill:implement-features", "skill:req-house-style"],
-      env,
-      {
-        "audit-srq": ["domain:requirements-engineering", "skill:req-house-style"],
-        "batch-implement": ["domain:general-development", "skill:implement-features"],
-      },
-    )
-  }
-  return env
+  const machine = seedCatalog
+    ? publishCatalog(
+        dir,
+        ["domain:general-development", "domain:requirements-engineering", "skill:implement-features", "skill:req-house-style"],
+        {
+          "audit-srq": ["domain:requirements-engineering", "skill:req-house-style"],
+          "batch-implement": ["domain:general-development", "skill:implement-features"],
+        },
+      )
+    : emptyFocusMachine(dir)
+  return { ...process.env, ...machine, RATTORNEY_CONTRACT_PUBLISH: "off" }
 }
 
 function makeHarness(t: test.TestContext, session: string, seedCatalog = true) {
@@ -127,6 +127,10 @@ test("SRQ-RAT-175: reads stay ungated, unfocused write refuses with menu, focus_
     assert.match(denied[0].reason, /none: true/)
   }
   assert.ok(logs.some((line) => line.includes("focus gate denied") && line.includes("kind=missing")))
+
+  const commit = 'git commit -m "use \\`x\\`"'
+  const deniedCommit = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "bash", command: commit })
+  assert.equal(deniedCommit[0]?.kind, "refuse", "an escaped backtick takes no command past the gate")
 
   const focusOut = await callMcp(mcpDeps, "focus_work", { session, profile: "batch-implement" }, 2)
   assert.match(focusOut, /domain:general-development/)
