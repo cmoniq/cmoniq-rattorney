@@ -178,20 +178,6 @@
         "value": "self"
       }
     },
-    "commitHeader": {
-      "all": [
-        {
-          "condition": {
-            "name": "commitGate"
-          }
-        },
-        {
-          "condition": {
-            "name": "commitFormat"
-          }
-        }
-      ]
-    },
     "documentationWarning": {
       "eq": {
         "path": "config.features.documentationWarning",
@@ -199,18 +185,9 @@
       }
     },
     "missingDocumentation": {
-      "all": [
-        {
-          "condition": {
-            "name": "documentationWarning"
-          }
-        },
-        {
-          "condition": {
-            "name": "commitFormat"
-          }
-        }
-      ]
+      "condition": {
+        "name": "documentationWarning"
+      }
     }
   },
   "skills": [
@@ -1491,11 +1468,15 @@
       "priority": "high",
       "trigger": {
         "when": {
+          "tools": [
+            "rattorney_close_task",
+            "mcp__rattorney__close_task"
+          ],
           "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
         },
         "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
       },
-      "until": "turn-end",
+      "until": "step-end",
       "forms": {
         "fullFile": "files/confirm-delivery-after-repair.md",
         "brief": "A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason \"<what was repaired>\", then rattorney task close <id>.",

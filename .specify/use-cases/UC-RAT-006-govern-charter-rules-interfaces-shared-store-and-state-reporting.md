@@ -7,13 +7,13 @@ ai_reason: "Created during Wave B4 requirements review (2026-12-10) by grouping 
 
 # UC-RAT-006 — Govern charter rules, interfaces, shared store, and state reporting
 
-> **Status:** Partly built. Charter overrides/validation/printing, supported interfaces, input validation, shared/remote store auth, and CLI/MCP `rizzstructions` state publication are built; adapter charter delivery and host active-request publication migrate in `t-4aae36`; CLI/MCP structured outcome logging (`SRQ-RAT-147`) is open.
+> **Status:** Partly built. Charter overrides/validation/printing, supported interfaces, input validation, shared/remote store auth, CLI/MCP `rizzstructions` state publication and CLI/MCP structured outcome logging (`SRQ-RAT-147`) are built; adapter charter delivery and host active-request publication migrate in `t-4aae36`.
 >
 > **Required by:** [PRQ-RAT-001](../intent/PRQ-RAT-001-agents-do-what-the-developer-asked-for.md), [PRQ-RAT-003](../intent/PRQ-RAT-003-problems-stay-visible.md), [PRQ-RAT-004](../intent/PRQ-RAT-004-work-continues.md)
 >
 > **Realised by:** `src/charter/`, `src/adapters/instruction.ts`, `src/adapters/mcp-server.ts`, `src/adapters/http-server.ts`, `src/adapters/contract-publisher.ts`, `src/core/input-rules.ts`, `src/store/`, `src/cli/main.ts`
 >
-> **Needs before it can be realised:** `t-4aae36` (adapter migration) and `t-7fdb55` (`SRQ-RAT-147` outcome logging)
+> **Needs before it can be realised:** `t-4aae36` (adapter migration)
 
 ## The story
 
@@ -56,4 +56,4 @@ rattorney is configured with a store (local or authenticated remote service) and
 |---|---|---|
 | 1 | The charter in use is the sole rule source, applies developer ID overrides, validates all problems, prints on demand, and delivers through `ide-adapter` | test |
 | 2 | Supported interfaces expose request tools, enforce rattorney's input specification, share one authenticated store, and publish contract state to `rizzstructions` | test |
-| 3 | CLI commands and MCP tool calls write one structured outcome log line (`SRQ-RAT-147`, open) | test (pending) |
+| 3 | CLI commands and MCP tool calls write one structured outcome log line (`SRQ-RAT-147`) | test |

@@ -327,6 +327,22 @@ function rizzplayOf(features: FeaturesConfig): Rizzplay {
   return compileRizzplay(deck, context)
 }
 
+/** Every name a predicate of the deck asks for, wherever it stands in the deck. */
+function collectConditionNames(value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectConditionNames(item, into)
+    return
+  }
+  if (!value || typeof value !== "object") return
+  const record = value as Record<string, unknown>
+  const named = record["condition"]
+  if (named && typeof named === "object") {
+    const name = (named as { name?: unknown }).name
+    if (typeof name === "string") into.add(name)
+  }
+  for (const item of Object.values(record)) collectConditionNames(item, into)
+}
+
 test("every trigger of the worktrees brings the command that resolves it", () => {
   const rizzplay = rizzplayOf(ALL_ON)
   for (const { id, command, resolves } of RESOLVING_TRIGGERS) {
@@ -408,6 +424,15 @@ test("TST-RAT-190: refused close of a landed task triggers confirm-delivery inst
   assert.ok(pattern !== undefined, `${confirmId} has no output trigger`)
   assert.match(`REFUSED: ${closeRefusal}`, new RegExp(pattern, "i"))
   assert.doesNotMatch("Task t-1 closed as completed.", new RegExp(pattern, "i"))
+  // The refusal is read in the output of the close of rattorney and nowhere else: a tool of
+  // another program that happens to print the sentence must not open the window.
+  assert.deepEqual(
+    instruction.trigger?.when?.tools,
+    ["rattorney_close_task", "mcp__rattorney__close_task"],
+    `${confirmId} does not name the close of rattorney`,
+  )
+  // The window is the refused close itself: it is not carried into the turns after it.
+  assert.equal(instruction.until, "step-end", `${confirmId} stays active across the turns`)
   for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
     assert.ok(form.includes(confirmCmd) && form.includes(closeCmd), `a form of ${confirmId} misses a command: ${form}`)
   }
@@ -417,4 +442,21 @@ test("TST-RAT-190: refused close of a landed task triggers confirm-delivery inst
   assert.ok(JSON.stringify(skill).includes(confirmCmd), "manage-tasks does not name the confirmation")
   const off = rizzplayOf({ ...DEFAULT_FEATURES, tasks: false })
   assert.ok(!off.conditionalInstructions.some((entry) => entry.id === confirmId), `${confirmId} is still there without tasks`)
+})
+
+test("the warning about a missing documentation follows the documentation warning alone", () => {
+  // The warning about a missing documentation is no rule of the commit format: it stands while
+  // the documentation warning is on, and the commit format may be off.
+  const { text } = compile({ features: { commitFormat: false } })
+  assert.match(text, /The warning about a missing documentation/)
+  const off = compile({ features: { documentationWarning: false } })
+  assert.ok(!off.text.includes("The warning about a missing documentation"), "the warning is there without the feature")
+})
+
+test("every condition of the deck is asked for somewhere", () => {
+  const conditions = (deck as unknown as { conditions?: Record<string, unknown> }).conditions ?? {}
+  const asked = new Set<string>()
+  collectConditionNames(deck, asked)
+  const unused = Object.keys(conditions).filter((name) => !asked.has(name))
+  assert.deepEqual(unused, [], `the deck holds conditions that nothing asks for: ${unused.join(", ")}`)
 })

@@ -360,6 +360,9 @@ test("CLI and MCP refuse self-disclosure and mood on governing messages of origi
   assert.match(mcpText, /self-disclosure/)
   assert.match(mcpText, /mood/)
   assert.match(mcpText, /origin "program"/)
+  // The refusal names the rule and an example of a valid reading on every interface.
+  assert.match(mcpText, /the rule:/)
+  assert.match(mcpText, /the example:/)
 
   // Omitting self-disclosure and mood succeeds over CLI while keeping facts and higher-goal.
   const cleanPayload = {

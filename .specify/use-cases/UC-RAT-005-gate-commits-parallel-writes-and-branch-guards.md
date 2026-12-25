@@ -42,7 +42,7 @@ Git hooks are installed and rattorney is connected through `ide-adapter`.
 - **1a. The primary-checkout guard is in `block` mode:** rattorney refuses the write before execution and names the session worktree path (or `create_session_worktree`) and the override `RATTORNEY_GUARD_CHECKOUT=off`.
 - **2a. The claimed file is a separate copy in another worktree:** rattorney warns the agent and allows the write.
 - **3a. The commit has no approval or differs from the approved content:** rattorney refuses the commit.
-- **3b. rattorney attributes the commit to the owner:** rattorney accepts the commit without an approval token.
+- **3b. rattorney attributes the commit to the owner:** rattorney accepts the commit without an approval token; the rules of the repository that the commit-msg gate reads (the header syntax, the areas, the requirement ids) hold for the owner's own commit as well.
 
 ## Postcondition
 
