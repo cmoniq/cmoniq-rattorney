@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { describe, it } from "node:test"
-import { readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { readFocus, readShellText, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { createReadBudgetTool, createSessionContractTool, evaluateFocusWriteGate, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, RATTORNEY_MCP_SERVER, type RattorneyMcpDeps, RequestContractEngine, runPostCommitHook, runPreCommitHook, validateAndApproveRequest, WorkEngine } from "../src/index.js"
 import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
 import { readTaskFocusLock } from "../src/core/task-focus.js"
@@ -312,7 +312,9 @@ test("session-ID typo & guessed-slug guard: refuses phantom prompt session when 
 describe("reading/checkout guard deadlock regressions", () => {
   it("keeps 2>&1 intact in partsWithDirectory and exempts piped rattorney request reading from primary-checkout guard", () => {
     const cmd = 'rattorney request reading --session s1 --chat "no task - read-only" 2>&1 | tail -5'
-    const parts = partsWithDirectory(cmd, "/repo")
+    const read = readShellText(cmd)
+    assert.ok(read)
+    const parts = partsWithDirectory(read, "/repo")
     assert.equal(parts.length, 2)
     assert.match(parts[0].text, /2>&1$/)
     assert.equal(parts[1].text, "tail -5")

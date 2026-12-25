@@ -201,6 +201,20 @@ test("a redirection names the file it writes and nothing else, and a mode is no 
   for (const [command, files] of cases) assert.deepEqual(written(command), files, command)
 })
 
+test("a path that the output of a command decides names no file, and a write in a substitution names its own", () => {
+  const cases: ReadonlyArray<readonly [command: string, files: readonly string[]]> = [
+    ["cd $(git rev-parse --show-toplevel) && rm build", ["build"]],
+    ['git -C "$(cat where)" checkout -- file', ["file"]],
+    ['git -C "$DIR" checkout -- file', ["file"]],
+    ["W=$(mktemp -d); touch $W/a b", ["/home/dev/work/b"]],
+    ['rm "$(cat list)"', []],
+    ["echo $(cd sub; touch y) && touch z", ["/home/dev/work/sub/y", "/home/dev/work/z"]],
+    ["cd sub && cat <<E\n$(touch y)\nE", ["/home/dev/work/sub/y"]],
+    ["sed -n \"$(grep -n 'a(\"b' c | cut -d: -f1),3p\" c; cat > d <<'E'\nx > y\nE", ["/home/dev/work/d"]],
+  ]
+  for (const [command, files] of cases) assert.deepEqual(written(command), files, command)
+})
+
 test("awk allows relational comparisons and regex alternation while blocking redirections, pipes, system(), and opaque flags", () => {
   const reads = [
     "awk 'NF > 2 { print $1 }' data.txt",

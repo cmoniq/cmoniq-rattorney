@@ -73,6 +73,8 @@ export const WRITE_DETECT_CORPUS: CorpusCommand[] = [
   { command: "for q in 'gate' 'ledger'; do echo \"=== $q ===\"; reqcoon search --project rattorney \"$q\"; done", expect: "read" },
   { command: "for id in UC-001 SRQ-RAT-015; do echo \"--- $id\"; reqcoon show \"$id\"; done", expect: "read" },
   { command: "while read -r line; do echo \"$line\"; done < /srv/work/list.txt", expect: "read" },
+  { command: "n=$(grep -n '^## Plan' notes.md | cut -d: -f1); sed -n \"$((n-4)),$((n+36))p\" notes.md", expect: "read" },
+  { command: "if [ -f package.json ]; then grep -n '\"version\"' package.json; fi # it's there", expect: "read" },
 
   // The real writes of the refusals.
   { command: "rm -rf /tmp/agent/git-test && mkdir -p /tmp/agent/git-test && cd /tmp/agent/git-test && git init -q -b main .", expect: "write" },
@@ -104,6 +106,11 @@ export const WRITE_DETECT_CORPUS: CorpusCommand[] = [
   { command: "find /srv/work -name '*.tmp' -delete", expect: "write" },
   { command: "for d in a b; do echo 'y' > \"/tmp/agent/$d.txt\"; done", expect: "write" },
   { command: "reqcoon attest --system rattorney", expect: "write" },
+
+  // The writes that hide behind a quote, a missing blank or a loop.
+  { command: "echo \"say \\\"hi\\\"\" ; rm /srv/work/notes.md", expect: "write" },
+  { command: "echo done>/srv/work/status.txt", expect: "write" },
+  { command: "while touch /srv/work/lock; do echo waiting; done", expect: "write" },
   { command: "rattorney task claim task:2026-12-05-example --session ses_example", expect: "write" },
 ]
 

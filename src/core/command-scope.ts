@@ -9,14 +9,13 @@
  */
 
 import { isAbsolute } from "node:path"
+import { HEREDOC_WORD, shellWords, splitShellParts, SUBSTITUTION_WORD, type ShellText } from "@cmoniq/cmoniq-ide-adapter"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 
-/** One part of a command, with the directory it runs in. */
-export interface ShellPart {
-  /** The text of the part, without the brackets that group it. */
-  text: string
+/** One part of a command, without the brackets that group it, and what the shell runs for it. */
+export interface ShellPart extends ShellText {
   /** The directory the part runs in; undefined when the command does not say. */
-  dir: string | undefined
+  readonly dir: string | undefined
 }
 
 /** The directory a command names for itself. */
@@ -57,83 +56,8 @@ const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-S", "--split-string"])
 /** An assignment at the head of a command, such as `LANG=C`. */
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
-/**
- * The parts of a shell command, split at the separators of the shell.
- *
- * The quotes are kept, so a separator inside them does not split the command.
- */
-function splitShellParts(command: string): string[] {
-  const parts: string[] = []
-  let current = ""
-  let quote = ""
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]
-    if (quote) {
-      current += ch
-      // In double quotes a backslash keeps the next quote from closing them.
-      if (ch === "\\" && quote === '"' && i + 1 < command.length) current += command[++i]
-      else if (ch === quote) quote = ""
-      continue
-    }
-    if (ch === "\\" && i + 1 < command.length) {
-      current += ch + command[i + 1]
-      i++
-      continue
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch
-      current += ch
-      continue
-    }
-    if (ch === ";" || ch === "\n") {
-      parts.push(current)
-      current = ""
-      continue
-    }
-    if (ch === "&" && (command[i + 1] === ">" || command[i - 1] === ">" || command[i - 1] === "<")) {
-      current += ch
-      continue
-    }
-    if (ch === "&" || ch === "|") {
-      if (command[i + 1] === ch) i++
-      parts.push(current)
-      current = ""
-      continue
-    }
-    current += ch
-  }
-  parts.push(current)
-  return parts.map((p) => p.trim()).filter(Boolean)
-}
-
-/** The words of a shell command, without the quotes that held them together. */
-export function shellWords(command: string): string[] {
-  const words: string[] = []
-  let current = ""
-  let quote = ""
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]
-    if (quote) {
-      if (ch === "\\" && quote === '"' && /["\\$`]/.test(command[i + 1] ?? "")) current += command[++i]
-      else if (ch === quote) quote = ""
-      else current += ch
-      continue
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch
-      continue
-    }
-    if (/\s/.test(ch)) {
-      if (current) {
-        words.push(current)
-        current = ""
-      }
-      continue
-    }
-    current += ch
-  }
-  if (current) words.push(current)
-  return words
+function countOf(word: string, text: string): number {
+  return text.split(word).length - 1
 }
 
 /** The name of a command, without the path that leads to it. */
@@ -222,16 +146,16 @@ function directoryTarget(nameLower: string, args: string[]): string | undefined 
 }
 
 /**
- * The directory a change of directory names.
+ * The directory that a command names.
  *
- * A directory the shell computes (`$DIR`, `~`, `cd -`) is not known here: it stays undefined,
- * and the paths that follow it are not placed.
+ * A directory the shell computes (`$DIR`, `$(...)`, `~`, `cd -`) is not known here: it stays
+ * undefined, and the paths that follow it are not placed.
  */
 function knownDirectory(base: string | undefined, argument: string | undefined): string | undefined {
   if (base === undefined || argument === undefined) return undefined
   if (argument === "-" || argument === "~") return undefined
   const normalized = normalizeWindowsPath(argument)
-  if (/[$`]/.test(normalized)) return undefined
+  if (/[$`]/.test(normalized) || normalized.includes(SUBSTITUTION_WORD)) return undefined
   return resolveNormalizedPath(base, normalized)
 }
 
@@ -243,30 +167,28 @@ function knownDirectory(base: string | undefined, argument: string | undefined):
  *
  * @param prepare Changes the text of a part before its directory is read, in the order of the parts.
  */
-export function partsWithDirectory(command: string, cwd?: string, prepare?: (text: string) => string): ShellPart[] {
+export function partsWithDirectory(read: ShellText, cwd?: string, prepare?: (part: ShellText) => string): ShellPart[] {
   const parts: ShellPart[] = []
+  const inner = [...read.inner]
+  const heredocs = [...read.heredocs]
   let dir = cwd
   const groups: Array<string | undefined> = []
   const pushed: Array<string | undefined> = []
-  for (const raw of splitShellParts(command)) {
+  for (const raw of splitShellParts(read.text)) {
     let text = raw
     const opensGroup = text.startsWith("(")
     const closesGroup = text.endsWith(")")
     if (opensGroup) text = text.slice(1)
     if (closesGroup) text = text.slice(0, -1)
-    if (prepare) text = prepare(text.trim())
+    text = text.trim()
+    const own = { inner: inner.splice(0, countOf(SUBSTITUTION_WORD, text)), heredocs: heredocs.splice(0, countOf(HEREDOC_WORD, text)) }
+    if (prepare) text = prepare({ text, ...own })
     const scope = commandScope(shellWords(text))
     const base = dir
     if (opensGroup) groups.push(base)
     const partDir =
-      scope.own.kind === "known"
-        ? base === undefined
-          ? undefined
-          : resolveNormalizedPath(base, scope.own.dir)
-        : scope.own.kind === "unknown"
-          ? undefined
-          : base
-    parts.push({ text, dir: partDir })
+      scope.own.kind === "none" ? base : knownDirectory(base, scope.own.kind === "known" ? scope.own.dir : undefined)
+    parts.push({ text, ...own, dir: partDir })
     const nameLower = scope.name.toLowerCase()
     if (DIRECTORY_COMMANDS.has(nameLower)) {
       const target = directoryTarget(nameLower, scope.args)

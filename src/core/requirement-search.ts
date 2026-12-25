@@ -1,7 +1,16 @@
 import { existsSync, readdirSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import {
+  innerCommands,
+  readShellText,
+  shellWords,
+  splitShellCommands,
+  takeRedirections,
+  unwrapInvocation,
+  type Invocation,
+  type ShellText,
+} from "@cmoniq/cmoniq-ide-adapter"
 import type { RequirementProjects } from "./requirement-projects.js"
-import { splitCommands } from "./write-detect.js"
 
 /**
  * The requirements of a workspace and the search that finds them.
@@ -21,8 +30,8 @@ const MANIFEST_DIR = join(".reqcoon", "projects")
 const SEARCH_TOOL_NAME = /reqcoon[-_]search\b/i
 const SHOW_TOOL_NAME = /reqcoon[-_]show\b/i
 
-/** The binaries that may stand in front of the command without changing what it does. */
-const COMMAND_PREFIXES = new Set(["sudo", "env", "command", "exec"])
+/** The binaries that may stand in front of the command, besides the wrappers that ide-adapter knows. */
+const COMMAND_PREFIXES = new Set(["sudo", "exec"])
 
 /**
  * The workspace of a checkout, when it registers its requirements in Reqcoon.
@@ -104,24 +113,11 @@ function commandValues(input: Record<string, unknown> | undefined): string[] {
 /**
  * Whether a text asks for requirements.
  *
- * A command is judged by its parts: the part has to start with the command itself. The code
- * of the code mode is judged by the words it holds - there, the call is written inside a
- * string, and the shape of the shell around it cannot be read off the text.
+ * The words decide and not the place of the command: the code of the code mode writes the call
+ * inside a string, and the shape of the shell around it cannot be read off the text.
  */
 function mentionsRequirementSearch(value: string): boolean {
-  const parts = splitCommands(value)
-  if (parts.length > 0 && parts.some(isRequirementSearchCommand)) return true
   return /\breqcoon\s+(search|show)\b/.test(value)
-}
-
-function isRequirementSearchCommand(part: string): boolean {
-  const tokens = part.split(/\s+/)
-  let index = 0
-  while (index < tokens.length && COMMAND_PREFIXES.has(tokens[index].replace(/^.*\//, ""))) index++
-  const bin = tokens[index]?.replace(/^.*\//, "") ?? ""
-  if (bin !== "reqcoon") return false
-  const group = tokens[index + 1] ?? ""
-  return group === "search" || group === "show"
 }
 
 /** Parsed details of one Reqcoon lookup (`search` or `show`, CLI or MCP). */
@@ -272,19 +268,28 @@ function lookupOfCommand(
   value: string,
   prefixToProject?: RequirementProjects,
 ): RequirementLookupCall | undefined {
-  for (const part of splitCommands(value)) {
-    const tokens = part.split(/\s+/).filter(Boolean)
-    let index = 0
-    while (index < tokens.length && COMMAND_PREFIXES.has(tokens[index].replace(/^.*\//, ""))) index++
-    const bin = tokens[index]?.replace(/^.*\//, "") ?? ""
-    if (bin !== "reqcoon") continue
-    const group = tokens[index + 1] ?? ""
-    if (group === "search") return lookupOfSearchArgs(withoutRedirects(tokens.slice(index + 2)))
-    if (group === "show") {
-      return lookupOfShowArgs(withoutRedirects(tokens.slice(index + 2)), prefixToProject)
-    }
+  for (const { name, args } of invocationsOf(value)) {
+    if (name !== "reqcoon") continue
+    if (args[0] === "search") return lookupOfSearchArgs(args.slice(1))
+    if (args[0] === "show") return lookupOfShowArgs(args.slice(1), prefixToProject)
   }
   return undefined
+}
+
+/** The commands that a text runs, those of its substitutions included. */
+function invocationsOf(value: string): Invocation[] {
+  const whole = readShellText(value)
+  // A script of another language is no shell command, but a line of the script can be one.
+  const texts = whole ? [whole] : value.split("\n").flatMap((line) => readShellText(line) ?? [])
+  return texts.flatMap(invocationsIn)
+}
+
+function invocationsIn(read: ShellText): Invocation[] {
+  const own = splitShellCommands(read.text).flatMap((command) => {
+    const words = shellWords(takeRedirections(command)?.command ?? command)
+    return unwrapInvocation(COMMAND_PREFIXES.has(words[0]) ? words.slice(1) : words) ?? []
+  })
+  return [...own, ...innerCommands(read).flatMap(invocationsIn)]
 }
 
 /** Parse arguments after `reqcoon search` into keywords, filter summary, and project scope. */
@@ -360,26 +365,6 @@ function lookupOfShowArgs(
     ...(projects ? { projects } : {}),
     ...(ids.length > 0 ? { shownIds: ids } : {}),
   }
-}
-
-/** A redirect of the shell: `2>&1`, `>out.txt`, `2>/dev/null`, `&>log`, `<in.txt`. */
-const REDIRECT_WORD = /^(\d*|&)(>>?|<)/
-
-/** A redirect whose target is the next word: `>` `out.txt`. */
-const REDIRECT_WITHOUT_TARGET = /^(\d*|&)(>>?|<)&?$/
-
-/** The words of a command without its redirects - the shell takes them, the command never sees them. */
-function withoutRedirects(words: readonly string[]): string[] {
-  const kept: string[] = []
-  for (let index = 0; index < words.length; index++) {
-    const word = words[index]
-    if (!REDIRECT_WORD.test(word)) {
-      kept.push(word)
-      continue
-    }
-    if (REDIRECT_WITHOUT_TARGET.test(word)) index++
-  }
-  return kept
 }
 
 function safeParse(text: string): unknown {

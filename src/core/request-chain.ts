@@ -12,8 +12,8 @@
  * from the command - a value that a command substitution produces - leaves the state as it is.
  */
 
+import { isShellTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
 import { REQUEST_OPEN } from "./states.js"
-import { SHELL_TOOLS, shellCommandOf } from "./write-detect.js"
 import type { MessageRecord, RequestEntry, RequestReading } from "./model.js"
 
 /** The `rattorney request` command a shell command starts with, and what follows it. */
@@ -93,7 +93,7 @@ export function splitRequestChain(command: string): RequestChain | undefined {
 
 /** The chain of a tool call: a shell tool whose command starts with `rattorney request`. */
 export function requestChainOf(tool: string, input: Record<string, unknown>): RequestChain | undefined {
-  if (!SHELL_TOOLS.has(tool.trim().toLowerCase())) return undefined
+  if (!isShellTool(tool)) return undefined
   return splitRequestChain(shellCommandOf(input))
 }
 

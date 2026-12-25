@@ -1,38 +1,28 @@
 /**
  * Tool & shell write detection for the Request Contract gate.
  *
- * Errs on the safe side in gated states: unknown commands, interpreters, file redirections,
- * and shell command substitutions outside single quotes count as writes.
+ * Errs on the safe side in gated states: unknown commands, interpreters and file redirections
+ * count as writes, wherever the shell runs them.
  */
 
 import { homedir } from "node:os"
-import { commandScope, partsWithDirectory, resolveInDirectory, shellWords } from "./command-scope.js"
-import { takeRedirections } from "./shell-redirections.js"
-import { commandChangesSomething, gitSubCommand, stripClosedHeredocs } from "./write-detect-commands.js"
+import {
+  gitSubCommand,
+  innerCommands,
+  isShellTool,
+  isWritingTool,
+  readShellText,
+  shellCommandOf,
+  shellWords,
+  SUBSTITUTION_WORD,
+  takeRedirections,
+  type ShellText,
+} from "@cmoniq/cmoniq-ide-adapter"
+import { commandScope, partsWithDirectory, resolveInDirectory } from "./command-scope.js"
+import { commandChangesSomething } from "./write-detect-commands.js"
 
-export {
-  commandChangesSomething,
-  commandWrites,
-  hasCommandSubstitution,
-  isRattorneySelfCommand,
-  redirectsToFile,
-  splitCommands,
-  stripQuotes,
-} from "./write-detect-commands.js"
+export { commandChangesSomething, isRattorneySelfCommand } from "./write-detect-commands.js"
 
-export const FILE_WRITE_TOOLS = new Set([
-  "write",
-  "edit",
-  "patch",
-  "multiedit",
-  "apply_patch",
-  "notebookedit",
-  "write_file",
-  "edit_file",
-  "write_to_file",
-  "replace_file_content",
-  "multi_replace_file_content",
-])
 export const FILE_READ_TOOLS = new Set([
   "read",
   "read_file",
@@ -58,25 +48,16 @@ export const FILE_READ_TOOLS = new Set([
 export const CONTEXT_TOOLS = new Set(["prune", "compress", "distill", "dcp_prune", "dcp_compress", "dcp_distill"])
 /** IDE-only checklist/UI progress tools that never mutate workspace files or git state. */
 export const UI_STATE_TOOLS = new Set(["update_steps"])
-export const SHELL_TOOLS = new Set(["shell", "bash", "run_command"])
 
 const MUTATING_HTTP_METHODS = new Set(["post", "put", "patch", "delete"])
 const MUTATING_TOOL_PATTERN =
   /(?:^|[_-])(create|update|delete|remove|write|edit|patch|put|post|set|add|assign|close|reopen|deploy|publish|merge|push|commit)(?:$|[_-])/i
 
-export function shellCommandOf(input: Record<string, unknown>): string {
-  if (typeof input.command === "string") return input.command
-  if (typeof input.CommandLine === "string") return input.CommandLine
-  return ""
-}
-
 export function toolChangesSomething(tool: string, input: Record<string, unknown>): boolean {
   const normalized = tool.trim().toLowerCase()
-  if (FILE_WRITE_TOOLS.has(normalized)) return true
+  if (isWritingTool(tool)) return true
   if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized) || UI_STATE_TOOLS.has(normalized)) return false
-  if (SHELL_TOOLS.has(normalized)) {
-    return commandChangesSomething(shellCommandOf(input))
-  }
+  if (isShellTool(tool)) return commandChangesSomething(shellCommandOf(input))
   const method = typeof input.method === "string" ? input.method.trim().toLowerCase() : ""
   if (method) return MUTATING_HTTP_METHODS.has(method)
   if (tool.includes("_") || tool.includes("-")) {
@@ -112,8 +93,8 @@ function assignmentsOf(command: string): Map<string, string> {
 /**
  * The file a command names, with the variables of the command resolved.
  *
- * A target that still holds an unknown variable names no file the record can hold: the word
- * of the command is not a path, so the command contributes nothing.
+ * A target that still holds an unknown variable or the output of a command names no file the
+ * record can hold: the word of the command is not a path, so the command contributes nothing.
  */
 function resolveTarget(raw: string, vars: Map<string, string>): string | undefined {
   let out = raw
@@ -131,7 +112,7 @@ function resolveTarget(raw: string, vars: Map<string, string>): string | undefin
     if (next === out) break
     out = next
   }
-  return /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/.test(out) ? undefined : out
+  return out.includes(SUBSTITUTION_WORD) || /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/.test(out) ? undefined : out
 }
 
 function addWrittenPath(out: string[], raw: string): void {
@@ -158,59 +139,49 @@ export function extractWrittenPaths(
 ): string[] {
   const normalized = tool.trim().toLowerCase()
   if (FILE_READ_TOOLS.has(normalized) || CONTEXT_TOOLS.has(normalized) || UI_STATE_TOOLS.has(normalized)) return []
-  if (SHELL_TOOLS.has(normalized)) {
-    const rawCommand = shellCommandOf(input)
-    const stripped = stripClosedHeredocs(rawCommand, { failOnUnquotedSubst: false })
-    const command = stripped.ok ? stripped.headerOnly : rawCommand
-    const vars = assignmentsOf(command)
+  if (isShellTool(tool)) {
+    const command = shellCommandOf(input)
     const out: string[] = []
-    for (const part of partsWithDirectory(command, cwd)) {
-      // `<( ... )` reads the output of a command: it is no redirection of this one.
-      const text = part.text.replace(/(^|\s)<\(/g, "$1$(")
-      const { command: withoutRedirections, targets } = takeRedirections(text) ?? { command: text, targets: [] }
-      for (const raw of targets) {
-        const target = resolveTarget(raw, vars)
-        if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
-      }
-      const words = shellWords(withoutRedirections)
-      if (words.length === 0) continue
-      const { name, args } = commandScope(words)
-      const operands = args.filter((a) => !a.startsWith("-"))
-      const rawPaths = COMMANDS_WITH_LEADING_MODE.has(name) ? operands.slice(1) : operands
-      if (COMMANDS_WITH_ALL_PATHS.has(name)) {
-        for (const raw of rawPaths) {
-          const resolved = resolveTarget(raw, vars)
-          if (resolved) addWrittenPath(out, resolveInDirectory(part.dir, resolved))
-        }
-      } else if (COMMANDS_WITH_LAST_PATH.has(name) && rawPaths.length > 0) {
-        const last = resolveTarget(rawPaths[rawPaths.length - 1], vars)
-        if (last) addWrittenPath(out, resolveInDirectory(part.dir, last))
-      } else if (name === "sed" && args.some((a) => a.startsWith("-i")) && rawPaths.length > 0) {
-        const last = resolveTarget(rawPaths[rawPaths.length - 1], vars)
-        if (last) addWrittenPath(out, resolveInDirectory(part.dir, last))
-      } else if (name === "dd") {
-        const target = args.find((a) => a.startsWith("of="))
-        if (target) addWrittenPath(out, resolveInDirectory(part.dir, target.slice(3)))
-      } else if (name === "sort") {
-        const flag = args.indexOf("-o")
-        const inline = args.find((a) => a.startsWith("--output="))
-        const target = flag >= 0 ? args[flag + 1] : inline?.slice("--output=".length)
-        if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
-      } else if (name === "git") {
-        const { sub } = gitSubCommand(args)
-        const sepIdx = args.indexOf("--")
-        if (sub && GIT_COMMANDS_WITH_PATHS.has(sub) && sepIdx >= 0) {
-          for (const p of args.slice(sepIdx + 1).filter((a) => !a.startsWith("-"))) {
-            addWrittenPath(out, resolveInDirectory(part.dir, p))
-          }
-        }
-      }
-    }
+    // A command nobody can read whole still shows the files it names.
+    addShellPaths(out, readShellText(command) ?? { text: command, inner: [], heredocs: [] }, cwd, new Map())
     return out
   }
   for (const key of ["filePath", "path", "file_path", "Path", "TargetFile"]) {
     const val = input[key]
     if (typeof val === "string" && val.trim().length > 0) return [val.trim()]
+  }
+  return []
+}
+
+/** Add the files that a shell command writes, each in the directory its part of the command runs in. */
+function addShellPaths(out: string[], read: ShellText, cwd: string | undefined, outerVars: ReadonlyMap<string, string>): void {
+  const vars = new Map([...outerVars, ...assignmentsOf(read.text)])
+  for (const part of partsWithDirectory(read, cwd)) {
+    for (const inner of innerCommands(part)) addShellPaths(out, inner, part.dir, vars)
+    const { command, targets } = takeRedirections(part.text) ?? { command: part.text, targets: [] }
+    for (const raw of [...targets, ...namedOutputs(command)]) {
+      const target = resolveTarget(raw, vars)
+      if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
+    }
+  }
+}
+
+/** The words of a command that name the files it writes. */
+function namedOutputs(command: string): string[] {
+  const { name, args } = commandScope(shellWords(command))
+  const operands = args.filter((arg) => !arg.startsWith("-"))
+  const paths = COMMANDS_WITH_LEADING_MODE.has(name) ? operands.slice(1) : operands
+  if (COMMANDS_WITH_ALL_PATHS.has(name)) return paths
+  if (COMMANDS_WITH_LAST_PATH.has(name) || (name === "sed" && args.some((arg) => arg.startsWith("-i")))) return paths.slice(-1)
+  if (name === "dd") return args.filter((arg) => arg.startsWith("of=")).slice(0, 1).map((arg) => arg.slice(3))
+  if (name === "sort") {
+    const flag = args.indexOf("-o")
+    const target = flag >= 0 ? args[flag + 1] : args.find((arg) => arg.startsWith("--output="))?.slice("--output=".length)
+    return target ? [target] : []
+  }
+  const separator = args.indexOf("--")
+  if (name === "git" && separator >= 0 && GIT_COMMANDS_WITH_PATHS.has(gitSubCommand(args).sub ?? "")) {
+    return args.slice(separator + 1).filter((arg) => !arg.startsWith("-"))
   }
   return []
 }

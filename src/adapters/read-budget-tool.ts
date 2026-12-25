@@ -11,13 +11,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { xdgStateHome } from "@cmoniq/cmoniq-config"
-import type { Action, Event, Tool } from "@cmoniq/cmoniq-ide-adapter"
+import { isShellTool, shellCommandOf, type Action, type Event, type Tool } from "@cmoniq/cmoniq-ide-adapter"
 import { evidenceState } from "../core/model.js"
 import { STATE_READING } from "../core/states.js"
 import {
   CONTEXT_TOOLS,
   FILE_READ_TOOLS,
-  SHELL_TOOLS,
   UI_STATE_TOOLS,
   commandChangesSomething,
   isRattorneySelfCommand,
@@ -95,13 +94,8 @@ function isRead(event: Extract<Event, { kind: "tool.before" }>): boolean {
   // The requirement search belongs to the reading the budget asks for: charging it against the
   // budget would lock the agent out of the reading (the deadlock of 2026-12-14, SRQ-RAT-140).
   if (detectRequirementSearch(tool, input)) return false
-  if (SHELL_TOOLS.has(normalized)) {
-    const cmd =
-      typeof input.command === "string"
-        ? input.command
-        : typeof input.CommandLine === "string"
-          ? input.CommandLine
-          : ""
+  if (isShellTool(tool)) {
+    const cmd = shellCommandOf(input)
     if (cmd && isRattorneySelfCommand(cmd)) return false
     // The request command reads nothing; the commands after it are judged after it, and
     // after a reading no read is charged (SRQ-RAT-179).

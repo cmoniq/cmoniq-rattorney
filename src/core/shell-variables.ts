@@ -9,8 +9,7 @@
 
 import { homedir, tmpdir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
-import { shellWords } from "./command-scope.js"
-import { SUBSTITUTION_WORD } from "./split-command-substitutions.js"
+import { shellWords, SUBSTITUTION_WORD, type ShellText } from "@cmoniq/cmoniq-ide-adapter"
 
 /** A value that is a plain word: it can stand in the text of a command without quotes. */
 const PLAIN_VALUE = /^[\w@%+=:,./-]*$/
@@ -28,12 +27,10 @@ export class ShellVariables {
 
   /**
    * Write the known variables into one part of the command, and learn what the part sets.
-   *
-   * @param substitutions The commands of the substitutions of this part, in their order.
    */
-  expandPart(part: string, substitutions: readonly string[]): string {
-    const expanded = this.expand(part)
-    this.learnAssignments(expanded.replace(DECLARATION, ""), substitutions)
+  expandPart(part: ShellText): string {
+    const expanded = this.expand(part.text)
+    this.learnAssignments(expanded.replace(DECLARATION, ""), part.inner)
     const loop = LOOP_VARIABLE.exec(expanded)
     if (loop) this.values.set(loop[1], undefined)
     const read = READ_COMMAND.exec(expanded)
@@ -50,7 +47,7 @@ export class ShellVariables {
     })
   }
 
-  private learnAssignments(text: string, substitutions: readonly string[]): void {
+  private learnAssignments(text: string, substitutions: readonly ShellText[]): void {
     const found: [string, string][] = []
     let rest = text
     for (let match = ASSIGNMENT_HEAD.exec(rest); match; match = ASSIGNMENT_HEAD.exec(rest)) {
@@ -72,10 +69,10 @@ export class ShellVariables {
     this.values.set(name, changed ? undefined : value)
   }
 
-  private valueOf(raw: string, substitutions: readonly string[]): string | undefined {
+  private valueOf(raw: string, substitutions: readonly ShellText[]): string | undefined {
     let value = raw.replace(/["']/g, "")
     if (substitutions.length === 1) {
-      const temporary = temporaryPath(this.expand(substitutions[0]))
+      const temporary = temporaryPath(this.expand(substitutions[0].text))
       if (temporary !== undefined) value = value.replace(SUBSTITUTION_WORD, temporary)
     }
     if (value.startsWith("~/")) value = join(this.values.get("HOME") ?? "~", value.slice(2))

@@ -309,6 +309,22 @@ const SEARCHES: ReadonlyArray<{
     matches: 7,
   },
   {
+    name: "a command line search keeps a query in quotes",
+    tool: "Bash",
+    input: { command: 'timeout 60 reqcoon search --project rattorney "batch task" 2>&1 | head -20' },
+    response: { stdout: 'Reqcoon search (project=rattorney, query="batch task") — 7/7 match(es)', stderr: "" },
+    query: "batch task",
+    matches: 7,
+  },
+  {
+    name: "a command line show inside a substitution records its requirement ids",
+    tool: "Bash",
+    input: { command: 'text=$(reqcoon show SRQ-RAT-187 --project rattorney); echo "$text"' },
+    response: { stdout: "SRQ-RAT-187", stderr: "" },
+    query: "show SRQ-RAT-187",
+    matches: 0,
+  },
+  {
     name: "a command line search keeps its query without a redirect into a file",
     tool: "Bash",
     input: { command: "reqcoon search --project rattorney batch task > /dev/null" },

@@ -1,7 +1,7 @@
 import { resolve } from "node:path"
+import { isShellTool, shellCommandOf, SUBSTITUTION_WORD } from "@cmoniq/cmoniq-ide-adapter"
 import { shellEffects } from "./checkout-effects.js"
-import { SUBSTITUTION_WORD } from "./split-command-substitutions.js"
-import { SHELL_TOOLS, extractWrittenPaths, shellCommandOf } from "./write-detect.js"
+import { extractWrittenPaths } from "./write-detect.js"
 
 /**
  * The places a finished call wrote to, as absolute paths in the order the call wrote them.
@@ -11,7 +11,7 @@ import { SHELL_TOOLS, extractWrittenPaths, shellCommandOf } from "./write-detect
  * a guess. Of `/tmp/$name` the known folder counts.
  */
 export function knownWrites(tool: string, input: Record<string, unknown>, dir: string): string[] {
-  if (!SHELL_TOOLS.has(tool.trim().toLowerCase())) {
+  if (!isShellTool(tool)) {
     return extractWrittenPaths(tool, input, dir).map((path) => resolve(dir, path))
   }
   const places = shellEffects(shellCommandOf(input), dir).flatMap(({ opaque, path }) =>

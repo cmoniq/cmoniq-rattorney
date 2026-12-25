@@ -1,8 +1,7 @@
 /** The programs that mostly read, and the options with which they write a file after all. */
 
+import { SUBSTITUTION_WORD, type HeredocBody } from "@cmoniq/cmoniq-ide-adapter"
 import { pythonOnlyReads } from "./python-reads.js"
-import { SUBSTITUTION_WORD } from "./split-command-substitutions.js"
-import type { HeredocBody } from "./strip-heredocs.js"
 
 /** The output of `curl -O`: a file in the directory of the command, named by the address. */
 export const REMOTE_NAME = Symbol("the name of the remote file")

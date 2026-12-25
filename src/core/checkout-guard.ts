@@ -12,10 +12,10 @@
  */
 
 import { isAbsolute, relative, resolve } from "node:path"
+import { isShellTool, isWritingTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
 import { shellEffects } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
-import { FILE_WRITE_TOOLS, SHELL_TOOLS, shellCommandOf } from "./write-detect.js"
 
 /** The modes of the checkout guard; they are the modes of the main guard. */
 export type CheckoutGuardMode = GuardMode
@@ -183,8 +183,7 @@ export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): Pr
   const normalizedCwd = normalizeWindowsPath(cwd)
   const normalizedPrimary = normalizeWindowsPath(primaryRoot)
   const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, isNestedGitRepo)
-  const normalized = tool.trim().toLowerCase()
-  if (SHELL_TOOLS.has(normalized)) {
+  if (isShellTool(tool)) {
     const effect = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).find((candidate) => {
       const path = candidate.path ?? normalizedCwd
       return hits(path) || (candidate.beginning && isInsideDir(normalizedPrimary, path))
@@ -196,7 +195,7 @@ export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): Pr
   // File-write tool without an extractable path argument (for example `apply_patch`): judge
   // by the session directory. Non-filesystem MCP/UI tools (such as `update_task`, `create_task`,
   // or `update_steps`) carry no file path and do not modify the checkout.
-  if (rawWrittenPaths.length === 0 && FILE_WRITE_TOOLS.has(normalized) && hits(normalizedCwd)) return { opaque: true }
+  if (rawWrittenPaths.length === 0 && isWritingTool(tool) && hits(normalizedCwd)) return { opaque: true }
   return undefined
 }
 

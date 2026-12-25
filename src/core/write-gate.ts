@@ -6,6 +6,7 @@
  * file that carries them stays readable.
  */
 
+import { isShellTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
 import {
   evidenceState,
   hasAwaitingQuestions,
@@ -24,7 +25,7 @@ import {
   type MessageState,
 } from "./states.js"
 import { recordAfterRequest, requestChainOf } from "./request-chain.js"
-import { SHELL_TOOLS, shellCommandOf, toolChangesSomething } from "./write-detect.js"
+import { toolChangesSomething } from "./write-detect.js"
 
 export interface GateResult {
   allowed: boolean
@@ -53,7 +54,7 @@ function toolsOf(style: "cli" | "tools"): { read: string; question: string; vali
  * refusal names the shape that passes - the agent is calling the reading already.
  */
 function buriedReadingHint(tool: string, input: Record<string, unknown>): string {
-  if (!SHELL_TOOLS.has(tool.trim().toLowerCase())) return ""
+  if (!isShellTool(tool)) return ""
   if (!/\brattorney\s+request\s+reading\b/.test(shellCommandOf(input))) return ""
   return " The reading in this command runs after another command, and only a shell command that starts with `rattorney request` passes as a reading: run `rattorney request reading ...` as a command of its own, first, without a `cd` before it."
 }
