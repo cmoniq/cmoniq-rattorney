@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "8cc7ad9c62d73eaccbc30ba0d92f6407566234ad30112b7dee0357dd83894180",
+  "inputHash": "dca9fe8850b755b1d02251a11e7c2ff72b491dfdb981a12a01465aed02091b1f",
   "readOnly": true,
   "skills": [
     {
@@ -302,6 +302,12 @@
           ],
           "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
         },
+        "any": [
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+close(?=$|[\\s;&|])",
+            "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
+          }
+        ],
         "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
       },
       "until": "step-end",

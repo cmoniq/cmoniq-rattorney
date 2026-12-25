@@ -185,9 +185,18 @@
       }
     },
     "missingDocumentation": {
-      "condition": {
-        "name": "documentationWarning"
-      }
+      "all": [
+        {
+          "condition": {
+            "name": "documentationWarning"
+          }
+        },
+        {
+          "condition": {
+            "name": "commitFormat"
+          }
+        }
+      ]
     }
   },
   "skills": [
@@ -1474,6 +1483,12 @@
           ],
           "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
         },
+        "any": [
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+close(?=$|[\\s;&|])",
+            "outputMatches": "Complete delivery and confirm the landed revision on main before closing"
+          }
+        ],
         "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
       },
       "until": "step-end",

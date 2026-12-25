@@ -11,6 +11,7 @@ import {
   RequestContractEngine,
   compileRattorneySkills,
   loadRattorneyRizzdeck,
+  mergeFeatures,
   rattorneyRizzdeckContext,
   type AttorneyConfig,
   type FeatureKey,
@@ -431,6 +432,12 @@ test("TST-RAT-190: refused close of a landed task triggers confirm-delivery inst
     ["rattorney_close_task", "mcp__rattorney__close_task"],
     `${confirmId} does not name the close of rattorney`,
   )
+  // The same close through the command line is the same work: the window opens on it as well,
+  // and it names the command that the follow-up action prints.
+  const cli = instruction.trigger?.any?.[0]
+  assert.ok(cli !== undefined, `${confirmId} does not answer to the close on the command line`)
+  assert.match(closeCmd, new RegExp(cli.commandMatches ?? "", "i"))
+  assert.equal(cli.outputMatches, pattern, `${confirmId} reads another output on the command line`)
   // The window is the refused close itself: it is not carried into the turns after it.
   assert.equal(instruction.until, "step-end", `${confirmId} stays active across the turns`)
   for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
@@ -444,13 +451,86 @@ test("TST-RAT-190: refused close of a landed task triggers confirm-delivery inst
   assert.ok(!off.conditionalInstructions.some((entry) => entry.id === confirmId), `${confirmId} is still there without tasks`)
 })
 
-test("the warning about a missing documentation follows the documentation warning alone", () => {
-  // The warning about a missing documentation is no rule of the commit format: it stands while
-  // the documentation warning is on, and the commit format may be off.
-  const { text } = compile({ features: { commitFormat: false } })
-  assert.match(text, /The warning about a missing documentation/)
-  const off = compile({ features: { documentationWarning: false } })
-  assert.ok(!off.text.includes("The warning about a missing documentation"), "the warning is there without the feature")
+/** A condition on the work of a session, as the deck holds it. */
+interface WorkCondition {
+  readonly tools?: readonly string[]
+  readonly commandMatches?: string
+  readonly outputMatches?: string
+}
+
+/** The work of a step of a session, as a trigger reads it. */
+interface Work {
+  readonly tool?: string
+  readonly command?: string
+  readonly output?: string
+}
+
+/**
+ * Whether the window of an instruction opens for the given work.
+ *
+ * The rules are the ones of the engine (`rizzstructions`): every predicate of a condition has
+ * to hold, and the conditions of the window are alternatives - the first one and the ones
+ * beside it.
+ */
+function opensWindow(
+  window: { readonly when: WorkCondition; readonly any?: readonly WorkCondition[] },
+  work: Work,
+): boolean {
+  const holds = (condition: WorkCondition): boolean => {
+    if (condition.tools && !condition.tools.some((name) => name.toLowerCase() === (work.tool ?? "").toLowerCase())) {
+      return false
+    }
+    if (condition.commandMatches && !new RegExp(condition.commandMatches, "i").test(work.command ?? "")) return false
+    if (condition.outputMatches && !new RegExp(condition.outputMatches, "i").test(work.output ?? "")) return false
+    return true
+  }
+  return holds(window.when) || (window.any ?? []).some(holds)
+}
+
+test("the window of the confirm-delivery opens on the close of rattorney and on nothing else", () => {
+  const play = rizzplayOf({ ...DEFAULT_FEATURES, tasks: true })
+  const instruction = play.conditionalInstructions.find((entry) => entry.id === "rattorney-confirm-delivery-after-repair")
+  const window = instruction?.trigger
+  assert.ok(window !== undefined, "the instruction of the deck has no trigger")
+  const refusal = "REFUSED: Complete delivery and confirm the landed revision on main before closing."
+
+  // The close through the tool of the machine.
+  assert.ok(opensWindow(window, { tool: "mcp__rattorney__close_task", output: refusal }))
+  assert.ok(opensWindow(window, { tool: "rattorney_close_task", output: refusal }))
+  // The same close through the command line.
+  assert.ok(opensWindow(window, { tool: "bash", command: "rattorney task close t-1", output: refusal }))
+  // Another tool, another command: the window stays closed.
+  assert.ok(!opensWindow(window, { tool: "bash", command: "grep -r 'Complete delivery' .", output: refusal }))
+  assert.ok(!opensWindow(window, { tool: "mcp__other__close_task", output: refusal }))
+  // A close that was not refused opens nothing.
+  assert.ok(!opensWindow(window, { tool: "mcp__rattorney__close_task", output: "Task t-1 closed as completed." }))
+  assert.ok(!opensWindow(window, { tool: "bash", command: "rattorney task close t-1", output: "Task t-1 closed as completed." }))
+})
+
+test("the warning about a missing documentation follows the documentation warning and the commit format", () => {
+  // The warning reads the headers of the commits: without the commit format there is no warning,
+  // and the configuration refuses the documentation warning without the commit format
+  // (SRQ-RAT-148).
+  const on = compile({ features: { documentationWarning: true, commitFormat: true } })
+  assert.match(on.text, /The warning about a missing documentation/)
+  for (const features of [
+    { documentationWarning: false, commitFormat: true },
+    // The configuration the validation refuses: the deck names no warning there either.
+    { documentationWarning: true, commitFormat: false },
+    { documentationWarning: false, commitFormat: false },
+  ]) {
+    const off = compile({ features })
+    assert.ok(
+      !off.text.includes("The warning about a missing documentation"),
+      `the warning is there with ${JSON.stringify(features)}`,
+    )
+  }
+  // The rule the deck follows is the rule of the configuration: the documentation warning
+  // cannot be enabled while the commit format is disabled.
+  assert.throws(
+    () => mergeFeatures({ documentationWarning: true, commitFormat: false }),
+    /Feature "documentationWarning" cannot be enabled while "commitFormat" is disabled/,
+  )
 })
 
 test("every condition of the deck is asked for somewhere", () => {
