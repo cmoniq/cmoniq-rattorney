@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { detectAgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import type { PublishedFocusState } from "./task-focus.js"
 
 /**
@@ -12,7 +13,18 @@ import type { PublishedFocusState } from "./task-focus.js"
 
 const CONTRACT_NAMESPACE = "contract"
 const DEFAULT_TIMEOUT_MS = 1000
+
+/** The program the sessions of rattorney belong to when nothing else names one. */
 const DEFAULT_PROGRAM = "opencode"
+
+/**
+ * The program the published sessions belong to: the one the environment names, else the agentic
+ * IDE this process runs in. The service keeps the state of a session per program, so every
+ * publisher has to name the same one.
+ */
+export function publishingProgram(env: NodeJS.ProcessEnv, probeProcessTree: boolean): string {
+  return env.RATTORNEY_PROGRAM?.trim() || detectAgenticIde(env, { probeProcessTree }) || DEFAULT_PROGRAM
+}
 
 /** Publish a session's active or explicitly unloaded focus state to rizzstructions. */
 export async function publishFocusToRizzstructions(
@@ -24,7 +36,7 @@ export async function publishFocusToRizzstructions(
   if (env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off") return
   const url = serviceUrl(env)
   if (!url) return
-  const program = env.RATTORNEY_PROGRAM?.trim() || DEFAULT_PROGRAM
+  const program = publishingProgram(env, env === process.env)
   try {
     const existing = await readExistingContractValue(url, program, session, timeoutMs)
     const value: Record<string, unknown> = {

@@ -33,11 +33,13 @@ delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
 // writes a skill into an IDE of the person who runs the tests.
 process.env.CMONIQ_TOOLS_FILE = join(mkdtempSync(join(tmpdir(), "rattorney-suite-tools-")), "cmoniq-tools.json")
 
-// The marking of a batch task asks quotapus which models it serves. The quotapus of the machine
-// belongs to the person who runs the tests: a test run asks an address where nothing listens, so
-// quotapus does not answer and the models of the registry of the test decide. A test that needs
-// an answer of quotapus passes a fetch of its own.
+// The marking and claim/close of a batch task ask quotapus for served models and limits.
+// The quotapus of the machine belongs to the person who runs the tests: a test run asks an
+// address where nothing listens and clears ambient remote/auth env vars so quotapus does not
+// answer. A test that needs an answer of quotapus passes its own URL, token, or fetch.
 process.env.RATTORNEY_QUOTAPUS_URL = "http://127.0.0.1:9"
+delete process.env.QUOTAPUS_REMOTE_URL
+delete process.env.QUOTAPUS_API_TOKEN
 
 // The store of the machine belongs to the person who runs the tests as well: a workstation that
 // is wired to the board would otherwise run the suite against the records of the board, and a

@@ -10,7 +10,8 @@ import type { AddressInfo } from "node:net"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createDefaultReadBudgetTool, createDefaultSessionContractTool } from "../src/index.js"
+import { createContractPublisher, createDefaultReadBudgetTool, createDefaultSessionContractTool } from "../src/index.js"
+import { serviceEnv, startFakeService } from "./service-fixtures.js"
 
 // --- session-contract-tool.test.ts ---
 {
@@ -91,6 +92,49 @@ for (const ide of ["opencode", "claude-code", "antigravity"] as const) {
     assert.equal(published[1]?.ide, ide)
   })
 }
+
+test("the published contract names the files the last changing call wrote (SRQ-RIZ-003)", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rattorney-last-write-"))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const service = await startFakeService(t, stateDir)
+  const { engine, store, tool } = setup({
+    publishContract: (ide, session, input) => createContractPublisher({ engine, store, env: serviceEnv(stateDir), program: ide }).publish(session, input),
+  })
+  await engine.recordPrompt({ session: "s1", prompt: "change two projects", repo: "/repo", branch: "feat/test", repoCommon: "/repo/.git" })
+
+  /** The changes the service hears of while a call runs. */
+  const changesAfter = async (call: { tool: string; path?: string; command?: string; cwd?: string }) => {
+    service.publications.splice(0)
+    await tool.handle({ kind: "tool.after", ide: "claude-code", sessionId: "s1", result: "ok", ...call })
+    return service.publications.map(({ value }) => value.lastWrite as { at: string; paths: string[] } | undefined)
+  }
+  const pathsAfter = async (call: Parameters<typeof changesAfter>[0]) => (await changesAfter(call)).map((change) => change?.paths)
+
+  assert.deepEqual(await pathsAfter({ tool: "Edit", path: "/repo/src/app.ts" }), [["/repo/src/app.ts"]])
+  assert.deepEqual(
+    await pathsAfter({ tool: "Bash", command: "cd docs && cat > notes.md <<'EOF'\ntext\nEOF\nsed -i s/a/b/ /srv/other/file.txt" }),
+    [["/repo/docs/notes.md", "/srv/other/file.txt"]],
+    "a relative path lies in the folder the command runs in, and a path outside the repository stays",
+  )
+  assert.deepEqual(
+    await pathsAfter({ tool: "Bash", command: 'W=/srv/site; cd "$W" && echo a > page.html; echo b > /srv/logs/$NAME.txt' }),
+    [["/srv/site/page.html", "/srv/logs"]],
+    "a folder the command names itself is known, and so is the known part of a path",
+  )
+  assert.deepEqual(
+    await pathsAfter({ tool: "Bash", command: 'cd "$(mktemp -d)" && echo a > notes.md && python3 build.py' }),
+    [["/tmp/mktemp-result"]],
+    "a name in a computed folder and a program that writes on its own name no file of a project",
+  )
+  const [again] = await changesAfter({ tool: "Bash", command: "echo more >> src/app.ts" })
+  assert.deepEqual(again?.paths, ["/repo/src/app.ts"], "a file that changed before is named again")
+  assert.ok(Math.abs(Date.now() - Date.parse(again.at)) < 60_000, "the change carries its time")
+  for (const command of ["ls src", "python3 build.py"]) assert.deepEqual(await pathsAfter({ tool: "Bash", command }), [], `${command} names no file`)
+
+  service.publications.splice(0)
+  await tool.handle({ kind: "prompt", ide: "claude-code", sessionId: "s1", prompt: "go on", origin: "user", marks: [], ideDetails: {}, sources: {} })
+  assert.deepEqual(service.publications.map(({ value }) => value.lastWrite), [undefined], "a message is no change")
+})
 
 test("enforces main-branch block guard and cross-session scope refusal (SRQ-RAT-072, SRQ-RAT-075)", async () => {
   const { engine, tool } = setup({

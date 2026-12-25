@@ -179,6 +179,28 @@ test("closed heredocs ignore body comparison operators in extractWrittenPaths wh
   assert.equal(commandChangesSomething(unquotedHeredocSubst), true)
 })
 
+test("a redirection names the file it writes and nothing else, and a mode is no file", () => {
+  const cases: ReadonlyArray<readonly [command: string, files: readonly string[]]> = [
+    ["echo a >> notes.md", ["/home/dev/work/notes.md"]],
+    ["echo a>notes.md", ["/home/dev/work/notes.md"]],
+    ["make 2> err.log", ["/home/dev/work/err.log"]],
+    ["make > out.log 2>&1", ["/home/dev/work/out.log"]],
+    ["ls missing 2>/dev/null", []],
+    ["cp a.txt /srv/b.txt 2>/dev/null", ["/srv/b.txt"]],
+    ["cp a.txt /srv/b.txt > log.txt", ["/home/dev/work/log.txt", "/srv/b.txt"]],
+    ["mv /srv/a /srv/b 2>/dev/null || true", ["/srv/a", "/srv/b"]],
+    ["mkdir -p /srv/x >/dev/null 2>&1", ["/srv/x"]],
+    ["cat x | tee -a /srv/a > /dev/null", ["/srv/a"]],
+    ["sed -i s/a/b/ /srv/a.txt 2>/dev/null", ["/srv/a.txt"]],
+    ["chmod +x /srv/run.sh", ["/srv/run.sh"]],
+    ["grep -nE '2>|>>|/dev/null' src/a.ts", []],
+    ["grep -rn '>' src > /srv/hits.txt", ["/srv/hits.txt"]],
+    ["diff <(ls a) <(ls b) > /srv/diff.txt", ["/srv/diff.txt"]],
+    ['OUT=/srv/out.txt; echo a >> "$OUT"', ["/srv/out.txt"]],
+  ]
+  for (const [command, files] of cases) assert.deepEqual(written(command), files, command)
+})
+
 test("awk allows relational comparisons and regex alternation while blocking redirections, pipes, system(), and opaque flags", () => {
   const reads = [
     "awk 'NF > 2 { print $1 }' data.txt",

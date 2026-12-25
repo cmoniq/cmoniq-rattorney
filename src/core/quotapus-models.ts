@@ -15,12 +15,17 @@ import {
   readCmoniqToolsRegistry,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
+import {
+  QUOTAPUS_BASE_URL,
+  buildQuotapusRequestHeaders,
+  resolveQuotapusBaseUrl,
+} from "./quotapus-limits.js"
 
 /** The name of quotapus in the registry of the tools of the machine. */
 const QUOTAPUS_TOOL = "quotapus"
 
-/** Where quotapus answers with the models it serves. */
-export const QUOTAPUS_MODELS_URL = "http://127.0.0.1:8791/v1/models"
+/** Where quotapus answers with the models it serves by default. */
+export const QUOTAPUS_MODELS_URL = `${QUOTAPUS_BASE_URL}/v1/models`
 
 /** How long rattorney waits for quotapus before it gives the reading up. */
 const READ_TIMEOUT_MS = 5_000
@@ -54,15 +59,12 @@ export function servedModelsOfQuotapus(env: NodeJS.ProcessEnv = process.env): st
 /**
  * The address of the models of quotapus, as the environment names it.
  *
- * The environment names the address of quotapus so that a test can point the check at a
- * quotapus of its own: the quotapus of the machine is not the quotapus of a test.
+ * Precedence: `RATTORNEY_QUOTAPUS_URL` -> `QUOTAPUS_REMOTE_URL` -> `http://127.0.0.1:8791`.
  *
  * @param env the environment of the caller.
  */
 export function quotapusModelsUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const base = env.RATTORNEY_QUOTAPUS_URL?.trim()
-  if (!base) return QUOTAPUS_MODELS_URL
-  return `${base.replace(/\/+$/, "")}/v1/models`
+  return `${resolveQuotapusBaseUrl(env)}/v1/models`
 }
 
 /** The reason of a quotapus that did not answer - the words of the failure, not the stack. */
@@ -83,17 +85,23 @@ function reasonOf(err: unknown): string {
  * status or with another shape leaves the reading unknown, with the reason, and the caller
  * decides what an unknown reading means.
  *
- * @param options the address to ask and the fetch that asks it - a test answers instead.
+ * @param options the address, optional bearer token, environment, and fetch to use.
  */
 export async function readServedModels(options?: {
   url?: string
+  apiToken?: string
+  env?: NodeJS.ProcessEnv
   fetchImpl?: typeof fetch
 }): Promise<ServedModelsReading> {
-  const url = options?.url ?? quotapusModelsUrl()
+  const url = options?.url ?? quotapusModelsUrl(options?.env)
+  const headers = buildQuotapusRequestHeaders(options)
   const doFetch = options?.fetchImpl ?? fetch
   let answer: unknown
   try {
-    const response = await doFetch(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) })
+    const response = await doFetch(url, {
+      ...(headers !== undefined ? { headers } : {}),
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    })
     if (!response.ok) {
       return { state: "unknown", reason: `quotapus answered ${response.status}` }
     }

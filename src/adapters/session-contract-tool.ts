@@ -11,6 +11,7 @@ import type { Action, AgenticIde, Event, PromptEvent, Tool, ToolHost } from "@cm
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
 import { RequestContractEngine } from "../core/engine.js"
+import { knownWrites } from "../core/known-writes.js"
 import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
@@ -338,11 +339,13 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
           const rawPaths = extractWrittenPaths(tool, input, checkout.dir)
-          if (rawPaths.length === 0) return []
+          const written = knownWrites(tool, input, checkout.dir)
+          if (rawPaths.length === 0 && written.length === 0) return []
           const relatives = rawPaths.map((p) => toRepoRelative(p, checkout.dir, checkout.repoRoot))
           await deps.engine.recordWrittenPaths(event.sessionId, relatives)
           await deps.publishContract?.(event.ide, event.sessionId, {
             requirements: await requirementFacts(event.sessionId, checkout),
+            ...(written.length > 0 ? { lastWrite: { at: new Date().toISOString(), paths: written } } : {}),
           })
         } catch (err) {
           // Best-effort tracking on store outage.

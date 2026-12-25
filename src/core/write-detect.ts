@@ -7,6 +7,7 @@
 
 import { homedir } from "node:os"
 import { commandScope, partsWithDirectory, resolveInDirectory, shellWords } from "./command-scope.js"
+import { takeRedirections } from "./shell-redirections.js"
 import { commandChangesSomething, gitSubCommand, stripClosedHeredocs } from "./write-detect-commands.js"
 
 export {
@@ -87,6 +88,8 @@ export function toolChangesSomething(tool: string, input: Record<string, unknown
 export const COMMANDS_WITH_ALL_PATHS = new Set([
   "touch", "mkdir", "rmdir", "rm", "truncate", "tee", "shred", "chmod", "chown", "mv",
 ])
+/** The commands whose first operand is a mode or an owner, not a path. */
+export const COMMANDS_WITH_LEADING_MODE = new Set(["chmod", "chown"])
 export const COMMANDS_WITH_LAST_PATH = new Set(["cp", "install", "ln", "patch"])
 const GIT_COMMANDS_WITH_PATHS = new Set(["checkout", "restore"])
 
@@ -162,27 +165,18 @@ export function extractWrittenPaths(
     const vars = assignmentsOf(command)
     const out: string[] = []
     for (const part of partsWithDirectory(command, cwd)) {
-      const words = shellWords(part.text)
-      if (words.length === 0) continue
-      const scope = commandScope(words)
-      const name = scope.name
-      const args = scope.args
-      for (let i = 0; i < words.length; i++) {
-        const w = words[i]
-        const redir = w.match(/^\d*>>?(.+)$/)
-        if (redir) {
-          if (!redir[1].startsWith("&")) {
-            const target = resolveTarget(redir[1], vars)
-            if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
-          }
-          continue
-        }
-        if ((w === ">" || w === ">>" || w === "&>") && words[i + 1]) {
-          const target = resolveTarget(words[i + 1], vars)
-          if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
-        }
+      // `<( ... )` reads the output of a command: it is no redirection of this one.
+      const text = part.text.replace(/(^|\s)<\(/g, "$1$(")
+      const { command: withoutRedirections, targets } = takeRedirections(text) ?? { command: text, targets: [] }
+      for (const raw of targets) {
+        const target = resolveTarget(raw, vars)
+        if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
       }
-      const rawPaths = args.filter((a) => !a.startsWith("-"))
+      const words = shellWords(withoutRedirections)
+      if (words.length === 0) continue
+      const { name, args } = commandScope(words)
+      const operands = args.filter((a) => !a.startsWith("-"))
+      const rawPaths = COMMANDS_WITH_LEADING_MODE.has(name) ? operands.slice(1) : operands
       if (COMMANDS_WITH_ALL_PATHS.has(name)) {
         for (const raw of rawPaths) {
           const resolved = resolveTarget(raw, vars)

@@ -17,7 +17,7 @@ import { takeRedirections } from "./shell-redirections.js"
 import { ShellVariables, temporaryPath } from "./shell-variables.js"
 import { splitCommandSubstitutions, SUBSTITUTION_WORD } from "./split-command-substitutions.js"
 import { stripClosedHeredocs, type HeredocBody } from "./strip-heredocs.js"
-import { COMMANDS_WITH_ALL_PATHS, COMMANDS_WITH_LAST_PATH, extractWrittenPaths } from "./write-detect.js"
+import { COMMANDS_WITH_ALL_PATHS, COMMANDS_WITH_LAST_PATH, COMMANDS_WITH_LEADING_MODE, extractWrittenPaths } from "./write-detect.js"
 import { commandWrites, gitSubCommand, sedWrites, unwrapInvocation, type Invocation } from "./write-detect-commands.js"
 
 /** One place a command writes to. */
@@ -37,9 +37,6 @@ const FILELESS_COMMANDS = new Set([
   ":", "[[", "break", "continue", "exit", "export", "hash", "jobs", "kill", "killall", "local", "pgrep",
   "pkill", "read", "return", "set", "shift", "sleep", "type", "unset", "wait",
 ])
-
-/** The commands whose first operand is a mode or an owner, not a path. */
-const COMMANDS_WITH_LEADING_MODE = new Set(["chmod", "chown"])
 
 /** The words of the shell that stand in front of a command. */
 const LEADING_KEYWORD = /^(?:do|then|else|elif|if|while|until|!|\{)(?:\s+|$)/

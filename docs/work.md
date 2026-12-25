@@ -276,6 +276,11 @@ configuration is read.
 | 2 | the registry of the tools of the machine | the models quotapus wrote there the last time it answered - the list may be outdated, and the run warns that it is |
 | 3 | neither | the model could not be checked - the task is marked, and the run warns that |
 
+For both the model check (`GET /v1/models`) and the weekly-share reading at claim and close
+(`GET /limits`), rattorney resolves the quotapus base URL from `RATTORNEY_QUOTAPUS_URL`, then
+`QUOTAPUS_REMOTE_URL`, then `http://127.0.0.1:8791`, and attaches `Authorization: Bearer` when
+`QUOTAPUS_API_TOKEN` is set.
+
 ### The room plans
 
 quotapus writes the room plan of a batch task (`rattorney task plan <id> --json '<plan>'`).

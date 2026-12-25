@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs"
-import { detectAgenticIde, readFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { readFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { join } from "node:path"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { MessageRecord } from "../core/model.js"
 import type { PublishedFocusState } from "../core/task-focus.js"
+import { publishingProgram } from "../core/task-focus-publish.js"
 import type { Store } from "../store/types.js"
 import {
   buildContractState,
@@ -39,9 +40,6 @@ const CONTRACT_NAMESPACE = "contract"
 /** How long the publisher waits for the service before it gives up. */
 const DEFAULT_TIMEOUT_MS = 1000
 
-/** The program the sessions of rattorney belong to when nothing else names one. */
-const DEFAULT_PROGRAM = "opencode"
-
 /** What the publisher needs to publish the state of a session. */
 export interface ContractPublisherOptions {
   /** The engine: the records of the session and the chain of its requests come from it. */
@@ -76,6 +74,22 @@ export interface ContractPublicationInput {
   readonly requirements?: ContractRequirementFacts
   /** Explicit focus state to publish (e.g. unloaded focus); defaults to reading session focus. */
   readonly focus?: PublishedFocusState
+  /** The files the call that has just finished wrote; a publication without a change names none. */
+  readonly lastWrite?: PublishedWrite
+}
+
+/**
+ * The files one call wrote.
+ *
+ * The paths of the contract are every file of the session in the order of their names. The project
+ * that is worked on follows the last change, a second change of a file included, so the
+ * publication names that change of its own (SRQ-RIZ-003).
+ */
+export interface PublishedWrite {
+  /** When the call finished, as an ISO time. */
+  readonly at: string
+  /** The absolute paths, in the order the call wrote them. */
+  readonly paths: readonly string[]
 }
 
 /** The publisher of the contract state of a session. */
@@ -98,8 +112,7 @@ export interface ContractPublisher {
 export function createContractPublisher(options: ContractPublisherOptions): ContractPublisher {
   const env = options.env ?? process.env
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const detectedIde = detectAgenticIde(env, { probeProcessTree: options.env === undefined })
-  const program = options.program ?? (env.RATTORNEY_PROGRAM?.trim() || detectedIde || DEFAULT_PROGRAM)
+  const program = options.program ?? publishingProgram(env, options.env === undefined)
 
   return {
     async publish(session: string, input?: ContractPublicationInput): Promise<void> {
@@ -154,13 +167,16 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
       const value: Record<string, unknown> = {
         ...snapshot,
         ...(focus ? { focus } : {}),
+        ...(input?.lastWrite ? { lastWrite: input.lastWrite } : {}),
         ...offlineFields(options.store),
       }
-      if (!requirements) {
-        // The facts about the requirements that this publisher does not know stay as the
-        // service holds them: a publisher that names no facts does not erase them.
-        const kept = await readRequirements(url, program, session, timeoutMs)
-        if (kept) value.requirements = kept
+      if (!requirements || !focus) {
+        // What this publisher does not know stays as the service holds it: a publisher that names
+        // no facts about the requirements does not erase them, and an unloaded focus stays
+        // unloaded until the session names a new one (SRQ-RAT-182).
+        const held = await readHeldContract(url, program, session, timeoutMs)
+        if (!requirements && held?.requirements) value.requirements = held.requirements
+        if (!focus && held?.focus?.unloaded) value.focus = held.focus
       }
       return value
     } catch (err) {
@@ -244,19 +260,21 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** The facts about the requirements that the service holds for the session. */
-async function readRequirements(
+/** The contract state the service holds for the session. */
+async function readHeldContract(
   url: string,
   program: string,
   session: string,
   timeoutMs: number,
-): Promise<ContractRequirementFacts | undefined> {
+): Promise<{ requirements?: ContractRequirementFacts; focus?: PublishedFocusState } | undefined> {
   const query = new URLSearchParams({ program, session, namespace: CONTRACT_NAMESPACE })
   try {
     const response = await fetchWithTimeout(`${url}/state?${query.toString()}`, timeoutMs)
     if (!response?.ok) return undefined
-    const body = (await response.json()) as { value?: { requirements?: ContractRequirementFacts } }
-    return body.value?.requirements
+    const body = (await response.json()) as {
+      value?: { requirements?: ContractRequirementFacts; focus?: PublishedFocusState }
+    }
+    return body.value
   } catch {
     return undefined
   }

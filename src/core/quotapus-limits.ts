@@ -24,11 +24,52 @@ export interface ShareLeftReading {
 /** The reader of the share left - the engine takes it, so that a test can answer instead. */
 export type ShareLeftReader = (model: string) => Promise<ShareLeftReading>
 
-/** Where quotapus answers with the room left in the subscriptions. */
-export const QUOTAPUS_LIMITS_URL = "http://127.0.0.1:8791/limits"
+/** Default local base URL of quotapus when no environment override is configured. */
+export const QUOTAPUS_BASE_URL = "http://127.0.0.1:8791"
+
+/** Where quotapus answers with the room left in the subscriptions by default. */
+export const QUOTAPUS_LIMITS_URL = `${QUOTAPUS_BASE_URL}/limits`
 
 /** How long rattorney waits for quotapus before it gives the reading up. */
 const READ_TIMEOUT_MS = 5_000
+
+/**
+ * Resolve the quotapus base URL from the environment.
+ *
+ * Precedence: `RATTORNEY_QUOTAPUS_URL` (explicit rattorney/test override) ->
+ * `QUOTAPUS_REMOTE_URL` (shared remote quotapus contract, SRQ-QTP-018) ->
+ * local loopback default (`http://127.0.0.1:8791`).
+ */
+export function resolveQuotapusBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.RATTORNEY_QUOTAPUS_URL?.trim()
+  if (override !== undefined && override.length > 0) return override.replace(/\/+$/, "")
+  const remote = env.QUOTAPUS_REMOTE_URL?.trim()
+  if (remote !== undefined && remote.length > 0) return remote.replace(/\/+$/, "")
+  return QUOTAPUS_BASE_URL
+}
+
+/** The address of the subscription limits of quotapus, as the environment names it. */
+export function quotapusLimitsUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return `${resolveQuotapusBaseUrl(env)}/limits`
+}
+
+/**
+ * Build request headers for quotapus HTTP calls, attaching `Authorization: Bearer`
+ * when a token is provided explicitly or via `QUOTAPUS_API_TOKEN` (SRQ-QTP-018).
+ */
+export function buildQuotapusRequestHeaders(options?: {
+  apiToken?: string
+  env?: NodeJS.ProcessEnv
+}): Record<string, string> | undefined {
+  const raw =
+    options?.apiToken !== undefined
+      ? options.apiToken.trim()
+      : (options?.env ?? process.env).QUOTAPUS_API_TOKEN?.trim()
+  if (raw !== undefined && raw.length > 0) {
+    return { authorization: `Bearer ${raw}` }
+  }
+  return undefined
+}
 
 interface LimitsWindow {
   id?: string
@@ -76,15 +117,25 @@ function findSubscription(subscriptions: LimitsSubscription[], model: string): L
  */
 export async function readQuotapusWeeklyShare(
   model: string,
-  options?: { url?: string; fetchImpl?: typeof fetch; now?: Date },
+  options?: {
+    url?: string
+    apiToken?: string
+    env?: NodeJS.ProcessEnv
+    fetchImpl?: typeof fetch
+    now?: Date
+  },
 ): Promise<ShareLeftReading> {
   const now = options?.now ?? new Date()
   const readAt = now.toISOString()
-  const url = options?.url ?? QUOTAPUS_LIMITS_URL
+  const url = options?.url ?? quotapusLimitsUrl(options?.env)
+  const headers = buildQuotapusRequestHeaders(options)
   const doFetch = options?.fetchImpl ?? fetch
   let answer: unknown
   try {
-    const response = await doFetch(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) })
+    const response = await doFetch(url, {
+      ...(headers !== undefined ? { headers } : {}),
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    })
     if (!response.ok) {
       return unknownReading(`quotapus answered ${response.status} for ${url}.`, readAt)
     }

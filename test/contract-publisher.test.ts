@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildContractState, createContractPublisher, createSessionContractTool, handleRattorneyMcpRequest, MemoryStore, type RattorneyMcpDeps, RequestContractEngine, runCli, startRattorneyHttpServer, type Store, WorkEngine } from "../src/index.js"
 import { serviceEnv, startFakeService } from "./service-fixtures.js"
-import { writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
+import { writeAbilityCatalog, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { isRizzstructionsActive, standaloneContractCueText } from "../src/adapters/contract-publisher.js"
 
 // --- contract-publisher.test.ts ---
@@ -708,5 +708,63 @@ test("SRQ-RAT-139: contract publisher derives agentic IDE automatically from ide
     await publisher.publish("ses-ide")
     assert.equal(service.publications.at(-1)?.program, expectedProgram)
   }
+})
+
+test("SRQ-RAT-182: the focus of a claimed task reaches the session of the detected agentic IDE", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rattorney-focus-ide-"))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const service = await startFakeService(t, stateDir)
+  const abilities = ["domain:general-development"]
+
+  for (const [envPatch, expectedProgram] of [
+    [{ ANTIGRAVITY_CONVERSATION_ID: "ses-focus" }, "antigravity"],
+    [{ CLAUDE_CODE_SESSION_ID: "ses-focus" }, "claude-code"],
+    [{ CODEX_THREAD_ID: "ses-focus" }, "codex"],
+    [{ OPENCODE_SESSION_ID: "ses-focus" }, "opencode"],
+  ] as const) {
+    const env = { RIZZSTRUCTIONS_STATE_DIR: stateDir, CMONIQ_WORK_FOCUS_STATE_DIR: join(stateDir, "focus"), ...envPatch }
+    const work = new WorkEngine(new MemoryStore(), undefined, { env, readCatalog: () => ({ abilities, focusProfiles: {} }) })
+    const task = await work.createTask({ title: "Task with a focus", project: "rattorney", taskFocus: [{ label: "Implement", abilities }] })
+    assert.ok(task.ok && task.value, task.detail)
+
+    await work.claimTask({ taskId: task.value.id, sessionId: "ses-focus" })
+    await work.releaseTask({ taskId: task.value.id, sessionId: "ses-focus" })
+    assert.deepEqual(
+      service.publications.splice(0).map(({ program, value }) => ({ program, focus: value.focus })),
+      [
+        { program: expectedProgram, focus: { abilities } },
+        { program: expectedProgram, focus: { abilities: [], unloaded: true } },
+      ],
+    )
+  }
+})
+
+test("SRQ-RAT-182: an unloaded focus stays unloaded while the contract changes, until a new focus is set", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rattorney-focus-unloaded-"))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const service = await startFakeService(t, stateDir)
+  const env = { ...serviceEnv(stateDir), CMONIQ_WORK_FOCUS_STATE_DIR: join(stateDir, "focus") }
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const work = new WorkEngine(store, undefined, { env })
+  const publisher = createContractPublisher({ engine, store, env })
+  const focusAfter = async (prompt: string): Promise<unknown> => {
+    await engine.recordPrompt({ session: "ses-unloaded", prompt })
+    await publisher.publish("ses-unloaded")
+    return service.publications.at(-1)?.value.focus
+  }
+
+  assert.equal(await focusAfter("a session that never had a focus"), undefined)
+
+  writeFocus("ses-unloaded", { requests: [], abilities: ["domain:testing"], setAt: 1, toolCalls: 0 }, env)
+  assert.deepEqual(await focusAfter("work with a focus"), { abilities: ["domain:testing"] })
+
+  const task = await work.createTask({ title: "Task without a focus", project: "rattorney" })
+  assert.ok(task.ok && task.value, task.detail)
+  await work.claimTask({ taskId: task.value.id, sessionId: "ses-unloaded" })
+  assert.deepEqual(await focusAfter("the claim cleared the focus"), { abilities: [], unloaded: true })
+
+  writeFocus("ses-unloaded", { requests: [], abilities: ["domain:writing"], setAt: 2, toolCalls: 0 }, env)
+  assert.deepEqual(await focusAfter("a new focus"), { abilities: ["domain:writing"] })
 })
 }
