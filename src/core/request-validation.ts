@@ -63,21 +63,22 @@ export async function recordValidation(params: {
 
   let failure: string | undefined
   let target: RequestEntry | undefined
+  const targetId = found.requestId
   const saved = await params.changeRecord(record.id, (fresh) => {
-    const found = params.requestId
-      ? fresh.requests.find((r) => r.id === params.requestId)
+    const matched = targetId
+      ? fresh.requests.find((r) => r.id === targetId)
       : fresh.requests.find((r) => !r.validation)
-    if (!found) {
-      failure = params.requestId
-        ? `No request with id ${params.requestId} found.`
+    if (!matched) {
+      failure = targetId
+        ? `No request with id ${targetId} found.`
         : "Every request of this record is already validated."
       return false
     }
-    found.validation = validation
+    matched.validation = validation
     // A judgement-needed validation leaves the request open until it has a decision (D13, SRQ-RAT-126).
-    found.state =
-      found.decision?.kind ?? (normalized === "judgement-needed" ? REQUEST_OPEN : REQUEST_ACCEPTED)
-    target = found
+    matched.state =
+      matched.decision?.kind ?? (normalized === "judgement-needed" ? REQUEST_OPEN : REQUEST_ACCEPTED)
+    target = matched
     return true
   })
   if (failure || !saved || !target) {

@@ -320,10 +320,11 @@ export class RequestLifecycle {
     let failure: string | undefined
     let merged: string[] = []
     let targetId = ""
+    const requestedId = found.requestId
     const saved = await this.changeRecord(record.id, (fresh) => {
-      const target = params.requestId ? fresh.requests.find((r) => r.id === params.requestId) : fresh.requests.find((r) => !hasAwaitingQuestions(r)) ?? fresh.requests[0]
+      const target = requestedId ? fresh.requests.find((r) => r.id === requestedId) : fresh.requests.find((r) => !hasAwaitingQuestions(r)) ?? fresh.requests[0]
       if (!target) {
-        failure = params.requestId ? `No request with id ${params.requestId} in ${fresh.id}.` : `No request is on record in ${fresh.id}.`
+        failure = requestedId ? `No request with id ${requestedId} in ${fresh.id}.` : `No request is on record in ${fresh.id}.`
         return false
       }
       const askedAt = new Date().toISOString()

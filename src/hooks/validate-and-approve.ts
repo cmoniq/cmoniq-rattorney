@@ -1,5 +1,6 @@
 import { RequestContractEngine } from "../core/engine.js"
 import { type AnyValidationVerdict, type MessageRecord } from "../core/model.js"
+import { resolveRequestRecord } from "../core/target-record.js"
 import {
   branchCommittedPaths,
   findUntouchedRizzdecks,
@@ -106,9 +107,9 @@ export async function validateAndApproveRequest(
   store: Store,
   params: ValidateAndApproveParams,
 ): Promise<ValidateAndApproveResult> {
-  const current = params.requestId
-    ? ((await store.findMessageByRequestId(params.requestId)) ?? (await engine.currentRecord(params.session)))
-    : await engine.currentRecord(params.session)
+  const resolved = params.requestId ? await resolveRequestRecord(store, params.requestId) : undefined
+  const current = resolved?.record ?? (await engine.currentRecord(params.session))
+  const resolvedRequestId = resolved?.requestId ?? params.requestId
   const repoRoot = params.repoRoot || current?.repo || ""
   const explicit = params.paths ?? []
   const rawPaths = explicit.length > 0 ? explicit : (current?.paths ?? [])
@@ -150,7 +151,7 @@ export async function validateAndApproveRequest(
   }
   const res = await engine.recordValidation({
     session: params.session,
-    requestId: params.requestId,
+    requestId: resolvedRequestId,
     verdict: params.verdict,
     expectedResult: params.expectedResult,
     evidence: params.evidence,
@@ -158,7 +159,7 @@ export async function validateAndApproveRequest(
     ...(paths.length > 0 ? { validatedPaths: paths } : {}),
   })
   const validatedRequestId =
-    res.requestId ?? params.requestId ?? res.record?.requests.find((r) => r.validation)?.id
+    res.requestId ?? resolvedRequestId ?? res.record?.requests.find((r) => r.validation)?.id
   if (res.ok && validatedRequestId && repoRoot && validatedTree && validatedPaths && validatedPaths.length > 0) {
     try {
       await gitCommitApprove(store, repoRoot, validatedPaths, {

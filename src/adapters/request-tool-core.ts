@@ -18,6 +18,7 @@ import { describeArgumentShape, describeReadingParts } from "./opencode-format.j
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { validateAndApproveRequest, type ValidationTreeCache } from "../hooks/validate-and-approve.js"
 import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
+import { normalizeRequestId, resolveRequestRecord, resolveSingleUnvalidatedRequestId } from "../core/target-record.js"
 import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordReadingInput } from "../core/engine.js"
 import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
@@ -251,17 +252,21 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     const treeCache: ValidationTreeCache = new Map()
     let lastRecord: MessageRecord | undefined
     for (const item of batch) {
-      const requestId = typeof item?.request === "string" && item.request.trim() ? item.request.trim() : undefined
       const verdict = typeof item?.verdict === "string" ? (item.verdict as AnyValidationVerdict) : undefined
+      let requestId = typeof item?.request === "string" && item.request.trim() ? item.request.trim() : undefined
+      if (!requestId && verdict && batch.length === 1) {
+        requestId = resolveSingleUnvalidatedRequestId(await host.engine.currentRecord(session))
+      }
       if (!requestId || !verdict) {
         lines.push('Validation rejected: each entry in "validations" requires non-empty "request" and "verdict".')
         continue
       }
-      const current = (await host.store.findMessageByRequestId(requestId)) ?? (await host.engine.currentRecord(session))
+      const resolved = await resolveRequestRecord(host.store, requestId)
+      const current = resolved?.record ?? (await host.engine.currentRecord(session))
       const repoRoot = resolvedRoot || current?.repo || undefined
       const res = await validateAndApproveRequest(host.engine, host.store, {
         session,
-        requestId,
+        requestId: resolved?.requestId ?? requestId,
         verdict,
         expectedResult: typeof item["expected-result"] === "string" ? item["expected-result"] : undefined,
         evidence: typeof item.evidence === "string" ? item.evidence : undefined,
@@ -281,13 +286,12 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     return 'Validation rejected: pass "verdict" ("completed" or "judgement-needed") or a "validations" batch.'
   }
   const requestId = typeof args.request === "string" ? args.request : undefined
-  const current = requestId
-    ? ((await host.store.findMessageByRequestId(requestId)) ?? (await host.engine.currentRecord(session)))
-    : await host.engine.currentRecord(session)
+  const resolved = requestId ? await resolveRequestRecord(host.store, requestId) : undefined
+  const current = resolved?.record ?? (await host.engine.currentRecord(session))
   const repoRoot = resolvedRoot || current?.repo || undefined
   const res = await validateAndApproveRequest(host.engine, host.store, {
     session,
-    requestId,
+    requestId: resolved?.requestId ?? requestId,
     verdict: args.verdict as AnyValidationVerdict,
     expectedResult: typeof args["expected-result"] === "string" ? args["expected-result"] : undefined,
     evidence: typeof args.evidence === "string" ? args.evidence : undefined,
@@ -309,7 +313,9 @@ async function listSessionRequests(args: Record<string, unknown>, host: RequestT
 
 /** Tool 5: read a request and the chain of its continuations. */
 async function getRequestThread(args: Record<string, unknown>, host: RequestToolHost): Promise<string> {
-  const requestId = typeof args.request === "string" ? args.request.trim() : ""
+  const raw = typeof args.request === "string" ? args.request.trim() : ""
+  const resolved = raw ? await resolveRequestRecord(host.store, raw) : undefined
+  const requestId = resolved?.requestId ?? normalizeRequestId(raw)
   const chain = await host.engine.viewThread(requestId)
   return JSON.stringify({ request: requestId, chain }, null, 2)
 }

@@ -1,7 +1,7 @@
 import { RECORD_SCHEMA_VERSION, hasAwaitingQuestions, makeMessageId, makeStamp, type MessageFieldSource, type MessageOrigin, type MessageRecord, type RequestEntry, type RequirementQuery } from "./model.js"
 import { REQUEST_OPEN, REQUEST_UNCONFIRMED, STATE_READING } from "./states.js"
 import { readCommitConclusion, recordDecision, undecidedJudgements, type CommitConclusion } from "./request-decisions.js"
-import { canGovern, governingCandidates } from "./target-record.js"
+import { canGovern, governingCandidates, resolveRequestRecord } from "./target-record.js"
 import { viewOpenOf, viewSessionOf, viewThreadOf, type OpenRequestView } from "./view_engine.js"
 import { decideWriteGate, type GateResult } from "./write-gate.js"
 import { WorkLinker, type WorkLinkPort, type WorkTaskView } from "./work-link.js"
@@ -187,12 +187,13 @@ export class RequestContractEngine extends RequestLifecycle {
     const missing: string[] = []
     const now = new Date().toISOString()
 
-    for (const id of params.requestIds) {
-      const record = await this.store.findMessageByRequestId(id)
-      if (!record) {
-        missing.push(id)
+    for (const rawId of params.requestIds) {
+      const resolved = await resolveRequestRecord(this.store, rawId)
+      if (!resolved) {
+        missing.push(rawId)
         continue
       }
+      const { record, requestId: id } = resolved
       let applied = false
       await this.changeRecord(record.id, (fresh) => {
         const req = fresh.requests.find((r) => r.id === id)
@@ -207,7 +208,7 @@ export class RequestContractEngine extends RequestLifecycle {
         return true
       })
       if (applied) closed.push(id)
-      else missing.push(id)
+      else missing.push(rawId)
     }
 
     return { closed, missing }
@@ -346,7 +347,8 @@ export class RequestContractEngine extends RequestLifecycle {
 
   /** Tool 6: view a request and its continuation chain across messages/sessions. */
   async viewThread(requestId: string): Promise<Array<{ recordId: string; session: string; request: RequestEntry }>> {
-    return await viewThreadOf(this.store, requestId)
+    const resolved = await resolveRequestRecord(this.store, requestId)
+    return await viewThreadOf(this.store, resolved?.requestId ?? requestId)
   }
 
   /** Tool 7: view all requests currently in flight (no validation and no decision). */

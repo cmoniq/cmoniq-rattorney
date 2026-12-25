@@ -2,6 +2,32 @@ import { isClosedState, type MessageRecord } from "./model.js"
 import type { Store } from "../store/types.js"
 
 /**
+ * Matches a timestamp-shaped request ID written with ISO-8601 punctuation (`:` and/or `.`)
+ * instead of `makeStamp`'s hyphenated form, e.g. `2026-12-24T13:50:05-550Z_r1` or
+ * `2026-12-24T13:50:05.550Z_r1`.
+ */
+const TIMESTAMP_REQUEST_ID_PATTERN =
+  /^(\d{4}-\d{2}-\d{2}T\d{2})[:-](\d{2})[:-](\d{2})[.-](\d{3}Z_r\d+)$/
+
+/**
+ * Normalize an ISO-punctuation variant of a timestamp request ID to the canonical hyphenated
+ * `makeRequestId` form (`2026-12-24T13-50-05-550Z_r1`). Non-matching strings return trimmed
+ * unchanged so unknown or malformed IDs continue to fail closed.
+ */
+export function normalizeRequestId(raw: string): string {
+  const trimmed = raw.trim()
+  const match = TIMESTAMP_REQUEST_ID_PATTERN.exec(trimmed)
+  if (!match) return trimmed
+  return `${match[1]}-${match[2]}-${match[3]}-${match[4]}`
+}
+
+/** Return the single unvalidated request ID of a record when unambiguous, otherwise undefined. */
+export function resolveSingleUnvalidatedRequestId(record: MessageRecord | undefined): string | undefined {
+  const unvalidated = (record?.requests ?? []).filter((r) => !r.validation)
+  return unvalidated.length === 1 ? unvalidated[0].id : undefined
+}
+
+/**
  * The record a validation or a clarification is meant for, and the refusal when there is none.
  *
  * The lookup has two ways in - the request id the caller names, or the open record of the
@@ -16,8 +42,29 @@ export type TargetPurpose = "validation" | "clarification"
 
 /** The record that was found, or the message that says why there is none. */
 export type TargetRecordLookup =
-  | { record: MessageRecord; missing?: undefined }
-  | { record?: undefined; missing: string }
+  | { record: MessageRecord; requestId?: string; missing?: undefined }
+  | { record?: undefined; requestId?: undefined; missing: string }
+
+/**
+ * Look up a request record by exact request ID first, then by canonical timestamp normalization
+ * (e.g. `2026-12-24T13:50:05-550Z_r1` -> `2026-12-24T13-50-05-550Z_r1`). Returns both the record
+ * and the matched canonical request ID, or `undefined` when no record holds the ID.
+ */
+export async function resolveRequestRecord(
+  store: Store,
+  rawRequestId: string | undefined,
+): Promise<{ record: MessageRecord; requestId: string } | undefined> {
+  const named = rawRequestId?.trim()
+  if (!named) return undefined
+  const exact = await store.findMessageByRequestId(named)
+  if (exact) return { record: exact, requestId: named }
+  const canonical = normalizeRequestId(named)
+  if (canonical !== named) {
+    const normalized = await store.findMessageByRequestId(canonical)
+    if (normalized) return { record: normalized, requestId: canonical }
+  }
+  return undefined
+}
 
 /**
  * Whether the prompt of a message can govern the session (SRQ-RAT-177).
@@ -61,13 +108,15 @@ export async function findTargetRecord(
   params: { session: string; requestId?: string; purpose: TargetPurpose },
 ): Promise<TargetRecordLookup> {
   const named = params.requestId?.trim()
-  const record = named ? await store.findMessageByRequestId(named) : await latestOpenRecord(store, params.session)
+  if (named) {
+    const resolved = await resolveRequestRecord(store, named)
+    if (resolved) return { record: resolved.record, requestId: resolved.requestId }
+    const open = await latestOpenRecord(store, params.session)
+    return { missing: unknownRequestMessage(named, params.session, open, params.purpose) }
+  }
+  const record = await latestOpenRecord(store, params.session)
   if (record) return { record }
-  const open = named ? await latestOpenRecord(store, params.session) : undefined
-  const missing = named
-    ? unknownRequestMessage(named, params.session, open, params.purpose)
-    : await noOpenRecordMessage(store, params.session, params.purpose)
-  return { missing }
+  return { missing: await noOpenRecordMessage(store, params.session, params.purpose) }
 }
 
 /** The request ids a record carries, in its order. */
