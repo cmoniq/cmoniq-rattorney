@@ -278,7 +278,7 @@ test("the requirement lookup and the batch tasks follow the tools of the machine
 
 test("the reminders take their place in the skill of their feature", () => {
   const { text } = compile()
-  for (const title of ["The request contract", "Precise changes", "Task management", "Memorization", "Linked worktree and safe landing"]) {
+  for (const title of ["Precise changes", "Task management", "Memorization", "Linked worktree and safe landing"]) {
     assert.match(text, new RegExp(`\\*\\*${title}\\*\\*:`), `the fallback of "${title}" is missing`)
   }
   assert.ok(!text.includes("**The commit header**"), "the hook owns header validation")
@@ -400,7 +400,7 @@ test("the context carries the shape of the store and never its secrets", () => {
 
 test("request and configuration guides wait for relevant work", () => {
   const play = rizzplayOf(ALL_ON)
-  assert.ok(play.reminders.some(item => item.id === "request-contract"))
+  assert.ok(!play.reminders.some(item => item.id === "request-contract"), "rizzstructions asks for the reading itself")
   for (const [id, prompt] of [["use-rattorney", "check rattorney config"], ["use-request-contract", "explain the request contract"]]) {
     const guide = play.skills.find(item => item.id === id)!
     assert.ok(!guide.always)

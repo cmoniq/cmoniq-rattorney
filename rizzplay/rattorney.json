@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "6d8ff58ae005cd1a0f4f388bd6058719a83374aba3a56f0a162ac36a29f14947",
+  "inputHash": "05a2993bb43ceffd70a508d672d0cde7a8f8dc997c4b27c43ab7629b3b5acccd",
   "readOnly": true,
   "skills": [
     {
@@ -195,27 +195,6 @@
     }
   ],
   "reminders": [
-    {
-      "id": "request-contract",
-      "title": "The request contract",
-      "purpose": "Record the reading before the work and validate with evidence before the answer.",
-      "when": {
-        "condition": {
-          "name": "requests"
-        }
-      },
-      "priority": "high",
-      "forms": {
-        "full": "Record a reading before the first change, with one request per task or deliverable. Ask blocking\nquestions and wait for answers. When an answer continues the work, set `continues` to the earlier\nrequest ID. Validate each request against its expected result with observed evidence before replying.",
-        "brief": "Record the reading before the first change; validate every request with evidence before the answer.",
-        "nudge": "Reading first, validation before the answer."
-      },
-      "standaloneFallback": {
-        "skill": "use-request-contract",
-        "section": "reading",
-        "callout": "important"
-      }
-    },
     {
       "id": "precise-changes",
       "title": "Precise changes",

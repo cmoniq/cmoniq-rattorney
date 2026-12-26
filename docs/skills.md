@@ -39,11 +39,12 @@ The surface of an IDE is derived from its wiring, not from a fixed table (`ideSu
 A configuration that is missing, unreadable or not valid JSON wires nothing: an IDE without the
 server of rattorney is never told to call a tool it does not have.
 
-The four reminders (the request contract, precise changes, task management, memorization), the
+The three reminders (precise changes, task management, memorization), the
 reminder of the worktrees and the instruction of the commit header are delivered by rizzstructions
 as prompts; in a standalone skill each one is folded into the section of its feature. Precise changes,
 memorization and the worktrees arrive when the reading of a request is recorded, and task management
-arrives with the first call that claims, creates or closes a task.
+arrives with the first call that claims, creates or closes a task. rizzstructions itself asks for the
+reading of a new message, and names the whole request contract with it.
 
 ## Who writes the skills
 

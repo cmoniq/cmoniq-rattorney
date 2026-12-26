@@ -54,10 +54,6 @@ needs no validation:
 rattorney request reading --session "$RATTORNEY_SESSION_ID" --chat "no task - read-only" --facts "..."
 ```
 
-> [!IMPORTANT]
->
-> **The request contract**: Record the reading before the first change; validate every request with evidence before the answer.
-
 > [!NOTE]
 >
 > **Precise changes**: Do what was asked; every change needs approval, and a further consideration is stated, not acted on.
