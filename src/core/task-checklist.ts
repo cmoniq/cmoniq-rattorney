@@ -65,6 +65,12 @@ export interface CloseTaskParams {
   now?: Date
 }
 
+/** The outcome of a close alongside the pre-close task state. */
+export interface TaskCloseResult {
+  readonly outcome: WorkOutcome<Task>
+  readonly before?: Task
+}
+
 /**
  * The "done when" checklist of a task and the close that ends it.
  *
@@ -183,37 +189,43 @@ export class TaskChecklist {
    * or that failed - the checklist is the definition of "done". `declined` and `superseded`
    * skip that gate, because the work did not happen rather than having gone wrong.
    */
-  async close(params: CloseTaskParams): Promise<WorkOutcome<Task>> {
+  async close(params: CloseTaskParams): Promise<TaskCloseResult> {
     const nowMs = clockMs(params.now)
     const stored = await this.store.getTask(params.taskId)
     if (!stored) {
-      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+      return { outcome: { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` } }
     }
     const task = stored.value
     const resolution = params.resolution ?? "completed"
     if (isTerminalStatus(task.status)) {
       // A closed task keeps its resolution - the same closing is idempotent, a different
       // one would rewrite the history of the task.
-      if (task.resolution === resolution) return { ok: true, value: task }
+      if (task.resolution === resolution) return { outcome: { ok: true, value: task }, before: task }
       return {
-        ok: false,
-        reason: "closed",
-        detail: `Task ${task.id} is already ${task.status} with the resolution ${task.resolution ?? "completed"}.`,
+        outcome: {
+          ok: false,
+          reason: "closed",
+          detail: `Task ${task.id} is already ${task.status} with the resolution ${task.resolution ?? "completed"}.`,
+        },
+        before: task,
       }
     }
 
     const fence = checkFence(task, params, nowMs)
-    if (fence) return { ok: false, reason: "fenced", detail: fence }
+    if (fence) return { outcome: { ok: false, reason: "fenced", detail: fence }, before: task }
 
     if (resolution === "completed" && !params.force) {
       const unfinishedFocus = unfinishedFocusSteps(task.taskFocus)
       if (unfinishedFocus.length > 0) {
         return {
-          ok: false,
-          reason: "focus-incomplete",
-          detail: `Task ${task.id} cannot be closed as completed while focus steps remain unfinished: ${unfinishedFocus
-            .map((step) => `#${step.index} ${step.label} (${step.status})`)
-            .join(", ")}.`,
+          outcome: {
+            ok: false,
+            reason: "focus-incomplete",
+            detail: `Task ${task.id} cannot be closed as completed while focus steps remain unfinished: ${unfinishedFocus
+              .map((step) => `#${step.index} ${step.label} (${step.status})`)
+              .join(", ")}.`,
+          },
+          before: task,
         }
       }
       const blocking = task.verification
@@ -221,19 +233,22 @@ export class TaskChecklist {
         .filter((item) => item.status === "pending" || item.status === "failed")
       if (blocking.length > 0) {
         return {
-          ok: false,
-          reason: "verification-incomplete",
-          blocking,
-          detail: `Task ${task.id} cannot be closed: ${blocking
-            .map((item) => `#${item.index} ${item.check} (${item.status})`)
-            .join(", ")}.`,
+          outcome: {
+            ok: false,
+            reason: "verification-incomplete",
+            blocking,
+            detail: `Task ${task.id} cannot be closed: ${blocking
+              .map((item) => `#${item.index} ${item.check} (${item.status})`)
+              .join(", ")}.`,
+          },
+          before: task,
         }
       }
     }
 
     if (resolution === "completed") {
       const detail = landingBlocker(task)
-      if (detail) return { ok: false, reason: "unlanded", detail }
+      if (detail) return { outcome: { ok: false, reason: "unlanded", detail }, before: task }
     }
 
     const stamp = nowIso(params.now)
@@ -253,6 +268,7 @@ export class TaskChecklist {
       closedAt: stamp,
       updatedAt: stamp,
     }
-    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    const outcome = await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    return { outcome, before: task }
   }
 }

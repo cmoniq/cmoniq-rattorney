@@ -117,9 +117,12 @@ export class WorkEngine {
 
   /** Give a claim back. */
   async releaseTask(params: ReleaseParams): Promise<WorkOutcome<Task>> {
-    const res = await this.leases.release(params)
-    if (res.ok && res.value) await this.focus.onReleaseOrClose(res.value, params.sessionId)
-    return res
+    const { outcome, before } = await this.leases.release(params)
+    if (outcome.ok && outcome.value)
+      await this.focus.onReleaseOrClose(outcome.value, {
+        callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
+      })
+    return outcome
   }
 
   /** Conclude or skip the active focus step of a task in strict declared order. */
@@ -144,9 +147,12 @@ export class WorkEngine {
 
   /** Close a task - the checklist and task focus decide whether it is done. */
   async closeTask(params: CloseTaskParams): Promise<WorkOutcome<Task>> {
-    const res = await this.checklist.close(params)
-    if (res.ok && res.value) await this.focus.onReleaseOrClose(res.value, params.sessionId)
-    return res
+    const { outcome, before } = await this.checklist.close(params)
+    if (outcome.ok && outcome.value)
+      await this.focus.onReleaseOrClose(outcome.value, {
+        callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
+      })
+    return outcome
   }
 
   /** The tasks that can be worked on right now. */

@@ -1,11 +1,13 @@
 import { clearFocus, readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import type { Store } from "../store/types.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
-import type {
-  FocusStepActionInput,
-  Task,
-  TaskFocusStep,
-  TaskFocusStepInput,
+import {
+  isClaimActive,
+  isTerminalStatus,
+  type FocusStepActionInput,
+  type Task,
+  type TaskFocusStep,
+  type TaskFocusStepInput,
 } from "./work-model.js"
 import { checkFence, type WorkOutcome, type WriteGuard } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
@@ -28,6 +30,28 @@ import { publishFocusToRizzstructions } from "./task-focus-publish.js"
 export interface UpdateFocusStepParams extends FocusStepActionInput, WriteGuard {
   taskId: string
   now?: Date
+}
+
+/** Context passed when a task is released or closed so focus unloading touches only affected sessions. */
+export interface ReleaseOrCloseFocusContext {
+  readonly callerSessionId?: string
+  /** Task state immediately before the release or close transition. */
+  readonly before?: Task
+  /** Clock timestamp (ms) used to evaluate whether a claim lease was active. */
+  readonly nowMs: number
+}
+
+/**
+ * Return the session that actively held the task's claim immediately before a release or close,
+ * or `undefined` when the task had no claim, was already released with an expired lease, or
+ * was already closed.
+ */
+function activeClaimSessionBeforeTransition(before: Task | undefined, nowMs: number): string | undefined {
+  if (!before?.claim || isTerminalStatus(before.status)) return undefined
+  if (before.status === "ongoing" || isClaimActive(before.claim, nowMs)) {
+    return before.claim.sessionId
+  }
+  return undefined
 }
 
 /**
@@ -121,17 +145,30 @@ export class TaskFocusController {
     await this.publish(sessionId, { abilities: [...step.resolvedAbilities] })
   }
 
-  /** Unload task focus and remove lower-bound lock when a task is released or closed. */
-  async onReleaseOrClose(task: Task, callerSessionId?: string): Promise<void> {
+  /**
+   * Unload task focus and remove lower-bound lock when a task is released or closed.
+   *
+   * Touches a session's focus only when that session held the claim of this task (and has not
+   * switched its task-focus lock to another task) or holds the lower-bound lock of this very task
+   * (SRQ-RAT-182).
+   */
+  async onReleaseOrClose(task: Task, context: ReleaseOrCloseFocusContext): Promise<void> {
     if (!task.taskFocus || task.taskFocus.length === 0) return
     const env = this.env()
     const sessions = new Set<string>()
-    if (callerSessionId) sessions.add(callerSessionId)
-    const claimSession = task.claim?.sessionId
-    if (claimSession && claimSession !== callerSessionId) {
-      const lock = readTaskFocusLock(claimSession, env)
-      if (!lock || lock.taskId === task.id) sessions.add(claimSession)
+
+    const claimHolder = activeClaimSessionBeforeTransition(context.before, context.nowMs)
+    if (claimHolder) {
+      const lock = readTaskFocusLock(claimHolder, env)
+      if (!lock || lock.taskId === task.id) sessions.add(claimHolder)
     }
+
+    for (const candidate of [context.callerSessionId, task.claim?.sessionId]) {
+      if (!candidate || sessions.has(candidate)) continue
+      const lock = readTaskFocusLock(candidate, env)
+      if (lock?.taskId === task.id) sessions.add(candidate)
+    }
+
     for (const session of sessions) {
       clearTaskFocusLock(session, env)
       clearFocus(session, env)

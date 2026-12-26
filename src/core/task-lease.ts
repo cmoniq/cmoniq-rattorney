@@ -45,6 +45,12 @@ export interface ReleaseParams {
   now?: Date
 }
 
+/** The outcome of a release alongside the pre-release task state. */
+export interface TaskReleaseResult {
+  readonly outcome: WorkOutcome<Task>
+  readonly before?: Task
+}
+
 /**
  * The lease of a task: the claim, its renewal and its release.
  *
@@ -213,19 +219,19 @@ export class TaskLease {
    * token of the task and must not restart at 1 after a release, or a stale writer could
    * pass the fence of the next claim.
    */
-  async release(params: ReleaseParams): Promise<WorkOutcome<Task>> {
+  async release(params: ReleaseParams): Promise<TaskReleaseResult> {
     const nowMs = clockMs(params.now)
     const stored = await this.store.getTask(params.taskId)
     if (!stored) {
-      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
+      return { outcome: { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` } }
     }
     const task = stored.value
     const claim = task.claim
     // Releasing a task that carries no claim is a no-op, not an error.
-    if (!claim) return { ok: true, value: task }
+    if (!claim) return { outcome: { ok: true, value: task }, before: task }
 
     const fence = checkFence(task, params, nowMs)
-    if (fence) return { ok: false, reason: "fenced", detail: fence }
+    if (fence) return { outcome: { ok: false, reason: "fenced", detail: fence }, before: task }
 
     const stamp = nowIso(params.now)
     const taskFocus = deactivateActiveFocusStep(task.taskFocus, stamp)
@@ -236,7 +242,8 @@ export class TaskLease {
       ...(taskFocus ? { taskFocus } : {}),
       updatedAt: stamp,
     }
-    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    const outcome = await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    return { outcome, before: task }
   }
 
   /**
