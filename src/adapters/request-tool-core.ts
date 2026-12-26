@@ -20,8 +20,10 @@ import { validateAndApproveRequest, type ValidationTreeCache } from "../hooks/va
 import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
 import { normalizeRequestId, resolveRequestRecord, resolveSingleUnvalidatedRequestId } from "../core/target-record.js"
 import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordReadingInput } from "../core/engine.js"
+import { settledItems } from "./settled-items.js"
 import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
+import { askForCurrentRequest, moveFocusAfterValidation } from "./current-request.js"
 import {
   commitReadingFocus,
   readingFocusReminderIfNeeded,
@@ -182,7 +184,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   if (focusCheck.pending) {
     commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [], host.env)
   }
-  const settled = await settledItems(decisions ?? [], host)
+  const settled = await settledItems(decisions ?? [], host.store)
   if (res.record) await host.publish?.(session, res.record, settled)
 
   const ids = res.raisedIds?.length ? ` Request ids: ${res.raisedIds.join(", ")}.` : ""
@@ -190,32 +192,14 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
     focusCheck.pending === undefined
       ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds, host.env)
       : undefined
-  const body = reminder ? `${res.message}${ids}\n${reminder}` : res.message + ids
+  const question = await askForCurrentRequest(host.engine, session, host.env)
+  const body = [res.message + ids, reminder, question].filter(Boolean).join("\n")
   return renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(body, res.record))
 }
 
 /** Keep the same acknowledgement on both tool interfaces, including every request state. */
 function toolAcknowledgement(message: string, record?: MessageRecord): string {
   return record ? `${message}\n${JSON.stringify(acknowledgeMessage(record))}` : message
-}
-
-/** What the settled decisions mean - the fact the contract state carries to the service. */
-async function settledItems(
-  decisions: readonly DecisionInput[],
-  host: RequestToolHost,
-): Promise<ContractStateSettledItem[]> {
-  const items: ContractStateSettledItem[] = []
-  for (const decision of decisions) {
-    if (!decision.request) continue
-    const record = await host.store.findMessageByRequestId(decision.request)
-    const request = record?.requests.find((entry) => entry.id === decision.request)
-    const meaning =
-      request?.reading?.["requested-action"]?.trim() || request?.reading?.["expected-result"]?.trim()
-    const validation = request?.validation
-    const commitUnlocked = Boolean(validation?.validatedTree && validation?.validatedPaths?.length)
-    if (meaning) items.push({ meaning, kind: decision.kind, commitUnlocked })
-  }
-  return items
 }
 
 /** Tool 2: record the questions that wait for the answer of Simon. */
@@ -277,7 +261,10 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
       if (res.ok && res.requestId) validatedIds.push(res.requestId)
       lines.push(res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message)
     }
+    await moveFocusAfterValidation(host.engine, session, host.env)
     if (lastRecord) await host.publish?.(session, lastRecord)
+    const question = validatedIds.length > 0 ? await askForCurrentRequest(host.engine, session, host.env) : undefined
+    if (question) lines.push(question)
     host.log?.(`rattorney: validation-batch session_id=${session} count=${batch.length} ok=${validatedIds.length}`)
     return renderMarkedOutput(plans.batchVerdictPlan(validatedIds), toolAcknowledgement(lines.join("\n"), lastRecord))
   }
@@ -297,9 +284,11 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     evidence: typeof args.evidence === "string" ? args.evidence : undefined,
     repoRoot,
   })
+  await moveFocusAfterValidation(host.engine, session, host.env)
   if (res.record) await host.publish?.(session, res.record)
   host.log?.(`rattorney: validation session_id=${session} ok=${res.ok}`)
-  const text = res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message
+  const question = res.ok ? await askForCurrentRequest(host.engine, session, host.env) : undefined
+  const text = [res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message, question].filter(Boolean).join("\n")
   return renderMarkedOutput(plans.verdictPlan(res), toolAcknowledgement(text, res.record))
 }
 

@@ -99,6 +99,8 @@ export interface ContractStateActiveRequest {
   readonly ambiguity?: ContractStateAmbiguity
   /** The phase the request stands in. */
   readonly phase: string
+  /** The agent works on this request now, and not on every open one. */
+  readonly current?: true
 }
 
 /**
@@ -185,6 +187,8 @@ export interface ContractStateInput {
   readonly records: readonly MessageRecord[]
   /** The record that is open. */
   readonly current: MessageRecord
+  /** The ids of the current requests of the session. */
+  readonly currentRequestIds?: readonly string[]
   /** The facts about the requirements of the workspace - the caller knows them or not. */
   readonly requirements?: ContractRequirementFacts
   /** The settled items the caller knows precisely (the adapter binds the commit approval). */
@@ -218,6 +222,7 @@ export async function buildContractState(input: ContractStateInput): Promise<Con
         ...(higherGoal ? { higherGoal } : {}),
         ...(ambiguity ? { ambiguity } : {}),
         phase: phaseOfRequest(request, record),
+        ...(input.currentRequestIds?.includes(request.id) ? { current: true as const } : {}),
       })
     }
   }

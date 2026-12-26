@@ -12,6 +12,7 @@ import {
   type ContractStateSettledItem,
   type ContractStateSnapshot,
 } from "./contract-state.js"
+import { currentRequestIds } from "./current-request.js"
 
 /** Offline fields published on the contract snapshot when the store is currently degraded. */
 function offlineFields(store: Store): { readonly offline?: true; readonly offlineSince?: string } {
@@ -159,6 +160,7 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
         engine: options.engine,
         records,
         current,
+        currentRequestIds: currentRequestIds(session, records, env),
         ...(requirements ? { requirements } : {}),
         ...(input?.settled ? { settled: input.settled } : {}),
       })

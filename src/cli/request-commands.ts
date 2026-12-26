@@ -17,6 +17,7 @@ import {
   readingFocusReminderIfNeeded,
   validateReadingFocus,
 } from "../adapters/session-focus-gate.js"
+import { askForCurrentRequest, moveFocusAfterValidation } from "../adapters/current-request.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
@@ -141,6 +142,7 @@ async function runRequestSubcommand(
       res.ok && focusCheck.pending === undefined
         ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds)
         : undefined
+    const currentRequestQuestion = res.ok ? await askForCurrentRequest(deps.engine, session) : undefined
     // A refused reading has no message to situate, so it carries no section.
     if (!res.record) {
       printResult(JSON.stringify(res, null, 2))
@@ -154,6 +156,7 @@ async function runRequestSubcommand(
         {
           ...res,
           ...(focusReminder ? { focusReminder } : {}),
+          ...(currentRequestQuestion ? { currentRequestQuestion } : {}),
           record: acknowledgeMessage(res.record),
         },
       )
@@ -209,6 +212,8 @@ async function runRequestSubcommand(
       repoRoot: strFlag(flags, "repo") || checkoutOfCwd(),
       paths: listFlag(flags, "paths"),
     })
+    await moveFocusAfterValidation(deps.engine, session)
+    const currentRequestQuestion = res.ok ? await askForCurrentRequest(deps.engine, session) : undefined
     printJsonWithMarks(
       verdictPlan({ requestId: res.requestId ?? requestId ?? "" }),
       {
@@ -216,6 +221,7 @@ async function runRequestSubcommand(
         message: res.message,
         ...(res.record ? { record: acknowledgeMessage(res.record) } : {}),
         ...(res.approvalNote ? { note: res.approvalNote } : {}),
+        ...(currentRequestQuestion ? { currentRequestQuestion } : {}),
       },
     )
     await publishContractState(session, deps)

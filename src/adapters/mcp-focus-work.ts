@@ -7,6 +7,7 @@ import {
   FOCUS_WORK_TOOL_NAME,
   focusWorkDescription,
   focusWorkOwner,
+  readFocus,
   resolveAbilityCatalog,
   resolveFocusInput,
   writeFocus,
@@ -15,6 +16,7 @@ import {
   type WorkFocus,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
+import { refusalOfRequestIds } from "./current-request.js"
 import { checkFocusWorkAgainstLock } from "../core/task-focus.js"
 import { textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
@@ -102,8 +104,9 @@ export function focusWorkToolForEnv(env?: NodeJS.ProcessEnv) {
 export function runLockedFocusWork(
   args: Record<string, unknown>,
   options: FocusWorkOptions,
+  openRequestIds: readonly string[] = [],
 ): FocusWorkOutcome {
-  const resolved = resolveFocusInput(args, options)
+  const resolved = resolveFocusInput(args, { ...options, recorded: readFocus(options.session, options.env) })
   if (!resolved.ok) return { ok: false, text: resolved.text }
 
   const lockRefusal = checkFocusWorkAgainstLock(options.session, resolved.abilities, options.env)
@@ -112,7 +115,7 @@ export function runLockedFocusWork(
   }
 
   const focus: WorkFocus = {
-    requests: [...resolved.requests],
+    requests: resolved.requests.length > 0 ? [...resolved.requests] : [...openRequestIds],
     abilities: [...resolved.abilities],
     setAt: options.now?.() ?? Date.now(),
     toolCalls: 0,
@@ -143,19 +146,18 @@ export async function runFocusWorkTool(
   const explicitRequests = Array.isArray(args.requests)
     ? args.requests.filter((r): r is string => typeof r === "string" && r.trim() !== "")
     : []
-  let requests = explicitRequests
-  if (requests.length === 0) {
-    try {
-      const governing = await deps.engine.governingRecord(session)
-      requests = openInProgressRequestIds(governing)
-    } catch {
-      // Store unreachable: keep focus unbound rather than failing focus_work.
+  let openRequestIds: readonly string[] = []
+  try {
+    if (explicitRequests.length > 0) {
+      const refusal = refusalOfRequestIds(explicitRequests, await deps.engine.viewSession(session))
+      if (refusal) return textResult(refusal)
+    } else {
+      openRequestIds = openInProgressRequestIds(await deps.engine.governingRecord(session))
     }
+  } catch {
+    // Store unreachable: record the focus as the call names it rather than failing focus_work.
   }
-  const outcome = runLockedFocusWork(
-    { ...args, ...(requests.length > 0 ? { requests } : {}) },
-    { session, env },
-  )
+  const outcome = runLockedFocusWork(args, { session, env }, openRequestIds)
   if (outcome.ok) {
     // The focus travels with the contract: the host that delivers the rizz reads it there.
     await publishContractState(session, deps)
