@@ -46,6 +46,13 @@ body {
 
 .bar-center {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-inline-size: 100%;
+}
+
+.view-switcher {
+  flex-wrap: wrap;
   justify-content: center;
 }
 
@@ -67,6 +74,12 @@ body {
   padding: var(--space-4) var(--space-4) var(--space-6);
 }
 
+.view-stack {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -86,22 +99,82 @@ body {
   gap: var(--space-3);
 }
 
-.filter-controls {
-  display: grid;
-  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(150px, 1fr));
+.filter-top-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
-  align-items: end;
+  align-items: flex-end;
 }
 
-.filter-chips {
+.filter-search {
+  flex: 1 1 260px;
+}
+
+.filter-sort {
+  flex: 0 1 210px;
+  min-inline-size: 170px;
+}
+
+.filter-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
-.filter-spacer {
-  flex: 1 1 auto;
+.filter-groups {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.filter-selects {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.ticket-item {
+  cursor: pointer;
+}
+
+.ticket-item .lc-meta-chip > strong {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.ticket-time {
+  margin-inline-start: auto;
+}
+
+.ticket-title {
+  overflow-wrap: anywhere;
+}
+
+.ticket-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-open-btn {
+  inline-size: 100%;
+  justify-content: center;
+}
+
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
 }
 
 .table-scroll {
@@ -143,38 +216,15 @@ body {
 
 .board-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(250px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
   align-items: start;
 }
 
 .board-lane-body {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-content: start;
-}
-
-.board-card {
-  display: grid;
-  gap: var(--space-2);
-  inline-size: 100%;
-  text-align: start;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
-
-.board-card-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-}
-
-.board-card-title {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .terminal-fold {
@@ -183,8 +233,53 @@ body {
 
 .terminal-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.analytics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.analytics-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-3);
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.flow-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.flow-row {
+  display: grid;
+  grid-template-columns: minmax(210px, auto) minmax(80px, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.transition-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.flow-count {
+  text-align: end;
+  white-space: nowrap;
 }
 
 .drawer-fixed {
@@ -271,11 +366,12 @@ body {
   margin-block-start: var(--space-2);
 }
 
-@media (max-width: 1120px) {
-  .board-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 1080px) {
+  .board-grid,
+  .analytics-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .filter-controls {
+  .filter-selects {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -287,8 +383,15 @@ body {
   .bar-right {
     justify-content: flex-start;
   }
-  .board-grid,
-  .filter-controls {
+  .filter-search,
+  .filter-sort {
+    flex-basis: 100%;
+  }
+  .filter-selects,
+  .flow-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-count {
+    text-align: start;
   }
 }

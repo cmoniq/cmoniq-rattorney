@@ -33,12 +33,16 @@ const STATUS_SORT_ORDER: Readonly<Record<TaskStatus, number>> = {
   superseded: 7,
 }
 
+const TERMINAL_STATUSES = new Set<TaskStatus>(["resolved", "declined", "dropped", "superseded"])
+
 /** Query filters supported by the read-only task overview API. */
 export interface TaskOverviewFilter {
   readonly project?: string
   readonly statuses?: readonly TaskStatus[]
   readonly chain?: string
+  readonly model?: string
   readonly query?: string
+  readonly activeOnly?: boolean
   readonly readyOnly?: boolean
   readonly batchOnly?: boolean
   readonly includeAuditPlans?: boolean
@@ -90,6 +94,8 @@ export interface TaskFacetCount {
 /** Aggregate counts across the visible task scope (excluding audit-plans unless requested). */
 export interface TaskOverviewCounts {
   readonly total: number
+  readonly active: number
+  readonly terminal: number
   readonly byStatus: Readonly<Record<TaskStatus, number>>
   readonly ready: number
   readonly claimed: number
@@ -107,6 +113,7 @@ export interface TaskOverviewResponse {
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
+  readonly models: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
 }
@@ -281,12 +288,16 @@ export function buildTaskOverview(
   const scopedItems = scopedTasks.map((task) => toOverviewItem(task, byId, blocksById, nowMs))
 
   const byStatus = Object.fromEntries(ALL_TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>
+  let active = 0
+  let terminal = 0
   let ready = 0
   let claimed = 0
   let blocked = 0
   let batch = 0
   for (const item of scopedItems) {
     byStatus[item.status] += 1
+    if (TERMINAL_STATUSES.has(item.status)) terminal += 1
+    else active += 1
     if (item.isReady) ready += 1
     if (item.claimActive) claimed += 1
     if (item.status === "blocked") blocked += 1
@@ -295,13 +306,16 @@ export function buildTaskOverview(
 
   const projects = collectFacets(scopedItems, (item) => item.project)
   const chains = collectFacets(scopedItems, (item) => item.chain)
+  const models = collectFacets(scopedItems, (item) => item.batch?.model)
 
   const statusSet = filter.statuses && filter.statuses.length > 0 ? new Set(filter.statuses) : undefined
   const matching = scopedItems
     .filter((item) => {
+      if (filter.activeOnly && TERMINAL_STATUSES.has(item.status)) return false
       if (filter.project && item.project !== filter.project) return false
       if (statusSet && !statusSet.has(item.status)) return false
       if (filter.chain && item.chain !== filter.chain) return false
+      if (filter.model && item.batch?.model !== filter.model) return false
       if (filter.readyOnly && !item.isReady) return false
       if (filter.batchOnly && !item.batch) return false
       if (filter.query && !matchesSearchQuery(item, filter.query)) return false
@@ -315,6 +329,8 @@ export function buildTaskOverview(
     includeAuditPlans,
     counts: {
       total: scopedItems.length,
+      active,
+      terminal,
       byStatus,
       ready,
       claimed,
@@ -325,6 +341,7 @@ export function buildTaskOverview(
     },
     projects,
     chains,
+    models,
     totalMatching: matching.length,
     tasks: matching,
   }

@@ -1,70 +1,16 @@
-import { el, formatRelativeTime, makeMetaChip, makeStatusTag, toneForStatus } from "./element.js"
-import type { FilterState } from "./filters.js"
+import { el, toneForStatus } from "./element.js"
+import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { renderTaskTicket } from "./render-ticket.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
 const ACTIVE_LANES: readonly (readonly [TaskStatus, string])[] = [
-  ["backlog", "Backlog"],
-  ["open", "Open"],
-  ["ongoing", "Ongoing"],
   ["blocked", "Blocked"],
+  ["ongoing", "Ongoing"],
+  ["open", "Open"],
+  ["backlog", "Backlog"],
 ]
 
-const TERMINAL_STATUSES = new Set<TaskStatus>(["resolved", "declined", "dropped", "superseded"])
-
-function makeBoardCard(
-  item: TaskOverviewItem,
-  selectedTaskId: string,
-  nowMs: number,
-  onSelectTask: (taskId: string) => void,
-): HTMLButtonElement {
-  const card = el("button", "lc-card is-compact board-card")
-  card.type = "button"
-  card.dataset.taskId = item.id
-  if (item.status === "blocked") card.dataset.tone = "bad"
-  else if (item.claimActive) card.dataset.tone = "accent"
-  else if (item.isReady) card.dataset.tone = "good"
-  if (selectedTaskId === item.id || selectedTaskId === item.shortId) {
-    card.setAttribute("aria-current", "true")
-  }
-
-  const top = el("div", "board-card-top")
-  top.appendChild(el("span", "lc-mono", item.shortId))
-  const projBadge = el("span", "lc-kind-badge is-quiet", item.project)
-  projBadge.dataset.kind = "system"
-  top.appendChild(projBadge)
-  card.appendChild(top)
-
-  card.appendChild(el("strong", "board-card-title", item.title))
-
-  const chips = el("div", "chip-row")
-  if (TERMINAL_STATUSES.has(item.status)) chips.appendChild(makeStatusTag(item.status))
-  if (item.isReady) chips.appendChild(makeMetaChip("Ready", "good"))
-  if (item.claimActive) chips.appendChild(makeMetaChip("Claimed", "accent"))
-  if (item.chain) chips.appendChild(makeMetaChip(item.chain, item.isAuditPlan ? "other" : undefined))
-  if (item.batch) chips.appendChild(makeMetaChip(item.batch.model, item.batch.readyNow ? "good" : "warn"))
-  if (item.delivery) chips.appendChild(makeMetaChip(item.delivery.next, "accent", "Stage"))
-  if (item.unresolvedBlockersCount > 0) {
-    chips.appendChild(makeMetaChip(`${item.unresolvedBlockersCount} blockers`, "bad"))
-  }
-  if (item.verificationSummary.total > 0) {
-    const { passed, total, failed } = item.verificationSummary
-    chips.appendChild(
-      makeMetaChip(
-        failed > 0 ? `${passed}/${total} · ${failed} fail` : `${passed}/${total} checks`,
-        failed > 0 ? "bad" : passed === total ? "good" : undefined,
-      ),
-    )
-  }
-  if (chips.childElementCount > 0) card.appendChild(chips)
-
-  const foot = el("span", "lc-small-print", `Updated ${formatRelativeTime(item.updatedAt, nowMs)}`)
-  card.appendChild(foot)
-
-  card.addEventListener("click", () => onSelectTask(item.id))
-  return card
-}
-
-/** Render the Status Board columns (active lanes + collapsible terminal tasks). */
+/** Render the Status Board lanes using Reqcoon-style cardstock tickets. */
 export function renderTaskBoard(
   lanesContainer: HTMLElement,
   terminalFold: HTMLDetailsElement,
@@ -98,15 +44,27 @@ export function renderTaskBoard(
     if (laneTasks.length === 0) {
       body.appendChild(el("p", "lc-small-print", `No ${title.toLowerCase()} tasks.`))
     } else {
-      for (const item of laneTasks) {
-        body.appendChild(makeBoardCard(item, state.selectedTaskId, nowMs, onSelectTask))
+      const visible = laneTasks.slice(0, state.visibleLimit)
+      for (const item of visible) {
+        body.appendChild(
+          renderTaskTicket(item, {
+            selectedTaskId: state.selectedTaskId,
+            nowMs,
+            onSelectTask,
+          }),
+        )
+      }
+      if (laneTasks.length > visible.length) {
+        body.appendChild(
+          el("p", "lc-small-print", `Showing first ${visible.length} of ${laneTasks.length} ${title.toLowerCase()} tasks.`),
+        )
       }
     }
     panel.appendChild(body)
     lanesContainer.appendChild(panel)
   }
 
-  const terminalTasks = tasks.filter((item) => TERMINAL_STATUSES.has(item.status))
+  const terminalTasks = tasks.filter((item) => isTerminalTaskStatus(item.status))
   terminalGrid.replaceChildren()
   if (terminalTasks.length === 0) {
     terminalFold.hidden = true
@@ -114,11 +72,23 @@ export function renderTaskBoard(
   }
 
   terminalFold.hidden = false
-  terminalSummary.textContent = `Terminal tasks (${terminalTasks.length} resolved / closed)`
-  const explicitlyFilteringTerminal = [...state.statuses].some((status) => TERMINAL_STATUSES.has(status))
+  const visibleTerminal = terminalTasks.slice(0, state.visibleLimit)
+  terminalSummary.textContent =
+    terminalTasks.length > visibleTerminal.length
+      ? `Closed tasks (showing ${visibleTerminal.length} of ${terminalTasks.length} — open Closed view for full history)`
+      : `Closed tasks (${terminalTasks.length} resolved / closed)`
+
+  const explicitlyFilteringTerminal = [...state.statuses].some((status) => isTerminalTaskStatus(status))
   if (explicitlyFilteringTerminal) terminalFold.open = true
 
-  for (const item of terminalTasks) {
-    terminalGrid.appendChild(makeBoardCard(item, state.selectedTaskId, nowMs, onSelectTask))
+  for (const item of visibleTerminal) {
+    terminalGrid.appendChild(
+      renderTaskTicket(item, {
+        selectedTaskId: state.selectedTaskId,
+        nowMs,
+        timestampMode: "closed",
+        onSelectTask,
+      }),
+    )
   }
 }

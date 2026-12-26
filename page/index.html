@@ -23,9 +23,13 @@
     </div>
 
     <div class="bar-center">
-      <div class="lc-segmented" role="group" aria-label="View layout">
-        <button class="lc-seg-btn" id="view-table-btn" type="button" data-view="table" aria-pressed="true">Table</button>
-        <button class="lc-seg-btn" id="view-board-btn" type="button" data-view="board" aria-pressed="false">Board</button>
+      <div class="lc-segmented view-switcher" id="view-switcher" role="group" aria-label="View">
+        <button class="lc-seg-btn" type="button" data-view="tickets" aria-pressed="true">Tickets</button>
+        <button class="lc-seg-btn" type="button" data-view="board" aria-pressed="false">Board</button>
+        <button class="lc-seg-btn" type="button" data-view="planned" aria-pressed="false">Planned</button>
+        <button class="lc-seg-btn" type="button" data-view="closed" aria-pressed="false">Closed</button>
+        <button class="lc-seg-btn" type="button" data-view="changes" aria-pressed="false">Changes</button>
+        <button class="lc-seg-btn" type="button" data-view="table" aria-pressed="false">Table</button>
       </div>
     </div>
 
@@ -50,7 +54,7 @@
   </header>
 
   <main class="shell">
-    <section class="lc-explain-box" id="error-box" data-tone="bad" role="alert" hidden>
+    <section class="lc-explain-box bad" id="error-box" role="alert" hidden>
       <svg class="lc-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="8" cy="8" r="6.2"/>
         <path d="M8 4.8v3.8M8 11.2h.01"/>
@@ -68,24 +72,19 @@
 
     <section class="lc-panel" aria-label="Task filters">
       <div class="lc-panel-body filter-body">
-        <div class="filter-controls">
-          <div class="lc-field">
+        <div class="filter-top-row">
+          <div class="lc-field filter-search">
             <label class="lc-field-label" for="search-input">Search</label>
             <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, model, branch" autocomplete="off">
           </div>
-          <div class="lc-field">
-            <label class="lc-field-label" for="project-select">Project</label>
-            <select class="lc-input" id="project-select">
-              <option value="">All projects</option>
-            </select>
+          <div class="filter-actions">
+            <button class="lc-button lc-menu-button" id="filters-toggle-btn" type="button" aria-expanded="true" aria-controls="filter-drawer-body">
+              <span>Filters</span>
+              <span class="lc-count" id="filter-active-count" data-tone="accent" hidden>0</span>
+            </button>
+            <button class="lc-text-button" id="clear-filters-btn" type="button" hidden>Clear filters</button>
           </div>
-          <div class="lc-field">
-            <label class="lc-field-label" for="chain-select">Chain</label>
-            <select class="lc-input" id="chain-select">
-              <option value="">All chains</option>
-            </select>
-          </div>
-          <div class="lc-field">
+          <div class="lc-field filter-sort" id="sort-field">
             <label class="lc-field-label" for="sort-select">Sort</label>
             <select class="lc-input" id="sort-select">
               <option value="status">Priority &amp; status</option>
@@ -97,7 +96,39 @@
           </div>
         </div>
 
-        <div class="filter-chips" id="filter-chips" role="group" aria-label="Status and scope filters"></div>
+        <div class="filter-groups" id="filter-drawer-body">
+          <div class="filter-selects">
+            <div class="lc-field">
+              <label class="lc-field-label" for="project-select">Project</label>
+              <select class="lc-input" id="project-select">
+                <option value="">All projects</option>
+              </select>
+            </div>
+            <div class="lc-field">
+              <label class="lc-field-label" for="chain-select">Chain</label>
+              <select class="lc-input" id="chain-select">
+                <option value="">All chains</option>
+              </select>
+            </div>
+            <div class="lc-field" id="model-field">
+              <label class="lc-field-label" for="model-select">Batch model</label>
+              <select class="lc-input" id="model-select">
+                <option value="">All models</option>
+              </select>
+            </div>
+            <div class="lc-field" id="updated-field">
+              <label class="lc-field-label" for="updated-select">Updated</label>
+              <select class="lc-input" id="updated-select">
+                <option value="">Any time</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="filter-groups" id="filter-groups"></div>
+        </div>
       </div>
     </section>
 
@@ -107,11 +138,42 @@
 
     <section id="empty-state" class="lc-card lc-empty-state" hidden>
       <h2 id="empty-title">No tasks match these filters</h2>
-      <p class="lc-small-print" id="empty-detail">Clear filters or include machine-generated audit plans to inspect more tasks.</p>
-      <div>
+      <p class="lc-small-print" id="empty-detail">Clear filters or turn off Active only to inspect resolved and closed tasks.</p>
+      <div class="chip-row">
         <button class="lc-button" id="empty-reset-btn" type="button">Reset filters</button>
+        <button class="lc-button" id="empty-show-all-btn" type="button" hidden>Include closed tasks</button>
       </div>
     </section>
+
+    <section id="tickets-view" class="lc-panel" aria-label="Task tickets" hidden>
+      <div class="lc-panel-head">
+        <div class="chip-row">
+          <h2>Tasks</h2>
+          <span class="lc-count" id="tickets-count">0</span>
+        </div>
+        <span class="lc-small-print" id="tickets-scope-note"></span>
+      </div>
+      <div class="lc-panel-body">
+        <div class="ticket-grid" id="tickets-grid"></div>
+        <div class="pagination-bar" id="tickets-pager" hidden></div>
+      </div>
+    </section>
+
+    <section id="board-view" aria-label="Tasks status board" hidden>
+      <div class="board-grid" id="board-lanes"></div>
+      <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
+        <summary id="terminal-summary">Closed tasks</summary>
+        <div class="lc-fold-card-body">
+          <div class="terminal-grid" id="terminal-grid"></div>
+        </div>
+      </details>
+    </section>
+
+    <section id="planned-view" class="view-stack" aria-label="Planned tasks" hidden></section>
+
+    <section id="closed-view" class="view-stack" aria-label="Recently closed tasks" hidden></section>
+
+    <section id="changes-view" class="view-stack" aria-label="Status change analysis" hidden></section>
 
     <section id="table-view" class="lc-panel" aria-label="Tasks table" hidden>
       <div class="lc-panel-head">
@@ -137,16 +199,7 @@
           <tbody id="table-body"></tbody>
         </table>
       </div>
-    </section>
-
-    <section id="board-view" aria-label="Tasks status board" hidden>
-      <div class="board-grid" id="board-lanes"></div>
-      <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
-        <summary id="terminal-summary">Terminal tasks</summary>
-        <div class="lc-fold-card-body">
-          <div class="terminal-grid" id="terminal-grid"></div>
-        </div>
-      </details>
+      <div class="lc-panel-body pagination-bar" id="table-pager" hidden></div>
     </section>
   </main>
 

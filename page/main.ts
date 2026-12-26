@@ -1,222 +1,260 @@
-import { byId, el } from "./element.js"
+import { createDetailDrawerController } from "./drawer-controller.js"
 import {
+  countActiveFilters,
+  DEFAULT_VISIBLE_LIMIT,
   filterAndSortTasks,
-  hasActiveFilters,
+  matchesSharedScopeFilters,
   readFilterStateFromUrl,
   resetFilters,
   writeFilterStateToUrl,
 } from "./filters.js"
+import { analyticsQueryString, bindPageElements, isTypingTarget, syncSelectOptions } from "./page-elements.js"
+import { renderAnalyticsView } from "./render-analytics.js"
 import { renderTaskBoard } from "./render-board.js"
-import { renderTaskDetailDrawer } from "./render-drawer.js"
-import { renderFilterChips, renderSummaryStrip } from "./render-summary.js"
+import { renderClosedView } from "./render-closed.js"
+import { renderPlannedView } from "./render-planned.js"
+import { renderFilterGroups, renderSummaryStrip } from "./render-summary.js"
 import { renderTaskTable } from "./render-table.js"
+import { renderPaginationBar, renderTicketsGrid } from "./render-tickets-view.js"
 import { startTheme } from "./theme.js"
-import type { SortMode, TaskDetailResponse, TaskFacetCount, TaskOverviewResponse, ViewMode } from "./types.js"
+import type {
+  SortMode,
+  TaskAnalyticsResponse,
+  TaskOverviewResponse,
+  UpdatedWindow,
+  ViewMode,
+} from "./types.js"
 
 const AUTO_REFRESH_MS = 15_000
 
-function syncSelectOptions(
-  select: HTMLSelectElement,
-  placeholder: string,
-  facets: readonly TaskFacetCount[],
-  currentValue: string,
-): void {
-  select.replaceChildren()
-  const allOpt = el("option", "", placeholder)
-  allOpt.value = ""
-  select.appendChild(allOpt)
-  for (const facet of facets) {
-    const opt = el("option", "", `${facet.name} (${facet.count})`)
-    opt.value = facet.name
-    select.appendChild(opt)
-  }
-  if (currentValue && !facets.some((facet) => facet.name === currentValue)) {
-    const customOpt = el("option", "", `${currentValue} (0)`)
-    customOpt.value = currentValue
-    select.appendChild(customOpt)
-  }
-  select.value = currentValue
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
-}
-
 function boot(): void {
   startTheme()
-
-  const metaEl = byId("meta")
-  const viewTableBtn = byId<HTMLButtonElement>("view-table-btn")
-  const viewBoardBtn = byId<HTMLButtonElement>("view-board-btn")
-  const autoRefreshBtn = byId<HTMLButtonElement>("auto-refresh-btn")
-  const refreshBtn = byId<HTMLButtonElement>("refresh-btn")
-  const errorBox = byId("error-box")
-  const errorDetail = byId("error-detail")
-  const retryBtn = byId<HTMLButtonElement>("retry-btn")
-  const summaryEl = byId("summary")
-  const searchInput = byId<HTMLInputElement>("search-input")
-  const projectSelect = byId<HTMLSelectElement>("project-select")
-  const chainSelect = byId<HTMLSelectElement>("chain-select")
-  const sortSelect = byId<HTMLSelectElement>("sort-select")
-  const filterChipsEl = byId("filter-chips")
-  const loadingState = byId("loading-state")
-  const emptyState = byId("empty-state")
-  const emptyTitle = byId("empty-title")
-  const emptyDetail = byId("empty-detail")
-  const emptyResetBtn = byId<HTMLButtonElement>("empty-reset-btn")
-  const tableView = byId("table-view")
-  const tableScopeNote = byId("table-scope-note")
-  const tableCount = byId("table-count")
-  const tableBody = byId("table-body")
-  const boardView = byId("board-view")
-  const boardLanes = byId("board-lanes")
-  const terminalFold = byId<HTMLDetailsElement>("terminal-fold")
-  const terminalSummary = byId("terminal-summary")
-  const terminalGrid = byId("terminal-grid")
-  const detailBackdrop = byId("detail-backdrop")
-  const detailDrawer = byId("detail-drawer")
-  const drawerHeadBadges = byId("drawer-head-badges")
-  const drawerTitle = byId("drawer-title")
-  const drawerBody = byId("drawer-body")
-  const drawerCloseBtn = byId<HTMLButtonElement>("drawer-close-btn")
-
+  const dom = bindPageElements()
   const state = readFilterStateFromUrl(window.location.search)
+
   let lastOverview: TaskOverviewResponse | null = null
+  let lastAnalytics: TaskAnalyticsResponse | null = null
+  let lastAnalyticsQuery = ""
+  let analyticsLoading = false
+  let analyticsError: string | null = null
+  let analyticsReqSeq = 0
   let autoRefreshEnabled = true
-  let detailRequestSeq = 0
-  let lastTriggerEl: HTMLElement | null = null
 
-  searchInput.value = state.query
-  sortSelect.value = state.sort
-
-  const syncViewToggle = (): void => {
-    viewTableBtn.setAttribute("aria-pressed", String(state.view === "table"))
-    viewBoardBtn.setAttribute("aria-pressed", String(state.view === "board"))
-  }
-
-  const closeDrawer = (): void => {
-    state.selectedTaskId = ""
-    detailDrawer.dataset.open = "false"
-    detailDrawer.setAttribute("aria-hidden", "true")
-    detailBackdrop.hidden = true
-    writeFilterStateToUrl(state)
-    renderOverview()
-    if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus()
-    lastTriggerEl = null
-  }
-
-  const openTaskDetail = async (taskId: string, captureTrigger = true): Promise<void> => {
-    if (captureTrigger && document.activeElement instanceof HTMLElement && !detailDrawer.contains(document.activeElement)) {
-      lastTriggerEl = document.activeElement
+  const syncControlInputs = (): void => {
+    dom.searchInput.value = state.query
+    dom.updatedSelect.value = state.updatedWindow
+    dom.sortSelect.value = state.sort
+    dom.filtersToggleBtn.setAttribute("aria-expanded", String(state.filtersExpanded))
+    dom.filterDrawerBody.hidden = !state.filtersExpanded
+    const activeCount = countActiveFilters(state)
+    dom.filterActiveCount.textContent = String(activeCount)
+    dom.filterActiveCount.hidden = activeCount === 0
+    dom.clearFiltersBtn.hidden = activeCount === 0
+    const isListView = state.view === "tickets" || state.view === "board" || state.view === "table"
+    dom.sortField.hidden = !isListView
+    dom.modelField.hidden = state.view === "changes"
+    dom.updatedField.hidden = state.view === "changes"
+    for (const btn of dom.viewButtons) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view))
     }
-    state.selectedTaskId = taskId
-    writeFilterStateToUrl(state)
-    detailBackdrop.hidden = false
-    detailDrawer.dataset.open = "true"
-    detailDrawer.setAttribute("aria-hidden", "false")
-    drawerHeadBadges.replaceChildren()
-    drawerTitle.textContent = "Loading task…"
-    drawerBody.replaceChildren(el("p", "lc-small-print", `Fetching ${taskId}…`))
-    renderOverview()
+  }
 
-    const seq = ++detailRequestSeq
+  const drawer = createDetailDrawerController(dom, state, () => {
+    writeFilterStateToUrl(state)
+    renderOverview()
+  })
+
+  const renderChangesSection = (): void => {
+    renderAnalyticsView(
+      dom.changesView,
+      lastAnalytics,
+      state.analyticsDays,
+      state.query,
+      analyticsLoading,
+      analyticsError,
+      {
+        onChangeWindow: (win) => {
+          state.analyticsDays = win
+          writeFilterStateToUrl(state)
+          void fetchAnalytics(true)
+        },
+        onSelectTask: (id) => void drawer.open(id),
+      },
+    )
+  }
+
+  const fetchAnalytics = async (force = false): Promise<void> => {
+    const qs = analyticsQueryString(state)
+    if (!force && qs === lastAnalyticsQuery && lastAnalytics && !analyticsError) return
+    lastAnalyticsQuery = qs
+    analyticsLoading = true
+    analyticsError = null
+    if (state.view === "changes") renderChangesSection()
+
+    const seq = ++analyticsReqSeq
     try {
-      const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, { cache: "no-store" })
-      if (seq !== detailRequestSeq) return
-      const payload = (await res.json()) as TaskDetailResponse & { error?: string; detail?: string }
+      const res = await fetch(`/api/analytics?${qs}`, { cache: "no-store" })
+      if (seq !== analyticsReqSeq) return
+      const payload = (await res.json()) as TaskAnalyticsResponse & { detail?: string; recovery?: string }
       if (!res.ok) {
-        drawerTitle.textContent = "Task unavailable"
-        drawerBody.replaceChildren(el("p", "lc-small-print", payload.detail || `HTTP ${res.status}`))
-        return
+        throw new Error([payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — "))
       }
-      renderTaskDetailDrawer(drawerHeadBadges, drawerTitle, drawerBody, payload.task, (nextId) => {
-        void openTaskDetail(nextId, false)
-      })
+      lastAnalytics = payload
+      analyticsError = null
     } catch (err) {
-      if (seq !== detailRequestSeq) return
-      drawerTitle.textContent = "Failed to load task"
-      drawerBody.replaceChildren(el("p", "lc-small-print", err instanceof Error ? err.message : String(err)))
+      if (seq !== analyticsReqSeq) return
+      analyticsError = err instanceof Error ? err.message : String(err)
+    } finally {
+      if (seq === analyticsReqSeq) {
+        analyticsLoading = false
+        if (state.view === "changes") renderChangesSection()
+      }
+    }
+  }
+
+  const hideAllViews = (): void => {
+    dom.emptyState.hidden = true
+    dom.ticketsView.hidden = true
+    dom.boardView.hidden = true
+    dom.plannedView.hidden = true
+    dom.closedView.hidden = true
+    dom.changesView.hidden = true
+    dom.tableView.hidden = true
+  }
+
+  const setView = (mode: ViewMode): void => {
+    state.view = mode
+    state.visibleLimit = DEFAULT_VISIBLE_LIMIT
+    writeFilterStateToUrl(state)
+    renderOverview()
+    if (mode === "changes") void fetchAnalytics()
+  }
+
+  const clearAllFilters = (): void => {
+    const auditChanged = state.includeAuditPlans
+    resetFilters(state)
+    state.includeAuditPlans = false
+    state.closedStatusFilter = ""
+    writeFilterStateToUrl(state)
+    if (auditChanged) {
+      void fetchOverview()
+    } else {
+      renderOverview()
+      if (state.view === "changes") void fetchAnalytics(true)
     }
   }
 
   const renderOverview = (): void => {
-    syncViewToggle()
+    syncControlInputs()
     if (!lastOverview) return
 
-    loadingState.hidden = true
-    renderSummaryStrip(summaryEl, lastOverview.counts, state, () => {
-      writeFilterStateToUrl(state)
-      renderOverview()
-    })
-    renderFilterChips(filterChipsEl, lastOverview.counts, state, {
+    dom.loadingState.hidden = true
+    renderSummaryStrip(dom.summaryEl, lastOverview.counts, state, {
       onChange: () => {
         writeFilterStateToUrl(state)
         renderOverview()
       },
-      onToggleAuditPlans: () => {
-        state.includeAuditPlans = !state.includeAuditPlans
-        writeFilterStateToUrl(state)
-        void fetchOverview()
-      },
-      onReset: () => {
-        resetFilters(state)
-        searchInput.value = ""
-        projectSelect.value = ""
-        chainSelect.value = ""
+      onSwitchView: (mode) => setView(mode),
+    })
+    renderFilterGroups(dom.filterGroupsEl, lastOverview.tasks, lastOverview.counts, state, {
+      onChange: () => {
         writeFilterStateToUrl(state)
         renderOverview()
       },
+      onSwitchView: (mode) => setView(mode),
+      onToggleAuditPlans: () => {
+        state.includeAuditPlans = !state.includeAuditPlans
+        state.visibleLimit = DEFAULT_VISIBLE_LIMIT
+        writeFilterStateToUrl(state)
+        void fetchOverview()
+      },
     })
 
-    syncSelectOptions(projectSelect, "All projects", lastOverview.projects, state.project)
-    syncSelectOptions(chainSelect, "All chains", lastOverview.chains, state.chain)
+    syncSelectOptions(dom.projectSelect, "All projects", lastOverview.projects, state.project)
+    syncSelectOptions(dom.chainSelect, "All chains", lastOverview.chains, state.chain)
+    syncSelectOptions(dom.modelSelect, "All models", lastOverview.models, state.model)
+
+    hideAllViews()
+
+    if (state.view === "changes") {
+      dom.changesView.hidden = false
+      renderChangesSection()
+      void fetchAnalytics()
+      return
+    }
+
+    if (state.view === "planned") {
+      dom.plannedView.hidden = false
+      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
+      renderPlannedView(dom.plannedView, scoped, state.selectedTaskId, (id) => void drawer.open(id))
+      return
+    }
+
+    if (state.view === "closed") {
+      dom.closedView.hidden = false
+      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
+      renderClosedView(dom.closedView, scoped, state, {
+        onSelectTask: (id) => void drawer.open(id),
+        onChange: () => renderOverview(),
+      })
+      return
+    }
 
     const matching = filterAndSortTasks(lastOverview.tasks, state)
-    tableCount.textContent = String(matching.length)
-    tableScopeNote.textContent =
+    const scopeText = [
+      state.activeOnly ? "Active only" : "All statuses",
       lastOverview.counts.auditPlansHidden > 0
         ? `${lastOverview.counts.auditPlansHidden} audit-plans hidden`
-        : "Showing all chains"
+        : "All chains",
+    ].join(" · ")
+    dom.ticketsCount.textContent = String(matching.length)
+    dom.ticketsScopeNote.textContent = scopeText
+    dom.tableCount.textContent = String(matching.length)
+    dom.tableScopeNote.textContent = scopeText
 
     if (matching.length === 0) {
-      tableView.hidden = true
-      boardView.hidden = true
-      emptyState.hidden = false
+      dom.emptyState.hidden = false
       if (lastOverview.counts.total === 0) {
-        emptyTitle.textContent = "No tasks stored yet"
-        emptyDetail.textContent =
+        dom.emptyTitle.textContent = "No tasks stored yet"
+        dom.emptyDetail.textContent =
           lastOverview.counts.auditPlansHidden > 0
             ? `${lastOverview.counts.auditPlansHidden} audit-plans task(s) are hidden by default. Enable "Include audit-plans" to inspect them.`
             : "Create a task with `rattorney task create` to see it here."
-        emptyResetBtn.hidden = true
+        dom.emptyResetBtn.hidden = true
+        dom.emptyShowAllBtn.hidden = true
       } else {
-        emptyTitle.textContent = "No tasks match these filters"
-        emptyDetail.textContent = "Adjust or reset your active filters to see matching tasks."
-        emptyResetBtn.hidden = !hasActiveFilters(state)
+        dom.emptyTitle.textContent = "No tasks match these filters"
+        dom.emptyDetail.textContent =
+          state.activeOnly && lastOverview.counts.terminal > 0
+            ? `${lastOverview.counts.terminal} closed tasks are hidden by Active only. Clear filters or include closed tasks.`
+            : "Adjust or clear your active filters to see matching tasks."
+        dom.emptyResetBtn.hidden = countActiveFilters(state) === 0
+        dom.emptyShowAllBtn.hidden = !state.activeOnly || lastOverview.counts.terminal === 0
       }
       return
     }
 
-    emptyState.hidden = true
     if (state.view === "table") {
-      boardView.hidden = true
-      tableView.hidden = false
-      renderTaskTable(tableBody, matching, state.selectedTaskId, (id) => {
-        void openTaskDetail(id)
+      dom.tableView.hidden = false
+      const visible = matching.slice(0, state.visibleLimit)
+      renderTaskTable(dom.tableBody, visible, state.selectedTaskId, (id) => void drawer.open(id))
+      renderPaginationBar(dom.tablePager, visible.length, matching.length, "tasks", state, () => renderOverview())
+    } else if (state.view === "board") {
+      dom.boardView.hidden = false
+      renderTaskBoard(dom.boardLanes, dom.terminalFold, dom.terminalSummary, dom.terminalGrid, matching, state, (id) => {
+        void drawer.open(id)
       })
     } else {
-      tableView.hidden = true
-      boardView.hidden = false
-      renderTaskBoard(boardLanes, terminalFold, terminalSummary, terminalGrid, matching, state, (id) => {
-        void openTaskDetail(id)
+      dom.ticketsView.hidden = false
+      renderTicketsGrid(dom.ticketsGrid, dom.ticketsPager, matching, state, {
+        onSelectTask: (id) => void drawer.open(id),
+        onChange: () => renderOverview(),
       })
     }
   }
 
   const fetchOverview = async (): Promise<void> => {
-    refreshBtn.disabled = true
+    dom.refreshBtn.disabled = true
     try {
       const qs = state.includeAuditPlans ? "?includeAuditPlans=1" : ""
       const res = await fetch(`/api/tasks${qs}`, { cache: "no-store" })
@@ -225,86 +263,92 @@ function boot(): void {
         throw new Error([payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — "))
       }
       lastOverview = payload
-      errorBox.hidden = true
+      dom.errorBox.hidden = true
       const ts = new Date(payload.generatedAt).toLocaleTimeString()
-      metaEl.textContent = `${payload.counts.total} tasks · ${payload.counts.ready} ready · Updated ${ts}`
+      dom.metaEl.textContent = `${payload.counts.active} active · ${payload.counts.ready} ready · ${payload.counts.terminal} closed · ${ts}`
       renderOverview()
-      if (state.selectedTaskId && detailDrawer.dataset.open !== "true") {
-        void openTaskDetail(state.selectedTaskId, false)
+      if (state.view === "changes") void fetchAnalytics(true)
+      if (state.selectedTaskId && !drawer.isOpen()) {
+        void drawer.open(state.selectedTaskId, false)
       }
     } catch (err) {
-      loadingState.hidden = true
-      errorBox.hidden = false
+      dom.loadingState.hidden = true
+      dom.errorBox.hidden = false
       const message = err instanceof Error ? err.message : String(err)
-      errorDetail.textContent = message
-      metaEl.textContent = `Refresh failed: ${message}`
+      dom.errorDetail.textContent = message
+      dom.metaEl.textContent = `Refresh failed: ${message}`
     } finally {
-      refreshBtn.disabled = false
+      dom.refreshBtn.disabled = false
     }
   }
 
-  const setView = (mode: ViewMode): void => {
-    state.view = mode
-    writeFilterStateToUrl(state)
-    renderOverview()
+  for (const btn of dom.viewButtons) {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.view as ViewMode | undefined
+      if (mode) setView(mode)
+    })
   }
 
-  viewTableBtn.addEventListener("click", () => setView("table"))
-  viewBoardBtn.addEventListener("click", () => setView("board"))
-  refreshBtn.addEventListener("click", () => void fetchOverview())
-  retryBtn.addEventListener("click", () => void fetchOverview())
-
-  autoRefreshBtn.addEventListener("click", () => {
+  dom.refreshBtn.addEventListener("click", () => void fetchOverview())
+  dom.retryBtn.addEventListener("click", () => void fetchOverview())
+  dom.autoRefreshBtn.addEventListener("click", () => {
     autoRefreshEnabled = !autoRefreshEnabled
-    autoRefreshBtn.setAttribute("aria-checked", String(autoRefreshEnabled))
+    dom.autoRefreshBtn.setAttribute("aria-checked", String(autoRefreshEnabled))
   })
-
-  searchInput.addEventListener("input", () => {
-    state.query = searchInput.value
+  dom.filtersToggleBtn.addEventListener("click", () => {
+    state.filtersExpanded = !state.filtersExpanded
+    syncControlInputs()
+  })
+  dom.clearFiltersBtn.addEventListener("click", clearAllFilters)
+  dom.emptyResetBtn.addEventListener("click", clearAllFilters)
+  dom.emptyShowAllBtn.addEventListener("click", () => {
+    state.activeOnly = false
     writeFilterStateToUrl(state)
     renderOverview()
   })
 
-  projectSelect.addEventListener("change", () => {
-    state.project = projectSelect.value
+  const onFilterInputChange = (reloadAnalytics = false): void => {
+    state.visibleLimit = DEFAULT_VISIBLE_LIMIT
     writeFilterStateToUrl(state)
     renderOverview()
-  })
+    if (reloadAnalytics && state.view === "changes") void fetchAnalytics(true)
+  }
 
-  chainSelect.addEventListener("change", () => {
-    state.chain = chainSelect.value
-    writeFilterStateToUrl(state)
-    renderOverview()
+  dom.searchInput.addEventListener("input", () => {
+    state.query = dom.searchInput.value
+    onFilterInputChange()
   })
-
-  sortSelect.addEventListener("change", () => {
-    state.sort = sortSelect.value as SortMode
-    writeFilterStateToUrl(state)
-    renderOverview()
+  dom.projectSelect.addEventListener("change", () => {
+    state.project = dom.projectSelect.value
+    onFilterInputChange(true)
   })
-
-  emptyResetBtn.addEventListener("click", () => {
-    resetFilters(state)
-    searchInput.value = ""
-    projectSelect.value = ""
-    chainSelect.value = ""
-    writeFilterStateToUrl(state)
-    renderOverview()
+  dom.chainSelect.addEventListener("change", () => {
+    state.chain = dom.chainSelect.value
+    onFilterInputChange(true)
   })
-
-  drawerCloseBtn.addEventListener("click", closeDrawer)
-  detailBackdrop.addEventListener("click", closeDrawer)
+  dom.modelSelect.addEventListener("change", () => {
+    state.model = dom.modelSelect.value
+    onFilterInputChange()
+  })
+  dom.updatedSelect.addEventListener("change", () => {
+    state.updatedWindow = dom.updatedSelect.value as UpdatedWindow
+    onFilterInputChange()
+  })
+  dom.sortSelect.addEventListener("change", () => {
+    state.sort = dom.sortSelect.value as SortMode
+    onFilterInputChange()
+  })
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && detailDrawer.dataset.open === "true") {
+    if (event.key === "Escape" && drawer.isOpen()) {
       event.preventDefault()
-      closeDrawer()
+      drawer.close()
       return
     }
     if (isTypingTarget(event.target)) return
     if (event.key === "/") {
       event.preventDefault()
-      searchInput.focus()
+      dom.searchInput.focus()
     } else if (event.key === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault()
       void fetchOverview()

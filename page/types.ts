@@ -13,8 +13,12 @@ export type TaskStatus =
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
 export type TaskNoteKind = "handoff" | "problem" | "info"
-export type ViewMode = "table" | "board"
+export type ViewMode = "tickets" | "board" | "planned" | "closed" | "changes" | "table"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
+export type UpdatedWindow = "" | "24h" | "7d" | "30d"
+export type BatchFilterMode = "" | "batch" | "manual"
+export type ClaimFilterMode = "" | "claimed" | "unclaimed"
+export type AnalyticsWindow = "14" | "30" | "all"
 
 export interface TaskRef {
   readonly id: string
@@ -180,6 +184,8 @@ export interface TaskFacetCount {
 
 export interface TaskOverviewCounts {
   readonly total: number
+  readonly active: number
+  readonly terminal: number
   readonly byStatus: Readonly<Record<TaskStatus, number>>
   readonly ready: number
   readonly claimed: number
@@ -196,6 +202,7 @@ export interface TaskOverviewResponse {
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
+  readonly models: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
 }
@@ -240,4 +247,77 @@ export interface TaskDetailResponse {
   readonly generatedAt: string
   readonly readOnly: true
   readonly task: TaskDetail
+}
+
+export interface TaskStatusTransition {
+  readonly taskId: string
+  readonly shortId: string
+  readonly title: string
+  readonly project: string
+  readonly from: TaskStatus
+  readonly to: TaskStatus
+  readonly at: string
+  readonly session?: string
+  readonly inferred: boolean
+}
+
+export interface StatusFlowCount {
+  readonly from: TaskStatus
+  readonly to: TaskStatus
+  readonly count: number
+}
+
+export interface DailyActivityBucket {
+  readonly date: string
+  readonly created: number
+  readonly resolved: number
+  readonly closedOther: number
+  readonly blocked: number
+  readonly unblocked: number
+  readonly transitions: number
+}
+
+export interface TaskChurnItem {
+  readonly taskId: string
+  readonly shortId: string
+  readonly title: string
+  readonly project: string
+  readonly status: TaskStatus
+  readonly transitions: number
+  readonly blockCount: number
+  readonly releaseCount: number
+  readonly lastChangeAt: string
+}
+
+export interface CycleTimeStats {
+  readonly sampleCount: number
+  readonly medianHours: number | null
+  readonly avgHours: number | null
+  readonly p90Hours: number | null
+}
+
+export interface BlockFlowStats {
+  readonly currentlyBlocked: number
+  readonly tasksEverBlocked: number
+  readonly totalBlockTransitions: number
+  readonly unblockedCount: number
+  readonly releasedToOpenCount: number
+  readonly reopenedFromClosedCount: number
+}
+
+export interface TaskAnalyticsResponse {
+  readonly generatedAt: string
+  readonly readOnly: true
+  readonly days: number | "all"
+  readonly includeAuditPlans: boolean
+  readonly tasksAnalyzed: number
+  readonly totalTransitions: number
+  readonly recordedTransitions: number
+  readonly inferredTransitions: number
+  readonly flows: readonly StatusFlowCount[]
+  readonly daily: readonly DailyActivityBucket[]
+  readonly churn: readonly TaskChurnItem[]
+  readonly cycleTime: CycleTimeStats
+  readonly blockStats: BlockFlowStats
+  readonly recentTransitions: readonly TaskStatusTransition[]
 }

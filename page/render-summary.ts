@@ -1,11 +1,18 @@
 import { el } from "./element.js"
-import { hasActiveFilters, hasClosedOtherSelected, toggleClosedOther, type FilterState } from "./filters.js"
-import type { TaskOverviewCounts, TaskStatus } from "./types.js"
+import {
+  DEFAULT_VISIBLE_LIMIT,
+  hasClosedOtherSelected,
+  isTerminalTaskStatus,
+  matchesTaskFilter,
+  toggleClosedOther,
+  type FilterState,
+} from "./filters.js"
+import type { TaskOverviewCounts, TaskOverviewItem, TaskStatus, ViewMode } from "./types.js"
 
 export interface SummaryCallbacks {
   readonly onChange: () => void
+  readonly onSwitchView: (view: ViewMode) => void
   readonly onToggleAuditPlans: () => void
-  readonly onReset: () => void
 }
 
 interface KpiSpec {
@@ -39,42 +46,88 @@ function makeToggleChip(
   return chip
 }
 
-/** Render the top KPI summary strip with click-to-filter tiles. */
+function countMatching(
+  allItems: readonly TaskOverviewItem[],
+  state: FilterState,
+  overrides: Partial<FilterState>,
+  nowMs: number,
+): number {
+  let total = 0
+  for (const item of allItems) {
+    if (matchesTaskFilter(item, state, overrides, nowMs)) total += 1
+  }
+  return total
+}
+
+function makeFilterGroup(legendText: string): { fieldset: HTMLFieldSetElement; options: HTMLDivElement } {
+  const fieldset = el("fieldset", "lc-filter-group")
+  fieldset.appendChild(el("legend", "lc-group-label", legendText))
+  const options = el("div", "lc-filter-options")
+  fieldset.appendChild(options)
+  return { fieldset, options }
+}
+
+/** Render the top KPI summary strip with quick click-to-filter & view navigation. */
 export function renderSummaryStrip(
   container: HTMLElement,
   counts: TaskOverviewCounts,
   state: FilterState,
-  onChange: () => void,
+  callbacks: Pick<SummaryCallbacks, "onChange" | "onSwitchView">,
 ): void {
+  const ensureTaskListView = (): void => {
+    if (state.view === "closed" || state.view === "changes" || state.view === "planned") {
+      state.view = "tickets"
+    }
+  }
+
   const selectSingleStatus = (status: TaskStatus): void => {
+    ensureTaskListView()
     const alreadyOnly = state.statuses.size === 1 && state.statuses.has(status) && !state.readyOnly
     state.statuses.clear()
     state.readyOnly = false
-    if (!alreadyOnly) state.statuses.add(status)
-    onChange()
+    state.visibleLimit = DEFAULT_VISIBLE_LIMIT
+    if (alreadyOnly) {
+      state.activeOnly = true
+    } else {
+      state.activeOnly = !isTerminalTaskStatus(status)
+      state.statuses.add(status)
+    }
+    callbacks.onChange()
   }
 
   const tiles: readonly KpiSpec[] = [
     {
-      label: "Total",
-      value: counts.total,
-      active: state.statuses.size === 0 && !state.readyOnly && !state.claimedOnly && !state.batchOnly,
+      label: "Active",
+      value: counts.active,
+      active:
+        (state.view === "tickets" || state.view === "board" || state.view === "table") &&
+        state.activeOnly &&
+        state.statuses.size === 0 &&
+        !state.readyOnly &&
+        state.claimMode === "" &&
+        state.batchMode === "",
       onClick: () => {
+        ensureTaskListView()
+        state.activeOnly = true
         state.statuses.clear()
         state.readyOnly = false
-        state.claimedOnly = false
-        state.batchOnly = false
-        onChange()
+        state.claimMode = ""
+        state.batchMode = ""
+        state.visibleLimit = DEFAULT_VISIBLE_LIMIT
+        callbacks.onChange()
       },
     },
     {
       label: "Ready now",
       value: counts.ready,
       tone: "good",
-      active: state.readyOnly,
+      active: state.readyOnly && (state.view === "tickets" || state.view === "board" || state.view === "table"),
       onClick: () => {
+        ensureTaskListView()
+        state.activeOnly = true
         state.readyOnly = !state.readyOnly
-        onChange()
+        state.visibleLimit = DEFAULT_VISIBLE_LIMIT
+        callbacks.onChange()
       },
     },
     {
@@ -99,11 +152,11 @@ export function renderSummaryStrip(
       onClick: () => selectSingleStatus("blocked"),
     },
     {
-      label: "Resolved",
-      value: counts.byStatus.resolved,
+      label: "Closed",
+      value: counts.terminal,
       tone: "good",
-      active: state.statuses.size === 1 && state.statuses.has("resolved"),
-      onClick: () => selectSingleStatus("resolved"),
+      active: state.view === "closed",
+      onClick: () => callbacks.onSwitchView("closed"),
     },
   ]
 
@@ -120,66 +173,180 @@ export function renderSummaryStrip(
   }
 }
 
-/** Render status and scope toggle chips inside the filter bar. */
-export function renderFilterChips(
+/** Render Reqcoon-style grouped filter switches with live facet counts. */
+export function renderFilterGroups(
   container: HTMLElement,
+  allItems: readonly TaskOverviewItem[],
   counts: TaskOverviewCounts,
   state: FilterState,
   callbacks: SummaryCallbacks,
 ): void {
   container.replaceChildren()
+  const nowMs = Date.now()
+  const isSpecialStatusView = state.view === "planned" || state.view === "closed" || state.view === "changes"
 
-  const toggleStatus = (status: TaskStatus): void => {
-    if (state.statuses.has(status)) state.statuses.delete(status)
-    else state.statuses.add(status)
+  const bump = (): void => {
+    state.visibleLimit = DEFAULT_VISIBLE_LIMIT
     callbacks.onChange()
   }
 
-  const statusChips: readonly (readonly [TaskStatus, string, string])[] = [
-    ["backlog", "Backlog", ""],
-    ["open", "Open", ""],
-    ["ongoing", "Ongoing", "chip-stale"],
-    ["blocked", "Blocked", "chip-drifted"],
-    ["resolved", "Resolved", "chip-aligned"],
-  ]
-
-  for (const [status, label, extraClass] of statusChips) {
-    container.appendChild(
-      makeToggleChip(label, state.statuses.has(status), counts.byStatus[status], extraClass, () => toggleStatus(status)),
-    )
+  const toggleStatus = (status: TaskStatus): void => {
+    if (state.statuses.has(status)) {
+      state.statuses.delete(status)
+    } else {
+      if (isTerminalTaskStatus(status)) state.activeOnly = false
+      state.statuses.add(status)
+    }
+    bump()
   }
 
-  const closedOtherCount = counts.byStatus.declined + counts.byStatus.dropped + counts.byStatus.superseded
-  if (closedOtherCount > 0 || hasClosedOtherSelected(state)) {
-    container.appendChild(
-      makeToggleChip("Closed other", hasClosedOtherSelected(state), closedOtherCount, "", () => {
-        toggleClosedOther(state)
-        callbacks.onChange()
+  if (!isSpecialStatusView) {
+    const statusGroup = makeFilterGroup("Status & Scope")
+    const activeCount = countMatching(allItems, state, { activeOnly: true, statuses: new Set() }, nowMs)
+    statusGroup.options.appendChild(
+      makeToggleChip("Active only", state.activeOnly, activeCount, "", () => {
+        state.activeOnly = !state.activeOnly
+        if (state.activeOnly) {
+          for (const st of [...state.statuses]) {
+            if (isTerminalTaskStatus(st)) state.statuses.delete(st)
+          }
+        }
+        bump()
       }),
     )
+
+    const statusChips: readonly (readonly [TaskStatus, string, string])[] = [
+      ["backlog", "Backlog", ""],
+      ["open", "Open", ""],
+      ["ongoing", "Ongoing", "chip-stale"],
+      ["blocked", "Blocked", "chip-drifted"],
+      ["resolved", "Resolved", "chip-aligned"],
+    ]
+    for (const [status, label, extraClass] of statusChips) {
+      const liveCount = countMatching(allItems, state, { activeOnly: false, statuses: new Set([status]) }, nowMs)
+      statusGroup.options.appendChild(
+        makeToggleChip(label, state.statuses.has(status), liveCount, extraClass, () => toggleStatus(status)),
+      )
+    }
+
+    const otherSet = new Set<TaskStatus>(["declined", "dropped", "superseded"])
+    const closedOtherCount = countMatching(allItems, state, { activeOnly: false, statuses: otherSet }, nowMs)
+    if (closedOtherCount > 0 || hasClosedOtherSelected(state)) {
+      statusGroup.options.appendChild(
+        makeToggleChip("Closed other", hasClosedOtherSelected(state), closedOtherCount, "", () => {
+          toggleClosedOther(state)
+          bump()
+        }),
+      )
+    }
+    container.appendChild(statusGroup.fieldset)
   }
 
-  container.appendChild(el("span", "lc-divider"))
+  const workGroup = makeFilterGroup(isSpecialStatusView ? "Scope & Signals" : "Work & Signals")
+  const baseOverride: Partial<FilterState> = isSpecialStatusView
+    ? { activeOnly: false, statuses: new Set() }
+    : {}
 
-  container.appendChild(
-    makeToggleChip("Ready now", state.readyOnly, counts.ready, "chip-aligned", () => {
-      state.readyOnly = !state.readyOnly
-      callbacks.onChange()
-    }),
-  )
-  container.appendChild(
-    makeToggleChip("Claimed", state.claimedOnly, counts.claimed, "chip-stale", () => {
-      state.claimedOnly = !state.claimedOnly
-      callbacks.onChange()
-    }),
-  )
-  container.appendChild(
-    makeToggleChip("Batch", state.batchOnly, counts.batch, "", () => {
-      state.batchOnly = !state.batchOnly
-      callbacks.onChange()
-    }),
-  )
-  container.appendChild(
+  if (state.view !== "changes") {
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Ready now",
+        state.readyOnly,
+        countMatching(allItems, state, { ...baseOverride, readyOnly: true }, nowMs),
+        "chip-aligned",
+        () => {
+          state.readyOnly = !state.readyOnly
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Claimed",
+        state.claimMode === "claimed",
+        countMatching(allItems, state, { ...baseOverride, claimMode: "claimed" }, nowMs),
+        "chip-stale",
+        () => {
+          state.claimMode = state.claimMode === "claimed" ? "" : "claimed"
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Unclaimed",
+        state.claimMode === "unclaimed",
+        countMatching(allItems, state, { ...baseOverride, claimMode: "unclaimed" }, nowMs),
+        "",
+        () => {
+          state.claimMode = state.claimMode === "unclaimed" ? "" : "unclaimed"
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Has blockers",
+        state.hasBlockersOnly,
+        countMatching(allItems, state, { ...baseOverride, hasBlockersOnly: true }, nowMs),
+        "chip-drifted",
+        () => {
+          state.hasBlockersOnly = !state.hasBlockersOnly
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Checks failing",
+        state.checksFailingOnly,
+        countMatching(allItems, state, { ...baseOverride, checksFailingOnly: true }, nowMs),
+        "chip-drifted",
+        () => {
+          state.checksFailingOnly = !state.checksFailingOnly
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Has notes",
+        state.hasNotesOnly,
+        countMatching(allItems, state, { ...baseOverride, hasNotesOnly: true }, nowMs),
+        "",
+        () => {
+          state.hasNotesOnly = !state.hasNotesOnly
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Batch only",
+        state.batchMode === "batch",
+        countMatching(allItems, state, { ...baseOverride, batchMode: "batch" }, nowMs),
+        "",
+        () => {
+          state.batchMode = state.batchMode === "batch" ? "" : "batch"
+          bump()
+        },
+      ),
+    )
+    workGroup.options.appendChild(
+      makeToggleChip(
+        "Manual only",
+        state.batchMode === "manual",
+        countMatching(allItems, state, { ...baseOverride, batchMode: "manual" }, nowMs),
+        "",
+        () => {
+          state.batchMode = state.batchMode === "manual" ? "" : "manual"
+          bump()
+        },
+      ),
+    )
+  }
+
+  workGroup.options.appendChild(
     makeToggleChip(
       "Include audit-plans",
       state.includeAuditPlans,
@@ -189,11 +356,5 @@ export function renderFilterChips(
     ),
   )
 
-  if (hasActiveFilters(state)) {
-    container.appendChild(el("span", "filter-spacer"))
-    const resetBtn = el("button", "lc-text-button", "Reset filters")
-    resetBtn.type = "button"
-    resetBtn.addEventListener("click", callbacks.onReset)
-    container.appendChild(resetBtn)
-  }
+  container.appendChild(workGroup.fieldset)
 }

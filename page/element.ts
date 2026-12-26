@@ -134,3 +134,33 @@ export function formatPercent(share: number | undefined): string {
   if (share === undefined || Number.isNaN(share)) return "—"
   return `${(share * 100).toFixed(share * 100 < 10 ? 1 : 0)}%`
 }
+
+/** Format a duration in hours compactly (`18m`, `3.2h`, `2.4d`). */
+export function formatDurationHours(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined || Number.isNaN(hours) || hours < 0) return "—"
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`
+  if (hours < 48) return `${hours < 10 ? hours.toFixed(1) : Math.round(hours)}h`
+  return `${(hours / 24).toFixed(1)}d`
+}
+
+/** Format elapsed duration between two ISO timestamps, or `undefined` if invalid. */
+export function formatCycleDuration(startIso: string | undefined, endIso: string | undefined): string | undefined {
+  if (!startIso || !endIso) return undefined
+  const start = Date.parse(startIso)
+  const end = Date.parse(endIso)
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return undefined
+  return formatDurationHours((end - start) / 3_600_000)
+}
+
+/** Format a scheduled 5h batch window compactly (`Dec 26 · 08:00–13:00`). */
+export function formatWindowRange(startIso: string, endIso: string): string {
+  const start = Date.parse(startIso)
+  const end = Date.parse(endIso)
+  if (Number.isNaN(start) || Number.isNaN(end)) return `${startIso}–${endIso}`
+  const startDate = new Date(start)
+  const endDate = new Date(end)
+  const day = startDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  const fmtTime = (d: Date) =>
+    d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
+  return `${day} · ${fmtTime(startDate)}–${fmtTime(endDate)}`
+}

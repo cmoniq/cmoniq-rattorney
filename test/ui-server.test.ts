@@ -218,6 +218,12 @@ describe("rattorney read-only task overview UI", () => {
       assert.equal(filteredPayload.totalMatching, 1)
       assert.equal(filteredPayload.tasks[0]?.id, predTask.id)
 
+      const activeRes = await fetch(`${server.url}api/tasks?active=1`)
+      const activePayload = (await activeRes.json()) as TaskOverviewResponse
+      assert.equal(activePayload.counts.active, 4)
+      assert.equal(activePayload.counts.terminal, 0)
+      assert.equal(activePayload.totalMatching, 4)
+
       const badStatusRes = await fetch(`${server.url}api/tasks?status=not-a-status`)
       assert.equal(badStatusRes.status, 400)
 
