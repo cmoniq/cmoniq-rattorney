@@ -27,8 +27,8 @@ import { isWorktreeDirty, newestDirtyActivityMs } from "./worktree-state.js"
  * worktrees (exact ancestor or patch-equivalent via `git cherry` with zero `+` commits),
  * untouched `session/*` worktrees, and clean zero-commit `taskybara` worktrees — using
  * non-refresh reflog activity timestamps while protecting dirty trees, unlanded `+` commits,
- * active task claims, live processes, git operations, and sandbox-hidden paths, and surfacing
- * stale dirty or unlanded worktrees in `needsAttention`.
+ * active task claims, live processes, git operations, the worktrees of running sessions, and
+ * sandbox-hidden paths, and surfacing stale dirty or unlanded worktrees in `needsAttention`.
  */
 
 export { DEFAULT_ATTENTION_AGE_MS, DEFAULT_UNTOUCHED_AGE_MS, LANDED_REF } from "./worktree-safety.js"
@@ -62,6 +62,12 @@ export interface CleanWorktreesOptions {
   readonly attentionMinAgeMs?: number
   /** Current wall-clock time in ms (defaults to `Date.now()`). */
   readonly nowMs?: number
+  /**
+   * How long ago the session of the worktree at that path last did something, `undefined` when it
+   * has ended or nobody knows. A session that did something within `untouchedMinAgeMs` is running,
+   * and its worktree stays. The end of a session passes nothing: its worktree may go at once.
+   */
+  readonly sessionIdleMs?: (path: string) => number | undefined
   /** Worktree path the cleanup command itself runs in (never removed). */
   readonly currentWorktree?: string
   /** Optional filter restricting cleanup to specific resolved worktree paths. */
@@ -154,6 +160,7 @@ function assessEntry(
     readonly untouchedMinAgeMs: number
     readonly attentionMinAgeMs: number
     readonly nowMs: number
+    readonly sessionIdleMs?: (path: string) => number | undefined
     readonly currentWorktree?: string
     readonly findProcessInside: (path: string) => string | undefined
     readonly canVerifyParent: (path: string) => boolean
@@ -275,6 +282,10 @@ function assessEntry(
     return { headSha, reason, ...(attention ? { attention } : {}) }
   }
 
+  const idleMs = options.sessionIdleMs?.(entry.path)
+  if (idleMs !== undefined && idleMs < options.untouchedMinAgeMs) {
+    return { headSha, reason: `its session was active ${Math.floor(idleMs / 60_000)} minute(s) ago` }
+  }
   return { category, headSha, reason: "" }
 }
 
@@ -308,6 +319,7 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
       untouchedMinAgeMs,
       attentionMinAgeMs,
       nowMs,
+      sessionIdleMs: options.sessionIdleMs,
       currentWorktree: options.currentWorktree,
       findProcessInside,
       canVerifyParent,

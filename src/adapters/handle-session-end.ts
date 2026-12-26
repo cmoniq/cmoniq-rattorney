@@ -19,13 +19,18 @@ import { extractFinalAssistantText } from "./opencode-message-text.js"
 /** Antigravity terminationReason fired at the end of every conversational turn while the session remains open. */
 const ANTIGRAVITY_PER_TURN_STOP = "NO_TOOL_CALL"
 
+/** Whether a `session.end` closes a turn of the session only, and the session itself stays open. */
+export function endsOnlyTheTurn(ide: AgenticIde, reason: string | undefined): boolean {
+  return ide === "antigravity" && reason === ANTIGRAVITY_PER_TURN_STOP
+}
+
 /**
  * Antigravity fires `Stop` (`NO_TOOL_CALL`) after every assistant turn, not only at session close.
  * Reclaiming an untouched worktree between consecutive turns causes destroy/recreate churn and
  * races with follow-up replies; on per-turn `NO_TOOL_CALL`, only reclaim if the branch already landed.
  */
 function shouldReclaimOnSessionEnd(ctx: Pick<SessionEndContext, "ide" | "reason" | "sessionId" | "checkoutDir">): boolean {
-  if (ctx.ide !== "antigravity" || ctx.reason !== ANTIGRAVITY_PER_TURN_STOP) return true
+  if (!endsOnlyTheTurn(ctx.ide, ctx.reason)) return true
   if (!ctx.checkoutDir) return false
   const primary = primaryCheckoutOf(ctx.checkoutDir)
   if (!primary) return false

@@ -16,6 +16,7 @@ import { resolveDefaultStore } from "../store/default-store.js"
 import { createContractPublisher, isRizzstructionsActive } from "./contract-publisher.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import { createSessionContractTool } from "./session-contract-tool.js"
+import { defaultSessionActivityDir } from "../worktree/session-activity.js"
 import { defaultSessionWarningStateDir } from "./session-warning-store.js"
 
 /** Build the session contract tool wired to the machine's default store and rizzstructions publisher. */
@@ -41,6 +42,7 @@ export function createDefaultSessionContractTool(): Tool {
     enabled: features.requests,
     features,
     warningStateDir: defaultSessionWarningStateDir(),
+    activityStateDir: defaultSessionActivityDir(),
     standaloneContractCue: () => !isRizzstructionsActive(),
     publishContract: async (ide, sessionId, input) => {
       let pub = publishers.get(ide)

@@ -24,6 +24,7 @@ import { standaloneContractCueText } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
 import { requirementFactsOf } from "./contract-requirement-facts.js"
 import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-end.js"
+import { keepSignOfLife } from "./keep-sign-of-life.js"
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
 import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
@@ -56,6 +57,8 @@ export interface SessionContractToolDeps {
   readonly focusEnv?: NodeJS.ProcessEnv
   /** Optional state directory to persist per-session guard warnings across daemon respawns. */
   readonly warningStateDir?: string
+  /** Optional state directory for the signs of life of the sessions, which the worktree cleanup reads. */
+  readonly activityStateDir?: string
   readonly defaultCwd?: string
   readonly resolveFacts?: (dir: string) => WorktreeFacts | undefined
   readonly resolveCheckout?: (sessionId: string, explicitCwd?: string) => Promise<ResolvedSessionCheckout>
@@ -150,6 +153,11 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
 
     async handle(event: Event): Promise<readonly Action[]> {
       if (deps.enabled === false) return []
+      try {
+        if (deps.activityStateDir) keepSignOfLife(deps.activityStateDir, event)
+      } catch (err) {
+        deps.onFailOpen?.("session-activity", err)
+      }
 
       if (event.kind === "session.start") {
         if (event.cwd) sessionCwd.set(event.sessionId, event.cwd)

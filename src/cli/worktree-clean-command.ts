@@ -11,6 +11,8 @@ import {
   DEFAULT_ATTENTION_AGE_MS,
   DEFAULT_UNTOUCHED_AGE_MS,
 } from "../worktree/clean-worktrees.js"
+import { defaultSessionActivityDir, forgetIdleSessions, readSessionIdleMs } from "../worktree/session-activity.js"
+import { readWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
 
@@ -36,7 +38,8 @@ function parseSecondsFlag(flagName: string, raw: string | undefined, defaultMs: 
  *
  * Dry run by default; `--apply` removes safe landed, merged-in-base, untouched session,
  * and empty taskybara worktrees while protecting dirty, ahead, claimed, active-process,
- * and sandbox-hidden entries and surfacing stale protected entries in `needsAttention`.
+ * running-session, and sandbox-hidden entries and surfacing stale protected entries in
+ * `needsAttention`.
  */
 export async function runWorktreeCleanCommand(
   repoRoot: string,
@@ -65,15 +68,21 @@ export async function runWorktreeCleanCommand(
   }
   const primary = primaryCheckoutPath(repoRoot) ?? repoRoot
   const claimed = await claimedWorktreePaths(store)
+  const activityDir = defaultSessionActivityDir()
   const result = cleanWorktrees({
     repoRoot: primary,
     apply,
     isClaimed: (path) => claimed.has(resolve(path)),
     untouchedMinAgeMs,
     attentionMinAgeMs,
+    sessionIdleMs: (path) => {
+      const session = readWorktreeSession(path)
+      return session === "" ? undefined : readSessionIdleMs(activityDir, session)
+    },
     currentWorktree: repoRoot,
     ...(targetPath ? { targetPaths: new Set([resolve(targetPath)]) } : {}),
   })
+  if (apply) forgetIdleSessions(activityDir, untouchedMinAgeMs)
   const removedPaths = result.entries.filter((e) => e.removed).map((e) => e.path)
   const keptEntries = result.entries
     .filter((e) => !e.removed)

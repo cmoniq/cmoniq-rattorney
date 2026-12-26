@@ -132,7 +132,7 @@ Usage:
   rattorney worktree session <session-id> [--from <ref>] [--json]  the worktree of a session on a branch of its own
   rattorney worktree list [--base <branch>] [--json]  list the linked worktrees, their session and their work
   rattorney worktree clean [--apply] [--untouched-age <seconds>] [--attention-age <seconds>] [--fail-on-attention] [--path <dir>] [--json]
-                          remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply)
+                          remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply); the worktree of a running session stays
 
   rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <id>]
                  [--landed-ref-prefix <ref>] [--no-ff-base]
