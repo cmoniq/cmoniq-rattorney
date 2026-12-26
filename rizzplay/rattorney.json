@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "aa32e4223301ac906b43f9040d6baf12ba99ae119b0ab2b6a1bbb758fc91e32c",
+  "inputHash": "6d8ff58ae005cd1a0f4f388bd6058719a83374aba3a56f0a162ac36a29f14947",
   "readOnly": true,
   "skills": [
     {
@@ -220,6 +220,14 @@
       "id": "precise-changes",
       "title": "Precise changes",
       "purpose": "Do what was asked; every change needs the approval of the developer.",
+      "situation": "you start to work on a request",
+      "triggers": [
+        {
+          "contractPhases": [
+            "working"
+          ]
+        }
+      ],
       "when": {
         "condition": {
           "name": "requests"
@@ -241,6 +249,19 @@
       "id": "task-management",
       "title": "Task management",
       "purpose": "Work that spans sessions lives in a claimed task with an honest checklist.",
+      "situation": "you claim, create or close a task",
+      "triggers": [
+        {
+          "tools": [
+            "mcp__rattorney__claim_task",
+            "mcp__rattorney__create_task",
+            "mcp__rattorney__close_task"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+(?:claim|create|close)(?=$|[\\s;&|])"
+        }
+      ],
       "when": {
         "condition": {
           "name": "tasks"
@@ -262,6 +283,14 @@
       "id": "memorization",
       "title": "Memorization",
       "purpose": "Search the memories before the work and keep what a later session needs.",
+      "situation": "you start to work on a request",
+      "triggers": [
+        {
+          "contractPhases": [
+            "working"
+          ]
+        }
+      ],
       "when": {
         "condition": {
           "name": "memories"

@@ -1287,6 +1287,14 @@
       "id": "precise-changes",
       "title": "Precise changes",
       "purpose": "Do what was asked; every change needs the approval of the developer.",
+      "situation": "you start to work on a request",
+      "triggers": [
+        {
+          "contractPhases": [
+            "working"
+          ]
+        }
+      ],
       "when": {
         "condition": {
           "name": "requests"
@@ -1308,6 +1316,19 @@
       "id": "task-management",
       "title": "Task management",
       "purpose": "Work that spans sessions lives in a claimed task with an honest checklist.",
+      "situation": "you claim, create or close a task",
+      "triggers": [
+        {
+          "tools": [
+            "mcp__rattorney__claim_task",
+            "mcp__rattorney__create_task",
+            "mcp__rattorney__close_task"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+(?:claim|create|close)(?=$|[\\s;&|])"
+        }
+      ],
       "when": {
         "condition": {
           "name": "tasks"
@@ -1329,6 +1350,14 @@
       "id": "memorization",
       "title": "Memorization",
       "purpose": "Search the memories before the work and keep what a later session needs.",
+      "situation": "you start to work on a request",
+      "triggers": [
+        {
+          "contractPhases": [
+            "working"
+          ]
+        }
+      ],
       "when": {
         "condition": {
           "name": "memories"
@@ -1350,6 +1379,14 @@
       "id": "worktrees",
       "title": "Linked worktree and safe landing",
       "purpose": "Implementation work happens in a linked worktree and lands through rattorney land.",
+      "situation": "you start to work on a request",
+      "triggers": [
+        {
+          "contractPhases": [
+            "working"
+          ]
+        }
+      ],
       "when": {
         "condition": {
           "name": "worktrees"
