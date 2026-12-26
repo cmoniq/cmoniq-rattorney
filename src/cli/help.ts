@@ -67,6 +67,11 @@ Usage:
                    With RATTORNEY_READ_TOKEN (or --read-token) a second, read-only access
                    may read the ongoing work and nothing else.
 
+  rattorney ui [--host <addr>] [--port <n>] [--no-open]
+                   Read-only loopback task overview web UI (default http://127.0.0.1:4175/).
+                   Serves GET/HEAD only (/healthz, /api/tasks, /api/tasks/<id>) and rejects
+                   mutating HTTP methods with 405.
+
   rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']
   rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
   rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)

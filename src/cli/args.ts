@@ -50,6 +50,7 @@ export const BOOLEAN_FLAGS = new Set([
   "purge",
   "require-session",
   "send",
+  "no-open",
 ])
 
 export interface ParsedArgs {

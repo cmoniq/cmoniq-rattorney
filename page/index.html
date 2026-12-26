@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rattorney — Task Overview</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="core.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="page.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body class="lc-drafting-grid">
+  <header class="lc-top-bar topbar">
+    <div class="bar-left">
+      <img class="bar-mark" src="icon.svg" alt="" width="32" height="32">
+      <div class="bar-identity">
+        <h1 class="lc-bar-name">rattorney</h1>
+        <span class="lc-bar-path" id="meta" aria-live="polite">Loading tasks…</span>
+      </div>
+    </div>
+
+    <div class="bar-center">
+      <div class="lc-segmented" role="group" aria-label="View layout">
+        <button class="lc-seg-btn" id="view-table-btn" type="button" data-view="table" aria-pressed="true">Table</button>
+        <button class="lc-seg-btn" id="view-board-btn" type="button" data-view="board" aria-pressed="false">Board</button>
+      </div>
+    </div>
+
+    <div class="bar-right">
+      <span class="lc-meta-chip" data-tone="open">Read-only</span>
+      <button class="lc-chip" id="auto-refresh-btn" type="button" role="switch" aria-checked="true" aria-label="Auto-refresh every 15 seconds">
+        <span class="lc-chip-track" aria-hidden="true"><span class="lc-chip-thumb"></span></span>
+        <span>Live</span>
+      </button>
+      <button class="lc-button" id="refresh-btn" type="button">Refresh</button>
+      <button class="lc-theme-toggle" id="theme-btn" type="button" role="switch" aria-checked="true" aria-label="Dark mode">
+        <svg class="lc-theme-ico lc-ico-sun" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
+          <circle cx="9" cy="9" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M14.1 3.9l-1.4 1.4M5.3 12.7l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="lc-theme-track" aria-hidden="true"><span class="lc-theme-thumb"></span></span>
+        <svg class="lc-theme-ico lc-ico-moon" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
+          <path d="M13.8 11.4A5.8 5.8 0 0 1 6.6 4.2a5.8 5.8 0 1 0 7.2 7.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="lc-explain-box" id="error-box" data-tone="bad" role="alert" hidden>
+      <svg class="lc-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.2"/>
+        <path d="M8 4.8v3.8M8 11.2h.01"/>
+      </svg>
+      <div>
+        <strong class="lc-explain-label">Could not load tasks</strong>
+        <p id="error-detail"></p>
+        <div class="error-actions">
+          <button class="lc-button lc-button-small" id="retry-btn" type="button">Retry</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-strip" id="summary" aria-label="Task summary"></section>
+
+    <section class="lc-panel" aria-label="Task filters">
+      <div class="lc-panel-body filter-body">
+        <div class="filter-controls">
+          <div class="lc-field">
+            <label class="lc-field-label" for="search-input">Search</label>
+            <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, model, branch" autocomplete="off">
+          </div>
+          <div class="lc-field">
+            <label class="lc-field-label" for="project-select">Project</label>
+            <select class="lc-input" id="project-select">
+              <option value="">All projects</option>
+            </select>
+          </div>
+          <div class="lc-field">
+            <label class="lc-field-label" for="chain-select">Chain</label>
+            <select class="lc-input" id="chain-select">
+              <option value="">All chains</option>
+            </select>
+          </div>
+          <div class="lc-field">
+            <label class="lc-field-label" for="sort-select">Sort</label>
+            <select class="lc-input" id="sort-select">
+              <option value="status">Priority &amp; status</option>
+              <option value="updated">Recently updated</option>
+              <option value="created">Newest created</option>
+              <option value="project">Project A–Z</option>
+              <option value="title">Title A–Z</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="filter-chips" id="filter-chips" role="group" aria-label="Status and scope filters"></div>
+      </div>
+    </section>
+
+    <section id="loading-state" class="lc-card is-compact" role="status">
+      <p class="lc-small-print">Loading task overview from rattorney store…</p>
+    </section>
+
+    <section id="empty-state" class="lc-card lc-empty-state" hidden>
+      <h2 id="empty-title">No tasks match these filters</h2>
+      <p class="lc-small-print" id="empty-detail">Clear filters or include machine-generated audit plans to inspect more tasks.</p>
+      <div>
+        <button class="lc-button" id="empty-reset-btn" type="button">Reset filters</button>
+      </div>
+    </section>
+
+    <section id="table-view" class="lc-panel" aria-label="Tasks table" hidden>
+      <div class="lc-panel-head">
+        <div class="chip-row">
+          <h2>Tasks</h2>
+          <span class="lc-count" id="table-count">0</span>
+        </div>
+        <span class="lc-small-print" id="table-scope-note"></span>
+      </div>
+      <div class="table-scroll">
+        <table class="lc-table">
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Task</th>
+              <th scope="col">Status</th>
+              <th scope="col">Project</th>
+              <th scope="col">Checks</th>
+              <th scope="col">Dependencies</th>
+              <th scope="col">Updated</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="board-view" aria-label="Tasks status board" hidden>
+      <div class="board-grid" id="board-lanes"></div>
+      <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
+        <summary id="terminal-summary">Terminal tasks</summary>
+        <div class="lc-fold-card-body">
+          <div class="terminal-grid" id="terminal-grid"></div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <div class="lc-drawer-backdrop" id="detail-backdrop" hidden></div>
+  <aside
+    class="lc-drawer-shell edge-right drawer-fixed"
+    id="detail-drawer"
+    data-open="false"
+    aria-hidden="true"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawer-title"
+  >
+    <div class="lc-drawer-panel drawer-panel">
+      <div class="lc-panel-head drawer-head">
+        <div class="drawer-head-main">
+          <div class="chip-row" id="drawer-head-badges"></div>
+          <h2 id="drawer-title">Task details</h2>
+        </div>
+        <button class="lc-icon-button is-quiet" id="drawer-close-btn" type="button" aria-label="Close task details">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+    </div>
+  </aside>
+
+  <div class="lc-toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

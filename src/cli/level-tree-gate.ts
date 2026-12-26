@@ -162,6 +162,14 @@ export const SERVE_LEVEL: LevelNode = levelOf(
   ["--host", "--port", "--base-path", "--read-token", "--token", "--repo"],
 )
 
+/** The levels of the read-only task overview Web UI. */
+export const UI_LEVEL: LevelNode = levelOf(
+  "ui",
+  "serve the read-only task overview web UI on loopback",
+  "[--host <addr>] [--port <n>] [--no-open]",
+  ["--host", "--port", "--no-open"],
+)
+
 /** The level of IDE adapter delegation (`mcp`, `tools`, `settings`). */
 export const IDE_LEVEL: LevelNode = levelOf(
   "ide",

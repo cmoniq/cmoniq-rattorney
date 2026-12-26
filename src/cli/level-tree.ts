@@ -12,6 +12,7 @@ import {
   MCP_LEVEL,
   SERVE_LEVEL,
   SYNC_LEVEL,
+  UI_LEVEL,
 } from "./level-tree-gate.js"
 import { REQUEST_LEVEL } from "./level-tree-request.js"
 import {
@@ -33,6 +34,7 @@ const COMMANDS: readonly LevelNode[] = [
   REQUEST_LEVEL,
   MCP_LEVEL,
   SERVE_LEVEL,
+  UI_LEVEL,
   TASK_LEVEL,
   INCIDENT_LEVEL,
   MEMORY_LEVEL,

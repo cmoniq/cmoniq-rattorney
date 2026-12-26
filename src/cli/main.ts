@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url"
 import { withSessionContext } from "../logging/context.js"
 import { getLogger } from "../logging/logger.js"
 import { loadConfig, loadFeatures } from "../charter/config.js"
-import type { FeatureKey, FeaturesConfig } from "../charter/features.js"
+import type { FeaturesConfig } from "../charter/features.js"
 import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { RequestContractEngine } from "../core/engine.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
@@ -40,6 +40,7 @@ import { runStoreCommand } from "./store-commands.js"
 import { runTaskCommand } from "./task-commands.js"
 import { runWorktreeCommand } from "./worktree-commands.js"
 import { runPrimaryCommand } from "./primary-commands.js"
+import { refuseDisabledFeature } from "./feature-refusal.js"
 import { printResult, reportRefusal, reportWarning, causeOf } from "../logging/output.js"
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
 import { failedRefusal, refusalMessage, warningMessage } from "../logging/refusal-message.js"
@@ -94,32 +95,6 @@ function createStore(): Store {
 function resolveMcpStore(): Store {
   if (process.env.RATTORNEY_STORE === "memory") return new MemoryStore()
   return createStore()
-}
-
-const FEATURE_CLI_FLAGS: Readonly<Record<FeatureKey, string>> = {
-  requests: "--requests",
-  tasks: "--tasks",
-  incidents: "--incidents",
-  memories: "--memories",
-  reqcoonLookup: "--reqcoon-lookup",
-  commitGate: "--commit-gate",
-  commitFormat: "--commit-format",
-  worktrees: "--worktrees",
-  pipelineWait: "--pipeline-wait",
-  documentationWarning: "--documentation-warning",
-  promptProvenance: "--prompt-provenance",
-}
-
-function refuseDisabledFeature(group: string, feature: FeatureKey): number {
-  reportRefusal(
-    refusalMessage({
-      verdict: `REFUSED: \`rattorney ${group}\` is disabled.`,
-      cause: `Feature "${feature}" is disabled in rattorney configuration.`,
-      wayOut: `Enable it with: rattorney config set ${FEATURE_CLI_FLAGS[feature]} true`,
-    }),
-    CLI_REFUSED,
-  )
-  return 1
 }
 
 export async function runCli(argv: string[], storeOverride?: Store): Promise<number> {
@@ -276,6 +251,14 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
       ...(storeOverride ? { store: storeOverride } : {}),
       defaultSession:
         process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID || DEFAULT_MCP_SESSION,
+    })
+  }
+
+  if (group === "ui") {
+    if (!features.tasks) return refuseDisabledFeature("ui", "tasks")
+    const { runUiCommand } = await import("./ui-command.js")
+    return await runUiCommand(argv.slice(1), {
+      ...(storeOverride ? { store: storeOverride } : {}),
     })
   }
 

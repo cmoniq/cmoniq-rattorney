@@ -29,6 +29,7 @@ export const COMMIT_REFUSED = "rattorney.commit.refused"
 export const OFFLINE_REFUSED = "rattorney.offline.refused"
 export const STORE_REFUSED = "rattorney.store.refused"
 export const SERVICE_REFUSED = "rattorney.service.refused"
+export const UI_REFUSED = "rattorney.ui.refused"
 export const PLUGIN_WARNED = "rattorney.plugin.warned"
 export const PLUGIN_NOTED = "rattorney.plugin.noted"
 /** A check of the plugin could not be carried out and let the work through. */
