@@ -8,5 +8,7 @@ rattorney task confirm-delivery <id> --reason "<what was repaired>"
 rattorney task close <id>
 ```
 
-`--force` does not close such a task, and the delivery record is never written by hand. A task that
-waits for an earlier step (`verify`, `land`) still needs that step.
+The repair, the check of `wotter status`, the confirmation and the close are one sequence, and the
+task waits for its delivery until the close succeeds. `--force` does not close such a task, and the
+delivery record is never written by hand. A task that waits for an earlier step (`verify`, `land`)
+still needs that step.

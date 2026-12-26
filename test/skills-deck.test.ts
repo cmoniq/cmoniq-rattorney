@@ -386,6 +386,41 @@ test("without the worktrees the triggers that offer the worktree commands are go
   }
 })
 
+test("the reset guard speaks for the base branch of the primary checkout and not for a linked worktree", () => {
+  const play = rizzplayOf(ALL_ON)
+  const instruction = play.conditionalInstructions.find((entry) => entry.id === "rattorney-primary-realign-instead-of-reset")
+  assert.ok(instruction !== undefined, "the reset guard is no instruction of the deck")
+  const pattern = instruction.trigger?.when?.commandMatches
+  assert.ok(pattern !== undefined, "the reset guard has no command trigger")
+  const matches = (command: string) => new RegExp(pattern, "i").test(command)
+
+  // The reset that moves a branch onto the base branch is the one the realignment replaces.
+  for (const command of [
+    "git reset --hard origin/main",
+    "cd repo && git reset -q --hard origin/main",
+    "git reset --hard main",
+    "git reset --keep origin/main",
+  ]) {
+    assert.ok(matches(command), `"${command}" does not bring the realignment`)
+  }
+  // The reset of the branch of a linked worktree is the work of that worktree: the realignment
+  // does not touch it, so the guard stays silent instead of misdirecting the session.
+  for (const command of [
+    "git reset --hard",
+    "git reset --hard HEAD~2",
+    "git reset --hard 4f2c1ab",
+    "git reset --merge HEAD~1",
+  ]) {
+    assert.ok(!matches(command), `"${command}" misdirects a linked worktree to the realignment`)
+  }
+  // The scope of the guard is the base branch of the primary checkout, and every form says so.
+  for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
+    assert.ok(form.includes("base branch"), `a form of the reset guard does not name the base branch: ${form}`)
+    assert.ok(form.includes("primary checkout"), `a form of the reset guard does not name the primary checkout: ${form}`)
+  }
+  assert.match(instruction.forms.full, /linked worktree/)
+})
+
 test("the context carries the shape of the store and never its secrets", () => {
   const context = rattorneyRizzdeckContext({
     config: {
@@ -438,8 +473,16 @@ test("TST-RAT-190: refused close of a landed task triggers confirm-delivery inst
   assert.ok(cli !== undefined, `${confirmId} does not answer to the close on the command line`)
   assert.match(closeCmd, new RegExp(cli.commandMatches ?? "", "i"))
   assert.equal(cli.outputMatches, pattern, `${confirmId} reads another output on the command line`)
-  // The window is the refused close itself: it is not carried into the turns after it.
-  assert.equal(instruction.until, "step-end", `${confirmId} stays active across the turns`)
+  // The window lasts as long as the recovery lasts: the repair, the check of `wotter status` and
+  // the confirmation happen before the close, so the reminder may not drop with the step that
+  // brought the refusal.
+  const until = instruction.until
+  assert.ok(typeof until === "object" && until !== null, `${confirmId} drops its window with the step`)
+  const untilPattern = (until as { readonly commandMatches?: string }).commandMatches
+  assert.ok(untilPattern !== undefined, `${confirmId} has no command in its window`)
+  assert.match(closeCmd, new RegExp(untilPattern, "i"))
+  assert.doesNotMatch(confirmCmd, new RegExp(untilPattern, "i"))
+  assert.doesNotMatch("wotter status", new RegExp(untilPattern, "i"))
   for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
     assert.ok(form.includes(confirmCmd) && form.includes(closeCmd), `a form of ${confirmId} misses a command: ${form}`)
   }

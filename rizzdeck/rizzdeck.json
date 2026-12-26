@@ -1419,7 +1419,7 @@
     {
       "id": "rattorney-primary-realign-instead-of-reset",
       "label": "The realignment instead of the reset",
-      "purpose": "The local base branch of the primary checkout is realigned with rattorney primary realign, not reset by hand.",
+      "purpose": "The base branch of the primary checkout is realigned with rattorney primary realign, not reset by hand.",
       "when": {
         "condition": {
           "name": "worktrees"
@@ -1431,15 +1431,15 @@
       "priority": "high",
       "trigger": {
         "when": {
-          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+reset[ \\t]+(?:(?:-q|--quiet)[ \\t]+)?--(hard|merge|keep)(?=$|[\\s;&|)])"
+          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+reset[ \\t]+(?:(?:-q|--quiet)[ \\t]+)?--(?:hard|merge|keep)[ \\t]+(?:(?:origin|refs/heads|refs/remotes/origin)[/])?main(?=$|[\\s;&|])"
         },
-        "followUpAction": "Realign the primary checkout with rattorney primary realign instead of resetting the base branch."
+        "followUpAction": "Realign the base branch of the primary checkout with rattorney primary realign instead of resetting it; a reset of the branch of a linked worktree is the work of that worktree."
       },
       "until": "step-end",
       "forms": {
         "fullFile": "files/primary-realign-instead-of-reset.md",
-        "brief": "Realign the primary checkout with rattorney primary realign instead of resetting the base branch.",
-        "nudge": "Realign it with rattorney primary realign."
+        "brief": "Realign the base branch of the primary checkout with rattorney primary realign instead of resetting it.",
+        "nudge": "Realign the base branch with rattorney primary realign."
       },
       "standaloneFallback": {
         "skill": "worktree-and-land",
@@ -1507,7 +1507,9 @@
         ],
         "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
       },
-      "until": "step-end",
+      "until": {
+        "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+close(?=$|[\\s;&|])"
+      },
       "forms": {
         "fullFile": "files/confirm-delivery-after-repair.md",
         "brief": "A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason \"<what was repaired>\", then rattorney task close <id>.",

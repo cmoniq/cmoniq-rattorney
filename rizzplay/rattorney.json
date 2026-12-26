@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "05a2993bb43ceffd70a508d672d0cde7a8f8dc997c4b27c43ab7629b3b5acccd",
+  "inputHash": "f1a9b4b1c6829e44e37195f8ea1095e888cf7dc09c7550709f42bc98d9f827a6",
   "readOnly": true,
   "skills": [
     {
@@ -318,9 +318,11 @@
         ],
         "followUpAction": "If the task waits for activate, repair the failed post-landing step, check wotter status, then run rattorney task confirm-delivery <id> --reason \"<what was repaired>\" and rattorney task close <id>."
       },
-      "until": "step-end",
+      "until": {
+        "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+close(?=$|[\\s;&|])"
+      },
       "forms": {
-        "full": "The close was refused because the delivery of the task is not at `close`. When the task landed and\nwaits for the delivery step `activate` because a post-landing step failed (`rattorney task show <id>`\nnames `delivery.next`), repair the failed step by hand and check that `wotter status` shows every\ntarget current. Then record the repair and close the task:\n\n```bash\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\"\nrattorney task close <id>\n```\n\n`--force` does not close such a task, and the delivery record is never written by hand. A task that\nwaits for an earlier step (`verify`, `land`) still needs that step.",
+        "full": "The close was refused because the delivery of the task is not at `close`. When the task landed and\nwaits for the delivery step `activate` because a post-landing step failed (`rattorney task show <id>`\nnames `delivery.next`), repair the failed step by hand and check that `wotter status` shows every\ntarget current. Then record the repair and close the task:\n\n```bash\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\"\nrattorney task close <id>\n```\n\nThe repair, the check of `wotter status`, the confirmation and the close are one sequence, and the\ntask waits for its delivery until the close succeeds. `--force` does not close such a task, and the\ndelivery record is never written by hand. A task that waits for an earlier step (`verify`, `land`)\nstill needs that step.",
         "brief": "A landed task stopped at activate closes after the repair: rattorney task confirm-delivery <id> --reason \"<what was repaired>\", then rattorney task close <id>.",
         "nudge": "Repair, then rattorney task confirm-delivery and rattorney task close."
       },
