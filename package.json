@@ -60,7 +60,7 @@
     "@cmoniq/cmoniq-ide-adapter": "^0.10.0",
     "@cmoniq/cmoniq-lockodile": "^0.3.0",
     "@cmoniq/cmoniq-logging": "^0.7.0",
-    "@cmoniq/cmoniq-rizzler": "^0.2.0"
+    "@cmoniq/cmoniq-rizzler": "^0.3.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
