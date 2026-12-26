@@ -198,6 +198,11 @@ describe("rattorney read-only task overview UI", () => {
         const assetRes = await fetch(`${server.url}${asset}`)
         assert.equal(assetRes.status, 200, `expected 200 for ${asset}`)
       }
+      for (const stylesheet of ["tokens.css", "core.css", "components.css"]) {
+        const served = await (await fetch(`${server.url}${stylesheet}`)).text()
+        const shipped = readFileSync(join(PACKAGE_ROOT, "design-system", stylesheet), "utf8")
+        assert.equal(served === shipped, true, `${stylesheet} is not the stylesheet of the package`)
+      }
 
       // Overview API default omission & filters
       const listRes = await fetch(`${server.url}api/tasks`)

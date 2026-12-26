@@ -17,6 +17,7 @@ import {
   readingFocusReminderIfNeeded,
   validateReadingFocus,
 } from "../adapters/session-focus-gate.js"
+import { carryFocusToReading } from "../adapters/carry-focus.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "../adapters/current-request.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { printResult, reportRefusal } from "../logging/output.js"
@@ -138,6 +139,8 @@ async function runRequestSubcommand(
     if (res.ok && focusCheck.pending) {
       commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [])
     }
+    const carriedFocus =
+      res.ok && !focusCheck.pending ? await carryFocusToReading(deps.engine, session, res.raisedIds) : undefined
     const focusReminder =
       res.ok && focusCheck.pending === undefined
         ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds)
@@ -155,6 +158,7 @@ async function runRequestSubcommand(
         }),
         {
           ...res,
+          ...(carriedFocus ? { carriedFocus } : {}),
           ...(focusReminder ? { focusReminder } : {}),
           ...(currentRequestQuestion ? { currentRequestQuestion } : {}),
           record: acknowledgeMessage(res.record),

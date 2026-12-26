@@ -153,13 +153,17 @@ export function extractWrittenPaths(
   return []
 }
 
-/** Add the files that a shell command writes, each in the directory its part of the command runs in. */
+/** Add the files that a shell command writes: redirections in the shell directory, command outputs in the command directory. */
 function addShellPaths(out: string[], read: ShellText, cwd: string | undefined, outerVars: ReadonlyMap<string, string>): void {
   const vars = new Map([...outerVars, ...assignmentsOf(read.text)])
   for (const part of partsWithDirectory(read, cwd)) {
-    for (const inner of innerCommands(part)) addShellPaths(out, inner, part.dir, vars)
+    for (const inner of innerCommands(part)) addShellPaths(out, inner, part.shellDir, vars)
     const { command, targets } = takeRedirections(part.text) ?? { command: part.text, targets: [] }
-    for (const raw of [...targets, ...namedOutputs(command)]) {
+    for (const raw of targets) {
+      const target = resolveTarget(raw, vars)
+      if (target) addWrittenPath(out, resolveInDirectory(part.shellDir, target))
+    }
+    for (const raw of namedOutputs(command)) {
       const target = resolveTarget(raw, vars)
       if (target) addWrittenPath(out, resolveInDirectory(part.dir, target))
     }

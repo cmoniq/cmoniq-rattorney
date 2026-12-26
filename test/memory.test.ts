@@ -338,6 +338,162 @@ test("the MCP tools write, list, read and search a memory", async () => {
   const found = (await call("search_memories", { query: "harness" })) as Array<{ id: string }>
   assert.equal(found.length, 1)
 })
+
+test("memory search ranks whole-phrase first, then distinct query words (3+ letters or digit, case-insensitive), newest first", async () => {
+  const store = new MemoryStore()
+  let tick = 0
+  const clock = (): Date => new Date(Date.UTC(2026, 11, 25, 10, 0, tick++))
+  const engine = new MemoryEngine(store, clock)
+
+  // Multi-word query where no memory holds the exact phrase:
+  // "rattorney land benchhound tests remote host load"
+  await engine.add({
+    title: "Only one word",
+    date: "2026-12-25",
+    tags: ["rattorney"],
+    body: "# Only one word\n\nMentions rattorney rattorney rattorney repeatedly.\n",
+  })
+  await engine.add({
+    title: "Three matching words older",
+    date: "2026-12-20",
+    tags: ["benchhound"],
+    body: "# Three matching words older\n\nLanding tests.\n",
+  })
+  await engine.add({
+    title: "Three matching words newer",
+    date: "2026-12-24",
+    tags: ["benchhound"],
+    body: "# Three matching words newer\n\nLANDING on the remote machine.\n",
+  })
+  await engine.add({
+    title: "Five matching words",
+    date: "2026-12-18",
+    tags: ["rattorney", "benchhound"],
+    body: "# Five matching words\n\nRemote host load.\n",
+  })
+  await engine.add({
+    title: "No match at all",
+    date: "2026-12-26",
+    tags: ["unrelated"],
+    body: "# No match at all\n\nThis note talks only about coffee to go in a cup.\n",
+  })
+
+  const ranked = await engine.search({ query: "rattorney land benchhound tests remote host load" })
+  assert.deepEqual(
+    ranked.map((doc) => doc.value.title),
+    [
+      "Five matching words",
+      "Three matching words newer",
+      "Three matching words older",
+      "Only one word",
+    ],
+  )
+
+  // Whole-phrase match always precedes every other memory, newest phrase match first.
+  const phraseStore = new MemoryStore()
+  let phraseTick = 0
+  const phraseEngine = new MemoryEngine(phraseStore, () => new Date(Date.UTC(2026, 11, 25, 12, 0, phraseTick++)))
+  await phraseEngine.add({
+    title: "Separate words newer",
+    date: "2026-12-26",
+    body: "# Separate words newer\n\nUses v2 and alpha and beta separately.\n",
+  })
+  await phraseEngine.add({
+    title: "Exact phrase older",
+    date: "2026-12-20",
+    body: "# Exact phrase older\n\nExact match for alpha v2 here.\n",
+  })
+  await phraseEngine.add({
+    title: "Exact phrase newer",
+    date: "2026-12-25",
+    body: "# Exact phrase newer\n\nAlso has ALPHA V2 in upper case.\n",
+  })
+  await phraseEngine.add({
+    title: "Only short word to",
+    date: "2026-12-26",
+    body: "# Only short word to\n\nWords like to and in do not count.\n",
+  })
+
+  const phraseRanked = await phraseEngine.search({ query: "alpha v2 to" })
+  // Whole phrase "alpha v2 to" matches none; "alpha" (5 letters) and "v2" (digit) match 3 memories, "to" ignored.
+  assert.deepEqual(
+    phraseRanked.map((doc) => doc.value.title),
+    ["Separate words newer", "Exact phrase newer", "Exact phrase older"],
+  )
+
+  const exactPhrase = await phraseEngine.search({ query: "alpha v2" })
+  assert.deepEqual(
+    exactPhrase.map((doc) => doc.value.title),
+    ["Exact phrase newer", "Exact phrase older", "Separate words newer"],
+  )
+})
+
+test("memory search without limit keeps all phrase matches and at most 20 others, reporting omitted count in CLI and MCP", async () => {
+  const store = new MemoryStore()
+  let tick = 0
+  const engine = new MemoryEngine(store, () => new Date(Date.UTC(2026, 11, 25, 14, 0, tick++)))
+
+  // Add 3 phrase matches and 25 word-only matches (28 total).
+  for (let i = 1; i <= 3; i++) {
+    await engine.add({
+      id: `mem_2026-12-25_phrase-${String(i).padStart(2, "0")}`,
+      title: `Phrase match ${i}`,
+      date: "2026-12-25",
+      body: `# Phrase match ${i}\n\nContains rattorney landing exact phrase.\n`,
+    })
+  }
+  for (let i = 1; i <= 25; i++) {
+    await engine.add({
+      id: `mem_2026-12-25_word-${String(i).padStart(2, "0")}`,
+      title: `Word match ${i}`,
+      date: "2026-12-25",
+      body: `# Word match ${i}\n\nMentions rattorney only.\n`,
+    })
+  }
+
+  // CLI text output: 3 phrase + 20 word-only = 23 shown, 5 left out.
+  const cliText = await captureCli(["memory", "search", "rattorney landing"], store)
+  assert.match(cliText, /28 memories match/)
+  assert.match(cliText, /5 left out/)
+  const cliLines = cliText.trim().split("\n").slice(1)
+  assert.equal(cliLines.length, 23)
+  assert.match(cliLines[0], /Phrase match 3/)
+  assert.match(cliLines[2], /Phrase match 1/)
+  assert.match(cliLines[3], /Word match 25/)
+
+  // CLI --as-json and MCP search_memories return the exact same ordered summaries and omitted count.
+  const cliJsonText = await captureCli(["memory", "search", "rattorney landing", "--as-json"], store)
+  const cliJson = JSON.parse(cliJsonText) as Array<{ id: string }>
+
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    defaultSession: "ses_mem_parity",
+    warn: () => {},
+  }
+  const mcpRes = (await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search_memories", arguments: { query: "rattorney landing" } } },
+    deps,
+  )) as JsonRpcResponse
+  const mcpBlocks = (mcpRes.result as { content?: Array<{ type: string; text?: string }> }).content ?? []
+  const mcpJson = JSON.parse(mcpBlocks[0]?.text ?? "null") as Array<{ id: string }>
+  assert.deepEqual(mcpJson, cliJson)
+  assert.equal(mcpJson.length, 23)
+  assert.match(mcpBlocks[1]?.text ?? "", /5.*left out/i)
+
+  // Explicit limit cuts the ordered list identically in CLI and MCP.
+  const cliLimitedText = await captureCli(["memory", "search", "rattorney landing", "--limit", "5", "--as-json"], store)
+  const cliLimited = JSON.parse(cliLimitedText) as Array<{ id: string }>
+  const mcpLimitedRes = (await handleRattorneyMcpRequest(
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_memories", arguments: { query: "rattorney landing", limit: 5 } } },
+    deps,
+  )) as JsonRpcResponse
+  const mcpLimitedBlocks = (mcpLimitedRes.result as { content?: Array<{ type: string; text?: string }> }).content ?? []
+  const mcpLimited = JSON.parse(mcpLimitedBlocks[0]?.text ?? "null") as Array<{ id: string }>
+  assert.equal(cliLimited.length, 5)
+  assert.deepEqual(mcpLimited, cliLimited)
+})
 }
 
 // --- memory-adapter.test.ts ---

@@ -1,6 +1,7 @@
 import type {
   AnalyticsWindow,
   BatchFilterMode,
+  ChainFilterMode,
   ClaimFilterMode,
   SortMode,
   TaskOverviewItem,
@@ -47,6 +48,8 @@ export interface FilterState {
   hasNotesOnly: boolean
   includeAuditPlans: boolean
   analyticsDays: AnalyticsWindow
+  chainFilter: ChainFilterMode
+  chainLimit: number
   closedStatusFilter: TaskStatus | ""
   filtersExpanded: boolean
   selectedTaskId: string
@@ -56,7 +59,8 @@ export interface FilterState {
 /** Default number of task tickets/rows rendered per page before "Show more". */
 export const DEFAULT_VISIBLE_LIMIT = 60
 
-const VALID_VIEWS = new Set<ViewMode>(["tickets", "board", "planned", "closed", "changes", "table"])
+const VALID_VIEWS = new Set<ViewMode>(["tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
+const VALID_CHAIN_FILTERS = new Set<ChainFilterMode>(["active", "feature", "special", "blocked", "completed", "all"])
 const VALID_SORTS = new Set<SortMode>(["status", "updated", "created", "project", "title"])
 const VALID_WINDOWS = new Set<UpdatedWindow>(["", "24h", "7d", "30d"])
 const VALID_ANALYTICS_DAYS = new Set<AnalyticsWindow>(["14", "30", "all"])
@@ -102,6 +106,8 @@ export function readFilterStateFromUrl(search: string): FilterState {
     rawClaim === "1" || rawClaim === "claimed" ? "claimed" : rawClaim === "unclaimed" ? "unclaimed" : ""
   const rawDays = (params.get("days") ?? "14") as AnalyticsWindow
   const analyticsDays: AnalyticsWindow = VALID_ANALYTICS_DAYS.has(rawDays) ? rawDays : "14"
+  const rawChainFilter = (params.get("chainFilter") ?? "active") as ChainFilterMode
+  const chainFilter: ChainFilterMode = VALID_CHAIN_FILTERS.has(rawChainFilter) ? rawChainFilter : "active"
 
   return {
     view,
@@ -121,6 +127,8 @@ export function readFilterStateFromUrl(search: string): FilterState {
     hasNotesOnly: params.get("notes") === "1",
     includeAuditPlans: params.get("audit") === "1",
     analyticsDays,
+    chainFilter,
+    chainLimit: 20,
     closedStatusFilter: "",
     filtersExpanded: true,
     selectedTaskId: params.get("task")?.trim() ?? "",
@@ -148,6 +156,7 @@ export function writeFilterStateToUrl(state: FilterState): void {
   if (state.hasNotesOnly) params.set("notes", "1")
   if (state.includeAuditPlans) params.set("audit", "1")
   if (state.analyticsDays !== "14") params.set("days", state.analyticsDays)
+  if (state.chainFilter !== "active") params.set("chainFilter", state.chainFilter)
   if (state.selectedTaskId) params.set("task", state.selectedTaskId)
   const qs = params.toString()
   const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname
@@ -222,6 +231,7 @@ function matchesSearch(item: TaskOverviewItem, rawQuery: string): boolean {
     item.batch?.model ?? "",
     item.delivery?.next ?? "",
     item.delivery?.host ?? "",
+    ...(item.requirementIds ?? []),
   ]
     .join(" ")
     .toLowerCase()

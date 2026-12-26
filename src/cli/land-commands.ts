@@ -213,16 +213,7 @@ export async function runLandCommand(
       ),
     )
     if (result.unknown) return 3
-    return result.ok || result.dryRun ? 0 : 1
-  }
-  if (result.dryRun) {
-    printResult(
-      [
-        `DRY RUN: nothing is changed. The branch ${branch} would be rebased onto ${result.upstream} and landed in ${base}.`,
-        `The commits that would land: ${result.commits.length > 0 ? result.commits.join(", ") : "none"}`,
-      ].join("\n"),
-    )
-    return 0
+    return result.ok ? 0 : 1
   }
   if (result.unknown) {
     reportRefusal(
@@ -245,6 +236,15 @@ export async function runLandCommand(
       CLI_REFUSED,
     )
     return 1
+  }
+  if (result.dryRun) {
+    printResult(
+      [
+        `DRY RUN: nothing is changed. The branch ${branch} would be rebased onto ${result.upstream} and landed in ${base}.`,
+        `The commits that would land: ${result.commits.length > 0 ? result.commits.join(", ") : "none"}`,
+      ].join("\n"),
+    )
+    return 0
   }
   printResult(
     landReportLines({ branch, base, result, remote, primary, openTasks, ...release }).join("\n"),

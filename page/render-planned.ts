@@ -1,5 +1,6 @@
 import { el, formatWindowRange } from "./element.js"
 import { isTerminalTaskStatus } from "./filters.js"
+import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket, type TicketExtraPill } from "./render-ticket.js"
 import type { TaskOverviewItem } from "./types.js"
 
@@ -68,6 +69,7 @@ export function renderPlannedView(
   scopedTasks: readonly TaskOverviewItem[],
   selectedTaskId: string,
   onSelectTask: (taskId: string) => void,
+  launcher?: TaskLaunchController,
 ): void {
   container.replaceChildren()
   const nowMs = Date.now()
@@ -164,6 +166,7 @@ export function renderPlannedView(
             selectedTaskId,
             nowMs,
             extraPill,
+            launcher: item.isReady ? launcher : undefined,
             extraChip: win
               ? {
                   label: item.batch?.readyNow ? "Active window" : "Next window",

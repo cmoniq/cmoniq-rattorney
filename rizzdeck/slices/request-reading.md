@@ -33,7 +33,8 @@ or paraphrase the same content into multiple fields:
   `ambiguity` for genuine underspecification or factual misconceptions.
 - `focus` (optional, when an ability catalog exists): pass `{"profile": "<name>"}`,
   `{"abilities": ["domain:..."]}`, or `{"none": true}` (for trivial edits) to set session focus
-  atomically with the raised requests before editing (or call `focus_work` separately).
+  atomically with the raised requests before editing (or call `focus_work` separately). Without it,
+  the project handbooks and craft domains of a finished focus stay; set a focus when the work differs.
 
 Omit optional fields when not clearly observed (filler like `"None."` or `"neutral"` is refused).
 

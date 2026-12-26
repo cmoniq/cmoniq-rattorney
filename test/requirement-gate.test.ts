@@ -494,6 +494,61 @@ test("TST-RAT-187: post-reading reqcoon show refreshes stale governing hash on o
   const task = work.tasks.get("task:t-stale-refresh")
   assert.deepEqual(task?.requirementContext?.governing, [{ id: "SRQ-RAT-187", textHash: "new_hash" }])
 })
+
+test("TST-RAT-187: showing a requirement again renews its hash in the finished requests of the session", async () => {
+  const session = "ses_finished"
+  const store = new MemoryStore()
+  const lookup = new FakeRequirementLookup()
+  lookup.hash("SRQ-RAT-187", "old_hash")
+  lookup.hash("SRQ-RAT-188", "other_hash")
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS, lookup)
+
+  lookup.search(session, "gate", 2)
+  // A finished request holds the wording the requirements had at that time.
+  await engine.recordPrompt({ session, prompt: "Fix the gate." })
+  const first = await engine.recordReading({
+    session,
+    requests: [{
+      "requested-action": "fix the gate",
+      "expected-result": "the gate is fixed",
+      requirements: ["SRQ-RAT-187", "SRQ-RAT-188"],
+    }],
+  })
+  const finishedId = first.record?.requests[0].id ?? ""
+  await engine.closeRequests({ requestIds: [finishedId], kind: "accepted" })
+  const hashesOfFinished = async () =>
+    (await engine.viewSession(session))[0].requests[0].reading?.requirementContext?.governing
+
+  // The wording changes, and the next request of the session does not cite the requirement.
+  lookup.hash("SRQ-RAT-187", "new_hash")
+  await engine.recordPrompt({ session, prompt: "Tidy up." })
+  await engine.recordReading({
+    session,
+    requests: [{ "requested-action": "tidy up", "expected-result": "it is tidy" }],
+  })
+  assert.deepEqual(await hashesOfFinished(), [
+    { id: "SRQ-RAT-187", textHash: "old_hash" },
+    { id: "SRQ-RAT-188", textHash: "other_hash" },
+  ])
+
+  await engine.recordPostReadingLookup({
+    session,
+    lookup: { query: "show SRQ-RAT-187", matches: 1, projects: ["rattorney"] },
+    shownIds: ["SRQ-RAT-187"],
+    textHashesOf: async () => new Map([["SRQ-RAT-187", "new_hash"]]),
+  })
+
+  assert.deepEqual(await hashesOfFinished(), [
+    { id: "SRQ-RAT-187", textHash: "new_hash" },
+    { id: "SRQ-RAT-188", textHash: "other_hash" },
+  ], "only the requirement that was shown is renewed")
+  const finished = (await engine.viewSession(session))[0].requests[0]
+  assert.equal(finished.decision?.kind, "accepted", "the request stays finished")
+  assert.ok(
+    !finished.reading?.requirementContext?.queries?.some((query) => query.query === "show SRQ-RAT-187"),
+    "the later lookup is not added to the finished request",
+  )
+})
 }
 
 // --- adapter-requirement-search.test.ts ---

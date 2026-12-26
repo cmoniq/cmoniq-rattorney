@@ -8,6 +8,8 @@ import {
   makeStatusTag,
 } from "./element.js"
 import { isTerminalTaskStatus } from "./filters.js"
+import { renderIdeLaunchRow, type TaskLaunchController } from "./ide-launch.js"
+import { getSpecialChainSpec } from "./special-chains.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
 export interface TicketExtraPill {
@@ -22,6 +24,7 @@ export interface RenderTicketOptions {
   readonly timestampMode?: "updated" | "closed"
   readonly extraPill?: TicketExtraPill
   readonly extraChip?: { readonly label?: string; readonly text: string; readonly tone?: string }
+  readonly launcher?: TaskLaunchController
   readonly onSelectTask: (taskId: string) => void
 }
 
@@ -52,13 +55,16 @@ function makeReviewPill(key: string, value: string, tone?: "good" | "bad" | "qui
   return pill
 }
 
-function primaryStubPill(item: TaskOverviewItem): HTMLSpanElement {
+function primaryStubPill(item: TaskOverviewItem, isDeferred: boolean): HTMLSpanElement {
   if (isTerminalTaskStatus(item.status)) {
     const cycle = formatCycleDuration(item.createdAt, item.closedAt)
     if (cycle) return makeReviewPill("Cycle", cycle, item.status === "resolved" ? "good" : "quiet")
     return makeReviewPill("Res", item.resolution ?? item.status, "quiet")
   }
   if (item.claimActive) return makeReviewPill("Lease", "Live", "good")
+  if (isDeferred && (item.status === "blocked" || item.status === "backlog")) {
+    return makeReviewPill("Queue", "Parked", "quiet")
+  }
   if (item.status === "blocked") return makeReviewPill("State", "Blocked", "bad")
   if (item.isReady) return makeReviewPill("Ready", "Now", "good")
   if (item.unresolvedBlockersCount > 0) {
@@ -88,8 +94,9 @@ function truncateNote(text: string, maxChars = 110): string {
  */
 export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOptions): HTMLElement {
   const isSelected = options.selectedTaskId === item.id || options.selectedTaskId === item.shortId
+  const specialChain = getSpecialChainSpec(item.chain)
   const isAttention =
-    item.status === "blocked" ||
+    (item.status === "blocked" && specialChain?.id !== "deferred") ||
     item.verificationSummary.failed > 0 ||
     item.latestNote?.kind === "problem"
 
@@ -105,7 +112,7 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
     .join(" ")
 
   const ticket = el("article", classes)
-  ticket.dataset.kind = kindForStatus(item.status)
+  ticket.dataset.kind = specialChain?.id === "deferred" && item.status === "blocked" ? "doc" : kindForStatus(item.status)
   ticket.dataset.taskId = item.id
   ticket.tabIndex = 0
   ticket.setAttribute("role", "button")
@@ -137,7 +144,13 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   if (options.extraChip) {
     chips.appendChild(makeMetaChip(options.extraChip.text, options.extraChip.tone, options.extraChip.label))
   }
-  if (item.chain) chips.appendChild(makeMetaChip(item.chain, item.isAuditPlan ? "other" : undefined, "Chain"))
+  if (item.chain) {
+    if (specialChain) {
+      chips.appendChild(makeMetaChip(specialChain.badge, specialChain.tone, "Queue"))
+    } else {
+      chips.appendChild(makeMetaChip(item.chain, item.isAuditPlan ? "other" : undefined, "Chain"))
+    }
+  }
   if (item.batch) {
     const batchLabel = `${item.batch.model} · ${formatPercent(item.batch.roomEstimate)}`
     chips.appendChild(makeMetaChip(batchLabel, item.batch.readyNow ? "good" : "warn", "Batch"))
@@ -168,6 +181,10 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
     const prefix = item.latestNote.kind ? `[${item.latestNote.kind}] ` : ""
     body.appendChild(el("p", "lc-small-print ticket-note", `${prefix}${truncateNote(item.latestNote.text)}`))
   }
+  if (options.launcher && !isTerminalTaskStatus(item.status)) {
+    const launchRow = renderIdeLaunchRow(item.id, item.shortId, options.launcher, "compact")
+    if (launchRow) body.appendChild(launchRow)
+  }
   ticket.appendChild(body)
 
   const stub = el("div", "lc-card-stub")
@@ -185,7 +202,7 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   stub.appendChild(openBtn)
 
   stub.appendChild(makeStatusTag(item.status))
-  stub.appendChild(primaryStubPill(item))
+  stub.appendChild(primaryStubPill(item, specialChain?.id === "deferred"))
 
   const checksPill = checksStubPill(item)
   if (checksPill) stub.appendChild(checksPill)

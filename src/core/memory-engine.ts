@@ -34,9 +34,56 @@ export interface AddMemoryInput {
   supersedes?: string[]
 }
 
+/** Minimum letter count for a digit-free query word to participate in word-level memory matching. */
+const MIN_SEARCH_WORD_LETTERS = 3
+
+/** Default cap on non-phrase (word-only) matches when the caller passes no explicit limit. */
+export const DEFAULT_WORD_MATCH_LIMIT = 20
+
 export interface MemoryQuery extends MemoryFilter {
   /** A free-text search over the title, the tags and the body. */
   query?: string
+  /** Optional explicit cap cutting the ordered answer list. */
+  limit?: number
+}
+
+export interface MemorySearchResult {
+  /** Ranked memories shown after applying the explicit limit or default non-phrase cap. */
+  readonly memories: StoredDoc<Memory>[]
+  /** Total number of matching memories before capping or limiting. */
+  readonly total: number
+  /** Number of memories that held the whole query as one piece of text. */
+  readonly phraseMatches: number
+  /** Number of matching memories left out of `memories`. */
+  readonly omitted: number
+}
+
+/** Extract distinct, case-folded query words with at least 3 letters or a digit. */
+function extractSearchWords(query: string): string[] {
+  const tokens = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+  const seen = new Set<string>()
+  const words: string[] = []
+  for (const token of tokens) {
+    if (!/\p{N}/u.test(token) && token.length < MIN_SEARCH_WORD_LETTERS) continue
+    if (seen.has(token)) continue
+    seen.add(token)
+    words.push(token)
+  }
+  return words
+}
+
+/** Order memories newest first by date, then creation timestamp, then id for determinism. */
+function compareMemoryNewestFirst(a: Memory, b: Memory): number {
+  const byDate = b.date.localeCompare(a.date)
+  if (byDate !== 0) return byDate
+  const byCreated = b.createdAt.localeCompare(a.createdAt)
+  if (byCreated !== 0) return byCreated
+  return b.id.localeCompare(a.id)
+}
+
+/** Human-readable note describing how many matching memories were left out. */
+export function memorySearchOmittedNote(result: MemorySearchResult): string {
+  return `${result.omitted} more memories matched and were left out (${result.memories.length} of ${result.total} shown; pass limit or narrow the query to see more).`
 }
 
 /**
@@ -110,26 +157,88 @@ export class MemoryEngine {
   }
 
   /**
-   * The memories that match the query.
+   * Search memories with ranking and omission metadata.
    *
-   * The search runs over the whole corpus: the body of a memory is the text that is searched
-   * for, and a substring match is the only search a CouchDB without a view can answer.
+   * Ordering:
+   * 1. Memories containing the whole query as one piece of text, newest first (SRQ-RAT-086).
+   * 2. Remaining memories containing distinct query words (at least 3 letters or holding a
+   *    digit, case-insensitive), ordered by distinct word hits descending, then newest first.
+   *
+   * An explicit `limit` cuts the ordered list. Without a limit, every whole-phrase match and
+   * at most {@link DEFAULT_WORD_MATCH_LIMIT} word-only matches are returned.
    */
-  async search(query: MemoryQuery): Promise<StoredDoc<Memory>[]> {
+  async searchDetailed(query: MemoryQuery): Promise<MemorySearchResult> {
     const docs = await this.store.listMemories({
       ...(query.tags?.length ? { tags: query.tags } : {}),
       ...(query.since ? { since: query.since } : {}),
       ...(query.until ? { until: query.until } : {}),
       ...(query.supersedes ? { supersedes: query.supersedes } : {}),
     })
+    const explicitLimit =
+      query.limit !== undefined && Number.isFinite(query.limit) && query.limit > 0
+        ? Math.floor(query.limit)
+        : undefined
     const needle = query.query?.trim().toLowerCase()
-    if (!needle) return docs
-    return docs.filter((doc) => {
+    if (!needle) {
+      const shown = explicitLimit !== undefined ? docs.slice(0, explicitLimit) : docs
+      return {
+        memories: shown,
+        total: docs.length,
+        phraseMatches: 0,
+        omitted: docs.length - shown.length,
+      }
+    }
+
+    const words = extractSearchWords(needle)
+    const phraseDocs: StoredDoc<Memory>[] = []
+    const wordDocs: Array<{ readonly doc: StoredDoc<Memory>; readonly hits: number }> = []
+
+    for (const doc of docs) {
       const memory = doc.value
-      if (memory.title.toLowerCase().includes(needle)) return true
-      if (memory.tags.some((tag) => tag.toLowerCase().includes(needle))) return true
-      return memory.body.toLowerCase().includes(needle)
+      const lowerTitle = memory.title.toLowerCase()
+      const lowerTags = memory.tags.map((tag) => tag.toLowerCase())
+      const lowerBody = memory.body.toLowerCase()
+      const hasText = (text: string): boolean =>
+        lowerTitle.includes(text) || lowerTags.some((tag) => tag.includes(text)) || lowerBody.includes(text)
+
+      if (hasText(needle)) {
+        phraseDocs.push(doc)
+        continue
+      }
+      if (words.length === 0) continue
+      let hits = 0
+      for (const word of words) {
+        if (hasText(word)) hits++
+      }
+      if (hits > 0) wordDocs.push({ doc, hits })
+    }
+
+    phraseDocs.sort((a, b) => compareMemoryNewestFirst(a.value, b.value))
+    wordDocs.sort((a, b) => {
+      if (b.hits !== a.hits) return b.hits - a.hits
+      return compareMemoryNewestFirst(a.doc.value, b.doc.value)
     })
+
+    const orderedWords = wordDocs.map((entry) => entry.doc)
+    const ordered = [...phraseDocs, ...orderedWords]
+    const shown =
+      explicitLimit !== undefined
+        ? ordered.slice(0, explicitLimit)
+        : [...phraseDocs, ...orderedWords.slice(0, DEFAULT_WORD_MATCH_LIMIT)]
+
+    return {
+      memories: shown,
+      total: ordered.length,
+      phraseMatches: phraseDocs.length,
+      omitted: ordered.length - shown.length,
+    }
+  }
+
+  /**
+   * The memories that match the query, ordered by whole-phrase then distinct word hits.
+   */
+  async search(query: MemoryQuery): Promise<StoredDoc<Memory>[]> {
+    return (await this.searchDetailed(query)).memories
   }
 
   private today(): string {

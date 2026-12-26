@@ -154,13 +154,73 @@ test("dry run (API and CLI) reports work and changes nothing", async (t) => {
   const before = process.cwd()
   process.chdir(fixture.worktree)
   try {
-    assert.equal(await runCli(["land", "--dry-run", "--json"], new MemoryStore()), 0)
+    // The commit is not recorded in this fresh MemoryStore ledger, so dry-run reports the refusal (exit 1).
+    assert.equal(await runCli(["land", "--dry-run", "--json"], new MemoryStore()), 1)
   } finally {
     process.chdir(before)
   }
   const refs = execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/landed"], { cwd: fixture.repo, env, encoding: "utf8" }).trim()
   assert.equal(refs, "")
   assert.equal(existsSync(join(fixture.repo, ".git/worktrees/wt")), true)
+})
+
+test("dry run on a dirty branch reports problems, names the resolving command, and exits with refusal code (text and --json)", async (t) => {
+  const fixture = makeWayOutFixture()
+  t.after(() => removeFixture(fixture))
+  const env = fixtureEnv()
+  execFileSync("git", ["config", "rattorney.commitGate", "false"], { cwd: fixture.repo, env })
+  execFileSync("git", ["config", "rattorney.commitFormat", "false"], { cwd: fixture.repo, env })
+  commitInWorktree(fixture, "feature.txt")
+  const commitSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: fixture.worktree, env, encoding: "utf8" }).trim()
+
+  // Clean dry run succeeds with exit code 0 and changes nothing (text and --json).
+  const cleanText = await landCli(fixture, ["land", "--dry-run"], new MemoryStore())
+  assert.equal(cleanText.code, 0, cleanText.stderr)
+  assert.match(cleanText.stdout, /DRY RUN: nothing is changed/)
+  assert.match(cleanText.stdout, new RegExp(commitSha))
+
+  const cleanJson = await landCli(fixture, ["land", "--dry-run", "--json"], new MemoryStore())
+  assert.equal(cleanJson.code, 0, cleanJson.stderr)
+  const cleanPayload = JSON.parse(cleanJson.stdout) as { ok: boolean; dryRun: boolean; problems: string[]; commits: string[] }
+  assert.equal(cleanPayload.ok, true)
+  assert.equal(cleanPayload.dryRun, true)
+  assert.deepEqual(cleanPayload.problems, [])
+  assert.deepEqual(cleanPayload.commits, [commitSha])
+
+  // Uncommitted file: real landing and dry run both refuse with the same exit code and problem wording.
+  writeFileSync(join(fixture.worktree, "uncommitted.txt"), "dirty\n")
+
+  const realRefusal = await landCli(fixture, ["land"], new MemoryStore())
+  assert.equal(realRefusal.code, 1)
+
+  const dirtyText = await landCli(fixture, ["land", "--dry-run"], new MemoryStore())
+  assert.equal(dirtyText.code, realRefusal.code)
+  assert.match(dirtyText.stderr, /carries a change/)
+  assert.match(dirtyText.stderr, /uncommitted\.txt/)
+  assertNamesCommand(dirtyText.stderr)
+  assert.match(dirtyText.stderr, /git stash/)
+  assert.doesNotMatch(dirtyText.stdout, /The commits that would land: none/)
+
+  const dirtyJson = await landCli(fixture, ["land", "--dry-run", "--json"], new MemoryStore())
+  assert.equal(dirtyJson.code, realRefusal.code)
+  const dirtyPayload = JSON.parse(dirtyJson.stdout) as {
+    branch: string
+    base: string
+    remote: string
+    mode: string
+    ok: boolean
+    dryRun: boolean
+    problems: string[]
+    openTasks: unknown[]
+  }
+  assert.equal(dirtyPayload.branch, "feature/x")
+  assert.equal(dirtyPayload.base, "main")
+  assert.equal(dirtyPayload.remote, "origin")
+  assert.equal(dirtyPayload.ok, false)
+  assert.equal(dirtyPayload.dryRun, true)
+  assert.ok(Array.isArray(dirtyPayload.openTasks))
+  assert.match(dirtyPayload.problems.join("\n"), /carries a change/)
+  assert.match(dirtyPayload.problems.join("\n"), /git stash/)
 })
 
 test("landing pushes to remote, removes worktree and backup ref, and --keep-worktree preserves checkout", async (t) => {

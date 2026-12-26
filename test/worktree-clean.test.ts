@@ -236,11 +236,24 @@ test("SRQ-RAT-152: fast-forward base refresh does not reset untouched age, and -
   process.chdir(repo)
   try {
     assert.equal(await runCli(["worktree", "clean", "--attention-age", "bad"], store), 2)
-    // Attention threshold 0s triggers non-zero exit with --fail-on-attention on dirty worktree.
-    assert.equal(
-      await runCli(["worktree", "clean", "--attention-age", "0", "--fail-on-attention", "--json"], store),
-      1,
-    )
+    // Attention threshold 0s triggers non-zero exit with --fail-on-attention on dirty worktree,
+    // and emits a human-readable reason and wayOut command for health checks like wotter.
+    let capturedJson = ""
+    const origWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      capturedJson += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      return true
+    }) as typeof process.stdout.write
+    let failCode = 0
+    try {
+      failCode = await runCli(["worktree", "clean", "--attention-age", "0", "--fail-on-attention", "--json"], store)
+    } finally {
+      process.stdout.write = origWrite
+    }
+    assert.equal(failCode, 1)
+    const parsed = JSON.parse(capturedJson) as { reason?: string; wayOut?: string }
+    assert.match(parsed.reason ?? "", /1 worktree needs attention: stale-dirty \(dirty, idle /)
+    assert.equal(parsed.wayOut, "rattorney worktree clean")
     // Without --fail-on-attention, exit code stays 0.
     assert.equal(await runCli(["worktree", "clean", "--attention-age", "0", "--json"], store), 0)
   } finally {

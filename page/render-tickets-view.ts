@@ -1,5 +1,6 @@
 import { el } from "./element.js"
 import { DEFAULT_VISIBLE_LIMIT, type FilterState } from "./filters.js"
+import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import type { TaskOverviewItem } from "./types.js"
 
@@ -53,6 +54,7 @@ export function renderTicketsGrid(
   callbacks: {
     readonly onSelectTask: (taskId: string) => void
     readonly onChange: () => void
+    readonly launcher?: TaskLaunchController
   },
 ): void {
   gridContainer.replaceChildren()
@@ -63,6 +65,7 @@ export function renderTicketsGrid(
       renderTaskTicket(item, {
         selectedTaskId: state.selectedTaskId,
         nowMs,
+        launcher: item.isReady ? callbacks.launcher : undefined,
         onSelectTask: callbacks.onSelectTask,
       }),
     )

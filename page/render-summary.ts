@@ -75,7 +75,7 @@ export function renderSummaryStrip(
   callbacks: Pick<SummaryCallbacks, "onChange" | "onSwitchView">,
 ): void {
   const ensureTaskListView = (): void => {
-    if (state.view === "closed" || state.view === "changes" || state.view === "planned") {
+    if (state.view === "chains" || state.view === "closed" || state.view === "changes" || state.view === "planned") {
       state.view = "tickets"
     }
   }
@@ -183,7 +183,8 @@ export function renderFilterGroups(
 ): void {
   container.replaceChildren()
   const nowMs = Date.now()
-  const isSpecialStatusView = state.view === "planned" || state.view === "closed" || state.view === "changes"
+  const isSpecialStatusView =
+    state.view === "chains" || state.view === "planned" || state.view === "closed" || state.view === "changes"
 
   const bump = (): void => {
     state.visibleLimit = DEFAULT_VISIBLE_LIMIT

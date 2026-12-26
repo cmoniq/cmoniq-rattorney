@@ -110,7 +110,7 @@ Create a linked worktree on a session branch, commit with tree-bound approval, a
 ```bash
 rattorney worktree create session/demo --json
 rattorney commit approve --all
-rattorney land --dry-run --json
+rattorney land --dry-run --json           # preview landing (exits 0 when ready, 1 with problems when refused)
 rattorney land --finish --json
 rattorney worktree clean --json           # dry-run report of removable worktrees
 rattorney worktree clean --apply --json   # remove safe landed or untouched worktrees

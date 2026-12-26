@@ -50,6 +50,21 @@ test("a redirection names the file of the directory of the command", () => {
   assert.deepEqual(written("cd sub && echo hi > out.txt"), ["/home/dev/work/sub/out.txt"])
 })
 
+test("redirections on -C commands and subshell groups are recorded in the shell directory while command writes use the command directory", () => {
+  assert.deepEqual(written("git -C sub log > out.txt"), ["/home/dev/work/out.txt"])
+  assert.deepEqual(written("git -C sub checkout -- file > out.txt"), ["/home/dev/work/out.txt", "/home/dev/work/sub/file"])
+  assert.deepEqual(written("env -C sub ls > out.txt"), ["/home/dev/work/out.txt"])
+  assert.deepEqual(written("env -C sub rm build > out.txt"), ["/home/dev/work/out.txt", "/home/dev/work/sub/build"])
+  assert.deepEqual(written("make -C sub > out.txt"), ["/home/dev/work/out.txt"])
+  assert.deepEqual(written("(cd sub && ls) > out.txt"), ["/home/dev/work/out.txt"])
+  assert.deepEqual(written("(cd sub && echo hi > inner.txt) > outer.txt"), [
+    "/home/dev/work/sub/inner.txt",
+    "/home/dev/work/outer.txt",
+  ])
+  assert.deepEqual(written("(cd sub && rm build) > out.txt"), ["/home/dev/work/sub/build", "/home/dev/work/out.txt"])
+  assert.deepEqual(written("(cd sub) > out.txt"), ["/home/dev/work/out.txt"])
+})
+
 test("a delete in a directory the command does not say keeps the name of the command", () => {
   assert.deepEqual(written("cd $DIR && rm build"), ["build"])
 })

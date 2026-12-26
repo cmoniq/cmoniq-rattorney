@@ -362,6 +362,35 @@ test("every trigger of the worktrees brings the command that resolves it", () =>
   }
 })
 
+test("worktree-and-land triggers on rattorney land and rattorney worktree create, not on other worktree subcommands", () => {
+  const play = rizzplayOf(ALL_ON)
+  const guide = play.skills.find((item) => item.id === "worktree-and-land")
+  assert.ok(guide !== undefined, "worktree-and-land is missing from the rizzplay")
+  const matches = (command: string) =>
+    guide.triggers.some((trigger) => trigger.commandMatches && new RegExp(trigger.commandMatches, "i").test(command))
+
+  for (const command of [
+    "rattorney land",
+    "rattorney land --dry-run --json",
+    "cd /repo && rattorney land --finish",
+    "rattorney worktree create feat/demo",
+    "cd /repo && rattorney worktree create feat/demo --from main",
+    "git checkout -b feat/demo",
+    "git push origin feat/demo",
+  ]) {
+    assert.equal(matches(command), true, `"${command}" should trigger worktree-and-land`)
+  }
+  for (const command of [
+    "rattorney worktree list",
+    "rattorney worktree clean --apply",
+    "rattorney worktree bootstrap",
+    "rattorney landing",
+    "rattorney worktree created",
+  ]) {
+    assert.equal(matches(command), false, `"${command}" should not trigger worktree-and-land`)
+  }
+})
+
 test("inspection, merge recovery and unstaging do not trigger landing or realignment", () => {
   const play = rizzplayOf(ALL_ON)
   const triggers = play.conditionalInstructions.filter(item => RESOLVING_TRIGGERS.some(t => t.id === item.id))

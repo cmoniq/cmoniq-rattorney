@@ -4,6 +4,87 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.11.0 - 2026-12-26
+
+### added
+
+- Add parked conflict inspector and read-only Incidents and Memories tabs to UI (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- keep handbooks and domains of a finished focus for the next request (SRQ-RAT-193)
+- Add delta-synced task cache and gzip compression to rattorney UI (SRQ-RAT-014)
+- Add purpose-built visual styling for special chains in UI (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- add storage backend topology and live collaboration indicator to task UI (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- include attention summary reason and wayOut in worktree clean json (SRQ-HRN-040, SRQ-RAT-152)
+- add cockpit deep links, Chains view, and CSRF-protected IDE session launcher (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- add Reqcoon cardstock tickets, grouped filters, Planned/Closed views, and status-change analytics (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- add strictly read-only task overview UI, CLI, and systemd installer (SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- name the current request, ask for it, and move the focus on after a validation (SRQ-RAT-192)
+
+### changed
+
+- Hide task-only filter groups on Incidents and Memories tabs (SRQ-RAT-193)
+- Index requirement IDs in UI search so inbound reqcoon links match linked tasks (SRQ-RAT-014)
+- rank memory search by whole phrase then matching words (SRQ-RAT-086)
+- leave the request contract to the demand for a reading (SRQ-RIZ-080)
+- bring the reminders of the deck when their situation begins (SRQ-RIZ-026)
+
+### fixed
+
+- resolve shell redirections in the shell working directory (SRQ-RAT-075)
+- report landing problems and refusal exit code in dry run (SRQ-RAT-153, SRQ-RAT-168)
+- ship the shared stylesheets with the package of the task overview (SRQ-HRN-136, SRQ-HRN-044)
+- record a command of the user like a typed message (SRQ-RAT-176)
+- renew a shown requirement in the finished requests of the session (SRQ-RAT-187, SRQ-RAT-188)
+- keep caller focus when closing or releasing an unclaimed task (SRQ-RAT-182, SRQ-RAT-175)
+- the reset guard speaks for the base branch of the primary checkout, and the delivery recovery lasts until the close (SRQ-RAT-155, SRQ-RAT-168, SRQ-RAT-190)
+- keep the worktree of a session that is still running (SRQ-RAT-152, SRQ-HRN-040)
+
+### quality
+
+- name the tests that prove the current request (SRQ-RIZ-005, SRQ-AIA-013)
+
+### removed
+
+- assemble URL-sanitization test fixture without literal credential pattern (SRQ-HRN-116)
+- remove five unused files of the legacy shell reader (SRQ-RAT-075)
+- rename browser CSRF variable to satisfy public leak scan (SRQ-HRN-116)
+
+### Documentation
+
+- Document Incidents, Memories, and parked conflict inspector in rattorney UI reference (SRQ-RAT-014)
+- describe the focus that stays (SRQ-RAT-193)
+- Document delta-synced UI task cache and gzip compression (SRQ-RAT-014)
+- Document special-chain visual styling in rattorney UI reference (SRQ-RAT-014)
+- document storage backend topology indicator in rattorney ui (SRQ-RAT-014)
+- document exit codes for rattorney land --dry-run (SRQ-RAT-153, SRQ-RAT-168)
+- regenerate reference-jump TOC block (SRQ-RAT-014)
+- document federated cockpit deep links, Chains view, and IDE session launcher (SRQ-CFG-004, SRQ-RIZ-055, SRQ-REQ-024, SRQ-RAT-014, SRQ-HRN-109, SRQ-HRN-136)
+- document rattorney ui command and components.css adoption (SRQ-RAT-014, SRQ-HRN-136)
+- explain the current request (SRQ-RIZ-005, SRQ-AIA-013, SRQ-RAT-192)
+
+## 0.10.0 - 2026-12-26
+
+### Added
+
+- Add `rattorney ui`, a read-only overview of the tasks in the browser, with grouped filters, views for planned and closed tasks, and analytics of the status changes. It listens on loopback addresses only.
+- Let `focus_work` name the current request of a session: `requests` alone changes it and keeps the abilities. An id that is no open request of the session is refused, and a session with several open requests and no current one is asked for it.
+
+### Changed
+
+- Bring the reminders of the rizzdeck when their situation begins: precise changes, memorization and worktrees with the recorded reading of a request, task management with the first call that claims, creates or closes a task.
+- Remove the reminder about the request contract from the rizzdeck, because `rizzstructions` already asks for the reading of a new message.
+
+### Fixed
+
+- Keep the worktree of a session that is still running when `rattorney worktree clean` removes landed worktrees.
+- Keep the focus of the calling session when it closes or releases a task that nobody has claimed.
+- Warn about `git reset` only when it targets the base branch `main`, and keep the advice on an unfinished delivery until the task is closed.
+- Record a command that the user runs with the `!` prefix in Claude Code like a typed message, so that it can answer an open question.
+- Renew the text of a requirement in the finished requests of a session too when it is shown again, so that a file edited earlier can be edited again.
+
+### Documentation
+
+- Document `rattorney ui` and how to name the current request.
+
 ## 0.9.0 - 2026-12-26
 
 ### Added

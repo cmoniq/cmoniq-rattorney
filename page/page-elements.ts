@@ -1,10 +1,15 @@
 import { byId, el } from "./element.js"
+import { countActiveFilters, type FilterState } from "./filters.js"
 import type { AnalyticsWindow, TaskFacetCount } from "./types.js"
 
 /** Typed bindings to static page DOM elements in `index.html`. */
 export interface PageElements {
   readonly metaEl: HTMLElement
   readonly viewButtons: readonly HTMLButtonElement[]
+  readonly backendBtn: HTMLButtonElement
+  readonly backendBtnDot: HTMLElement
+  readonly backendBtnLabel: HTMLElement
+  readonly backendPanel: HTMLElement
   readonly autoRefreshBtn: HTMLButtonElement
   readonly refreshBtn: HTMLButtonElement
   readonly errorBox: HTMLElement
@@ -36,6 +41,7 @@ export interface PageElements {
   readonly ticketsScopeNote: HTMLElement
   readonly ticketsGrid: HTMLElement
   readonly ticketsPager: HTMLElement
+  readonly chainsView: HTMLElement
   readonly boardView: HTMLElement
   readonly boardLanes: HTMLElement
   readonly terminalFold: HTMLDetailsElement
@@ -44,6 +50,8 @@ export interface PageElements {
   readonly plannedView: HTMLElement
   readonly closedView: HTMLElement
   readonly changesView: HTMLElement
+  readonly incidentsView: HTMLElement
+  readonly memoriesView: HTMLElement
   readonly tableView: HTMLElement
   readonly tableScopeNote: HTMLElement
   readonly tableCount: HTMLElement
@@ -55,6 +63,7 @@ export interface PageElements {
   readonly drawerTitle: HTMLElement
   readonly drawerBody: HTMLElement
   readonly drawerCloseBtn: HTMLButtonElement
+  readonly toastEl: HTMLElement
 }
 
 /** Resolve all required elements in `index.html`, failing fast on markup drift. */
@@ -62,6 +71,10 @@ export function bindPageElements(): PageElements {
   return {
     metaEl: byId("meta"),
     viewButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#view-switcher [data-view]")),
+    backendBtn: byId<HTMLButtonElement>("backend-btn"),
+    backendBtnDot: byId("backend-btn-dot"),
+    backendBtnLabel: byId("backend-btn-label"),
+    backendPanel: byId("backend-panel"),
     autoRefreshBtn: byId<HTMLButtonElement>("auto-refresh-btn"),
     refreshBtn: byId<HTMLButtonElement>("refresh-btn"),
     errorBox: byId("error-box"),
@@ -93,6 +106,7 @@ export function bindPageElements(): PageElements {
     ticketsScopeNote: byId("tickets-scope-note"),
     ticketsGrid: byId("tickets-grid"),
     ticketsPager: byId("tickets-pager"),
+    chainsView: byId("chains-view"),
     boardView: byId("board-view"),
     boardLanes: byId("board-lanes"),
     terminalFold: byId<HTMLDetailsElement>("terminal-fold"),
@@ -101,6 +115,8 @@ export function bindPageElements(): PageElements {
     plannedView: byId("planned-view"),
     closedView: byId("closed-view"),
     changesView: byId("changes-view"),
+    incidentsView: byId("incidents-view"),
+    memoriesView: byId("memories-view"),
     tableView: byId("table-view"),
     tableScopeNote: byId("table-scope-note"),
     tableCount: byId("table-count"),
@@ -112,6 +128,7 @@ export function bindPageElements(): PageElements {
     drawerTitle: byId("drawer-title"),
     drawerBody: byId("drawer-body"),
     drawerCloseBtn: byId<HTMLButtonElement>("drawer-close-btn"),
+    toastEl: byId("toast"),
   }
 }
 
@@ -144,6 +161,28 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
+}
+
+/** Synchronize form inputs, filter badges, and active view buttons with current state. */
+export function syncControlInputs(dom: PageElements, state: FilterState): void {
+  dom.searchInput.value = state.query
+  dom.updatedSelect.value = state.updatedWindow
+  dom.sortSelect.value = state.sort
+  dom.filtersToggleBtn.setAttribute("aria-expanded", String(state.filtersExpanded))
+  dom.filterDrawerBody.hidden = !state.filtersExpanded
+  const activeCount = countActiveFilters(state)
+  dom.filterActiveCount.textContent = String(activeCount)
+  dom.filterActiveCount.hidden = activeCount === 0
+  dom.clearFiltersBtn.hidden = activeCount === 0
+  const isListView = state.view === "tickets" || state.view === "board" || state.view === "table"
+  const isWorkRecordView = state.view === "incidents" || state.view === "memories"
+  dom.sortField.hidden = !isListView
+  dom.modelField.hidden = state.view === "changes" || isWorkRecordView
+  dom.updatedField.hidden = state.view === "changes" || isWorkRecordView
+  dom.filterGroupsEl.hidden = isWorkRecordView
+  for (const btn of dom.viewButtons) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view))
+  }
 }
 
 /** Build the query string for `GET /api/analytics`. */

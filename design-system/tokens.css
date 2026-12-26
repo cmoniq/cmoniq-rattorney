@@ -1,0 +1,289 @@
+/* ==========================================================================
+   LIGNE CLAIRE COMIC INK & MULTI-PLY CARDSTOCK — CANONICAL TOKENS (v1.3.0)
+   Single source of CSS custom properties for Simon's ecosystem.
+   Zero raw hex/rgba literals should appear outside this file.
+   All primary fonts are SIL OFL 1.1 (free for commercial use).
+   ========================================================================== */
+
+:root {
+  /* Layer 1: theme-invariant scales */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* SIL OFL 1.1 commercially usable Architectural Blueprint typography stacks */
+  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-sans: "Lexend", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Keep --text-2xs (10.5px) & --text-xs (11.5px); bold larger scale above --text-md */
+  --text-2xs: 10.5px;
+  --text-xs: 11.5px;
+  --text-sm: 13.5px;
+  --text-md: 15.5px;
+  --text-prose: 16.5px;
+  --text-lg: 19px;
+  --text-xl: 22px;
+  --text-2xl: clamp(1.5rem, 1.3rem + 0.7vw, 1.85rem);
+  --text-3xl: clamp(1.95rem, 1.65rem + 1.1vw, 2.55rem);
+
+  /* Calm cardstock motion — 260ms signature glide */
+  --duration-fast: 140ms;
+  --duration-mid: 220ms;
+  --duration-slow: 260ms;
+  --ease-cardstock: cubic-bezier(0.22, 1, 0.36, 1);
+  --focus-ring-width: 2px;
+
+  /* Layer 3: component defaults */
+  --card-padding: var(--space-4);
+  --pill-padding-y: 3px;
+  --pill-padding-x: 10px;
+  --control-min-size: 24px;
+  --scrollbar-size: 10px;
+  --scrollbar-radius: 6px;
+}
+
+/* Layer 2: Dark default — Dyed Charcoal Cotton Stock */
+:root,
+[data-theme="dark"] {
+  --surface-base: #1C1A18;
+  --surface-sunken: #151311;
+  --surface-panel: #24211D;
+  --surface-raised: #2B2823;
+  --surface-node-translucent: rgba(43, 40, 35, 0.97);
+  --surface-window: #2D2A24;
+  --surface-ohp-glass: rgba(45, 42, 36, 0.95);
+  --surface-hover: #34302A;
+  --stub-bg: #221F1B;
+  --shadow-window: #0B0A09;
+  --scrim-drawer: rgba(11, 10, 9, 0.62);
+
+  --ink-contour: #0B0A09;
+  --ink-shadow: #0B0A09;
+  --card-rim: #181613;
+  --btn-skirt: #0B0A09;
+  --paper-catchlight: rgba(244, 238, 225, 0.10);
+  --halftone-dot: rgba(244, 238, 225, 0.12);
+  --grid-line: rgba(244, 238, 225, 0.048);
+
+  --text-primary: #F4EEE1;
+  --text-secondary: #D7D0C1;
+  --text-muted: #B0A899;
+  --text-quiet: #968E80;
+
+  --accent-primary: #6AA9DC;
+  --accent-on: #10161C;
+  --accent-wash: rgba(106, 169, 220, 0.16);
+  --accent-border: #4A85B5;
+  --selection-bg: #6AA9DC;
+  --selection-text: #10161C;
+
+  --border-subtle: #3B362F;
+  --border-strong: #544E44;
+  --border-control: #787164;
+  --focus-ring-color: #6AA9DC;
+
+  --scrollbar-track: #151311;
+  --scrollbar-thumb: #544E44;
+  --scrollbar-thumb-hover: #787164;
+  --scrollbar-thumb-active: #6AA9DC;
+
+  /* Deep matte filled verdict buttons — WCAG AAA (>7:1) contrast with #FFFDF6 */
+  --btn-fulfilled-bg: #205E3C;
+  --btn-fulfilled-text: #FFFDF6;
+  --btn-violated-bg: #9E2B22;
+  --btn-violated-text: #FFFDF6;
+
+  --status-aligned: #69C28E;
+  --status-aligned-bg: rgba(58, 139, 94, 0.22);
+  --status-aligned-border: #3A8B5E;
+  --status-stale: #D1A662;
+  --status-stale-bg: rgba(209, 166, 98, 0.14);
+  --status-stale-border: #8E6E3B;
+  --status-drifted: #F07A6E;
+  --status-drifted-bg: rgba(209, 73, 59, 0.22);
+  --status-drifted-border: #D1493B;
+  --status-unimplemented: #72C2C7;
+  --status-unimplemented-bg: rgba(91, 168, 173, 0.18);
+  --status-unimplemented-border: #4F9499;
+  --status-orphan: #C2ADE8;
+  --status-orphan-bg: rgba(169, 149, 214, 0.18);
+  --status-orphan-border: #8B76BA;
+  --status-ai-draft: #C2ADE8;
+  --status-ai-draft-bg: rgba(169, 149, 214, 0.18);
+  --status-ai-draft-border: #8B76BA;
+
+  --stamp-fulfilled: #69C28E;
+  --stamp-fulfilled-bg: rgba(58, 139, 94, 0.20);
+  --stamp-violated: #F07A6E;
+  --stamp-violated-bg: rgba(209, 73, 59, 0.20);
+  --stamp-unreviewed: #968E80;
+
+  --kind-system: #6AA9DC;
+  --kind-vis: #D08CA4;
+  --kind-prq: #6AA9DC;
+  --kind-epi: #AE98D6;
+  --kind-uc: #63B4B8;
+  --kind-srq: #C48B62;
+  --kind-impl: #7BBF82;
+  --kind-test: #79B5CC;
+  --kind-doc: #CFC8B8;
+
+  --ext-reqoncile-wash: rgba(184, 147, 90, 0.22);
+  --ext-reqoncile-stroke: #B8935A;
+  --ext-reqoncile-ink: #DCC194;
+  --ext-rattorney-ink: #F09A84;
+  --ext-rattorney-line: #D96B52;
+  --ext-rattorney-trace: rgba(217, 107, 82, 0.22);
+  --ext-rizz-beam: rgba(232, 190, 74, 0.18);
+  --ext-rizz-halo: rgba(106, 169, 220, 0.14);
+  --ext-rizz-border: #E8BE4A;
+  --ext-rizz-ink: #F7DC79;
+}
+
+/* Layer 2: Light parity — Warm Uncoated Comic Cream Stock */
+[data-theme="light"] {
+  --surface-base: #F4EEE1;
+  --surface-sunken: #E9E1CF;
+  --surface-panel: #ECE4D2;
+  --surface-raised: #FFFDF6;
+  --surface-node-translucent: rgba(255, 253, 246, 0.98);
+  --surface-window: #FFFDF7;
+  --surface-ohp-glass: rgba(255, 253, 246, 0.95);
+  --surface-hover: #F5EFE0;
+  --stub-bg: #F3ECDC;
+  --shadow-window: rgba(38, 33, 26, 0.20);
+  --scrim-drawer: rgba(26, 24, 22, 0.40);
+
+  --ink-contour: #23201B;
+  --ink-shadow: rgba(46, 39, 29, 0.16);
+  --card-rim: #D7CEBA;
+  --btn-skirt: rgba(35, 32, 27, 0.34);
+  --paper-catchlight: rgba(255, 255, 255, 0.78);
+  --halftone-dot: rgba(35, 32, 27, 0.13);
+  --grid-line: rgba(35, 32, 27, 0.055);
+
+  --text-primary: #1A1816;
+  --text-secondary: #3B3730;
+  --text-muted: #585247;
+  --text-quiet: #666054;
+
+  --accent-primary: #1F5B94;
+  --accent-on: #FFFDF6;
+  --accent-wash: rgba(31, 91, 148, 0.11);
+  --accent-border: #2E6DA8;
+  --selection-bg: #6AA9DC;
+  --selection-text: #10161C;
+
+  --border-subtle: #D5CCB8;
+  --border-strong: #B6AC96;
+  --border-control: #70695C;
+  --focus-ring-color: #1F5B94;
+
+  --scrollbar-track: #E9E1CF;
+  --scrollbar-thumb: #AFA593;
+  --scrollbar-thumb-hover: #70695C;
+  --scrollbar-thumb-active: #1F5B94;
+
+  --btn-fulfilled-bg: #1F5C3B;
+  --btn-fulfilled-text: #FFFDF6;
+  --btn-violated-bg: #9E2B22;
+  --btn-violated-text: #FFFDF6;
+
+  --status-aligned: #1D5E3A;
+  --status-aligned-bg: rgba(38, 105, 68, 0.12);
+  --status-aligned-border: #2E7A50;
+  --status-stale: #7E5414;
+  --status-stale-bg: rgba(180, 128, 42, 0.12);
+  --status-stale-border: #A87A30;
+  --status-drifted: #9C261D;
+  --status-drifted-bg: rgba(176, 50, 39, 0.12);
+  --status-drifted-border: #C44236;
+  --status-unimplemented: #165B63;
+  --status-unimplemented-bg: rgba(22, 91, 99, 0.11);
+  --status-unimplemented-border: #2C7E87;
+  --status-orphan: #553885;
+  --status-orphan-bg: rgba(85, 56, 133, 0.11);
+  --status-orphan-border: #7B5CAE;
+  --status-ai-draft: #553885;
+  --status-ai-draft-bg: rgba(85, 56, 133, 0.11);
+  --status-ai-draft-border: #7B5CAE;
+
+  --stamp-fulfilled: #1D5E3A;
+  --stamp-fulfilled-bg: rgba(38, 105, 68, 0.11);
+  --stamp-violated: #9C261D;
+  --stamp-violated-bg: rgba(176, 50, 39, 0.11);
+  --stamp-unreviewed: #666054;
+
+  --kind-system: #1F5B94;
+  --kind-vis: #8C3D57;
+  --kind-prq: #1F5B94;
+  --kind-epi: #553885;
+  --kind-uc: #165B63;
+  --kind-srq: #9B5128;
+  --kind-impl: #2E6B38;
+  --kind-test: #246078;
+  --kind-doc: #585247;
+
+  --ext-reqoncile-wash: rgba(143, 107, 40, 0.18);
+  --ext-reqoncile-stroke: #8F6B28;
+  --ext-reqoncile-ink: #6B5014;
+  --ext-rattorney-ink: #A63D24;
+  --ext-rattorney-line: #C04A2E;
+  --ext-rattorney-trace: rgba(192, 74, 46, 0.14);
+  --ext-rizz-beam: rgba(184, 125, 16, 0.14);
+  --ext-rizz-halo: rgba(31, 91, 148, 0.15);
+  --ext-rizz-border: #B87D10;
+  --ext-rizz-ink: #805008;
+}
+
+/* A conversation between people and their agents: the colours of the seal, and the two materials.
+   People speak on paper and agents write in ink. These follow the theme of the page and not that of a part inside it,
+   because a dark page has light paper in it. */
+:root {
+  --seal-face: #AFA6DE;
+  --seal-shade: #8F85C6;
+  --seal-shine: #D3CDF0;
+  --seal-muzzle: #F6F1E6;
+  --seal-whisker: #7F74B4;
+  --seal-ink: #2A221B;
+  --seal-glint: #F4F0E8;
+
+  /* Whose side somebody is on */
+  --side-mine: #B5ACE2;
+  --side-friend: #ECE4D2;
+  --side-ink: #1A1816;
+}
+
+:root,
+:root[data-theme="dark"] {
+  --paper-mine: #B5ACE2;
+  --paper-friend: #E6DDC9;
+  --paper-line: #0B0A09;
+  --room-ink: #12110E;
+  --room-edge: #544E44;
+  --seal-rim: #ECE4D2;
+  --dots-mine: rgba(181, 172, 226, 0.26);
+  --dots-friend: rgba(236, 228, 210, 0.15);
+}
+
+:root[data-theme="light"] {
+  --paper-mine: #CFC9F1;
+  --paper-friend: #FFFDF6;
+  --paper-line: #23201B;
+  --room-ink: #26231F;
+  --room-edge: #23201B;
+  --seal-rim: #FFFDF6;
+  --dots-mine: rgba(104, 90, 180, 0.30);
+  --dots-friend: rgba(35, 32, 27, 0.15);
+}

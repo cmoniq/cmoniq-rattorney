@@ -91,7 +91,7 @@ if [[ ! -f "${entry_path}" ]]; then
 	exit 1
 fi
 
-base_service_path="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+base_service_path="${HOME}/.local/bin:${HOME}/.opencode/bin:${HOME}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
 node_dir="$(dirname "${node_path}")"
 case ":${base_service_path}:" in
 *":${node_dir}:"*) service_path="${base_service_path}" ;;

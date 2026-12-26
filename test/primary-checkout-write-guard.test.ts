@@ -645,5 +645,38 @@ describe("SRQ-RAT-075: destination path resolution and safe_commands exemptions"
     assert.equal(commandWrites("wotter"), true)
     assert.equal(commandWrites("wotter bogus"), true)
   })
+
+  it("places redirections in the shell working directory for git -C, env -C, make -C, and (cd ...) > file", () => {
+    const check = (command: string, cwd: string, safeCommands: readonly string[] = []) =>
+      targetsPrimaryCheckout({
+        tool: "run_command",
+        input: { CommandLine: command },
+        cwd,
+        primaryRoot,
+        linkDirs: [],
+        safeCommands,
+        rawWrittenPaths: extractWrittenPaths("run_command", { CommandLine: command }, cwd),
+      })
+
+    // 1. git -C: redirection into primary from primary is refused; redirection in worktree while reading primary passes.
+    assert.equal(check("git -C /tmp/other log > README.md", primaryRoot), true)
+    assert.equal(check(`git -C ${primaryRoot} show HEAD:README.md > copy.txt`, worktreeDir), false)
+
+    // 2. env -C: redirection into primary from primary is refused; redirection in worktree while reading primary passes.
+    assert.equal(check("env -C /tmp/other ls > README.md", primaryRoot), true)
+    assert.equal(check(`env -C ${primaryRoot} ls > copy.txt`, worktreeDir), false)
+
+    // 3. make -C: redirection into primary from primary is refused; redirection in worktree with safe make passes (and opaque make -C primary stays refused).
+    assert.equal(check("make -C /tmp/other > README.md", primaryRoot), true)
+    assert.equal(check(`make -C ${primaryRoot} > copy.txt`, worktreeDir, ["make"]), false)
+    assert.equal(check("make -C /tmp/other > copy.txt", worktreeDir), false)
+    assert.equal(check(`make -C ${primaryRoot} > copy.txt`, worktreeDir), true)
+
+    // 4. (cd ...) > file: group redirection opens in the outer shell directory, not the subshell's cd target.
+    assert.equal(check("(cd /tmp/other && ls) > README.md", primaryRoot), true)
+    assert.equal(check(`(cd ${primaryRoot} && ls) > copy.txt`, worktreeDir), false)
+    assert.equal(check("(cd /tmp/other) > README.md", primaryRoot), true)
+    assert.equal(check(`(cd ${primaryRoot}) > copy.txt`, worktreeDir), false)
+  })
 })
 })

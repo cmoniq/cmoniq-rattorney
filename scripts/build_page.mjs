@@ -2,9 +2,10 @@
 /**
  * Build rattorney's read-only task overview web UI page into `dist/page/`.
  *
- * Copies canonical Ligne Claire design-system stylesheets (`tokens.css`, `core.css`,
- * `components.css`) and approved brand mark from the monorepo when present, falling back
- * cleanly to package-local assets in standalone builds.
+ * Copies the design-system stylesheets from `design-system/` of this package, so a build
+ * outside the workspace gives the same page; `lib/test_shared_styles_of_tools.mjs` keeps them
+ * equal to the originals. The brand mark comes from the monorepo when present, and from
+ * `assets/` in a standalone build.
  *
  * Usage: `node scripts/build_page.mjs`
  */
@@ -17,6 +18,7 @@ const PACKAGE = fileURLToPath(new URL("..", import.meta.url))
 const SOURCE = join(PACKAGE, "page")
 const TARGET = join(PACKAGE, "dist", "page")
 const DESIGN = join(PACKAGE, "..", "..", "05_documentation", "00_site", "static")
+const STYLESHEETS = join(PACKAGE, "design-system")
 const FONT_SOURCE = join(PACKAGE, "..", "converseal", "page")
 
 const DESIGN_STYLESHEETS = ["tokens.css", "core.css", "components.css"]
@@ -46,14 +48,7 @@ for (const name of readdirSync(SOURCE)) {
   else files.set(name, readFileSync(fullPath))
 }
 
-for (const name of DESIGN_STYLESHEETS) {
-  const canonical = join(DESIGN, "design-system", name)
-  if (existsSync(canonical)) {
-    files.set(name, readFileSync(canonical))
-  } else {
-    files.set(name, Buffer.from(`/* ${name} unavailable outside workspace monorepo */\n`, "utf8"))
-  }
-}
+for (const name of DESIGN_STYLESHEETS) files.set(name, readFileSync(join(STYLESHEETS, name)))
 
 const boxedIcon = join(DESIGN, "img", "brand-marks", "boxed", "rattorney.svg")
 const fallbackIcon = join(PACKAGE, "assets", "icon.svg")

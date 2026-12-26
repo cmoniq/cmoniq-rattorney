@@ -68,7 +68,7 @@ export class RequestContractEngine extends RequestLifecycle {
 
   /**
    * Record a post-reading requirement lookup on active open requests of the governing message
-   * and on any linked or claimed task, refreshing hashes of shown governing requirements (SRQ-RAT-187).
+   * and on any linked or claimed task, and renew the hashes of the shown requirements in the session (SRQ-RAT-187).
    */
   async recordPostReadingLookup(params: {
     session: string
@@ -83,6 +83,7 @@ export class RequestContractEngine extends RequestLifecycle {
       lookup: params.lookup,
       shownIds: params.shownIds,
       record: await this.governingRecord(params.session),
+      sessionRecords: await this.viewSession(params.session),
       claimed: await this.claimedTask(params.session),
       work: this.work,
       textHashesOf: fetchHashes,

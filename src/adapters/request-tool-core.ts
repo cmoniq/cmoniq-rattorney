@@ -23,6 +23,7 @@ import type { RequestContractEngine, DecisionInput, ReadingRequestInput, RecordR
 import { settledItems } from "./settled-items.js"
 import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
+import { carryFocusToReading } from "./carry-focus.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "./current-request.js"
 import {
   commitReadingFocus,
@@ -184,6 +185,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   if (focusCheck.pending) {
     commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [], host.env)
   }
+  const carried = focusCheck.pending ? undefined : await carryFocusToReading(host.engine, session, res.raisedIds, host.env)
   const settled = await settledItems(decisions ?? [], host.store)
   if (res.record) await host.publish?.(session, res.record, settled)
 
@@ -193,7 +195,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
       ? readingFocusReminderIfNeeded(session, res.record, res.raisedIds, host.env)
       : undefined
   const question = await askForCurrentRequest(host.engine, session, host.env)
-  const body = [res.message + ids, reminder, question].filter(Boolean).join("\n")
+  const body = [res.message + ids, carried, reminder, question].filter(Boolean).join("\n")
   return renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(body, res.record))
 }
 

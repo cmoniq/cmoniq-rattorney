@@ -1,5 +1,6 @@
 import { el } from "./element.js"
 import type { FilterState } from "./filters.js"
+import type { TaskLaunchController } from "./ide-launch.js"
 import type { PageElements } from "./page-elements.js"
 import { renderTaskDetailDrawer } from "./render-drawer.js"
 import type { TaskDetailResponse } from "./types.js"
@@ -15,6 +16,7 @@ export function createDetailDrawerController(
   dom: PageElements,
   state: FilterState,
   onStateChange: () => void,
+  launcher?: TaskLaunchController,
 ): DetailDrawerController {
   let detailRequestSeq = 0
   let lastTriggerEl: HTMLElement | null = null
@@ -58,9 +60,18 @@ export function createDetailDrawerController(
         dom.drawerBody.replaceChildren(el("p", "lc-small-print", payload.detail || `HTTP ${res.status}`))
         return
       }
-      renderTaskDetailDrawer(dom.drawerHeadBadges, dom.drawerTitle, dom.drawerBody, payload.task, (nextId) => {
-        void open(nextId, false)
-      })
+      if (payload.launcher) launcher?.setLauncher(payload.launcher)
+      renderTaskDetailDrawer(
+        dom.drawerHeadBadges,
+        dom.drawerTitle,
+        dom.drawerBody,
+        payload.task,
+        (nextId) => {
+          void open(nextId, false)
+        },
+        payload.cockpits ?? {},
+        launcher,
+      )
     } catch (err) {
       if (seq !== detailRequestSeq) return
       dom.drawerTitle.textContent = "Failed to load task"

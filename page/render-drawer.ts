@@ -1,14 +1,8 @@
-import {
-  el,
-  formatPercent,
-  formatTimestamp,
-  makeMetaChip,
-  makeStatusTag,
-  telemetryClassForFocusStep,
-  telemetryClassForVerification,
-  toneForNoteKind,
-} from "./element.js"
-import type { TaskDetail, TaskRef } from "./types.js"
+import { makeAbilityChip, makeCockpitLink, makeRequirementBadge, projectReqcoonUrl, sessionStudioUrl, targetStudioUrl } from "./cockpit-urls.js"
+import { el, formatPercent, formatTimestamp, makeMetaChip, makeStatusTag, telemetryClassForFocusStep, telemetryClassForVerification, toneForNoteKind } from "./element.js"
+import { renderDrawerLaunchSection, type TaskLaunchController } from "./ide-launch.js"
+import { getSpecialChainSpec } from "./special-chains.js"
+import type { SiblingCockpits, TaskDetail, TaskRef } from "./types.js"
 
 function makeSection(title: string, countText?: string): { section: HTMLElement; head: HTMLElement } {
   const section = el("section", "drawer-section")
@@ -48,12 +42,34 @@ function renderTaskRefList(
   return ul
 }
 
-function renderOverviewSection(task: TaskDetail): HTMLElement {
+function renderOverviewSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement {
   const { section } = makeSection("Overview")
   const dl = el("dl", "lc-fact-list")
   addFact(dl, "Full ID", task.id, true)
-  addFact(dl, "Project", task.project, true)
-  if (task.chain) addFact(dl, "Chain", task.chain, true)
+  const reqcoonProjHref = projectReqcoonUrl(cockpits, task.project)
+  const studioTargetHref = targetStudioUrl(cockpits, task.project)
+  if (reqcoonProjHref || studioTargetHref) {
+    const row = el("div", "chip-row")
+    row.appendChild(el("span", "lc-mono", task.project))
+    if (reqcoonProjHref) row.appendChild(makeCockpitLink(reqcoonProjHref, "Reqcoon", `Open ${task.project} in Reqcoon Cockpit`))
+    if (studioTargetHref) row.appendChild(makeCockpitLink(studioTargetHref, "Handbook", `Open ${task.project} handbook in Rizzstructions Studio`))
+    addFact(dl, "Project", row)
+  } else {
+    addFact(dl, "Project", task.project, true)
+  }
+  if (task.chain) {
+    const special = getSpecialChainSpec(task.chain)
+    if (special) {
+      const row = el("div", "chip-row")
+      const badge = el("span", "lc-kind-badge is-quiet", special.badge)
+      badge.dataset.kind = special.kind
+      row.appendChild(badge)
+      row.appendChild(makeMetaChip(task.chain, special.tone))
+      addFact(dl, "Chain", row)
+    } else {
+      addFact(dl, "Chain", task.chain, true)
+    }
+  }
   addFact(dl, "Readiness", task.isReady ? "Ready now" : "Not ready")
   if (task.resolution) addFact(dl, "Resolution", task.resolution)
   addFact(dl, "Created", formatTimestamp(task.createdAt), true)
@@ -65,9 +81,13 @@ function renderOverviewSection(task: TaskDetail): HTMLElement {
   return section
 }
 
-function renderClaimSection(task: TaskDetail): HTMLElement | undefined {
+function renderClaimSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement | undefined {
   if (!task.claim) return undefined
-  const { section } = makeSection(task.claimActive ? "Active Claim" : "Last Claim (Expired)")
+  const { section, head } = makeSection(task.claimActive ? "Active Claim" : "Last Claim (Expired)")
+  const studioSessionHref = sessionStudioUrl(cockpits, task.claim.sessionId)
+  if (studioSessionHref) {
+    head.appendChild(makeCockpitLink(studioSessionHref, "Inspect in Studio", `Open claiming session ${task.claim.sessionId} in Rizzstructions Studio`))
+  }
   const card = el("div", "lc-card is-compact")
   card.dataset.tone = task.claimActive ? "accent" : "warn"
   const dl = el("dl", "lc-fact-list")
@@ -132,7 +152,7 @@ function renderDeliverySection(task: TaskDetail): HTMLElement | undefined {
   return section
 }
 
-function renderFocusSection(task: TaskDetail): HTMLElement | undefined {
+function renderFocusSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement | undefined {
   if (!task.taskFocus || task.taskFocus.length === 0) return undefined
   const sum = task.taskFocusSummary
   const { section } = makeSection(
@@ -147,7 +167,7 @@ function renderFocusSection(task: TaskDetail): HTMLElement | undefined {
     const meta = el("div", "chip-row")
     if (step.profile) meta.appendChild(makeMetaChip(step.profile, "accent", "Profile"))
     for (const ability of step.resolvedAbilities) {
-      meta.appendChild(makeMetaChip(ability))
+      meta.appendChild(makeAbilityChip(cockpits, ability))
     }
     if (meta.childElementCount > 0) main.appendChild(meta)
     if (step.evidence) main.appendChild(el("span", "lc-small-print", `Evidence: ${step.evidence}`))
@@ -200,26 +220,14 @@ function renderVerificationSection(task: TaskDetail): HTMLElement {
   return section
 }
 
-function renderRequirementsSection(task: TaskDetail): HTMLElement | undefined {
+function renderRequirementsSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement | undefined {
   if (!task.requirements || task.requirements.length === 0) return undefined
   const { section } = makeSection("Linked Requirements")
   const wrap = el("div", "chip-row")
   for (const ref of task.requirements) {
-    for (const id of ref.prqs ?? []) {
-      const badge = el("span", "lc-kind-badge is-quiet", id)
-      badge.dataset.kind = "prq"
-      wrap.appendChild(badge)
-    }
-    for (const id of ref.ucs ?? []) {
-      const badge = el("span", "lc-kind-badge is-quiet", id)
-      badge.dataset.kind = "uc"
-      wrap.appendChild(badge)
-    }
-    for (const id of ref.srqs ?? []) {
-      const badge = el("span", "lc-kind-badge is-quiet", id)
-      badge.dataset.kind = "srq"
-      wrap.appendChild(badge)
-    }
+    for (const id of ref.prqs ?? []) wrap.appendChild(makeRequirementBadge(cockpits, ref.project, "prq", id))
+    for (const id of ref.ucs ?? []) wrap.appendChild(makeRequirementBadge(cockpits, ref.project, "uc", id))
+    for (const id of ref.srqs ?? []) wrap.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
   }
   if (wrap.childElementCount === 0) return undefined
   section.appendChild(wrap)
@@ -249,7 +257,7 @@ function renderNotesSection(task: TaskDetail): HTMLElement | undefined {
   return section
 }
 
-function renderHistoryAndCommits(task: TaskDetail): HTMLElement | undefined {
+function renderHistoryAndCommits(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement | undefined {
   const hasCommits = task.commits.length > 0
   const hasRequests = task.requestIds.length > 0
   const hasSuperseded = Boolean(task.supersededAttempts && task.supersededAttempts.length > 0)
@@ -290,7 +298,11 @@ function renderHistoryAndCommits(task: TaskDetail): HTMLElement | undefined {
       main.appendChild(el("span", "lc-row-name", version.title))
       main.appendChild(el("span", "lc-row-detail", `${formatTimestamp(version.at)}${version.session ? ` · ${version.session}` : ""}`))
       li.appendChild(main)
-      li.appendChild(makeStatusTag(version.status))
+      const actions = el("div", "chip-row")
+      const verHref = sessionStudioUrl(cockpits, version.session)
+      if (verHref) actions.appendChild(makeCockpitLink(verHref, "Studio", `Open session ${version.session} in Rizzstructions Studio`))
+      actions.appendChild(makeStatusTag(version.status))
+      li.appendChild(actions)
       ul.appendChild(li)
     }
     body.appendChild(ul)
@@ -307,6 +319,8 @@ export function renderTaskDetailDrawer(
   bodyEl: HTMLElement,
   task: TaskDetail,
   onSelectTask: (taskId: string) => void,
+  cockpits: SiblingCockpits = {},
+  launcher?: TaskLaunchController,
 ): void {
   headBadges.replaceChildren()
   headBadges.appendChild(el("span", "lc-mono", task.shortId))
@@ -319,14 +333,16 @@ export function renderTaskDetailDrawer(
   titleEl.textContent = task.title
   bodyEl.replaceChildren()
 
-  bodyEl.appendChild(renderOverviewSection(task))
-  const claim = renderClaimSection(task)
+  const launch = renderDrawerLaunchSection(task, launcher)
+  if (launch) bodyEl.appendChild(launch)
+  bodyEl.appendChild(renderOverviewSection(task, cockpits))
+  const claim = renderClaimSection(task, cockpits)
   if (claim) bodyEl.appendChild(claim)
   const batch = renderBatchSection(task)
   if (batch) bodyEl.appendChild(batch)
   const delivery = renderDeliverySection(task)
   if (delivery) bodyEl.appendChild(delivery)
-  const focus = renderFocusSection(task)
+  const focus = renderFocusSection(task, cockpits)
   if (focus) bodyEl.appendChild(focus)
   bodyEl.appendChild(renderVerificationSection(task))
 
@@ -343,7 +359,7 @@ export function renderTaskDetailDrawer(
     bodyEl.appendChild(section)
   }
 
-  const reqs = renderRequirementsSection(task)
+  const reqs = renderRequirementsSection(task, cockpits)
   if (reqs) bodyEl.appendChild(reqs)
 
   if (task.body.trim().length > 0) {
@@ -357,6 +373,6 @@ export function renderTaskDetailDrawer(
   const notes = renderNotesSection(task)
   if (notes) bodyEl.appendChild(notes)
 
-  const trace = renderHistoryAndCommits(task)
+  const trace = renderHistoryAndCommits(task, cockpits)
   if (trace) bodyEl.appendChild(trace)
 }

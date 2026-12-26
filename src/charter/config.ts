@@ -190,6 +190,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AttorneyConfig
     raw.commit_format && typeof raw.commit_format === "object" && !Array.isArray(raw.commit_format)
       ? (raw.commit_format as Record<string, unknown>)
       : undefined
+  const ui =
+    raw.ui && typeof raw.ui === "object" && !Array.isArray(raw.ui)
+      ? (raw.ui as Record<string, unknown>)
+      : undefined
 
   // The rules of the models of the batch tasks are refused at load: a rule that names no
   // project or no model decides nothing, and a decision that decides nothing would leave
@@ -263,6 +267,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AttorneyConfig
     ...(hasFeatures ? { features: featuresCheck.partial } : {}),
     ...(commitFormat ? { commit_format: commitFormat } : {}),
     ...(hasBatch ? { batch: batchCheck.batch } : {}),
+    ...(ui ? { ui } : {}),
   }
 }
 
@@ -308,6 +313,9 @@ export function saveConfig(cfg: AttorneyConfig, env: NodeJS.ProcessEnv = process
   // section that is gone (SRQ-RAT-160).
   if (cfg.batch && Object.keys(cfg.batch).length > 0) {
     doc.batch = cfg.batch
+  }
+  if (cfg.ui && Object.keys(cfg.ui).length > 0) {
+    doc.ui = cfg.ui
   }
   writeJsonConfigAtomic(file, doc)
   return file

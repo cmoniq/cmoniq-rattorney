@@ -1,4 +1,4 @@
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { isClaimActive } from "../core/work-model.js"
 import { CLI_REFUSED, WORKTREE_CLEANED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
@@ -10,11 +10,47 @@ import {
   cleanWorktrees,
   DEFAULT_ATTENTION_AGE_MS,
   DEFAULT_UNTOUCHED_AGE_MS,
+  type WorktreeAttentionEntry,
 } from "../worktree/clean-worktrees.js"
 import { defaultSessionActivityDir, forgetIdleSessions, readSessionIdleMs } from "../worktree/session-activity.js"
 import { readWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
 import { splitJsonFlag } from "./json-flag.js"
+
+const UUID_BASENAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SHORT_WORKTREE_ID_LENGTH = 8
+const SECONDS_PER_HOUR = 3600
+const SECONDS_PER_MINUTE = 60
+const WORKTREE_ATTENTION_WAY_OUT = "rattorney worktree clean"
+
+/** Compact label for a worktree path: first 8 hex chars for UUID session directories, else basename. */
+function shortWorktreeLabel(path: string): string {
+  const name = basename(path)
+  return UUID_BASENAME.test(name) ? name.slice(0, SHORT_WORKTREE_ID_LENGTH) : name
+}
+
+/** Short human-readable summary of all stale protected worktrees needing attention. */
+function formatAttentionSummary(entries: readonly WorktreeAttentionEntry[]): string {
+  const items = entries.map((entry) => {
+    const label = shortWorktreeLabel(entry.path)
+    const processMatch = entry.kind === "stale-process" ? /^process (\d+)\b/.exec(entry.reason) : null
+    const why =
+      processMatch !== null
+        ? `process ${processMatch[1]}`
+        : entry.kind === "stale-dirty"
+          ? "dirty"
+          : entry.kind === "stale-unlanded"
+            ? "unlanded"
+            : entry.reason
+    const idle =
+      entry.idleSeconds >= SECONDS_PER_HOUR
+        ? `idle ${Math.round(entry.idleSeconds / SECONDS_PER_HOUR)} h`
+        : `idle ${Math.round(entry.idleSeconds / SECONDS_PER_MINUTE)} m`
+    return `${label} (${why}, ${idle})`
+  })
+  const count = entries.length
+  return `${count} ${count === 1 ? "worktree needs" : "worktrees need"} attention: ${items.join(", ")}`
+}
 
 /** Parse a non-negative integer seconds flag into milliseconds, returning undefined on invalid input. */
 function parseSecondsFlag(flagName: string, raw: string | undefined, defaultMs: number): number | undefined {
@@ -98,7 +134,14 @@ export async function runWorktreeCleanCommand(
   })
   const exitCode = failOnAttention && result.needsAttention.length > 0 ? 1 : 0
   if (json) {
-    printResult(JSON.stringify({ apply, ...result }, null, 2))
+    const attentionMeta =
+      result.needsAttention.length > 0
+        ? {
+            reason: formatAttentionSummary(result.needsAttention),
+            wayOut: WORKTREE_ATTENTION_WAY_OUT,
+          }
+        : {}
+    printResult(JSON.stringify({ apply, ...result, ...attentionMeta }, null, 2))
     return exitCode
   }
   const lines = result.entries.map((entry) =>

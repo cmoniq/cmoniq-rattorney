@@ -10,15 +10,15 @@
 
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import type { MemoryEngine } from "../core/memory-engine.js"
+import { memorySearchOmittedNote, type MemoryEngine } from "../core/memory-engine.js"
 import { exportMemoriesToDir } from "../core/memory-export.js"
 import { importMemoryCorpus } from "../core/memory-import.js"
 import { summarizeMemory } from "../core/memory-summary.js"
 import type { Memory } from "../core/memory-model.js"
 import { boolFlag, listFlag, parseArgs, readStdin, strFlag } from "./args.js"
-import { printResult, reportRefusal, causeOf } from "../logging/output.js"
+import { printResult, reportNote, reportRefusal, causeOf } from "../logging/output.js"
 import { usageRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
-import { MEMORY_REFUSED } from "../logging/events.js"
+import { MEMORY_NOTED, MEMORY_REFUSED } from "../logging/events.js"
 
 export interface MemoryCommandDeps {
   engine: MemoryEngine
@@ -161,20 +161,32 @@ export async function runMemoryCommand(
       reportRefusal(usageRefusal("memory search", "rattorney memory search \"<text>\" [--tags a,b] [--since d] [--until d] [--as-json]"), MEMORY_REFUSED)
       return 2
     }
-    const docs = await engine.search({
+    const rawLimit = Number(strFlag(flags, "limit") ?? "")
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
+    const result = await engine.searchDetailed({
       query,
       ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
       ...(strFlag(flags, "since") ? { since: strFlag(flags, "since") } : {}),
       ...(strFlag(flags, "until") ? { until: strFlag(flags, "until") } : {}),
+      ...(limit !== undefined ? { limit } : {}),
     })
-    const limit = Number(strFlag(flags, "limit") ?? "")
-    const shown = Number.isFinite(limit) && limit > 0 ? docs.slice(0, limit) : docs
     if (boolFlag(flags, "as-json")) {
-      printResult(JSON.stringify(shown.map((doc) => summarizeMemory(doc.value)), null, 2))
+      printResult(JSON.stringify(result.memories.map((doc) => summarizeMemory(doc.value)), null, 2))
+      if (result.omitted > 0) {
+        reportNote(memorySearchOmittedNote(result), MEMORY_NOTED, {
+          shown: result.memories.length,
+          total: result.total,
+          omitted: result.omitted,
+        })
+      }
       return 0
     }
-    printResult(`${docs.length} memories match`)
-    for (const doc of shown) printResult(formatSummary(doc.value))
+    const summaryLine =
+      result.omitted > 0
+        ? `${result.total} memories match (${result.memories.length} shown, ${result.omitted} left out)`
+        : `${result.total} memories match`
+    printResult(summaryLine)
+    for (const doc of result.memories) printResult(formatSummary(doc.value))
     return 0
   }
 

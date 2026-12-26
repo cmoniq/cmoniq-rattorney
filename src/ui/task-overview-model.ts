@@ -77,6 +77,7 @@ export interface TaskOverviewItem {
   readonly latestNote?: TaskNote
   readonly commitsCount: number
   readonly requirementsCount: number
+  readonly requirementIds?: readonly string[]
   readonly createdAt: string
   readonly updatedAt: string
   readonly closedAt?: string
@@ -138,12 +139,14 @@ export interface TaskDetailResponse {
   readonly task: TaskDetail
 }
 
-function countRequirements(task: Task): number {
-  let total = 0
+function collectRequirementIds(task: Task): string[] {
+  const ids: string[] = []
   for (const ref of task.requirements ?? []) {
-    total += (ref.prqs?.length ?? 0) + (ref.ucs?.length ?? 0) + (ref.srqs?.length ?? 0)
+    for (const id of ref.prqs ?? []) ids.push(id)
+    for (const id of ref.ucs ?? []) ids.push(id)
+    for (const id of ref.srqs ?? []) ids.push(id)
   }
-  return total
+  return ids
 }
 
 function buildReverseDependencies(allTasks: readonly Task[]): Map<string, Task[]> {
@@ -170,6 +173,14 @@ function toTaskRef(task: Task): TaskRef {
   }
 }
 
+const MAX_OVERVIEW_NOTE_CHARS = 240
+
+function compactLatestNote(note: TaskNote | undefined): TaskNote | undefined {
+  if (!note) return undefined
+  if (note.text.length <= MAX_OVERVIEW_NOTE_CHARS) return note
+  return { ...note, text: `${note.text.slice(0, MAX_OVERVIEW_NOTE_CHARS - 1)}…` }
+}
+
 function toOverviewItem(
   task: Task,
   byId: ReadonlyMap<string, Task>,
@@ -178,7 +189,8 @@ function toOverviewItem(
 ): TaskOverviewItem {
   const claimActive = isClaimActive(task.claim, nowMs)
   const unresolvedBlockersCount = task.blockedBy.filter((id) => byId.get(id)?.status !== "resolved").length
-  const latestNote = task.notes.length > 0 ? task.notes[task.notes.length - 1] : undefined
+  const latestNote = compactLatestNote(task.notes.length > 0 ? task.notes[task.notes.length - 1] : undefined)
+  const requirementIds = collectRequirementIds(task)
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
@@ -222,7 +234,8 @@ function toOverviewItem(
     notesCount: task.notes.length,
     ...(latestNote ? { latestNote } : {}),
     commitsCount: task.commits.length,
-    requirementsCount: countRequirements(task),
+    requirementsCount: requirementIds.length,
+    ...(requirementIds.length > 0 ? { requirementIds } : {}),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     ...(task.closedAt ? { closedAt: task.closedAt } : {}),
@@ -265,6 +278,7 @@ function matchesSearchQuery(item: TaskOverviewItem, rawQuery: string): boolean {
     item.batch?.model ?? "",
     item.delivery?.next ?? "",
     item.delivery?.host ?? "",
+    ...(item.requirementIds ?? []),
   ]
     .join(" ")
     .toLowerCase()

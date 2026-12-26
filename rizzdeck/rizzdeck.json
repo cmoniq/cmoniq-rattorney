@@ -706,6 +706,9 @@
         "triggers": [
           {
             "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+(checkout|switch|merge(?![ \\t]+--(?:abort|continue|quit)\\b)|rebase|push)(?=$|[\\s;&|)])"
+          },
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+(land|worktree[ \\t]+create)(?=$|[\\s;&|)])"
           }
         ],
         "forms": {

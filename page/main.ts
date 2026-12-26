@@ -1,29 +1,19 @@
 import { createDetailDrawerController } from "./drawer-controller.js"
-import {
-  countActiveFilters,
-  DEFAULT_VISIBLE_LIMIT,
-  filterAndSortTasks,
-  matchesSharedScopeFilters,
-  readFilterStateFromUrl,
-  resetFilters,
-  writeFilterStateToUrl,
-} from "./filters.js"
-import { analyticsQueryString, bindPageElements, isTypingTarget, syncSelectOptions } from "./page-elements.js"
+import { countActiveFilters, DEFAULT_VISIBLE_LIMIT, filterAndSortTasks, matchesSharedScopeFilters, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
+import { createTaskLaunchController } from "./ide-launch.js"
+import { analyticsQueryString, bindPageElements, isTypingTarget, syncControlInputs, syncSelectOptions } from "./page-elements.js"
 import { renderAnalyticsView } from "./render-analytics.js"
+import { createBackendStatusController } from "./render-backend.js"
 import { renderTaskBoard } from "./render-board.js"
+import { renderChainsView } from "./render-chains.js"
 import { renderClosedView } from "./render-closed.js"
 import { renderPlannedView } from "./render-planned.js"
 import { renderFilterGroups, renderSummaryStrip } from "./render-summary.js"
 import { renderTaskTable } from "./render-table.js"
 import { renderPaginationBar, renderTicketsGrid } from "./render-tickets-view.js"
 import { startTheme } from "./theme.js"
-import type {
-  SortMode,
-  TaskAnalyticsResponse,
-  TaskOverviewResponse,
-  UpdatedWindow,
-  ViewMode,
-} from "./types.js"
+import type { SortMode, TaskAnalyticsResponse, TaskOverviewResponse, UpdatedWindow, ViewMode } from "./types.js"
+import { createWorkRecordsController } from "./work-records-controller.js"
 
 const AUTO_REFRESH_MS = 15_000
 
@@ -40,29 +30,13 @@ function boot(): void {
   let analyticsReqSeq = 0
   let autoRefreshEnabled = true
 
-  const syncControlInputs = (): void => {
-    dom.searchInput.value = state.query
-    dom.updatedSelect.value = state.updatedWindow
-    dom.sortSelect.value = state.sort
-    dom.filtersToggleBtn.setAttribute("aria-expanded", String(state.filtersExpanded))
-    dom.filterDrawerBody.hidden = !state.filtersExpanded
-    const activeCount = countActiveFilters(state)
-    dom.filterActiveCount.textContent = String(activeCount)
-    dom.filterActiveCount.hidden = activeCount === 0
-    dom.clearFiltersBtn.hidden = activeCount === 0
-    const isListView = state.view === "tickets" || state.view === "board" || state.view === "table"
-    dom.sortField.hidden = !isListView
-    dom.modelField.hidden = state.view === "changes"
-    dom.updatedField.hidden = state.view === "changes"
-    for (const btn of dom.viewButtons) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view))
-    }
-  }
-
+  const launcher = createTaskLaunchController(dom.toastEl)
   const drawer = createDetailDrawerController(dom, state, () => {
     writeFilterStateToUrl(state)
     renderOverview()
-  })
+  }, launcher)
+  const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id))
+  const workRecords = createWorkRecordsController(dom, (id) => void drawer.open(id))
 
   const renderChangesSection = (): void => {
     renderAnalyticsView(
@@ -70,6 +44,7 @@ function boot(): void {
       lastAnalytics,
       state.analyticsDays,
       state.query,
+      lastOverview?.cockpits ?? {},
       analyticsLoading,
       analyticsError,
       {
@@ -115,10 +90,13 @@ function boot(): void {
   const hideAllViews = (): void => {
     dom.emptyState.hidden = true
     dom.ticketsView.hidden = true
+    dom.chainsView.hidden = true
     dom.boardView.hidden = true
     dom.plannedView.hidden = true
     dom.closedView.hidden = true
     dom.changesView.hidden = true
+    dom.incidentsView.hidden = true
+    dom.memoriesView.hidden = true
     dom.tableView.hidden = true
   }
 
@@ -145,7 +123,7 @@ function boot(): void {
   }
 
   const renderOverview = (): void => {
-    syncControlInputs()
+    syncControlInputs(dom, state)
     if (!lastOverview) return
 
     dom.loadingState.hidden = true
@@ -182,11 +160,40 @@ function boot(): void {
       void fetchAnalytics()
       return
     }
+    if (state.view === "incidents") {
+      dom.incidentsView.hidden = false
+      workRecords.renderIncidents(state, lastOverview.cockpits ?? {})
+      return
+    }
+    if (state.view === "memories") {
+      dom.memoriesView.hidden = false
+      workRecords.renderMemories(state)
+      return
+    }
+
+    if (state.view === "chains") {
+      dom.chainsView.hidden = false
+      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
+      renderChainsView(dom.chainsView, scoped, lastOverview.tasks, state, {
+        onSelectTask: (id) => void drawer.open(id),
+        onChange: () => {
+          writeFilterStateToUrl(state)
+          renderOverview()
+        },
+        onFilterChainInTickets: (chainName) => {
+          state.chain = chainName
+          state.activeOnly = false
+          setView("tickets")
+        },
+        launcher,
+      })
+      return
+    }
 
     if (state.view === "planned") {
       dom.plannedView.hidden = false
       const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
-      renderPlannedView(dom.plannedView, scoped, state.selectedTaskId, (id) => void drawer.open(id))
+      renderPlannedView(dom.plannedView, scoped, state.selectedTaskId, (id) => void drawer.open(id), launcher)
       return
     }
 
@@ -241,33 +248,49 @@ function boot(): void {
       renderPaginationBar(dom.tablePager, visible.length, matching.length, "tasks", state, () => renderOverview())
     } else if (state.view === "board") {
       dom.boardView.hidden = false
-      renderTaskBoard(dom.boardLanes, dom.terminalFold, dom.terminalSummary, dom.terminalGrid, matching, state, (id) => {
-        void drawer.open(id)
-      })
+      renderTaskBoard(
+        dom.boardLanes,
+        dom.terminalFold,
+        dom.terminalSummary,
+        dom.terminalGrid,
+        matching,
+        state,
+        (id) => void drawer.open(id),
+        launcher,
+      )
     } else {
       dom.ticketsView.hidden = false
       renderTicketsGrid(dom.ticketsGrid, dom.ticketsPager, matching, state, {
         onSelectTask: (id) => void drawer.open(id),
         onChange: () => renderOverview(),
+        launcher,
       })
     }
   }
 
-  const fetchOverview = async (): Promise<void> => {
+  const fetchOverview = async (forceRefresh = false): Promise<void> => {
     dom.refreshBtn.disabled = true
     try {
-      const qs = state.includeAuditPlans ? "?includeAuditPlans=1" : ""
-      const res = await fetch(`/api/tasks${qs}`, { cache: "no-store" })
+      const params = new URLSearchParams()
+      if (state.includeAuditPlans) params.set("includeAuditPlans", "1")
+      if (forceRefresh) params.set("refresh", "1")
+      const qs = params.toString()
+      const res = await fetch(qs ? `/api/tasks?${qs}` : "/api/tasks", { cache: "no-store" })
       const payload = (await res.json()) as TaskOverviewResponse & { detail?: string; recovery?: string }
       if (!res.ok) {
         throw new Error([payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — "))
       }
       lastOverview = payload
+      launcher.setLauncher(payload.launcher)
+      backendStatus.update(payload.backend)
       dom.errorBox.hidden = true
       const ts = new Date(payload.generatedAt).toLocaleTimeString()
       dom.metaEl.textContent = `${payload.counts.active} active · ${payload.counts.ready} ready · ${payload.counts.terminal} closed · ${ts}`
       renderOverview()
       if (state.view === "changes") void fetchAnalytics(true)
+      if (state.view === "incidents" || state.view === "memories") {
+        workRecords.refreshActive(state, payload.cockpits ?? {}, forceRefresh)
+      }
       if (state.selectedTaskId && !drawer.isOpen()) {
         void drawer.open(state.selectedTaskId, false)
       }
@@ -277,6 +300,7 @@ function boot(): void {
       const message = err instanceof Error ? err.message : String(err)
       dom.errorDetail.textContent = message
       dom.metaEl.textContent = `Refresh failed: ${message}`
+      void backendStatus.refresh()
     } finally {
       dom.refreshBtn.disabled = false
     }
@@ -289,15 +313,15 @@ function boot(): void {
     })
   }
 
-  dom.refreshBtn.addEventListener("click", () => void fetchOverview())
-  dom.retryBtn.addEventListener("click", () => void fetchOverview())
+  dom.refreshBtn.addEventListener("click", () => void fetchOverview(true))
+  dom.retryBtn.addEventListener("click", () => void fetchOverview(true))
   dom.autoRefreshBtn.addEventListener("click", () => {
     autoRefreshEnabled = !autoRefreshEnabled
     dom.autoRefreshBtn.setAttribute("aria-checked", String(autoRefreshEnabled))
   })
   dom.filtersToggleBtn.addEventListener("click", () => {
     state.filtersExpanded = !state.filtersExpanded
-    syncControlInputs()
+    syncControlInputs(dom, state)
   })
   dom.clearFiltersBtn.addEventListener("click", clearAllFilters)
   dom.emptyResetBtn.addEventListener("click", clearAllFilters)
@@ -351,7 +375,7 @@ function boot(): void {
       dom.searchInput.focus()
     } else if (event.key === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault()
-      void fetchOverview()
+      void fetchOverview(true)
     }
   })
 

@@ -1,5 +1,5 @@
 import * as plans from "../core/context-plans.js"
-import { MemoryEngine } from "../core/memory-engine.js"
+import { MemoryEngine, memorySearchOmittedNote } from "../core/memory-engine.js"
 import { summarizeMemory } from "../core/memory-summary.js"
 import type { IncidentSeverity, IncidentStatus, TaskResolution, TaskStatus } from "../core/work-model.js"
 import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
@@ -345,15 +345,24 @@ async function runSearchMemories(
 ): Promise<JsonRpcResponse["result"]> {
   const query = typeof args.query === "string" ? args.query : ""
   const tags = tagsOf(args)
-  const docs = await memoryEngine(deps).search({
+  const limit = listingLimit(args)
+  const result = await memoryEngine(deps).searchDetailed({
     query,
     ...(tags.length ? { tags } : {}),
     ...(typeof args.since === "string" ? { since: args.since } : {}),
     ...(typeof args.until === "string" ? { until: args.until } : {}),
+    ...(limit ? { limit } : {}),
   })
-  const limit = listingLimit(args)
-  const shown = limit ? docs.slice(0, limit) : docs
-  return jsonResult(shown.map((doc) => summarizeMemory(doc.value)))
+  const summaries = result.memories.map((doc) => summarizeMemory(doc.value))
+  if (result.omitted > 0) {
+    return {
+      content: [
+        { type: "text", text: JSON.stringify(summaries, null, 2) },
+        { type: "text", text: memorySearchOmittedNote(result) },
+      ],
+    }
+  }
+  return jsonResult(summaries)
 }
 
 /** The work tool of a call - the name decides the handler. */

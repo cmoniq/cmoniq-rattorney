@@ -1,7 +1,7 @@
 {
   "name": "@cmoniq/cmoniq-rattorney",
   "mcpName": "io.github.cmoniq/rattorney",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "description": "Request contracts, tasks, memories, and worktree landing",
   "keywords": [
     "cmoniq",
@@ -57,11 +57,11 @@
     "test:unit": "npm run build && node --test --import ./dist/test/suite-setup.js dist/test/core.test.js dist/test/charter.test.js"
   },
   "dependencies": {
-    "@cmoniq/cmoniq-config": "^0.6.0",
-    "@cmoniq/cmoniq-ide-adapter": "^0.10.0",
+    "@cmoniq/cmoniq-config": "^0.7.0",
+    "@cmoniq/cmoniq-ide-adapter": "^0.13.0",
     "@cmoniq/cmoniq-lockodile": "^0.3.0",
     "@cmoniq/cmoniq-logging": "^0.7.0",
-    "@cmoniq/cmoniq-rizzler": "^0.3.0"
+    "@cmoniq/cmoniq-rizzler": "^0.4.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

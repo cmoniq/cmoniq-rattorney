@@ -1,4 +1,5 @@
 /** Browser-side DTO types matching `GET /api/tasks` and `GET /api/tasks/:id`. */
+import type { BackendTopologyStatus } from "./render-backend.js"
 
 export type TaskStatus =
   | "backlog"
@@ -13,12 +14,39 @@ export type TaskStatus =
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
 export type TaskNoteKind = "handoff" | "problem" | "info"
-export type ViewMode = "tickets" | "board" | "planned" | "closed" | "changes" | "table"
+export type ViewMode = "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
 export type UpdatedWindow = "" | "24h" | "7d" | "30d"
 export type BatchFilterMode = "" | "batch" | "manual"
 export type ClaimFilterMode = "" | "claimed" | "unclaimed"
 export type AnalyticsWindow = "14" | "30" | "all"
+export type ChainFilterMode = "active" | "feature" | "special" | "blocked" | "completed" | "all"
+export type LaunchIdeId = "opencode" | "claude-code" | "antigravity" | "codex"
+
+export interface LaunchIdeInfo {
+  readonly id: LaunchIdeId
+  readonly label: string
+  readonly shortLabel: string
+  readonly available: boolean
+}
+
+export interface LauncherInfo {
+  readonly enabled: boolean
+  readonly terminal?: string
+  readonly ides: readonly LaunchIdeInfo[]
+}
+
+export interface LaunchTaskResponse {
+  readonly ok: true
+  readonly ide: LaunchIdeId
+  readonly label: string
+  readonly taskId: string
+  readonly shortId: string
+  readonly cwd: string
+  readonly cwdSource: "worktree" | "project" | "config"
+  readonly terminal: string
+  readonly pid?: number
+}
 
 export interface TaskRef {
   readonly id: string
@@ -169,6 +197,7 @@ export interface TaskOverviewItem {
   readonly latestNote?: TaskNote
   readonly commitsCount: number
   readonly requirementsCount: number
+  readonly requirementIds?: readonly string[]
   readonly createdAt: string
   readonly updatedAt: string
   readonly closedAt?: string
@@ -195,10 +224,19 @@ export interface TaskOverviewCounts {
   readonly auditPlansTotal: number
 }
 
+export interface SiblingCockpits {
+  readonly reqcoon?: string
+  readonly rizzstructions?: string
+  readonly wotter?: string
+}
+
 export interface TaskOverviewResponse {
   readonly generatedAt: string
   readonly readOnly: true
   readonly includeAuditPlans: boolean
+  readonly cockpits?: SiblingCockpits
+  readonly launcher?: LauncherInfo
+  readonly backend?: BackendTopologyStatus
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
@@ -246,6 +284,8 @@ export interface TaskDetail {
 export interface TaskDetailResponse {
   readonly generatedAt: string
   readonly readOnly: true
+  readonly cockpits?: SiblingCockpits
+  readonly launcher?: LauncherInfo
   readonly task: TaskDetail
 }
 

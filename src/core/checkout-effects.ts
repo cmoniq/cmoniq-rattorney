@@ -80,15 +80,17 @@ function effectsOf(read: ShellText, dir: string | undefined, reading: Reading): 
     if (name !== undefined) reading.functions.set(name, part.dir)
   })
   return parts.flatMap((part) => [
-    ...innerCommands(part).flatMap((inner) => effectsOf(inner, part.dir, reading)),
+    ...innerCommands(part).flatMap((inner) => effectsOf(inner, part.shellDir, reading)),
     ...partEffects(part, reading),
   ])
 }
 
-function partEffects({ text, dir, heredocs }: ShellPart, reading: Reading): CheckoutEffect[] {
+function partEffects({ text, dir, shellDir, heredocs }: ShellPart, reading: Reading): CheckoutEffect[] {
   const taken = takeRedirections(text)
-  if (!taken) return [opaqueEffect(text, dir)]
-  const redirected = taken.targets.flatMap((target) => placeEffect(text, target, dir))
+  if (!taken) {
+    return dir === shellDir ? [opaqueEffect(text, shellDir)] : [opaqueEffect(text, shellDir), opaqueEffect(text, dir)]
+  }
+  const redirected = taken.targets.flatMap((target) => placeEffect(text, target, shellDir))
   const invocation = unwrapInvocation(shellWords(taken.command))
   if (!invocation) return redirected
   // A function was judged with its body, as long as it is called in the same directory.

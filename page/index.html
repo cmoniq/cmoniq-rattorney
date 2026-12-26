@@ -25,21 +25,27 @@
     <div class="bar-center">
       <div class="lc-segmented view-switcher" id="view-switcher" role="group" aria-label="View">
         <button class="lc-seg-btn" type="button" data-view="tickets" aria-pressed="true">Tickets</button>
+        <button class="lc-seg-btn" type="button" data-view="chains" aria-pressed="false">Chains</button>
         <button class="lc-seg-btn" type="button" data-view="board" aria-pressed="false">Board</button>
         <button class="lc-seg-btn" type="button" data-view="planned" aria-pressed="false">Planned</button>
         <button class="lc-seg-btn" type="button" data-view="closed" aria-pressed="false">Closed</button>
         <button class="lc-seg-btn" type="button" data-view="changes" aria-pressed="false">Changes</button>
         <button class="lc-seg-btn" type="button" data-view="table" aria-pressed="false">Table</button>
+        <button class="lc-seg-btn" type="button" data-view="incidents" aria-pressed="false">Incidents</button>
+        <button class="lc-seg-btn" type="button" data-view="memories" aria-pressed="false">Memories</button>
       </div>
     </div>
 
     <div class="bar-right">
-      <span class="lc-meta-chip" data-tone="open">Read-only</span>
+      <button class="lc-button lc-button-small backend-btn" id="backend-btn" type="button" aria-expanded="false" aria-controls="backend-panel">
+        <span class="lc-dot" id="backend-btn-dot" aria-hidden="true"></span>
+        <span id="backend-btn-label">Backend…</span>
+      </button>
       <button class="lc-chip" id="auto-refresh-btn" type="button" role="switch" aria-checked="true" aria-label="Auto-refresh every 15 seconds">
         <span class="lc-chip-track" aria-hidden="true"><span class="lc-chip-thumb"></span></span>
         <span>Live</span>
       </button>
-      <button class="lc-button" id="refresh-btn" type="button">Refresh</button>
+      <button class="lc-button lc-button-small" id="refresh-btn" type="button">Refresh</button>
       <button class="lc-theme-toggle" id="theme-btn" type="button" role="switch" aria-checked="true" aria-label="Dark mode">
         <svg class="lc-theme-ico lc-ico-sun" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
           <circle cx="9" cy="9" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -67,6 +73,8 @@
         </div>
       </div>
     </section>
+
+    <section class="lc-panel" id="backend-panel" aria-label="Storage backend topology" hidden></section>
 
     <section class="kpi-strip" id="summary" aria-label="Task summary"></section>
 
@@ -159,6 +167,8 @@
       </div>
     </section>
 
+    <section id="chains-view" class="view-stack" aria-label="Task chains" hidden></section>
+
     <section id="board-view" aria-label="Tasks status board" hidden>
       <div class="board-grid" id="board-lanes"></div>
       <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
@@ -174,6 +184,10 @@
     <section id="closed-view" class="view-stack" aria-label="Recently closed tasks" hidden></section>
 
     <section id="changes-view" class="view-stack" aria-label="Status change analysis" hidden></section>
+
+    <section id="incidents-view" class="view-stack" aria-label="Read-only incidents" hidden></section>
+
+    <section id="memories-view" class="view-stack" aria-label="Read-only memories" hidden></section>
 
     <section id="table-view" class="lc-panel" aria-label="Tasks table" hidden>
       <div class="lc-panel-head">

@@ -1,5 +1,6 @@
 import { el, toneForStatus } from "./element.js"
 import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
@@ -19,6 +20,7 @@ export function renderTaskBoard(
   tasks: readonly TaskOverviewItem[],
   state: FilterState,
   onSelectTask: (taskId: string) => void,
+  launcher?: TaskLaunchController,
 ): void {
   lanesContainer.replaceChildren()
   const nowMs = Date.now()
@@ -50,6 +52,7 @@ export function renderTaskBoard(
           renderTaskTicket(item, {
             selectedTaskId: state.selectedTaskId,
             nowMs,
+            launcher: item.isReady ? launcher : undefined,
             onSelectTask,
           }),
         )

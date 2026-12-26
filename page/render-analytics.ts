@@ -1,3 +1,4 @@
+import { makeCockpitLink, sessionStudioUrl } from "./cockpit-urls.js"
 import {
   el,
   formatDurationHours,
@@ -7,7 +8,7 @@ import {
   makeStatusTag,
   toneForStatus,
 } from "./element.js"
-import type { AnalyticsWindow, TaskAnalyticsResponse } from "./types.js"
+import type { AnalyticsWindow, SiblingCockpits, TaskAnalyticsResponse } from "./types.js"
 
 const WINDOW_CHOICES: readonly (readonly [AnalyticsWindow, string])[] = [
   ["14", "Last 14d"],
@@ -192,6 +193,7 @@ function renderRecentFeedPanel(
   data: TaskAnalyticsResponse,
   query: string,
   nowMs: number,
+  cockpits: SiblingCockpits,
   onSelectTask: (taskId: string) => void,
 ): HTMLElement {
   const panel = el("section", "lc-panel")
@@ -240,7 +242,15 @@ function renderRecentFeedPanel(
       row.appendChild(pair)
 
       row.addEventListener("click", () => onSelectTask(tr.taskId))
-      list.appendChild(row)
+      const sessionHref = sessionStudioUrl(cockpits, tr.session)
+      if (sessionHref) {
+        const wrap = el("div", "analytics-event-row")
+        wrap.appendChild(row)
+        wrap.appendChild(makeCockpitLink(sessionHref, "Studio", `Open session ${tr.session} in Rizzstructions Studio`))
+        list.appendChild(wrap)
+      } else {
+        list.appendChild(row)
+      }
     }
     body.appendChild(list)
   }
@@ -255,6 +265,7 @@ export function renderAnalyticsView(
   data: TaskAnalyticsResponse | null,
   selectedWindow: AnalyticsWindow,
   query: string,
+  cockpits: SiblingCockpits,
   loading: boolean,
   error: string | null,
   callbacks: {
@@ -347,5 +358,5 @@ export function renderAnalyticsView(
   container.appendChild(grid)
 
   container.appendChild(renderDailyTablePanel(data))
-  container.appendChild(renderRecentFeedPanel(data, query, nowMs, callbacks.onSelectTask))
+  container.appendChild(renderRecentFeedPanel(data, query, nowMs, cockpits, callbacks.onSelectTask))
 }

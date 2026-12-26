@@ -135,4 +135,6 @@ export interface AttorneyConfig {
   commit_format?: Record<string, unknown>
   /** Optional rules of the models of the batch tasks (the `batch` object of `config.json`). */
   batch?: BatchConfig
+  /** Optional local web UI settings (e.g. `ui.launch` terminal/IDE/project overrides). */
+  ui?: Record<string, unknown>
 }

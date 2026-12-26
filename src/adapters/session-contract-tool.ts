@@ -31,6 +31,7 @@ import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
 import { evaluateSessionFocusWriteGate } from "./session-focus-gate.js"
 import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
 import { createSessionWarningStore } from "./session-warning-store.js"
+import { unrecordedShellCommand } from "./shell-command-message.js"
 import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
 import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
@@ -144,7 +145,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
   ): Promise<ContractRequirementFacts> =>
     await requirementFactsOf({ sessionId, repoRoot: checkout.repoRoot, engine: deps.engine, features: deps.features, env: deps.focusEnv })
 
-  return {
+  const contractTool: Tool = {
     id: "rattorney-session-contract",
 
     attach(next: ToolHost): void {
@@ -210,6 +211,8 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       }
 
       if (event.kind === "tool.before") {
+        const command = await unrecordedShellCommand(deps.engine, event).catch((err) => void deps.onFailOpen?.("shell-command", err))
+        if (command) await contractTool.handle(command)
         const tool = event.tool ?? ""
         const input: Record<string, unknown> = {
           ...(event.input ?? {}),
@@ -388,6 +391,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       return []
     },
   }
+  return contractTool
 }
 
 export { createDefaultSessionContractTool } from "./create-default-session-contract-tool.js"
