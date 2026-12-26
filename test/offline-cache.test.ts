@@ -206,6 +206,10 @@ test("sync replays queued writes before bulk snapshot pull so a pull outage neve
   board.listTasks = async () => {
     throw new Error("simulated bulk listTasks timeout")
   }
+  // The pull takes the change feed where the board knows it - the bulk pull fails there too.
+  board.changesSince = async () => {
+    throw new Error("simulated bulk change feed timeout")
+  }
   const server2 = await startBoard(board, port)
   t.after(() => server2.close())
 

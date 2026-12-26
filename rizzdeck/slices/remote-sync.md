@@ -9,3 +9,6 @@ rattorney sync [--dry-run] [--as-json]           # pull the board and replay que
 rattorney conflict list [--as-json]               # the writes the board refused
 rattorney conflict resolve --id <db/document> --keep board|client
 ```
+
+The sync pulls only what changed since the last pull (the board's change feed, with the cursor of
+every database in the snapshot); a board that does not know the feed is pulled in full.

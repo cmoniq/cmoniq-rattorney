@@ -2,7 +2,16 @@ import { chmodSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { CommitLedgerEntry } from "../types.js"
-import { ensureDir, readJson, removeFile } from "./files.js"
+import { ensureDir, removeFile } from "./files.js"
+import {
+  LegacySnapshotFiles,
+  clearLegacyLedgers,
+  migrateLegacyJsonFiles,
+  readAllLegacyLedgers,
+  readLegacyLedger,
+  writeLegacyLedger,
+} from "./snapshot-legacy.js"
+import { inTransaction } from "./sqlite-transaction.js"
 
 /** The shared work-item databases whose documents the snapshot holds one by one. */
 export type DocumentDb = "tasks" | "incidents" | "memories"
@@ -19,14 +28,19 @@ export interface SnapshotDoc<T> {
   rev?: string
 }
 
-interface LegacyDocumentSnapshotFile {
-  pulledAt?: string
-  docs?: Record<string, SnapshotDoc<unknown>>
-}
-
-interface LegacyLedgerSnapshotFile {
-  pulledAt?: string
-  ledger?: Record<string, CommitLedgerEntry[]>
+/**
+ * The changes of one database - the delta the change feed hands out.
+ *
+ * The upserts carry the revision the board gave them, so the next guarded write rests on
+ * it without a round trip per document; the deleted ids are the tombstones of the feed.
+ */
+export interface SnapshotChanges<T> {
+  /** The documents that changed, with the revision the board gave them. */
+  upserts: Map<string, SnapshotDoc<T>>
+  /** The ids the board deleted - the tombstones of the feed. */
+  deleted: readonly string[]
+  /** The cursor of the feed - the position the next pull starts from. */
+  cursor: string
 }
 
 const CORRUPT_DB_RE = /corrupt|malformed|not a database|disk image/i
@@ -41,7 +55,8 @@ CREATE TABLE IF NOT EXISTS snapshot_docs (
 );
 CREATE TABLE IF NOT EXISTS snapshot_meta (
   db TEXT PRIMARY KEY,
-  pulled_at TEXT NOT NULL
+  pulled_at TEXT NOT NULL,
+  cursor TEXT
 );
 CREATE TABLE IF NOT EXISTS snapshot_ledger (
   repo_key TEXT PRIMARY KEY,
@@ -55,26 +70,20 @@ CREATE TABLE IF NOT EXISTS snapshot_ledger (
    */
 export class SnapshotCache {
   private conn: DatabaseSync | undefined
+  private readonly legacyFiles: LegacySnapshotFiles
 
-  constructor(private readonly dir: string) {}
+  constructor(private readonly dir: string) {
+    this.legacyFiles = new LegacySnapshotFiles(dir)
+  }
 
   private dbPath(): string {
     return join(this.dir, "snapshot.db")
   }
 
-  private legacyDocFile(db: DocumentDb): string {
-    return join(this.dir, `${db}.json`)
-  }
-
-  private legacyLedgerFile(): string {
-    return join(this.dir, "approvals.json")
-  }
-
   /** Whether any persisted snapshot state (SQLite or legacy JSON) already exists on disk. */
   private hasPersistedState(): boolean {
     if (existsSync(this.dbPath())) return true
-    if (existsSync(this.legacyLedgerFile())) return true
-    return DOCUMENT_DBS.some((db) => existsSync(this.legacyDocFile(db)))
+    return this.legacyFiles.anyExists(DOCUMENT_DBS)
   }
 
   /** Opens or initializes the SQLite snapshot database lazily, healing corrupt files. */
@@ -95,7 +104,7 @@ export class SnapshotCache {
     }
 
     this.conn = db
-    this.migrateLegacyJsonFiles(db)
+    migrateLegacyJsonFiles(db, this.legacyFiles, DOCUMENT_DBS)
     return db
   }
 
@@ -111,6 +120,7 @@ export class SnapshotCache {
       db.exec("PRAGMA synchronous = NORMAL;")
       db.exec("PRAGMA busy_timeout = 5000;")
       db.exec(SCHEMA_SQL)
+      this.ensureMetaColumns(db)
       return db
     } catch (err) {
       try {
@@ -128,56 +138,16 @@ export class SnapshotCache {
     removeFile(`${path}-shm`)
   }
 
-  /** Runs `fn` inside a `BEGIN IMMEDIATE` transaction, rolling back on error. */
-  private inTransaction<T>(db: DatabaseSync, fn: () => T): T {
-    db.exec("BEGIN IMMEDIATE")
-    try {
-      const result = fn()
-      db.exec("COMMIT")
-      return result
-    } catch (err) {
-      try {
-        db.exec("ROLLBACK")
-      } catch {
-        // Ignore rollback failure when transaction is already inactive.
-      }
-      throw err
-    }
-  }
-
-  /** One-time migration from legacy `<db>.json` / `approvals.json` snapshot files. */
-  private migrateLegacyJsonFiles(db: DatabaseSync): void {
-    const hasMeta = db.prepare("SELECT 1 FROM snapshot_meta WHERE db = ?")
-    const insertDoc = db.prepare("INSERT OR REPLACE INTO snapshot_docs (db, id, rev, payload) VALUES (?, ?, ?, ?)")
-    const upsertMeta = db.prepare("INSERT INTO snapshot_meta (db, pulled_at) VALUES (?, ?) ON CONFLICT(db) DO UPDATE SET pulled_at = excluded.pulled_at")
-    const upsertLedger = db.prepare("INSERT INTO snapshot_ledger (repo_key, payload) VALUES (?, ?) ON CONFLICT(repo_key) DO UPDATE SET payload = excluded.payload")
-    for (const docDb of DOCUMENT_DBS) {
-      const file = this.legacyDocFile(docDb)
-      if (!existsSync(file)) continue
-      const raw = readJson<LegacyDocumentSnapshotFile>(file)
-      if (raw) {
-        this.inTransaction(db, () => {
-          if (hasMeta.get(docDb) !== undefined) return
-          for (const [id, doc] of Object.entries(raw.docs ?? {})) {
-            if (doc && typeof doc === "object") insertDoc.run(docDb, id, doc.rev ?? null, JSON.stringify(doc.value))
-          }
-          upsertMeta.run(docDb, raw.pulledAt ?? new Date(0).toISOString())
-        })
-      }
-      removeFile(file)
-    }
-    const ledgerFile = this.legacyLedgerFile()
-    if (existsSync(ledgerFile)) {
-      const raw = readJson<LegacyLedgerSnapshotFile>(ledgerFile)
-      if (raw) {
-        this.inTransaction(db, () => {
-          if (hasMeta.get("approvals") !== undefined) return
-          for (const [repoKey, entries] of Object.entries(raw.ledger ?? {})) upsertLedger.run(repoKey, JSON.stringify(entries))
-          upsertMeta.run("approvals", raw.pulledAt ?? new Date(0).toISOString())
-        })
-      }
-      removeFile(ledgerFile)
-    }
+  /**
+   * Give a snapshot database of an older release the column of the change cursor.
+   *
+   * The table of the meta data was written before the change feed existed; the column is
+   * added in place, so the documents the cache already holds survive the upgrade.
+   */
+  private ensureMetaColumns(db: DatabaseSync): void {
+    const columns = db.prepare("PRAGMA table_info(snapshot_meta)").all() as Array<{ name: string }>
+    if (columns.some((column) => column.name === "cursor")) return
+    db.exec("ALTER TABLE snapshot_meta ADD COLUMN cursor TEXT")
   }
 
   /** One document of one database, or undefined when the snapshot does not hold it. */
@@ -244,7 +214,7 @@ export class SnapshotCache {
     const ensureMeta = conn.prepare(
       "INSERT OR IGNORE INTO snapshot_meta (db, pulled_at) VALUES (?, ?)",
     )
-    this.inTransaction(conn, () => {
+    inTransaction(conn, () => {
       for (const [id, doc] of docs) {
         upsert.run(db, id, doc.rev ?? null, JSON.stringify(doc.value))
       }
@@ -262,12 +232,47 @@ export class SnapshotCache {
     const upsertMeta = conn.prepare(
       "INSERT INTO snapshot_meta (db, pulled_at) VALUES (?, ?) ON CONFLICT(db) DO UPDATE SET pulled_at = excluded.pulled_at",
     )
-    this.inTransaction(conn, () => {
+    inTransaction(conn, () => {
       clear.run(db)
       for (const [id, doc] of docs) {
         insert.run(db, id, doc.rev ?? null, JSON.stringify(doc.value))
       }
       upsertMeta.run(db, pulledAt)
+    })
+  }
+
+  /**
+   * Apply the changes of one database - the incremental pull.
+   *
+   * The upserts carry the revision of the board, so the next guarded write rests on it
+   * without a round trip per document; the tombstones remove the documents the board
+   * deleted - the one change a full pull can only show as a difference of the ids.
+   *
+   * The cursor is written together with the documents, in one transaction: a cursor ahead
+   * of the data would skip a change for ever, and a cursor behind it would only repeat
+   * one.
+   */
+  applyChanges<T>(db: DocumentDb, changes: SnapshotChanges<T>, pulledAt: string): void {
+    const conn = this.open(true)!
+    const upsert = conn.prepare(`
+      INSERT INTO snapshot_docs (db, id, rev, payload)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(db, id) DO UPDATE SET
+        payload = excluded.payload,
+        rev = COALESCE(excluded.rev, snapshot_docs.rev)
+    `)
+    const remove = conn.prepare("DELETE FROM snapshot_docs WHERE db = ? AND id = ?")
+    const upsertMeta = conn.prepare(
+      "INSERT INTO snapshot_meta (db, pulled_at, cursor) VALUES (?, ?, ?) ON CONFLICT(db) DO UPDATE SET pulled_at = excluded.pulled_at, cursor = excluded.cursor",
+    )
+    inTransaction(conn, () => {
+      for (const [id, doc] of changes.upserts) {
+        upsert.run(db, id, doc.rev ?? null, JSON.stringify(doc.value))
+      }
+      for (const id of changes.deleted) {
+        remove.run(db, id)
+      }
+      upsertMeta.run(db, pulledAt, changes.cursor)
     })
   }
 
@@ -280,7 +285,7 @@ export class SnapshotCache {
     const ensureMeta = conn.prepare(
       "INSERT OR IGNORE INTO snapshot_meta (db, pulled_at) VALUES (?, ?)",
     )
-    this.inTransaction(conn, () => {
+    inTransaction(conn, () => {
       upsert.run(db, id, rev ?? null, JSON.stringify(value))
       ensureMeta.run(db, new Date(0).toISOString())
     })
@@ -295,47 +300,29 @@ export class SnapshotCache {
 
   /** All legacy ledger rows still stored in `snapshot_ledger` (for one-time migration into local SQLite). */
   readAllLegacyLedgers(): Map<string, CommitLedgerEntry[]> {
-    const result = new Map<string, CommitLedgerEntry[]>()
     const conn = this.open(false)
-    if (!conn) return result
-    const rows = conn
-      .prepare("SELECT repo_key, payload FROM snapshot_ledger")
-      .all() as Array<{ repo_key: string; payload: string }>
-    for (const row of rows) {
-      try {
-        const parsed = JSON.parse(row.payload)
-        if (Array.isArray(parsed)) result.set(row.repo_key, parsed as CommitLedgerEntry[])
-      } catch {
-        // Ignore corrupt cached rows.
-      }
-    }
-    return result
+    if (!conn) return new Map()
+    return readAllLegacyLedgers(conn)
   }
 
   /** Clear migrated legacy ledger rows so future startups skip migration in O(1). */
   clearLegacyLedgers(): void {
     const conn = this.open(false)
     if (!conn) return
-    this.inTransaction(conn, () => {
-      conn.prepare("DELETE FROM snapshot_ledger").run()
-      conn.prepare("DELETE FROM snapshot_meta WHERE db = 'approvals'").run()
-    })
+    clearLegacyLedgers(conn)
   }
 
   /** Read a single legacy ledger row from `snapshot_ledger` (if still present prior to migration). */
   readLedger(repoKey: string): CommitLedgerEntry[] {
-    return this.readAllLegacyLedgers().get(repoKey) ?? []
+    const conn = this.open(false)
+    if (!conn) return []
+    return readLegacyLedger(conn, repoKey)
   }
 
   /** Store a legacy ledger row (used by migration tests). */
   writeLedger(repoKey: string, entries: CommitLedgerEntry[]): void {
     const conn = this.open(true)!
-    this.inTransaction(conn, () => {
-      conn
-        .prepare("INSERT INTO snapshot_ledger (repo_key, payload) VALUES (?, ?) ON CONFLICT(repo_key) DO UPDATE SET payload = excluded.payload")
-        .run(repoKey, JSON.stringify(entries))
-      conn.prepare("INSERT OR IGNORE INTO snapshot_meta (db, pulled_at) VALUES ('approvals', ?)").run(new Date(0).toISOString())
-    })
+    writeLegacyLedger(conn, repoKey, entries)
   }
 
   /** When the snapshot was pulled. */
@@ -346,6 +333,22 @@ export class SnapshotCache {
       .prepare("SELECT pulled_at FROM snapshot_meta WHERE db = ?")
       .get(db) as { pulled_at: string } | undefined
     return row?.pulled_at
+  }
+
+  /**
+   * The cursor of the change feed of one database.
+   *
+   * The cursor is the position of the board the snapshot stands at: the next pull asks for
+   * the changes since it. A database without a cursor is one the snapshot never pulled
+   * from the feed - it needs the full pull.
+   */
+  cursor(db: DocumentDb): string | undefined {
+    const conn = this.open(false)
+    if (!conn) return undefined
+    const row = conn
+      .prepare("SELECT cursor FROM snapshot_meta WHERE db = ?")
+      .get(db) as { cursor: string | null } | undefined
+    return row?.cursor ?? undefined
   }
 
   /** The age of the snapshot in seconds - the age a cached read carries. */
@@ -361,7 +364,7 @@ export class SnapshotCache {
   clearDocs(db: DocumentDb): void {
     const conn = this.open(false)
     if (!conn) return
-    this.inTransaction(conn, () => {
+    inTransaction(conn, () => {
       conn.prepare("DELETE FROM snapshot_docs WHERE db = ?").run(db)
       conn.prepare("DELETE FROM snapshot_meta WHERE db = ?").run(db)
     })

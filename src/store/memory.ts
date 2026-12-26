@@ -9,6 +9,9 @@ import {
   assertMemorySchema,
   assertWorkSchema,
   type ApprovalToken,
+  type ChangeDb,
+  type ChangeEntry,
+  type ChangeFeed,
   type CommitLedgerEntry,
   type IncidentFilter,
   type MessageFilter,
@@ -31,7 +34,10 @@ export class MemoryStore implements Store {
   private readonly tasks = new Map<string, { value: Task; rev: string }>()
   private readonly incidents = new Map<string, { value: Incident; rev: string }>()
   private readonly memories = new Map<string, { value: Memory; rev: string }>()
+  /** The change log of every work database - the feed the snapshot pulls its deltas from. */
+  private readonly changeLog = new Map<ChangeDb, ChangeEntry[]>()
   private revisionCounter = 0
+  private changeCounter = 0
 
   async init(): Promise<void> {
     // Nothing to create in memory.
@@ -156,9 +162,31 @@ export class MemoryStore implements Store {
     return `${this.revisionCounter}-${createHash("sha256").update(id).digest("hex").slice(0, 32)}`
   }
 
+  /**
+   * Record one change of a work database - the entry the change feed hands out.
+   *
+   * The in-memory board keeps the log the way CouchDB keeps its by-sequence index: every
+   * write is one entry with a sequence, and a deletion is an entry with a tombstone.
+   */
+  private recordChange(db: ChangeDb, id: string, rev: string, doc: unknown, deleted = false): void {
+    this.changeCounter += 1
+    const entry: ChangeEntry = {
+      id,
+      seq: String(this.changeCounter),
+      rev,
+      deleted,
+      ...(deleted ? {} : { doc }),
+    }
+    const log = this.changeLog.get(db)
+    if (log) log.push(entry)
+    else this.changeLog.set(db, [entry])
+  }
+
   async putTask(task: Task): Promise<Task> {
     assertWorkSchema(task, task.id)
-    this.tasks.set(task.id, { value: clone(task), rev: this.nextRevision(task.id) })
+    const rev = this.nextRevision(task.id)
+    this.tasks.set(task.id, { value: clone(task), rev })
+    this.recordChange("tasks", task.id, rev, clone(task))
     return clone(task)
   }
 
@@ -192,12 +220,16 @@ export class MemoryStore implements Store {
     } else if (!stored || stored.rev !== expectedRev) {
       throw new ConflictError(task.id, `Task ${task.id} changed before the write landed.`)
     }
-    this.tasks.set(task.id, { value: clone(task), rev: this.nextRevision(task.id) })
+    const rev = this.nextRevision(task.id)
+    this.tasks.set(task.id, { value: clone(task), rev })
+    this.recordChange("tasks", task.id, rev, clone(task))
   }
 
   async putIncident(incident: Incident): Promise<Incident> {
     assertWorkSchema(incident, incident.id)
-    this.incidents.set(incident.id, { value: clone(incident), rev: this.nextRevision(incident.id) })
+    const rev = this.nextRevision(incident.id)
+    this.incidents.set(incident.id, { value: clone(incident), rev })
+    this.recordChange("incidents", incident.id, rev, clone(incident))
     return clone(incident)
   }
 
@@ -229,7 +261,9 @@ export class MemoryStore implements Store {
     } else if (!stored || stored.rev !== expectedRev) {
       throw new ConflictError(incident.id, `Incident ${incident.id} changed before the write landed.`)
     }
-    this.incidents.set(incident.id, { value: clone(incident), rev: this.nextRevision(incident.id) })
+    const rev = this.nextRevision(incident.id)
+    this.incidents.set(incident.id, { value: clone(incident), rev })
+    this.recordChange("incidents", incident.id, rev, clone(incident))
   }
 
   async putMemory(memory: Memory): Promise<StoredDoc<Memory>> {
@@ -239,6 +273,7 @@ export class MemoryStore implements Store {
     }
     const rev = this.nextRevision(memory.id)
     this.memories.set(memory.id, { value: clone(memory), rev })
+    this.recordChange("memories", memory.id, rev, clone(memory))
     return { value: clone(memory), rev }
   }
 
@@ -265,5 +300,50 @@ export class MemoryStore implements Store {
       if (a.value.date !== b.value.date) return a.value.date < b.value.date ? -1 : 1
       return a.value.id < b.value.id ? -1 : a.value.id > b.value.id ? 1 : 0
     })
+  }
+
+  /**
+   * The changes of one work database since a cursor - the feed of the in-memory board.
+   *
+   * The feed answers with the entries of the change log that came after the cursor, the
+   * tombstones of the deleted documents among them, and the cursor of the next call.
+   */
+  async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
+    const log = this.changeLog.get(db) ?? []
+    const from = since && since.trim() ? Number(since) : 0
+    const results = log
+      .filter((entry) => Number(entry.seq) > from)
+      .map((entry) => ({
+        id: entry.id,
+        seq: entry.seq,
+        ...(entry.rev ? { rev: entry.rev } : {}),
+        deleted: entry.deleted,
+        ...(entry.doc === undefined ? {} : { doc: entry.doc }),
+      }))
+    const cursor = log.length > 0 ? log[log.length - 1]!.seq : (since?.trim() || "0")
+    return { cursor, results }
+  }
+
+  /**
+   * Remove a work document the way a deliberate act on the board removes it.
+   *
+   * The store interface has no delete operation for the work databases (offline-mode.md
+   * §10.8): a document vanishes only through a deliberate act on the board. The in-memory
+   * board offers that act, so the change feed and the tombstone it carries can be
+   * exercised - the deletion is the one change a full pull cannot show.
+   */
+  deleteDocument(db: ChangeDb, id: string): void {
+    const stored =
+      db === "tasks"
+        ? this.tasks.get(id)
+        : db === "incidents"
+          ? this.incidents.get(id)
+          : this.memories.get(id)
+    if (!stored) return
+    if (db === "tasks") this.tasks.delete(id)
+    else if (db === "incidents") this.incidents.delete(id)
+    else this.memories.delete(id)
+    // The deletion is a change of its own, with a revision of its own - as on the board.
+    this.recordChange(db, id, this.nextRevision(id), undefined, true)
   }
 }

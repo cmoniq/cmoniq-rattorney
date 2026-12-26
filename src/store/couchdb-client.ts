@@ -6,6 +6,7 @@ import {
   type StoredDoc,
 } from "./types.js"
 import { assertSupportedSchema, stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
+import { fetchChanges, type CouchChangeFeed } from "./couchdb-feed.js"
 import { storeHeaders } from "./http-headers.js"
 
 export interface CouchDbClientOptions {
@@ -329,5 +330,15 @@ export class CouchDbClient {
         rev: typeof doc._rev === "string" ? doc._rev : undefined,
       }
     })
+  }
+
+  /**
+   * The changes of a database since a sequence - the `_changes` feed of CouchDB.
+   *
+   * The feed is the delta of the database: the changed documents with their revisions, the
+   * tombstones of the deleted ones, and the sequence the next call starts from.
+   */
+  async changesSince(db: string, since: string | undefined): Promise<CouchChangeFeed> {
+    return await fetchChanges(this, db, since)
   }
 }

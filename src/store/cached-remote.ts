@@ -4,6 +4,8 @@ import type { Memory, MemoryFilter } from "../core/memory-model.js"
 import {
   StoreUnavailableError,
   type ApprovalToken,
+  type ChangeDb,
+  type ChangeFeed,
   type CommitLedgerEntry,
   type IncidentFilter,
   type MessageFilter,
@@ -197,6 +199,13 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     }
     this.snapshot.mergeDocs("memories", new Map(res.value.map((doc) => [doc.value.id, doc] as const)))
     return this.cache.overlayDocs("memories", res.value, (memory) => matchesMemory(memory, filter))
+  }
+
+  // --- The change feed ---
+
+  /** The changes of one work database since a cursor - the feed of the board. */
+  async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
+    return await this.remote.changesSince(db, since)
   }
 
   // --- Sync ---

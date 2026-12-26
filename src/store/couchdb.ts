@@ -6,6 +6,8 @@ import {
   StoreUnavailableError,
   assertMemorySchema,
   assertWorkSchema,
+  type ChangeDb,
+  type ChangeFeed,
   type IncidentFilter,
   type MessageFilter,
   type Store,
@@ -15,6 +17,8 @@ import {
 } from "./types.js"
 import { matchesMessage, matchesTask } from "./offline/filters.js"
 import { assertSupportedSchema, stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
+import { destroyTestDatabases } from "./couchdb-cleanup.js"
+import { toChangeFeed } from "./couchdb-feed.js"
 import {
   OPEN_REQUEST_SELECTOR,
   checkCouchDatabasesHealth,
@@ -364,6 +368,19 @@ export class CouchDBStore extends CouchLedger implements Store {
   }
 
   /**
+   * The changes of one work database since a cursor - the `_changes` feed of CouchDB.
+   *
+   * The feed is the delta of the database: the changed documents with their revisions, the
+   * tombstones of the deleted ones, and the sequence the next call starts from. Without a
+   * cursor the feed starts at the beginning and carries the whole database.
+   */
+  async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
+    const database =
+      db === "tasks" ? this.tasksDb : db === "incidents" ? this.incidentsDb : this.memoriesDb
+    return toChangeFeed(db, await this.client.changesSince(database, since))
+  }
+
+  /**
    * Drop test databases (only intended for isolated test cleanup).
    *
    * The guard refuses every database whose name does not carry "test": a cleanup that
@@ -372,23 +389,7 @@ export class CouchDBStore extends CouchLedger implements Store {
    * test database - that is the cheap mistake; the other one is not recoverable.
    */
   async destroyDatabases(): Promise<void> {
-    const production = [
-      this.requestsDb,
-      this.approvalsDb,
-      this.tasksDb,
-      this.incidentsDb,
-      this.memoriesDb,
-    ].filter((db) => !db.toLowerCase().includes("test"))
-    if (production.length > 0) {
-      throw new Error(
-        `Refused to destroy the database(s) ${production.join(", ")}: only a database whose name carries "test" may be destroyed.`,
-      )
-    }
-    await this.client.request("DELETE", `/${encodeURIComponent(this.requestsDb)}`)
-    await this.client.request("DELETE", `/${encodeURIComponent(this.approvalsDb)}`)
-    await this.client.request("DELETE", `/${encodeURIComponent(this.tasksDb)}`)
-    await this.client.request("DELETE", `/${encodeURIComponent(this.incidentsDb)}`)
-    await this.client.request("DELETE", `/${encodeURIComponent(this.memoriesDb)}`)
+    await destroyTestDatabases(this.client, this.databaseNames())
     this.initPromise = undefined
   }
 }

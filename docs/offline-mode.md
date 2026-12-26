@@ -136,7 +136,9 @@ board-down procedure has always refused.
 - A full read (about 1,900 documents today) is the form of the pull; the deletions are computed by
   the client, which compares the ids of the pull with the ids of the previous snapshot (§10.8).
 - A "changes since" operation is a later step - a matter of volume, not of correctness. When it
-  comes, the service grows the operation, the image is rebuilt and the board deploys it.
+  comes, the service grows the operation, the image is rebuilt and the board deploys it. **It came
+  on 2026-12-26: the service grew the operation `changesSince`, and the client holds the cursor of
+  every database (§15).**
 - The backup job and the drill of the board do not change: they read the live databases.
 
 ## 6. The slices and their acceptance criteria
@@ -147,7 +149,7 @@ board-down procedure has always refused.
 | **S2** | The outbox: one file per record (its latest content plus the board revision it started from, or "new"; §10.7), the atomic rename, the states `pending`, `parked`, `applied`, `rejected`, the replay in creation order, the failure policy, and the migration tool that the client calls for a legacy record | the writes made during an outage are on the board after the sync - unless the board changed the record, then they are parked, never lost; a second sync changes nothing; a crash in the middle of the replay loses nothing; **several changes of one record never conflict with each other, also when one is made during the sync or when the answer of the board is lost**; the cleanup keeps a worktree with entries that are not `applied` |
 | **S3** | The precondition and the park: the store keeps and delivers the revision, the protocol carries it, the engine passes the revision it read, the store refuses on a mismatch, the conflict document holds the refused version, and the resolution is a command of the tool (`rattorney conflict list`, `rattorney conflict resolve --id <id> --keep board\|client`) | a write whose record changed on the board is refused and parked, never merged; the board's version stays and keeps its truthful state; the conflict document holds both versions; the resolution is deliberate, recorded and carried out by the command |
 | **S4** | The commit gate: the local approval and the local pending token, the replay in the order conclusion -> ledger entry -> delete the pending file, the refusal text naming the parked conflicts | the gate keeps its fail-closed default; with `offline_cache = true` it approves locally and names the degradation; the push is refused until the ledger entry is on the board; a parked conclusion keeps the push refused; `land` syncs **before** it rebases, because a rebase changes the SHA that the offline approval recorded, and it stops while an entry of the checkout is not `applied`; the live token of an online session is untouched |
-| **S5** (later, optional) | The refinements, each measured before it is built: the three-way merge on the board (with the base revision), the “changes since” feed, the migration of the board's own documents | the parked conflicts fall measurably; the feed replaces the full pull without losing a deletion; the board's documents reach the current schema |
+| **S5** (later, optional) | The refinements, each measured before it is built: the three-way merge on the board (with the base revision), the “changes since” feed (**built on 2026-12-26, §15**), the migration of the board's own documents | the parked conflicts fall measurably; the feed replaces the full pull without losing a deletion; the board's documents reach the current schema |
 
 ## 7. What this decision costs elsewhere
 
@@ -411,7 +413,9 @@ choices, one decision each:
   deletions are computed by the client: the ids of the new pull are compared with the ids of the
   previous snapshot, and the missing ones are dropped from the cache. A "tombstone" is only the note
   "this id is gone"; a full pull does not need one, the diff produces it. A change feed would need
-  them - that is a later step.
+  them - that is a later step. **Since 2026-12-26 the pull of the shared work databases is
+  incremental (§15): the client holds the cursor of every database and asks for the changes since
+  it, and the tombstone of the feed replaces the diff of the ids.**
 
 ### 10.9 What this shape costs
 
@@ -607,5 +611,44 @@ that supersedes per-checkout offline lockers (§4, §12, §13) and `--local` lan
   transient outages shorter than `minOutageMs` (default `30 000 ms`), names the outage start
   timestamp (`offlineSince`) and `rattorney store health` check during sustained outages, and emits
   a one-turn recovery notice on the next prompt once the board answers again.
+
+## 15. The change feed: the pull that asks for what changed (2026-12-26)
+
+The full pull grew with the history of the board: every `rattorney sync` transferred every
+document of the shared work databases, and the transfer grew with the board. The snapshot of a
+workstation held 4,585 request records, 4,008 tasks, 820 memories and 46 incidents on 2026-12-22 -
+about 72 MB per sync, and often more than the 5 s timeout of the HTTP call.
+
+The feed of CouchDB (`_changes`) is the delta of a database, and the client can hold its position
+in it. The slice S5 ("changes since" feed) was built on 2026-12-26:
+
+- **The operation:** `changesSince` on the service of rattorney. It takes the database and the
+  cursor and answers with the changed documents (each with its revision `_rev`), the tombstones of
+  the deleted documents, and the cursor of the next pull. The CouchDB store answers it with
+  `_changes?since=<seq>&include_docs=true`; the in-memory store answers it with its own change log.
+  The operation is optional on the store interface: a store that does not know the feed does not
+  have the method, and the service answers 404 (`unknown_op`).
+- **The cursor:** the snapshot keeps the cursor of every database in `snapshot_meta`
+  (`snapshot.db`), next to the time of the last pull. The cursor is written in the same
+  transaction as the documents it belongs to - a cursor ahead of the data would skip a change for
+  ever, a cursor behind it would only repeat one.
+- **The pull:** `pullSnapshot()` asks for the changes since the cursor. The first pull of a cold
+  cache asks for the whole feed (the full pull, in the terms of the feed - and the cursor it
+  leaves behind is the position of that pull, so the next one is a delta), and every pull after it
+  asks only for what changed. The service of an older release does not know the operation and
+  answers 404; the client reads that as `UnknownOpError` and takes the full listing
+  (`listTasks`, `listIncidents`, `listMemories`), exactly as before. A feed that carries a change
+  the snapshot cannot apply (a change without a document, a document that does not match its id)
+  falls back to the full listing as well - a skipped change would leave the snapshot stale for ever.
+- **The deletions:** a tombstone of the feed removes the document from the snapshot - the same
+  result the difference of the ids of a full pull produced, without the difference.
+- **The revisions:** the feed carries the revision of every changed document, so the pull needs no
+  round trip per document. (The `fillRevisions()` of the request records is gone with the request
+  records themselves: they live in the local SQLite leg since 2026-12-22, §14.)
+
+What does not change: the board is the only authority, a write is guarded by the revision it was
+read with (§10.1), and a conflict is parked in the client (§11). The feed is a matter of volume -
+the deletions it carries are the deletions the full pull found, and the cursor it hands back is the
+position of the pull that wrote the documents.
 
 

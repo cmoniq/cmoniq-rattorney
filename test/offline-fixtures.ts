@@ -18,6 +18,7 @@ import {
   type Memory,
   type MessageRecord,
   type RattorneyHttpServer,
+  type Store,
   type Task,
 } from "../src/index.js"
 
@@ -144,8 +145,12 @@ async function acquireBoardProxy(requestedPort: number): Promise<BoardPortProxy>
  * Keeps the outer loopback port bound across `close()` + `startBoard(board, port)` restarts
  * (dropping sockets immediately while down) so parallel test processes can never steal the
  * ephemeral port and trigger EADDRINUSE or cross-test traffic.
+ *
+ * The store is a parameter and not a `MemoryStore`: a test may put a board in front of it -
+ * a store of an older release, without the change feed - and the service answers that board
+ * the same way.
  */
-export async function startBoard(board: MemoryStore, port = 0): Promise<RattorneyHttpServer> {
+export async function startBoard(board: Store, port = 0): Promise<RattorneyHttpServer> {
   const inner = await startRattorneyHttpServer({
     store: board,
     token: SERVICE_TOKEN,

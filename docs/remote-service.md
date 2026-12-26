@@ -119,10 +119,17 @@ operation. The operations are the methods of the store interface:
 `recordApprovedCommit`, `isCommitApproved`, `isTreeApproved`, `isTreeApprovedAnywhere`,
 `listApprovedCommits`,
 `putTask`, `getTask`, `listTasks`, `listTaskIds`, `putTaskIfMatch`, `putIncident`, `getIncident`,
-`listIncidents`, `putIncidentIfMatch`, `putMemory`, `getMemory`, `listMemories`.
+`listIncidents`, `putIncidentIfMatch`, `putMemory`, `getMemory`, `listMemories`, `changesSince`.
 
 `listTaskIds` answers with the ids of the tasks alone, without their records: a client that
 looks a short task id up does not need the whole task.
+
+`changesSince` is the change feed of a work database: it takes the database (`tasks`,
+`incidents` or `memories`) and the cursor the client already holds, and answers with the
+changed documents (each with its revision), the tombstones of the deleted documents, and the
+cursor of the next pull. Without a cursor the feed starts at the beginning - the whole
+database. A service whose store does not know the feed answers `404` (`unknown_op`), and the
+client falls back to the full listing.
 
 All five databases travel this way: the request records, the approvals and the commit ledger,
 the tasks, the incidents, and the memories.

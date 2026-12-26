@@ -38,6 +38,7 @@ export const REMOTE_STORE_OPS = [
   "putMemory",
   "getMemory",
   "listMemories",
+  "changesSince",
 ] as const
 
 /** The name of one operation of the remote store. */

@@ -6,6 +6,7 @@ import {
   SchemaVersionError,
   StoreUnavailableError,
   type ApprovalToken,
+  type ChangeDb,
   type CommitLedgerEntry,
   type IncidentFilter,
   type MessageFilter,
@@ -33,11 +34,35 @@ class InvalidStoreRequestError extends Error {
   }
 }
 
+/**
+ * Raised when the store behind the service does not know an operation of the protocol.
+ *
+ * The store of an older release does not have the change feed; the service answers the
+ * call the way it answers an operation it does not know (404, `unknown_op`), and the
+ * client falls back to the full pull.
+ */
+class UnsupportedStoreOperationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "UnsupportedStoreOperationError"
+  }
+}
+
 /** Read a string argument, or refuse the call when it is missing. */
 function requireString(args: Record<string, unknown>, key: string): string {
   const value = args[key]
   if (typeof value !== "string" || !value) {
     throw new InvalidStoreRequestError(`the argument "${key}" is missing`)
+  }
+  return value
+}
+
+/** Read an optional string argument (a string, or nothing at all). */
+function optionalString(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== "string") {
+    throw new InvalidStoreRequestError(`the argument "${key}" is not a string`)
   }
   return value
 }
@@ -113,6 +138,12 @@ export async function runStoreOperation(
       return {
         status: REMOTE_ERROR_STATUS.invalid_request,
         body: failure("invalid_request", err.message),
+      }
+    }
+    if (err instanceof UnsupportedStoreOperationError) {
+      return {
+        status: REMOTE_ERROR_STATUS.unknown_op,
+        body: failure("unknown_op", err.message),
       }
     }
     if (err instanceof ConflictError) {
@@ -233,8 +264,37 @@ async function dispatch(
       return (await store.getMemory(requireString(args, "id"))) ?? null
     case "listMemories":
       return await store.listMemories(optionalObject<MemoryFilter>(args, "filter"))
+    case "changesSince":
+      return await runChangesSince(args, store)
     default:
       // The name was checked before the call; this branch only exists for the compiler.
       throw new InvalidStoreRequestError(`the operation "${op}" does not exist.`)
   }
+}
+
+/** The work databases the change feed knows. */
+const CHANGE_DBS: readonly ChangeDb[] = ["tasks", "incidents", "memories"]
+
+/**
+ * The change feed of one work database - the deltas since a cursor.
+ *
+ * A store that does not know the feed answers 404 (`unknown_op`), and the client falls
+ * back to the full pull.
+ */
+async function runChangesSince(
+  args: Record<string, unknown>,
+  store: Store,
+): Promise<unknown> {
+  if (!store.changesSince) {
+    throw new UnsupportedStoreOperationError(
+      "The store does not know the change feed - the client falls back to the full pull.",
+    )
+  }
+  const db = requireString(args, "db")
+  if (!CHANGE_DBS.includes(db as ChangeDb)) {
+    throw new InvalidStoreRequestError(
+      `the argument "db" must name a work database (${CHANGE_DBS.join(", ")})`,
+    )
+  }
+  return await store.changesSince(db as ChangeDb, optionalString(args, "since"))
 }

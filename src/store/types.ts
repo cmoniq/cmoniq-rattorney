@@ -172,6 +172,41 @@ export interface StoredDoc<T> {
   rev?: string
 }
 
+/** The work databases a change feed can be asked for - the shared databases of the board. */
+export type ChangeDb = "tasks" | "incidents" | "memories"
+
+/**
+ * One change of the feed: a document that changed, or the tombstone of a deleted one.
+ *
+ * The revision travels with the change: the next guarded write rests on it, and a feed that
+ * did not carry it would cost one round trip per document.
+ */
+export interface ChangeEntry<T = unknown> {
+  /** The id of the document. */
+  id: string
+  /** The sequence of the change - the position the next pull continues from. */
+  seq: string
+  /** The revision of the document after the change. */
+  rev?: string
+  /** The board deleted the document - the entry is a tombstone. */
+  deleted: boolean
+  /** The document after the change - absent for a tombstone. */
+  doc?: T
+}
+
+/**
+ * The answer of a change feed: the changes since a cursor, and the cursor of the next pull.
+ *
+ * The cursor is the position of the feed: the caller stores it and names it in the next
+ * call, and the board answers with the changes that happened since.
+ */
+export interface ChangeFeed<T = unknown> {
+  /** The cursor the next pull starts from. */
+  cursor: string
+  /** The changes since the cursor the caller named. */
+  results: ChangeEntry<T>[]
+}
+
 /**
  * Raised when a guarded write cannot land because the stored document changed under the
  * caller - the store raised this instead of writing over the other writer's change.
@@ -329,4 +364,14 @@ export interface Store {
   getMemory(id: string): Promise<StoredDoc<Memory> | undefined>
   /** All memories matching the filter, each with its revision. */
   listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]>
+
+  /**
+   * The changes of one work database since a cursor.
+   *
+   * Optional: a store that does not know the feed - a service of an older release - simply
+   * does not have the method, and the caller falls back to the full pull. The feed carries
+   * the revision of every changed document, so an incremental pull needs no round trip per
+   * document.
+   */
+  changesSince?(db: ChangeDb, since: string | undefined): Promise<ChangeFeed>
 }

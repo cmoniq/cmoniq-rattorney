@@ -5,7 +5,10 @@ import { CachedRemoteStore } from "./cached-remote.js"
 import { migrateLegacyLocalState } from "./offline/legacy-migration.js"
 import {
   ConflictError,
+  UnknownOpError,
   type ApprovalToken,
+  type ChangeDb,
+  type ChangeFeed,
   type CommitLedgerEntry,
   type IncidentFilter,
   type MessageFilter,
@@ -266,6 +269,24 @@ export class SplitStore implements Store {
 
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     return await this.shared.listMemories(filter)
+  }
+
+  // --- The change feed (the shared board holds the work databases) ---
+
+  /**
+   * The changes of one work database since a cursor.
+   *
+   * The feed belongs to the shared leg: the work databases live on the board, and the
+   * local leg knows nothing of them.
+   */
+  async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
+    if (!this.shared.changesSince) {
+      throw new UnknownOpError(
+        "changesSince",
+        "The shared store does not know the change feed - the client falls back to the full pull.",
+      )
+    }
+    return await this.shared.changesSince(db, since)
   }
 }
 

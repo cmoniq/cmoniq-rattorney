@@ -8,6 +8,8 @@ import {
   StoreUnavailableError,
   UnknownOpError,
   type ApprovalToken,
+  type ChangeDb,
+  type ChangeFeed,
   type CommitLedgerEntry,
   type IncidentFilter,
   type MessageFilter,
@@ -323,6 +325,18 @@ export class RemoteHttpStore implements Store {
 
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     return await this.call<StoredDoc<Memory>[]>("listMemories", { filter: filter ?? {} })
+  }
+
+  // --- The change feed ---
+
+  /**
+   * The changes of one work database since a cursor.
+   *
+   * A service of the older release does not know the operation and answers 404; the caller
+   * reads that as an `UnknownOpError` and falls back to the full pull.
+   */
+  async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
+    return await this.call<ChangeFeed>("changesSince", { db, since: since ?? null })
   }
 }
 

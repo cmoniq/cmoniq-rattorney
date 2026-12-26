@@ -1,5 +1,6 @@
 import { type AttorneyConfig, CouchDBStore, createStoreFromConfig, defaultConfig, defaultSqlitePath, loadConfig, MemoryStore, RemoteHttpStore, saveConfig, SplitStore, SqliteStore } from "../src/index.js"
 import { storeContract } from "./store-test-contract.js"
+import { storeChangeFeedContract } from "./store-test-contract-feed.js"
 import assert from "node:assert/strict"
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -24,6 +25,11 @@ storeContract("the in-memory store", () => new MemoryStore())
 // The contract runs against the database of the process: the file of the machine is proved
 // by `sqlite-store.test.ts`, and a file per check would leave one file behind per check.
 storeContract("the local SQLite store", () => new SqliteStore({ path: ":memory:" }))
+
+// The change feed is a contract of its own: the local store does not know it (there is no
+// board behind it), and the contract says so instead of failing.
+storeChangeFeedContract("the in-memory store", () => new MemoryStore())
+storeChangeFeedContract("the local SQLite store", () => new SqliteStore({ path: ":memory:" }))
 }
 
 // --- sqlite-store.test.ts ---
