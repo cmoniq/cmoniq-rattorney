@@ -4,6 +4,23 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.9.0 - 2026-12-26
+
+### Added
+
+- Pull offline-mode snapshots incrementally from the CouchDB change feed since the last saved cursor instead of re-fetching the entire database.
+
+### Fixed
+
+- Honor `QUOTAPUS_REMOTE_URL` and `QUOTAPUS_API_TOKEN` when reading remote `quotapus` limits and served models for batch work.
+- Inspect shell commands through `@cmoniq/cmoniq-ide-adapter`'s shared command reader (including escaped backticks inside double quotes) and publish files written by shell commands while preserving session focus.
+- Resolve ISO-colon request-ID variants and unambiguous single-open batch omissions cleanly.
+- Open the CLI recovery window on refused `rattorney` close, align documentation-warning conditions with configuration, and remove a dead trigger condition.
+
+### Documentation
+
+- Document the incremental CouchDB change-feed pull for offline mode and remote `quotapus` URL precedence with bearer auth for batch reads.
+
 ## 0.8.0 - 2026-12-24
 
 ### Added
