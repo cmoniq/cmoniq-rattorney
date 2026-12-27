@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnvironment } from "../src/core/git-environment.js"
 import { runCli } from "../src/cli/main.js"
+import { rewriteCopiedPaths } from "./git-worktree-template.js"
 
 /**
  * The fixture of the tests of the realignment of the primary checkout.
@@ -66,9 +67,8 @@ export function makeEquivalentTemplate(): {
       const repo = join(root, "repo")
       const other = join(root, "other")
       const remote = join(root, "remote.git")
-      const env = gitEnvironment()
-      execFileSync("git", ["remote", "set-url", "origin", remote], { cwd: repo, env })
-      execFileSync("git", ["remote", "set-url", "origin", remote], { cwd: other, env })
+      rewriteCopiedPaths(join(repo, ".git", "config"), template.root, root)
+      rewriteCopiedPaths(join(other, ".git", "config"), template.root, root)
       return { root, repo, other, remote }
     },
     cleanup() {

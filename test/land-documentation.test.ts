@@ -21,6 +21,7 @@ import {
 } from "../src/land/land-rizzdeck.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { captureStreams } from "./cli-capture.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 
 /**
  * Proves SRQ-RAT-165: landing documentation warnings (%DOC) and untouched rizzdeck sync warnings.
@@ -52,42 +53,38 @@ function writeRel(base: string, relPath: string, content: string): void {
   writeFileSync(abs, content, "utf8")
 }
 
+const DOC_TEMPLATES = new Map<string, ReturnType<typeof createWorktreeTemplate>>()
+
 function makeFixture(t: test.TestContext, opts: { withDocumentation?: boolean; withRizzdecks?: boolean } = {}): Fixture {
   const { withDocumentation = true, withRizzdecks = false } = opts
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-documentation-")))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "documentation@test"])
-  git(["config", "user.name", "Documentation Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeRel(repo, "README.md", "base\n")
-  writeRel(repo, ".rattorney/commit-format.json", JSON.stringify(COMMIT_FORMAT, null, 2))
-  if (withDocumentation) {
-    writeRel(repo, ".rattorney/documentation.json", JSON.stringify(DOCUMENTATION, null, 2))
+  const key = `${withDocumentation}:${withRizzdecks}`
+  let tpl = DOC_TEMPLATES.get(key)
+  if (!tpl) {
+    const extraFilesInMain: Record<string, string> = {
+      ".rattorney/commit-format.json": JSON.stringify(COMMIT_FORMAT, null, 2),
+    }
+    if (withDocumentation) {
+      extraFilesInMain[".rattorney/documentation.json"] = JSON.stringify(DOCUMENTATION, null, 2)
+    }
+    if (withRizzdecks) {
+      extraFilesInMain["tools/with-deck/rizzdeck/rizzdeck.json"] = '{"schemaVersion":1,"tool":"with-deck","skills":[]}\n'
+      extraFilesInMain["tools/with-deck/skills/use-with-deck/SKILL.md"] = "# skill\n"
+      extraFilesInMain["tools/with-deck/src/cli.ts"] = "export const v = 1\n"
+      extraFilesInMain["tools/dynamic-deck/rizzdeck/rizzdeck.json"] = '{"schemaVersion":1,"tool":"dynamic-deck","skills":[]}\n'
+      extraFilesInMain["tools/dynamic-deck/src/cli.ts"] = "export const v = 1\n"
+      extraFilesInMain["tools/no-deck/src/cli.ts"] = "export const v = 1\n"
+    }
+    tpl = createWorktreeTemplate("rattorney-documentation-", (fixture) =>
+      initStandardWorktreeFixture(fixture, {
+        email: "documentation@test",
+        name: "Documentation Test",
+        extraFilesInMain,
+        commitWorktree: false,
+      }),
+    )
+    DOC_TEMPLATES.set(key, tpl)
   }
-  if (withRizzdecks) {
-    writeRel(repo, "tools/with-deck/rizzdeck/rizzdeck.json", '{"schemaVersion":1,"tool":"with-deck","skills":[]}\n')
-    writeRel(repo, "tools/with-deck/skills/use-with-deck/SKILL.md", "# skill\n")
-    writeRel(repo, "tools/with-deck/src/cli.ts", "export const v = 1\n")
-    writeRel(repo, "tools/dynamic-deck/rizzdeck/rizzdeck.json", '{"schemaVersion":1,"tool":"dynamic-deck","skills":[]}\n')
-    writeRel(repo, "tools/dynamic-deck/src/cli.ts", "export const v = 1\n")
-    writeRel(repo, "tools/no-deck/src/cli.ts", "export const v = 1\n")
-  }
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  return { root, repo, worktree, remote }
+  return tpl.clone(t)
 }
 
 function commitInWorktree(fixture: Fixture, file: string, subject: string, content = `${subject}\n`): string {

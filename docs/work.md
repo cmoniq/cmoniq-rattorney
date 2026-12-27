@@ -24,6 +24,7 @@ predecessors), and the session that holds it right now.
 | `project` | the reqcoon project the task belongs to - exactly one |
 | `requirements` | the `prqs`, `ucs` and `srqs` that govern the task |
 | `chain` | the optional label that groups the tasks of one effort |
+| `tags` | optional lowercase grouping tags (`^[a-z0-9]+([._:/-][a-z0-9]+)*$`, max 64 chars, e.g. `area:ui`); multi-tag listing filters use `AND` semantics |
 | `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
 | `taskFocus` | the ordered focus steps of the task: `label`, the optional `profile` and `abilities`, the `resolvedAbilities` of the step, its `status` (`pending`, `active`, `completed`, `skipped`), and the `evidence` or `skipReason` of a step that ended |
@@ -40,16 +41,16 @@ the ready work.
 ### The commands of a task
 
 ```bash
-rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
-rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
+rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
+rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--tags <t1,t2>]    (compact summaries)
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
-rattorney task ready    [--project <id>] [--chain <name>]                        (the unblocked ready queue)
+rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>]                       (the unblocked ready queue)
 rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
 rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
 rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
 rattorney task renew    <id> [--session <id>] [--lease-min <n>]
 rattorney task release  <id> [--session <id>] [--force]
-rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
 rattorney task snooze   <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<what was observed>"] [--reason "<why it was skipped>"]
@@ -70,6 +71,7 @@ named stays as it is.
 |---|---|
 | `--project <id>` | the project of the task - exactly one, an empty project is refused |
 | `--chain <name>` / `--clear-chain` | the chain of the task - the flag and the clear-flag at once are refused |
+| `--tags <t1,t2>` / `--clear-tags` / `--add-tag <t>` / `--remove-tag <t>` | replaces, clears, or incrementally adds/removes item tags (full replace cannot be combined with `--add-tag`/`--remove-tag`) |
 | `--status backlog\|open\|ongoing\|blocked` | the state the task is worked through - terminal statuses (`resolved`, `dropped`, `declined`, `superseded`) are refused here |
 | `--blocked-by <id1,id2>` | the **whole set** of the predecessors, not a step of a sequence |
 | `--clear-blocked-by` | empties that set |

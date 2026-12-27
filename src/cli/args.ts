@@ -35,8 +35,9 @@ export const BOOLEAN_FLAGS = new Set([
   "as-json",
   // `task update --clear-chain <id>` would take the id as the value of the switch.
   "clear-chain",
-  // The same for the predecessors and wake-up triggers: the switches stand on their own.
+  // The same for the predecessors, tags, and wake-up triggers: the switches stand on their own.
   "clear-blocked-by",
+  "clear-tags",
   "clear-wake-up",
   "clear",
   // `task show --diff <id>` would take the id as the value of the switch.

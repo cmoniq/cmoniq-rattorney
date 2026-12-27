@@ -25,6 +25,7 @@ import {
 import { summarizeTask } from "../core/work-summary.js"
 import type { Store } from "../store/types.js"
 import { boolFlag, listFlag, readStdin, strFlag } from "./args.js"
+import { readCreateTagsFlag, readFilterTagsFlag } from "./tag-flags.js"
 import { printJsonWithMarks, printWithMarks } from "./context-output.js"
 import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { runMaintenanceCommand } from "./task-maintenance.js"
@@ -131,6 +132,11 @@ export async function runTaskSubcommand(
       reportRefusal(unknownValueRefusal("task status", initialStatus, [...UNFINISHED_STATUSES]), TASK_REFUSED)
       return 2
     }
+    const tagsFlag = readCreateTagsFlag(flags, multi, "task create")
+    if (!tagsFlag.ok) {
+      reportRefusal(tagsFlag.error, TASK_REFUSED)
+      return 2
+    }
     const requirements = listFlag(flags, "requirements")
     const res = await applyTaskCreateArguments(engine, {
       project,
@@ -138,6 +144,7 @@ export async function runTaskSubcommand(
       body: readOptionalBody(flags) ?? "",
       ...(initialStatus !== undefined ? { status: initialStatus as TaskStatus } : {}),
       ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
+      ...(tagsFlag.provided ? { tags: tagsFlag.tags } : {}),
       blockedBy: listFlag(flags, "blocked-by"),
       verification: checks,
       ...(requirements.length > 0 ? { requirements } : {}),
@@ -167,9 +174,11 @@ export async function runTaskSubcommand(
     }
     const explicitChain = strFlag(flags, "chain")
     const includeAll = boolFlag(flags, "all")
+    const filterTags = readFilterTagsFlag(flags, multi)
     const rawTasks = await engine.listTasks({
       ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
       ...(explicitChain ? { chain: explicitChain } : {}),
+      ...(filterTags.length > 0 ? { tags: filterTags } : {}),
       ...(statuses.length === 1 ? { status: statuses[0] as TaskStatus } : {}),
       ...(statuses.length > 1 ? { statuses: statuses as TaskStatus[] } : {}),
     })
@@ -179,9 +188,11 @@ export async function runTaskSubcommand(
   }
 
   if (sub === "ready") {
+    const filterTags = readFilterTagsFlag(flags, multi)
     const tasks = await engine.listReadyTasks({
       ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
       ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
+      ...(filterTags.length > 0 ? { tags: filterTags } : {}),
       ...(boolFlag(flags, "ignore-room-plan") ? { ignoreRoomPlan: true } : {}),
     })
     printResult(JSON.stringify(tasks.map(summarizeTask), null, 2))
@@ -251,7 +262,7 @@ export async function runTaskSubcommand(
   if (leased !== undefined) return leased
 
   if (sub === "update") {
-    return await runTaskUpdate(positional[0], flags, { engine, session })
+    return await runTaskUpdate(positional[0], flags, { engine, session, multi })
   }
 
   if (sub === "snooze") {
@@ -375,9 +386,7 @@ export async function runTaskSubcommand(
     const dir = strFlag(flags, "dir") || join(process.cwd(), "rattorney-tasks-export")
     mkdirSync(dir, { recursive: true })
     const tasks = await engine.listTasks()
-    const filtered = statuses.length
-      ? tasks.filter((task) => statuses.includes(task.status))
-      : tasks
+    const filtered = statuses.length ? tasks.filter((task) => statuses.includes(task.status)) : tasks
     for (const task of filtered) {
       const file = join(dir, `${task.id.replace(/^task:/, "").replace(/[^a-zA-Z0-9._-]/g, "_")}.md`)
       writeFileSync(file, renderTaskExport(task), "utf8")
@@ -386,7 +395,5 @@ export async function runTaskSubcommand(
     return 0
   }
 
-  // Every subcommand of the group is answered above: the level model refuses a word the task
-  // group does not know before the dispatch.
   return 2
 }

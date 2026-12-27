@@ -261,8 +261,8 @@ function isTouched(stored) {
 async function main() {
 	const { flags, dir, project } = parseArgs(process.argv.slice(2))
 	if (flags.help) {
-		console.log(
-			"Usage: node scripts/migrate_markdown_tasks.mjs [--dir <tasks-dir>] [--apply] [--project <id>]",
+		process.stdout.write(
+			"Usage: node scripts/migrate_markdown_tasks.mjs [--dir <tasks-dir>] [--apply] [--project <id>]\n",
 		)
 		return 0
 	}
@@ -271,16 +271,16 @@ async function main() {
 	const files = collectFiles(tasksDir)
 	const tasks = files.map((file) => buildTask(file, project ?? "simon_ide"))
 
-	console.log(`Tasks directory: ${tasksDir}`)
-	console.log(`Parsed ${tasks.length} task(s) from ${SOURCE_DIRS.join(" and ")}.`)
+	process.stdout.write(`Tasks directory: ${tasksDir}\n`)
+	process.stdout.write(`Parsed ${tasks.length} task(s) from ${SOURCE_DIRS.join(" and ")}.\n`)
 
 	if (!flags.apply) {
 		for (const task of tasks) {
-			console.log(
-				`  ${task.id} [${task.status}] ${task.title} - ${task.verification.length} check(s)`,
+			process.stdout.write(
+				`  ${task.id} [${task.status}] ${task.title} - ${task.verification.length} check(s)\n`,
 			)
 		}
-		console.log("Dry run: 0 writes. Use --apply to write the tasks to CouchDB.")
+		process.stdout.write("Dry run: 0 writes. Use --apply to write the tasks to CouchDB.\n")
 		return 0
 	}
 
@@ -305,17 +305,17 @@ async function main() {
 		if (!existing) {
 			await store.putTask(task)
 			created += 1
-			if (flags.verbose) console.log(`  created ${task.id}`)
+			if (flags.verbose) process.stdout.write(`  created ${task.id}\n`)
 			continue
 		}
 		if (isTouched(existing.value)) {
 			skipped += 1
-			if (flags.verbose) console.log(`  kept ${task.id} (already worked on)`)
+			if (flags.verbose) process.stdout.write(`  kept ${task.id} (already worked on)\n`)
 			continue
 		}
 		if (ownedFields(existing.value) === ownedFields(task)) {
 			skipped += 1
-			if (flags.verbose) console.log(`  unchanged ${task.id}`)
+			if (flags.verbose) process.stdout.write(`  unchanged ${task.id}\n`)
 			continue
 		}
 		const updatedTask = {
@@ -331,13 +331,13 @@ async function main() {
 		}
 		await store.putTaskIfMatch(updatedTask, existing.rev)
 		updated += 1
-		if (flags.verbose) console.log(`  updated ${task.id}`)
+		if (flags.verbose) process.stdout.write(`  updated ${task.id}\n`)
 	}
 
-	console.log(
-		`Applied: ${created} created, ${updated} updated, ${skipped} unchanged or kept.`,
+	process.stdout.write(
+		`Applied: ${created} created, ${updated} updated, ${skipped} unchanged or kept.\n`,
 	)
-	console.log("The Markdown files stay untouched - retiring them is a decision of Simon.")
+	process.stdout.write("The Markdown files stay untouched - retiring them is a decision of Simon.\n")
 	return 0
 }
 

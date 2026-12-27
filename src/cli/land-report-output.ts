@@ -1,4 +1,5 @@
 import {
+  postLandFreshSessionHint,
   wayOutOfFailedAfterHook,
   wayOutOfLocalOnlyCommits,
   wayOutOfOpenTasks,
@@ -118,6 +119,10 @@ export function landReportLines(facts: LandReportFacts): string[] {
           }),
           wayOutOfOpenTasks(uniqueWayOuts(openTasks)),
         ]
+      : []),
+    // Suggest recording a handover note and starting a fresh session once commits land (SRQ-RAT-168).
+    ...(result.commits.length > 0
+      ? [postLandFreshSessionHint((openTasks ?? []).map((task) => task.shortId))]
       : []),
   ]
 }

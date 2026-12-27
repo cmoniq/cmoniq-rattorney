@@ -3,6 +3,8 @@ import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import type { IncidentSeverity, IncidentStatus } from "../core/work-model.js"
 import { summarizeIncident } from "../core/work-summary.js"
 import { listFlag, parseArgs, strFlag } from "./args.js"
+import { readCreateTagsFlag, readFilterTagsFlag, readUpdateTagFlags } from "./tag-flags.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
 import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
 import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, missingFlagRefusal, nearestId } from "../logging/refusal-message.js"
 import { INCIDENT_REFUSED, INCIDENT_WARNED } from "../logging/events.js"
@@ -28,7 +30,7 @@ export async function runIncidentCommand(
   argv: string[],
   deps: IncidentCommandDeps,
 ): Promise<number> {
-  const { flags, positional } = parseArgs(argv)
+  const { flags, multi, positional } = parseArgs(argv)
   const engine = deps.engine
 
   if (!sub) {
@@ -48,12 +50,19 @@ export async function runIncidentCommand(
       reportRefusal(unknownValueRefusal("severity", severity, INCIDENT_SEVERITIES), INCIDENT_REFUSED)
       return 2
     }
+    const tagsFlag = readCreateTagsFlag(flags, multi, "incident open")
+    if (!tagsFlag.ok) {
+      reportRefusal(tagsFlag.error, INCIDENT_REFUSED)
+      return 2
+    }
     const res = await engine.createIncident({
       project,
       title,
       severity,
       ...(strFlag(flags, "evidence") !== undefined ? { evidence: strFlag(flags, "evidence") } : {}),
+      ...(tagsFlag.provided ? { tags: tagsFlag.tags } : {}),
     })
+    if (res.violations?.length) reportInputRefusals(res.violations)
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal("opening the incident", res.detail ?? "The store did not accept the incident."), INCIDENT_REFUSED)
       return 1
@@ -70,8 +79,10 @@ export async function runIncidentCommand(
         return 2
       }
     }
+    const filterTags = readFilterTagsFlag(flags, multi)
     const incidents = await engine.listIncidents({
       ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
+      ...(filterTags.length > 0 ? { tags: filterTags } : {}),
     })
     const filtered = statuses.length
       ? incidents.filter((incident) => statuses.includes(incident.status))
@@ -120,11 +131,22 @@ export async function runIncidentCommand(
     const evidence = strFlag(flags, "evidence")
     const rootCause = strFlag(flags, "root-cause")
     const linkTask = strFlag(flags, "link-task")
-    if (status === undefined && evidence === undefined && rootCause === undefined && linkTask === undefined) {
+    const tagFlags = readUpdateTagFlags(flags, multi, "incident update")
+    if (!tagFlags.ok) {
+      reportRefusal(tagFlags.error, INCIDENT_REFUSED)
+      return 2
+    }
+    if (
+      status === undefined &&
+      evidence === undefined &&
+      rootCause === undefined &&
+      linkTask === undefined &&
+      !tagFlags.provided
+    ) {
       reportRefusal(
         missingFlagRefusal(
           "incident update",
-          "one of --status, --evidence, --root-cause or --link-task",
+          "one of --status, --evidence, --root-cause, --link-task, --tags, --clear-tags, --add-tag, or --remove-tag",
           "The command was called without the value that says what changes.",
           "  rattorney incident update <id> --status investigating",
         ),
@@ -137,7 +159,13 @@ export async function runIncidentCommand(
     if (status !== undefined) patch.status = status
     if (evidence !== undefined) patch.evidence = evidence
     if (rootCause !== undefined) patch.rootCause = rootCause
+    if (tagFlags.provided) {
+      if (tagFlags.tags !== undefined) patch.tags = tagFlags.tags
+      if (tagFlags.addTags !== undefined) patch.addTags = tagFlags.addTags
+      if (tagFlags.removeTags !== undefined) patch.removeTags = tagFlags.removeTags
+    }
     const updated = await engine.updateIncident(id, patch)
+    if (updated.violations?.length) reportInputRefusals(updated.violations)
     if (!updated.ok || !updated.value) {
       if (updated.reason === "not-found") {
         const known = await engine.listIncidents()

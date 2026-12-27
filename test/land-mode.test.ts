@@ -11,6 +11,7 @@ import { gitRecordApprovedCommit } from "../src/hooks/git-approval.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { CachedRemoteStore, deriveShortTaskId, extractCommitTaskShortIds, findLandOpenTasks, type LandOpenTaskWarning, RemoteHttpStore, SplitStore, SqliteStore, WorkEngine } from "../src/index.js"
 import { captureStreams } from "./cli-capture.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 import { assertNamesCommand, fixtureEnv, makeFixture, removeFixture } from "./land-way-out-helpers.js"
 
 // --- land-mode.test.ts ---
@@ -31,34 +32,13 @@ interface Fixture {
   readonly remote: string
 }
 
+const MODE_TEMPLATE = createWorktreeTemplate("rattorney-land-mode-", (fixture) =>
+  initStandardWorktreeFixture(fixture),
+)
+
 /** Build a scratch repository with a remote and a linked worktree. */
 function makeFixture(t: { after: (fn: () => void) => void }): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-land-mode-")))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "land@test"])
-  git(["config", "user.name", "Land Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  writeFileSync(join(worktree, "feature.txt"), "the work\n")
-  git(["add", "-A"], worktree)
-  git(["commit", "-q", "-m", "the work"], worktree)
-  return { root, repo, worktree, remote }
+  return MODE_TEMPLATE.clone(t)
 }
 
 /** The commit of the worktree of a fixture. */

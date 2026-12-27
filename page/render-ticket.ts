@@ -165,6 +165,12 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   if (item.commitsCount > 0) {
     chips.appendChild(makeMetaChip(String(item.commitsCount), undefined, "Commits"))
   }
+  for (const tag of item.tags.slice(0, 5)) {
+    chips.appendChild(makeMetaChip(tag, undefined, "Tag"))
+  }
+  if (item.tags.length > 5) {
+    chips.appendChild(makeMetaChip(`+${item.tags.length - 5}`, "other"))
+  }
   if (chips.childElementCount > 0) body.appendChild(chips)
 
   if (item.latestNote) {

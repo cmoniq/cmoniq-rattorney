@@ -1,7 +1,4 @@
 import { spawn } from "node:child_process"
-import { accessSync, constants, statSync } from "node:fs"
-import { homedir } from "node:os"
-import { delimiter, isAbsolute, join } from "node:path"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import type { Task } from "../core/work-model.js"
 import {
@@ -22,15 +19,23 @@ import {
   type LaunchSessionOptions,
 } from "./launch-args.js"
 import { readUiLaunchConfig, resolveTaskWorkingDir, type UiLaunchConfig, type WorkingDirSource } from "./launch-cwd.js"
+import {
+  findExecutable,
+  prepareTerminalLaunch,
+  resolveTerminal,
+  terminalNotFoundDetail,
+} from "./launch-terminal.js"
 
 export {
   buildTaskLaunchPrompt,
   buildTerminalLaunchArgs,
   collectLaunchTaskWarnings,
+  findExecutable,
   IDE_SPECS,
   isLaunchEffort,
   isLaunchIdeId,
   isLaunchMode,
+  resolveTerminal,
   SUPPORTED_LAUNCH_EFFORTS,
   SUPPORTED_LAUNCH_IDE_IDS,
   SUPPORTED_LAUNCH_MODES,
@@ -66,6 +71,9 @@ export type SpawnLauncherProcess = (spec: SpawnSpec) => { readonly pid?: number 
 export interface IdeLauncherOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly workspaceRoot?: string
+  readonly cwd?: string
+  readonly platform?: NodeJS.Platform
+  readonly nodeBinary?: string
   readonly config?: UiLaunchConfig
   readonly spawnProcess?: SpawnLauncherProcess
   readonly resolveBinary?: (command: string, env: NodeJS.ProcessEnv) => string | undefined
@@ -99,73 +107,6 @@ export type LaunchTaskResult =
       readonly recovery: string
     }
 
-const TERMINAL_CANDIDATES = [
-  "ghostty",
-  "wezterm",
-  "kitty",
-  "alacritty",
-  "gnome-terminal",
-  "x-terminal-emulator",
-] as const
-
-function isExecutableFile(candidate: string): boolean {
-  try {
-    accessSync(candidate, constants.X_OK)
-    return !statSync(candidate).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-/** Locate an executable on PATH or standard user bin directories (portable, no personal paths). */
-export function findExecutable(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const trimmed = command.trim()
-  if (!trimmed) return undefined
-  if (isAbsolute(trimmed) || trimmed.includes("/")) {
-    return isExecutableFile(trimmed) ? trimmed : undefined
-  }
-
-  const home = env.HOME?.trim() || homedir()
-  const pathDirs = (env.PATH ?? "").split(delimiter).filter(Boolean)
-  const extraDirs = [
-    join(home, ".local", "bin"),
-    join(home, ".opencode", "bin"),
-    join(home, ".npm-global", "bin"),
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-  ]
-  const seen = new Set<string>()
-  for (const dir of [...pathDirs, ...extraDirs]) {
-    if (!dir || seen.has(dir)) continue
-    seen.add(dir)
-    const candidate = join(dir, trimmed)
-    if (isExecutableFile(candidate)) return candidate
-  }
-  return undefined
-}
-
-export function resolveTerminal(
-  config: UiLaunchConfig,
-  env: NodeJS.ProcessEnv,
-  resolveBinary: (command: string, env: NodeJS.ProcessEnv) => string | undefined,
-): { readonly name: string; readonly binary: string } | undefined {
-  const preferred = env.RATTORNEY_UI_TERMINAL?.trim() || config.terminal?.trim()
-  if (preferred) {
-    const bin = resolveBinary(preferred, env)
-    if (bin) {
-      const name = preferred.split("/").pop() || preferred
-      return { name, binary: bin }
-    }
-    return undefined
-  }
-  for (const name of TERMINAL_CANDIDATES) {
-    const bin = resolveBinary(name, env)
-    if (bin) return { name, binary: bin }
-  }
-  return undefined
-}
-
 export function defaultSpawnDetached(spec: SpawnSpec): { readonly pid?: number } {
   const child = spawn(spec.binary, [...spec.args], {
     cwd: spec.cwd,
@@ -187,8 +128,9 @@ export function inspectLauncher(options: IdeLauncherOptions = {}): LauncherInfo 
   if (config.enabled === false) {
     return { enabled: false, ides: [] }
   }
-  const resolveBinary = options.resolveBinary ?? findExecutable
-  const terminal = resolveTerminal(config, env, resolveBinary)
+  const platform = options.platform ?? process.platform
+  const resolveBinary = options.resolveBinary ?? ((cmd, e) => findExecutable(cmd, e, platform))
+  const terminal = resolveTerminal(config, env, resolveBinary, platform)
 
   const ides: LaunchIdeInfo[] = IDE_SPECS.map((spec) => {
     const command = config.ides?.[spec.id]?.command ?? spec.defaultCommand
@@ -248,14 +190,15 @@ export function launchTasksInIde(
     }
   }
 
-  const resolveBinary = options.resolveBinary ?? findExecutable
-  const terminal = resolveTerminal(config, env, resolveBinary)
+  const platform = options.platform ?? process.platform
+  const resolveBinary = options.resolveBinary ?? ((cmd, e) => findExecutable(cmd, e, platform))
+  const terminal = resolveTerminal(config, env, resolveBinary, platform)
   if (!terminal) {
     return {
       ok: false,
       status: 422,
       error: "terminal_not_found",
-      detail: "No supported terminal emulator (ghostty, wezterm, kitty, alacritty, gnome-terminal) was found.",
+      detail: terminalNotFoundDetail(platform),
       recovery: "Install a supported terminal emulator or set ui.launch.terminal in ~/.config/rattorney/config.json.",
     }
   }
@@ -277,6 +220,7 @@ export function launchTasksInIde(
   const resolvedCwd = resolveTaskWorkingDir(primaryTask, {
     config,
     workspaceRoot: options.workspaceRoot,
+    cwd: options.cwd,
     env,
   })
   if (!resolvedCwd.ok) {
@@ -296,14 +240,22 @@ export function launchTasksInIde(
     ...(override?.extra_args ?? []),
     ...spec.buildArgs(prompt, resolvedCwd.cwd, sessionOptions),
   ]
-  const bashBinary = process.platform === "win32" ? undefined : resolveBinary("bash", env)
-  const terminalArgs = buildTerminalLaunchArgs(terminal.name, resolvedCwd.cwd, ideBinary, ideArgs, bashBinary)
+  const prepared = prepareTerminalLaunch({
+    terminal,
+    cwd: resolvedCwd.cwd,
+    ideBinary,
+    ideArgs,
+    env,
+    resolveBinary,
+    platform,
+    ...(options.nodeBinary ? { nodeBinary: options.nodeBinary } : {}),
+  })
 
   const spawner = options.spawnProcess ?? defaultSpawnDetached
   try {
     const spawned = spawner({
-      binary: terminal.binary,
-      args: terminalArgs,
+      binary: prepared.binary,
+      args: prepared.args,
       cwd: resolvedCwd.cwd,
       env,
     })

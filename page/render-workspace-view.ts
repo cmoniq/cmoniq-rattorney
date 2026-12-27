@@ -5,9 +5,23 @@ import { renderTaskBoard } from "./render-board.js"
 import { renderChainsView } from "./render-chains.js"
 import { renderClosedView } from "./render-closed.js"
 import { renderPlannedView } from "./render-planned.js"
-import { renderTaskTable } from "./render-table.js"
+import { renderGroupedTaskTable, renderTaskTable } from "./render-table.js"
 import { renderPaginationBar, renderTicketsGrid } from "./render-tickets-view.js"
 import type { TaskOverviewResponse, ViewMode } from "./types.js"
+
+function formatTaskScopeNote(
+  state: FilterState,
+  auditPlansHidden: number,
+  groupCount?: number,
+): string {
+  const parts: string[] = [state.activeOnly ? "Active only" : "All statuses"]
+  if (groupCount !== undefined && (state.groupBy === "project" || state.groupBy === "tag")) {
+    const noun = state.groupBy === "tag" ? "tag" : "project"
+    parts.push(`${groupCount} ${noun}${groupCount === 1 ? "" : "s"}`)
+  }
+  parts.push(auditPlansHidden > 0 ? `${auditPlansHidden} audit-plans hidden` : "All chains")
+  return parts.join(" · ")
+}
 
 /** Render the active task-backed view (Chains, Planned, Closed, Tickets, Board, or Table). */
 export function renderTaskWorkspaceView(
@@ -56,14 +70,11 @@ export function renderTaskWorkspaceView(
   }
 
   const matching = filterAndSortTasks(overview.tasks, state)
-  const scopeText = [
-    state.activeOnly ? "Active only" : "All statuses",
-    overview.counts.auditPlansHidden > 0 ? `${overview.counts.auditPlansHidden} audit-plans hidden` : "All chains",
-  ].join(" · ")
+  const baseScopeText = formatTaskScopeNote(state, overview.counts.auditPlansHidden)
   dom.ticketsCount.textContent = String(matching.length)
-  dom.ticketsScopeNote.textContent = scopeText
+  dom.ticketsScopeNote.textContent = baseScopeText
   dom.tableCount.textContent = String(matching.length)
-  dom.tableScopeNote.textContent = scopeText
+  dom.tableScopeNote.textContent = baseScopeText
 
   if (matching.length === 0) {
     renderEmptyOverviewState(dom, state, overview.counts)
@@ -72,12 +83,41 @@ export function renderTaskWorkspaceView(
 
   if (state.view === "table") {
     dom.tableView.hidden = false
-    const visible = matching.slice(0, state.visibleLimit)
-    renderTaskTable(dom.tableBody, visible, state.selectedTaskId, callbacks.onSelectTask, launcher)
-    renderPaginationBar(dom.tablePager, visible.length, matching.length, "tasks", state, callbacks.onRerender)
+    if (state.groupBy === "project" || state.groupBy === "tag") {
+      const grouped = renderGroupedTaskTable(
+        dom.tableBody,
+        dom.tableGroupActions,
+        matching,
+        state,
+        callbacks.onSelectTask,
+        launcher,
+      )
+      dom.tableScopeNote.textContent = formatTaskScopeNote(state, overview.counts.auditPlansHidden, grouped.groupCount)
+      const noun = state.groupBy === "tag" ? "tag" : "project"
+      const extraNote =
+        grouped.hiddenGroupsCount > 0
+          ? `${grouped.hiddenGroupsCount} more ${noun}${grouped.hiddenGroupsCount === 1 ? "" : "s"} hidden`
+          : undefined
+      renderPaginationBar(
+        dom.tablePager,
+        grouped.shownCount,
+        grouped.totalCount,
+        "tasks",
+        state,
+        callbacks.onRerender,
+        extraNote,
+      )
+    } else {
+      dom.tableGroupActions.replaceChildren()
+      dom.tableGroupActions.hidden = true
+      const visible = matching.slice(0, state.visibleLimit)
+      renderTaskTable(dom.tableBody, visible, state.selectedTaskId, callbacks.onSelectTask, launcher)
+      renderPaginationBar(dom.tablePager, visible.length, matching.length, "tasks", state, callbacks.onRerender)
+    }
   } else if (state.view === "board") {
     dom.boardView.hidden = false
     renderTaskBoard(
+      dom.boardGroupBar,
       dom.boardLanes,
       dom.terminalFold,
       dom.terminalSummary,
@@ -89,10 +129,25 @@ export function renderTaskWorkspaceView(
     )
   } else {
     dom.ticketsView.hidden = false
-    renderTicketsGrid(dom.ticketsGrid, dom.ticketsPager, matching, state, {
-      onSelectTask: callbacks.onSelectTask,
-      onChange: callbacks.onRerender,
-      launcher,
-    })
+    const result = renderTicketsGrid(
+      dom.ticketsView,
+      dom.ticketsGrid,
+      dom.ticketsGroupActions,
+      dom.ticketsPager,
+      matching,
+      state,
+      {
+        onSelectTask: callbacks.onSelectTask,
+        onChange: callbacks.onRerender,
+        launcher,
+      },
+    )
+    if (result.groupCount !== undefined) {
+      dom.ticketsScopeNote.textContent = formatTaskScopeNote(
+        state,
+        overview.counts.auditPlansHidden,
+        result.groupCount,
+      )
+    }
   }
 }

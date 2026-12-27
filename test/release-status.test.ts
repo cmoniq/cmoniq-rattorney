@@ -82,7 +82,7 @@ test("the maintenance command creates the release task once and creates none whi
   nameStatusCommand(fixture.workspace)
 
   // The dry run names the task of the release and writes nothing.
-  const dry = runReleaseCli(fixture, ["task", "maintenance"])
+  const dry = await runReleaseCli(fixture, ["task", "maintenance"])
   assert.equal(dry.status, 0, dry.stderr)
   const plan = parseMarkedJson(dry.stdout) as ReleasePayload
   assert.equal(plan.mode, "dry-run")
@@ -93,7 +93,7 @@ test("the maintenance command creates the release task once and creates none whi
   assert.deepEqual(plan.releases.planned, [{ tool: "demo-tool", title: "release demo-tool" }])
   assert.deepEqual(plan.releases.created, [])
 
-  const created = runReleaseCli(fixture, ["task", "maintenance", "--create"])
+  const created = await runReleaseCli(fixture, ["task", "maintenance", "--create"])
   assert.equal(created.status, 0, created.stderr)
   const createdPlan = parseMarkedJson(created.stdout) as ReleasePayload
   assert.equal(createdPlan.mode, "created")
@@ -101,7 +101,7 @@ test("the maintenance command creates the release task once and creates none whi
   assert.equal(createdPlan.releases.created[0].tool, "demo-tool")
 
   // The second run finds the open release task and creates no second one.
-  const again = runReleaseCli(fixture, ["task", "maintenance", "--create"])
+  const again = await runReleaseCli(fixture, ["task", "maintenance", "--create"])
   assert.equal(again.status, 0, again.stderr)
   const secondPlan = parseMarkedJson(again.stdout) as ReleasePayload
   assert.deepEqual(secondPlan.releases.planned, [])

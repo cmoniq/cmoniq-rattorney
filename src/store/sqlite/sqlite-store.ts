@@ -242,6 +242,10 @@ export class SqliteStore implements Store {
       where.push("status = ?")
       params.push(filter.status)
     }
+    for (const tag of filter?.tags ?? []) {
+      where.push("tags IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
+      params.push(tag)
+    }
     if (filter?.statuses !== undefined) {
       if (filter.statuses.length === 0) return []
       where.push(`status IN (${filter.statuses.map(() => "?").join(", ")})`)
@@ -325,6 +329,10 @@ export class SqliteStore implements Store {
     if (filter?.status) {
       where.push("status = ?")
       params.push(filter.status)
+    }
+    for (const tag of filter?.tags ?? []) {
+      where.push("tags IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
+      params.push(tag)
     }
     return listRecords<Incident>(
       this.table,

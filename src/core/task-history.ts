@@ -26,6 +26,7 @@ export function taskState(task: Task): TaskState {
     status: task.status,
     body: task.body,
     ...(task.chain ? { chain: task.chain } : {}),
+    ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
     blockedBy: [...task.blockedBy],
     verification: task.verification.map((item) => ({ ...item })),
   }
@@ -43,6 +44,14 @@ export function changedStateFields(before: TaskState, after: TaskState): string[
   if (before.status !== after.status) changed.push("status")
   if (before.body !== after.body) changed.push("body")
   if ((before.chain ?? "") !== (after.chain ?? "")) changed.push("chain")
+  const beforeTags = before.tags ?? []
+  const afterTags = after.tags ?? []
+  if (
+    beforeTags.length !== afterTags.length ||
+    beforeTags.some((tag, index) => tag !== afterTags[index])
+  ) {
+    changed.push("tags")
+  }
   if (
     before.blockedBy.length !== after.blockedBy.length ||
     before.blockedBy.some((id, index) => id !== after.blockedBy[index])
@@ -106,6 +115,7 @@ export function versionsAfter(before: Task, after: Task, sessionId?: string): Ta
 export function buildTaskHistory(task: Task): TaskHistory {
   const versions = (task.versions ?? []).map((version) => ({
     ...version,
+    ...(version.tags && version.tags.length > 0 ? { tags: [...version.tags] } : {}),
     blockedBy: [...version.blockedBy],
     verification: version.verification.map((item) => ({ ...item })),
   }))

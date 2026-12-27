@@ -1,6 +1,19 @@
 import { el, toneForStatus } from "./element.js"
 import { isTerminalTaskStatus, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
+import {
+  groupTasksByProject,
+  setAllProjectsCollapsed,
+  toneForTaskProjectGroup,
+} from "./project-groups.js"
+import { groupTasksByTag } from "./tag-groups.js"
+import {
+  makeExpandCollapseButton,
+  makeProjectFoldCard,
+  makeTaskGroupTally,
+  syncExpandCollapseButton,
+  syncFoldCardsOpenState,
+} from "./render-project-group.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
@@ -11,8 +24,212 @@ const ACTIVE_LANES: readonly (readonly [TaskStatus, string])[] = [
   ["backlog", "Backlog"],
 ]
 
-/** Render the Status Board lanes using Reqcoon-style cardstock tickets. */
+function renderTerminalSection(
+  terminalFold: HTMLDetailsElement,
+  terminalSummary: HTMLElement,
+  terminalGrid: HTMLElement,
+  terminalTasks: readonly TaskOverviewItem[],
+  state: FilterState,
+  nowMs: number,
+  onSelectTask: (taskId: string) => void,
+  forceOpen = false,
+): void {
+  terminalGrid.replaceChildren()
+  if (terminalTasks.length === 0) {
+    terminalFold.hidden = true
+    return
+  }
+
+  terminalFold.hidden = false
+  const visibleTerminal = terminalTasks.slice(0, state.visibleLimit)
+  terminalSummary.textContent =
+    terminalTasks.length > visibleTerminal.length
+      ? `Closed tasks (showing ${visibleTerminal.length} of ${terminalTasks.length} — open Closed view for full history)`
+      : `Closed tasks (${terminalTasks.length} resolved / closed)`
+
+  const explicitlyFilteringTerminal = [...state.statuses].some((status) => isTerminalTaskStatus(status))
+  if (explicitlyFilteringTerminal || forceOpen) terminalFold.open = true
+
+  if (state.groupBy === "project" || state.groupBy === "tag") {
+    const terminalGroups =
+      state.groupBy === "tag"
+        ? groupTasksByTag(visibleTerminal, state.sort, "closed")
+        : groupTasksByProject(visibleTerminal, state.sort, "closed")
+    if (terminalGroups.length > 1) {
+      terminalGrid.className = "terminal-project-stack"
+      for (const group of terminalGroups) {
+        const section = el("div", "terminal-project-group")
+        const head = el("div", "terminal-project-head")
+        const badge = el("span", "lc-kind-badge is-quiet", group.project)
+        badge.dataset.kind = "system"
+        head.appendChild(badge)
+        head.appendChild(el("span", "lc-count", String(group.tasks.length)))
+        section.appendChild(head)
+
+        const grid = el("div", "terminal-grid")
+        for (const item of group.tasks) {
+          grid.appendChild(
+            renderTaskTicket(item, {
+              selectedTaskId: state.selectedTaskId,
+              nowMs,
+              timestampMode: "closed",
+              onSelectTask,
+            }),
+          )
+        }
+        section.appendChild(grid)
+        terminalGrid.appendChild(section)
+      }
+      return
+    }
+  }
+
+  terminalGrid.className = "terminal-grid"
+  for (const item of visibleTerminal) {
+    terminalGrid.appendChild(
+      renderTaskTicket(item, {
+        selectedTaskId: state.selectedTaskId,
+        nowMs,
+        timestampMode: "closed",
+        onSelectTask,
+      }),
+    )
+  }
+}
+
+function renderGroupedBoard(
+  groupBar: HTMLElement,
+  lanesContainer: HTMLElement,
+  activeTasks: readonly TaskOverviewItem[],
+  hasTerminalTasks: boolean,
+  state: FilterState,
+  nowMs: number,
+  onSelectTask: (taskId: string) => void,
+  launcher?: TaskLaunchController,
+): void {
+  lanesContainer.className = "project-groups-stack"
+  const byTag = state.groupBy === "tag"
+  const collapsedSet = byTag ? state.collapsedTags : state.collapsedProjects
+  const groupNoun = byTag ? "tag" : "project"
+  const activeGroups = byTag
+    ? groupTasksByTag(activeTasks, state.sort, "tasks")
+    : groupTasksByProject(activeTasks, state.sort, "tasks")
+  const groupNames = activeGroups.map((group) => group.project)
+
+  let toggleAllBtn: HTMLButtonElement | undefined
+  if (activeGroups.length > 0) {
+    groupBar.hidden = false
+    const left = el("div", "chip-row")
+    const summaryText = `${activeGroups.length} ${groupNoun}${activeGroups.length === 1 ? "" : "s"} · ${activeTasks.length} active task${activeTasks.length === 1 ? "" : "s"}`
+    left.appendChild(el("span", "lc-small-print", summaryText))
+    if (groupNames.length > 1) {
+      toggleAllBtn = makeExpandCollapseButton(groupNames, collapsedSet, (shouldCollapse) => {
+        setAllProjectsCollapsed(groupNames, collapsedSet, shouldCollapse)
+        syncFoldCardsOpenState(lanesContainer, collapsedSet)
+        if (toggleAllBtn !== undefined) {
+          syncExpandCollapseButton(toggleAllBtn, groupNames, collapsedSet)
+        }
+      })
+      left.appendChild(toggleAllBtn)
+    }
+    groupBar.appendChild(left)
+  } else {
+    groupBar.hidden = true
+  }
+
+  if (activeGroups.length === 0) {
+    const emptyCard = el("section", "lc-card is-compact")
+    emptyCard.appendChild(
+      el(
+        "p",
+        "lc-small-print",
+        hasTerminalTasks
+          ? "No active tasks match these filters — closed tasks are grouped below."
+          : "No active tasks match these filters.",
+      ),
+    )
+    lanesContainer.appendChild(emptyCard)
+    return
+  }
+
+  for (const group of activeGroups) {
+    const nonEmptyLanes = ACTIVE_LANES.map(([status, title]) => ({
+      status,
+      title,
+      tasks: group.tasks.filter((item) => item.status === status),
+    })).filter((lane) => lane.tasks.length > 0)
+
+    const isSingleLane = nonEmptyLanes.length === 1
+    const lanesWrap = el("div", isSingleLane ? "swimlane-status-single" : "swimlane-status-grid")
+
+    for (const lane of nonEmptyLanes) {
+      const laneSection = el("section", "lc-cell swimlane-lane")
+      laneSection.setAttribute("aria-label", `${group.project} ${lane.title} tasks`)
+
+      const head = el("div", "swimlane-lane-head")
+      const titleWrap = el("div", "chip-row")
+      const dot = el("span", "lc-dot")
+      dot.setAttribute("aria-hidden", "true")
+      dot.dataset.tone = toneForStatus(lane.status)
+      titleWrap.appendChild(dot)
+      titleWrap.appendChild(el("h3", "lc-group-label", lane.title))
+      head.appendChild(titleWrap)
+
+      const count = el("span", "lc-count", String(lane.tasks.length))
+      count.dataset.tone = toneForStatus(lane.status)
+      head.appendChild(count)
+      laneSection.appendChild(head)
+
+      const cardsWrap = el("div", isSingleLane ? "ticket-grid" : "board-lane-body")
+      const visible = lane.tasks.slice(0, state.visibleLimit)
+      for (const item of visible) {
+        cardsWrap.appendChild(
+          renderTaskTicket(item, {
+            selectedTaskId: state.selectedTaskId,
+            nowMs,
+            launcher,
+            onSelectTask,
+          }),
+        )
+      }
+      laneSection.appendChild(cardsWrap)
+      if (lane.tasks.length > visible.length) {
+        laneSection.appendChild(
+          el(
+            "p",
+            "lc-small-print",
+            `Showing first ${visible.length} of ${lane.tasks.length} ${lane.title.toLowerCase()} tasks in ${group.project}.`,
+          ),
+        )
+      }
+      lanesWrap.appendChild(laneSection)
+    }
+
+    lanesContainer.appendChild(
+      makeProjectFoldCard({
+        project: group.project,
+        headingTag: "h2",
+        countLabel: String(group.tasks.length),
+        tone: toneForTaskProjectGroup(group, "tasks"),
+        tally: makeTaskGroupTally(group, "tasks"),
+        isCollapsed: collapsedSet.has(group.project),
+        extraClass: "project-swimlane",
+        body: lanesWrap,
+        onToggle: (collapsed) => {
+          if (collapsed) collapsedSet.add(group.project)
+          else collapsedSet.delete(group.project)
+          if (toggleAllBtn !== undefined) {
+            syncExpandCollapseButton(toggleAllBtn, groupNames, collapsedSet)
+          }
+        },
+      }),
+    )
+  }
+}
+
+/** Render the Status Board lanes using Reqcoon-style cardstock tickets (flat or project/tag swimlanes). */
 export function renderTaskBoard(
+  groupBar: HTMLElement,
   lanesContainer: HTMLElement,
   terminalFold: HTMLDetailsElement,
   terminalSummary: HTMLElement,
@@ -22,8 +239,38 @@ export function renderTaskBoard(
   onSelectTask: (taskId: string) => void,
   launcher?: TaskLaunchController,
 ): void {
+  groupBar.replaceChildren()
   lanesContainer.replaceChildren()
   const nowMs = Date.now()
+  const terminalTasks = tasks.filter((item) => isTerminalTaskStatus(item.status))
+
+  if (state.groupBy === "project" || state.groupBy === "tag") {
+    const activeTasks = tasks.filter((item) => !isTerminalTaskStatus(item.status))
+    renderGroupedBoard(
+      groupBar,
+      lanesContainer,
+      activeTasks,
+      terminalTasks.length > 0,
+      state,
+      nowMs,
+      onSelectTask,
+      launcher,
+    )
+    renderTerminalSection(
+      terminalFold,
+      terminalSummary,
+      terminalGrid,
+      terminalTasks,
+      state,
+      nowMs,
+      onSelectTask,
+      activeTasks.length === 0,
+    )
+    return
+  }
+
+  groupBar.hidden = true
+  lanesContainer.className = "board-grid"
 
   for (const [status, title] of ACTIVE_LANES) {
     const laneTasks = tasks.filter((item) => item.status === status)
@@ -67,31 +314,5 @@ export function renderTaskBoard(
     lanesContainer.appendChild(panel)
   }
 
-  const terminalTasks = tasks.filter((item) => isTerminalTaskStatus(item.status))
-  terminalGrid.replaceChildren()
-  if (terminalTasks.length === 0) {
-    terminalFold.hidden = true
-    return
-  }
-
-  terminalFold.hidden = false
-  const visibleTerminal = terminalTasks.slice(0, state.visibleLimit)
-  terminalSummary.textContent =
-    terminalTasks.length > visibleTerminal.length
-      ? `Closed tasks (showing ${visibleTerminal.length} of ${terminalTasks.length} — open Closed view for full history)`
-      : `Closed tasks (${terminalTasks.length} resolved / closed)`
-
-  const explicitlyFilteringTerminal = [...state.statuses].some((status) => isTerminalTaskStatus(status))
-  if (explicitlyFilteringTerminal) terminalFold.open = true
-
-  for (const item of visibleTerminal) {
-    terminalGrid.appendChild(
-      renderTaskTicket(item, {
-        selectedTaskId: state.selectedTaskId,
-        nowMs,
-        timestampMode: "closed",
-        onSelectTask,
-      }),
-    )
-  }
+  renderTerminalSection(terminalFold, terminalSummary, terminalGrid, terminalTasks, state, nowMs, onSelectTask)
 }

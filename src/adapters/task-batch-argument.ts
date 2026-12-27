@@ -24,8 +24,8 @@ import {
 export const BATCH_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
-    model: { type: "string", description: "Optional quotapus model." },
-    roomEstimate: { type: "number", description: "Weekly share (0 < x <= 1)." },
+    model: { type: "string" },
+    roomEstimate: { type: "number", description: "0<x<=1." },
   },
   required: ["roomEstimate"],
   additionalProperties: false,

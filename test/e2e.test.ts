@@ -68,8 +68,7 @@ test("E2E invariant: prompt -> reading -> work -> validation -> approval -> real
     await store.init()
   } catch (err) {
     fixture.stop()
-    t.skip(`the throwaway CouchDB did not answer (${String(err)})`)
-    return
+    throw err
   }
 
   const repo = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-e2e-repo-")))

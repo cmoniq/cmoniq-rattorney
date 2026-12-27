@@ -160,6 +160,40 @@ function readManifestProjectDir(workspaceRoot: string, projectId: string): strin
   return undefined
 }
 
+const SAFE_PROJECT_DIR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+
+function isSafeProjectDirName(projectId: string): boolean {
+  return SAFE_PROJECT_DIR_NAME_RE.test(projectId) && !projectId.includes("..")
+}
+
+function resolveStandaloneProjectDir(
+  projectId: string,
+  seeds: readonly (string | undefined)[],
+): string | undefined {
+  const seen = new Set<string>()
+  for (const seed of seeds) {
+    if (!seed || !seed.trim()) continue
+    const absSeed = resolve(seed)
+    if (seen.has(absSeed) || !isExistingDir(absSeed)) continue
+    seen.add(absSeed)
+
+    const gitRoot = findGitRoot(absSeed)
+    if (gitRoot && basename(gitRoot) === projectId) {
+      return resolve(gitRoot)
+    }
+    if (basename(absSeed) === projectId) {
+      return absSeed
+    }
+    if (isSafeProjectDirName(projectId)) {
+      const child = join(absSeed, projectId)
+      if (isExistingDir(child)) {
+        return resolve(findGitRoot(child) ?? child)
+      }
+    }
+  }
+  return undefined
+}
+
 /**
  * Resolve the working directory for launching an IDE session on a task.
  *
@@ -167,17 +201,20 @@ function readManifestProjectDir(workspaceRoot: string, projectId: string): strin
  * 1. Existing task worktree (`claim.worktree`, `delivery.worktree`, or `task.worktree`)
  * 2. Explicit `ui.launch.projects.<project>` override in `~/.config/rattorney/config.json`
  * 3. Workspace `.reqcoon/projects/<project>.json` `system.root` (promoted to its nearest `.git` root)
- * 4. Matching workspace root directory name or `ui.launch.default_cwd`
+ * 4. Standalone git repo root, current directory, or direct child directory matching `task.project`
+ * 5. Explicit `ui.launch.default_cwd`
  */
 export function resolveTaskWorkingDir(
   task: Task,
   options: {
     readonly config: UiLaunchConfig
     readonly workspaceRoot?: string
+    readonly cwd?: string
     readonly env?: NodeJS.ProcessEnv
   },
 ): ResolveWorkingDirResult {
   const env = options.env ?? process.env
+  const callerCwd = options.cwd ?? process.cwd()
   const worktreeCandidates = [task.claim?.worktree, task.delivery?.worktree, task.worktree]
   for (const candidate of worktreeCandidates) {
     if (isExistingDir(candidate)) {
@@ -195,7 +232,7 @@ export function resolveTaskWorkingDir(
     options.workspaceRoot,
     env.RATTORNEY_WORKSPACE_ROOT,
     options.config.workspace_root,
-    process.cwd(),
+    callerCwd,
     moduleDir,
   ])
 
@@ -209,6 +246,16 @@ export function resolveTaskWorkingDir(
     }
   }
 
+  const standaloneDir = resolveStandaloneProjectDir(task.project, [
+    options.workspaceRoot,
+    env.RATTORNEY_WORKSPACE_ROOT,
+    options.config.workspace_root,
+    callerCwd,
+  ])
+  if (isExistingDir(standaloneDir)) {
+    return { ok: true, cwd: resolve(standaloneDir), source: "project" }
+  }
+
   if (isExistingDir(options.config.default_cwd)) {
     return { ok: true, cwd: resolve(options.config.default_cwd), source: "config" }
   }
@@ -217,6 +264,6 @@ export function resolveTaskWorkingDir(
     ok: false,
     error: "cwd_not_found",
     detail: `Could not locate an existing worktree or project repository for "${task.project}".`,
-    recovery: `Set ui.launch.projects["${task.project}"] (or ui.launch.workspace_root) in ${configPath(env)}.`,
+    recovery: `Run rattorney ui inside the "${task.project}" repo, or set ui.launch.projects["${task.project}"] / ui.launch.workspace_root / ui.launch.default_cwd in ${configPath(env)}.`,
   }
 }

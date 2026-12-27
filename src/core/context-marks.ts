@@ -31,16 +31,13 @@ export function startAnchorText(spec: {
   readonly id: string
   readonly parent?: string
 }): string {
-  const parent = spec.parent ? ` It lies inside ${spec.parent}.` : ""
-  return (
-    `${MARK_PREFIX} This is the start of a context section that holds the ${spec.kind} of ` +
-    `${spec.origin} within your context: ${spec.id}.${parent} It can serve as a point of reference.`
-  )
+  const parent = spec.parent ? ` in ${spec.parent}` : ""
+  return `${MARK_PREFIX} section ${spec.kind} ${spec.origin} ${spec.id}${parent}`
 }
 
 /** The end anchor of a context section (SRQ-HRN-101). */
 export function endAnchorText(id: string): string {
-  return `${MARK_PREFIX} This is the end of the context section ${id}. It can serve as a point of reference.`
+  return `${MARK_PREFIX} end ${id}`
 }
 
 /** A landmark: a mark at a point of a process, enclosing nothing (SRQ-HRN-101). */
@@ -50,11 +47,8 @@ export function landmarkText(spec: {
   readonly id: string
   readonly refs?: readonly string[]
 }): string {
-  const refs = spec.refs && spec.refs.length > 0 ? ` It refers to ${spec.refs.join(", ")}.` : ""
-  return (
-    `${MARK_PREFIX} This is a context landmark that situates the ${spec.kind} of ${spec.origin} ` +
-    `within your context: ${spec.id}.${refs} It can serve as a point of reference.`
-  )
+  const refs = spec.refs && spec.refs.length > 0 ? ` refs ${spec.refs.join(", ")}` : ""
+  return `${MARK_PREFIX} landmark ${spec.kind} ${spec.origin} ${spec.id}${refs}`
 }
 
 /** A context section that this tool writes, as named by squirrelevant. */
@@ -152,8 +146,12 @@ export function stripMarkLines(text: string): string {
     .join("\n")
 }
 
+const COMPACT_START = /^Informative note to all agents: section (\S+) (\S+) (\S+)(?: in (\S+))?$/
+const COMPACT_END = /^Informative note to all agents: end (\S+)$/
+const COMPACT_LANDMARK = /^Informative note to all agents: landmark (\S+) (\S+) (\S+)(?: refs (.+))?$/
+
 /**
- * Read the marks back from an output.
+ * Read the marks back from an output (recognizes both compact and legacy SRQ-HRN-101 forms).
  *
  * The reader is what the tests and the callers that filter the marks need: it tells which
  * kinds an output carries and which ids they name.
@@ -162,6 +160,35 @@ export function parseMarks(text: string): ParsedMark[] {
   const marks: ParsedMark[] = []
   for (const line of text.split("\n")) {
     if (!line.startsWith(MARK_PREFIX)) continue
+    const compactStart = COMPACT_START.exec(line)
+    if (compactStart) {
+      marks.push({
+        kind: compactStart[1],
+        origin: compactStart[2],
+        id: compactStart[3],
+        ...(compactStart[4] ? { parent: compactStart[4] } : {}),
+        start: true,
+        landmark: false,
+      })
+      continue
+    }
+    const compactEnd = COMPACT_END.exec(line)
+    if (compactEnd) {
+      marks.push({ kind: "", id: compactEnd[1], start: false, landmark: false })
+      continue
+    }
+    const compactLandmark = COMPACT_LANDMARK.exec(line)
+    if (compactLandmark) {
+      marks.push({
+        kind: compactLandmark[1],
+        origin: compactLandmark[2],
+        id: compactLandmark[3],
+        ...(compactLandmark[4] ? { refs: compactLandmark[4].split(", ").map((r) => r.trim()) } : {}),
+        start: false,
+        landmark: true,
+      })
+      continue
+    }
     if (line.includes("This is the start of a context section")) {
       const kind = /holds the (\S+) of (\S+) within your context: (\S+)\./.exec(line)
       if (!kind) continue

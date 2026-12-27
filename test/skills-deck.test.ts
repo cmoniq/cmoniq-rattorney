@@ -310,9 +310,6 @@ const RESOLVING_TRIGGERS: readonly {
 }[] = [
   { id: "rattorney-land-instead-of-merge", command: "git merge origin/main", resolves: "rattorney land" },
   { id: "rattorney-land-instead-of-merge", command: "git push origin feature/x", resolves: "rattorney land" },
-  { id: "rattorney-primary-realign-instead-of-reset", command: "git reset --hard origin/main", resolves: "rattorney primary realign" },
-  { id: "rattorney-primary-realign-instead-of-reset", command: "cd repo && git reset -q --hard origin/main", resolves: "rattorney primary realign" },
-  { id: "rattorney-worktree-instead-of-git-worktree", command: "git worktree list", resolves: "rattorney worktree list" },
   { id: "rattorney-worktree-instead-of-git-worktree", command: "git worktree add ../wt feature/x", resolves: "rattorney worktree create" },
 ]
 
@@ -398,6 +395,7 @@ test("inspection, merge recovery and unstaging do not trigger landing or realign
   for (const command of [
     "git merge-base HEAD main", "git merge --abort", "git merge --continue", "git merge --quit",
     "git reset", "git reset -- file", "git reset HEAD file", "git reset file", "git reset --patch",
+    "git worktree list",
   ]) {
     for (const trigger of [...triggers.map(item => item.trigger!.when), ...guide.triggers]) {
       if (trigger.commandMatches) assert.doesNotMatch(command, new RegExp(trigger.commandMatches, "i"))
@@ -415,39 +413,20 @@ test("without the worktrees the triggers that offer the worktree commands are go
   }
 })
 
-test("the reset guard speaks for the base branch of the primary checkout and not for a linked worktree", () => {
+test("primary realignment lives in worktree-and-land and the checkout guard instead of a misfiring regex instruction (SRQ-RAT-168)", () => {
   const play = rizzplayOf(ALL_ON)
-  const instruction = play.conditionalInstructions.find((entry) => entry.id === "rattorney-primary-realign-instead-of-reset")
-  assert.ok(instruction !== undefined, "the reset guard is no instruction of the deck")
-  const pattern = instruction.trigger?.when?.commandMatches
-  assert.ok(pattern !== undefined, "the reset guard has no command trigger")
-  const matches = (command: string) => new RegExp(pattern, "i").test(command)
+  assert.equal(
+    play.conditionalInstructions.some((entry) => entry.id === "rattorney-primary-realign-instead-of-reset"),
+    false,
+    "the regex reset instruction is retired because it cannot distinguish primary checkouts from linked worktrees",
+  )
+  const guide = play.skills.find((item) => item.id === "worktree-and-land")
+  assert.ok(guide !== undefined, "worktree-and-land is missing from the rizzplay")
+  assert.match(guide.forms.full, /rattorney primary realign/)
 
-  // The reset that moves a branch onto the base branch is the one the realignment replaces.
-  for (const command of [
-    "git reset --hard origin/main",
-    "cd repo && git reset -q --hard origin/main",
-    "git reset --hard main",
-    "git reset --keep origin/main",
-  ]) {
-    assert.ok(matches(command), `"${command}" does not bring the realignment`)
-  }
-  // The reset of the branch of a linked worktree is the work of that worktree: the realignment
-  // does not touch it, so the guard stays silent instead of misdirecting the session.
-  for (const command of [
-    "git reset --hard",
-    "git reset --hard HEAD~2",
-    "git reset --hard 4f2c1ab",
-    "git reset --merge HEAD~1",
-  ]) {
-    assert.ok(!matches(command), `"${command}" misdirects a linked worktree to the realignment`)
-  }
-  // The scope of the guard is the base branch of the primary checkout, and every form says so.
-  for (const form of [instruction.forms.full, instruction.forms.brief, instruction.trigger?.followUpAction ?? ""]) {
-    assert.ok(form.includes("base branch"), `a form of the reset guard does not name the base branch: ${form}`)
-    assert.ok(form.includes("primary checkout"), `a form of the reset guard does not name the primary checkout: ${form}`)
-  }
-  assert.match(instruction.forms.full, /linked worktree/)
+  const confirm = play.conditionalInstructions.find((entry) => entry.id === "rattorney-confirm-delivery-after-repair")
+  assert.ok(confirm?.followUpCheck?.commandMatches, "confirm-delivery should carry an explicit followUpCheck")
+  assert.match("rattorney task confirm-delivery t-1 --reason repaired", new RegExp(confirm.followUpCheck.commandMatches, "i"))
 })
 
 test("the context carries the shape of the store and never its secrets", () => {

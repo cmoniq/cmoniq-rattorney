@@ -4,6 +4,23 @@
   "title": "rattorney (Cmoniq)",
   "description": "Request contracts, tasks, memories, and worktree landing",
   "version": "0.12.0",
+  "websiteUrl": "https://cmoniq.eu/#tool-rattorney",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/cmoniq/cmoniq-rattorney/main/assets/icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/cmoniq/cmoniq-rattorney/main/assets/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/cmoniq/cmoniq-rattorney",
     "source": "github"

@@ -1,7 +1,7 @@
 import { deliveryRefusal } from "./task-delivery.js"
 import { validateWakeUpForStatus, type TaskWakeUp } from "./task-wakeup.js"
 import { requirementContextFields, type TaskRequirementContext } from "./requirement-context.js"
-import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTaskReady, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
+import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
 import type { Store } from "../store/types.js"
 import { detectCycle, missingPredecessorDetail, refusedPredecessorChange } from "./work-dependencies.js"
 import { applyBatchMarking, applyRoomPlan, type BatchMarking } from "./work-batch.js"
@@ -9,6 +9,8 @@ import { nowIso, nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
 import { checkFence, type WorkOutcome, type WriteOptions } from "./work-outcome.js"
 import { chainRefusal } from "./work-chain.js"
+import { applyTagMutation, normalizeTagsInput, tagsRefusal } from "./tags.js"
+export { listReadyTaskRecords } from "./task-ready.js"
 import { existingTaskDetail, taskIsKnown, writeTask } from "./work-store.js"
 import { versionsAfter } from "./task-history.js"
 import { reportWrittenRecord } from "../logging/outcome-line.js"
@@ -32,6 +34,8 @@ export interface CreateTaskInput extends TaskRequirementContext {
   body?: string
   status?: TaskStatus
   chain?: string
+  /** Optional cross-cutting grouping tags. */
+  tags?: readonly unknown[]
   blockedBy?: string[]
   requirements?: RequirementRefs[]
   verification?: Array<{ check: string; status?: VerificationStatus }>
@@ -63,6 +67,12 @@ export async function createTaskRecord(
   const id = input.id ?? makeTaskId(now, input.title)
   const chainRefused = chainRefusal<Task>(input.chain, "The task is not created")
   if (chainRefused) return chainRefused
+  let tags: string[] | undefined
+  if (input.tags !== undefined) {
+    const checkedTags = normalizeTagsInput(input.tags, "tags")
+    if (!checkedTags.ok) return tagsRefusal<Task>(checkedTags.violations, "The task is not created")
+    if (checkedTags.tags.length > 0) tags = checkedTags.tags
+  }
   if (input.status !== undefined && isTerminalStatus(input.status)) {
     return { ok: false, reason: "invalid-target", detail: `Task ${id} cannot be created with terminal status ${input.status}.` }
   }
@@ -100,6 +110,7 @@ export async function createTaskRecord(
     ...(input.requirements ? { requirements: input.requirements } : {}),
     ...requirementContextFields(input),
     ...(input.chain ? { chain: input.chain } : {}),
+    ...(tags ? { tags } : {}),
     blockedBy,
     verification: (input.verification ?? []).map((item) => ({ check: item.check, status: item.status ?? "pending" })),
     notes: [],
@@ -170,6 +181,16 @@ export async function updateTaskRecord(
       if (chainRefused) return chainRefused
       next.chain = chain
     }
+  }
+  if (patch.tags !== undefined || patch.addTags !== undefined || patch.removeTags !== undefined) {
+    const tagMutation = applyTagMutation(
+      task.tags,
+      { tags: patch.tags, addTags: patch.addTags, removeTags: patch.removeTags },
+      `Task ${id} keeps its tags`,
+    )
+    if (!tagMutation.ok) return tagMutation.outcome
+    if (tagMutation.tags.length > 0) next.tags = tagMutation.tags
+    else delete next.tags
   }
   if (patch.requirements !== undefined) next.requirements = patch.requirements
   applyRequirementContext(next, patch)
@@ -357,38 +378,4 @@ export async function setTaskRoomPlans(
     }
   }
   return { written, failed }
-}
-
-/**
- * The tasks that can be worked on right now.
- *
- * A task is ready when it is `open` (or `ongoing` with a lease that ran out), holds no
- * active lease, and every predecessor of its `blockedBy` list is `closed`.
- */
-export async function listReadyTaskRecords(
-  store: Store,
-  filter?: { project?: string; chain?: string; now?: Date; ignoreRoomPlan?: boolean },
-): Promise<Task[]> {
-  const nowMs = clockMs(filter?.now)
-  const activeStatuses: readonly TaskStatus[] = ["open", "ongoing"]
-  const fetched = (await store.listTasks({
-    statuses: activeStatuses,
-    ...(filter?.project ? { project: filter.project } : {}),
-    ...(filter?.chain ? { chain: filter.chain } : {}),
-  })).map((doc) => doc.value)
-  const byId = new Map(fetched.map((doc) => [doc.id, doc]))
-  const candidates = fetched.filter((task) => activeStatuses.includes(task.status))
-  if (candidates.length === fetched.length) {
-    const missing = Array.from(new Set(candidates.flatMap((t) => t.blockedBy).filter((id) => !byId.has(id))))
-    if (missing.length > 0) {
-      for (const dep of await store.listTasks({ ids: missing })) byId.set(dep.value.id, dep.value)
-    }
-  }
-  return candidates
-    .filter((task) => {
-      if (filter?.project && task.project !== filter.project) return false
-      if (filter?.chain && task.chain !== filter.chain) return false
-      return isTaskReady(task, byId, nowMs, { ignoreRoomPlan: filter?.ignoreRoomPlan === true })
-    })
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
 }

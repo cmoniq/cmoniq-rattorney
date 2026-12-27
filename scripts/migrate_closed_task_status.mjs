@@ -71,7 +71,7 @@ export async function migrateClosedTasks(store, options = {}) {
 async function main() {
   const { apply, sqlitePath, help } = parseArgs(process.argv.slice(2))
   if (help) {
-    console.log("Usage: node scripts/migrate_closed_task_status.mjs [--apply] [--sqlite <path>]")
+    process.stdout.write("Usage: node scripts/migrate_closed_task_status.mjs [--apply] [--sqlite <path>]\n")
     process.exit(0)
   }
   const store = sqlitePath
@@ -79,14 +79,14 @@ async function main() {
     : createStoreFromConfig(loadConfig())
   const result = await migrateClosedTasks(store, { apply })
   const mode = result.applied ? "APPLIED" : "DRY-RUN"
-  console.log(
-    `[${mode}] Inspected ${result.total} task(s); ${result.migrated.length} legacy "closed" task(s) ${result.applied ? "migrated" : "to migrate"}.`,
+  process.stdout.write(
+    `[${mode}] Inspected ${result.total} task(s); ${result.migrated.length} legacy "closed" task(s) ${result.applied ? "migrated" : "to migrate"}.\n`,
   )
   for (const item of result.migrated) {
-    console.log(`  - ${item.id}: ${item.from} -> ${item.to} (resolution=${item.resolution ?? "none"})`)
+    process.stdout.write(`  - ${item.id}: ${item.from} -> ${item.to} (resolution=${item.resolution ?? "none"})\n`)
   }
   if (!result.applied && result.migrated.length > 0) {
-    console.log("Re-run with --apply to persist these changes.")
+    process.stdout.write("Re-run with --apply to persist these changes.\n")
   }
 }
 

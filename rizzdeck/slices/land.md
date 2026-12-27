@@ -24,4 +24,5 @@ repositories with no configured remote land on the local base branch. Successful
 landed tip in `refs/landed/<branch>/<stamp>` and deletes the backup ref, even with `--keep-worktree`.
 After landing, a non-blocking warning lists any open or ongoing tasks referenced in landed commits
 (`{t-xxxxxx}`) or still claimed by the landing session, together with the commands to verify or
-close them.
+close them. When at least one commit lands, the report also suggests recording a handover note and
+starting a fresh session if more work remains.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -356,5 +357,43 @@ describe("rattorney UI CSRF-protected IDE session launcher", () => {
 
     const wezArgs = buildTerminalLaunchArgs("wezterm", "/tmp/work", "/opt/agy", ["--prompt-interactive", "hi"], undefined)
     assert.deepEqual(wezArgs, ["start", "--cwd", "/tmp/work", "--", "/opt/agy", "--prompt-interactive", "hi"])
+
+    const ghosttyNoBash = buildTerminalLaunchArgs("ghostty", "/tmp/work", "/opt/agy", ["--prompt-interactive", "hi"], undefined)
+    assert.deepEqual(ghosttyNoBash, [
+      "--working-directory=/tmp/work",
+      "--wait-after-command=true",
+      "-e",
+      "/opt/agy",
+      "--prompt-interactive",
+      "hi",
+    ])
+  })
+
+  it("keeps launched terminal windows open after both exit 0 and non-zero exits", () => {
+    const isolatedHome = makeTempDir("rattorney-launch-home-")
+    const bashEnv = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: isolatedHome }
+
+    const okArgs = buildTerminalLaunchArgs("ghostty", isolatedHome, "/bin/true", [], "/bin/bash")
+    assert.equal(okArgs[0], `--working-directory=${isolatedHome}`)
+    assert.equal(okArgs[1], "-e")
+    assert.equal(okArgs[2], "/bin/bash")
+    const okRun = spawnSync(okArgs[2]!, okArgs.slice(3), {
+      cwd: isolatedHome,
+      env: bashEnv,
+      input: "\n",
+      encoding: "utf8",
+    })
+    assert.equal(okRun.status, 0)
+    assert.match(okRun.stdout, /\[rattorney\] \/bin\/true exited with status 0\. Press Enter to close\./)
+
+    const failArgs = buildTerminalLaunchArgs("ghostty", isolatedHome, "/bin/false", [], "/bin/bash")
+    const failRun = spawnSync(failArgs[2]!, failArgs.slice(3), {
+      cwd: isolatedHome,
+      env: bashEnv,
+      input: "\n",
+      encoding: "utf8",
+    })
+    assert.equal(failRun.status, 0)
+    assert.match(failRun.stdout, /\[rattorney\] \/bin\/false exited with status 1\. Press Enter to close\./)
   })
 })

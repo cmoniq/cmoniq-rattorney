@@ -3,6 +3,7 @@ import type {
   BatchFilterMode,
   ChainFilterMode,
   ClaimFilterMode,
+  GroupByMode,
   SortMode,
   TaskOverviewItem,
   TaskStatus,
@@ -33,9 +34,13 @@ const STATUS_PRIORITY: Readonly<Record<TaskStatus, number>> = {
 export interface FilterState {
   view: ViewMode
   sort: SortMode
+  groupBy: GroupByMode
+  collapsedProjects: Set<string>
+  collapsedTags: Set<string>
   activeOnly: boolean
   project: string
   chain: string
+  tag: string
   model: string
   updatedWindow: UpdatedWindow
   query: string
@@ -62,6 +67,7 @@ export const DEFAULT_VISIBLE_LIMIT = 60
 const VALID_VIEWS = new Set<ViewMode>(["requests", "tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
 const VALID_CHAIN_FILTERS = new Set<ChainFilterMode>(["active", "feature", "special", "blocked", "completed", "all"])
 const VALID_SORTS = new Set<SortMode>(["status", "updated", "created", "project", "title"])
+const VALID_GROUPS = new Set<GroupByMode>(["", "project", "tag"])
 const VALID_WINDOWS = new Set<UpdatedWindow>(["", "24h", "7d", "30d"])
 const VALID_ANALYTICS_DAYS = new Set<AnalyticsWindow>(["14", "30", "all"])
 const VALID_STATUSES = new Set<TaskStatus>([
@@ -82,6 +88,8 @@ export function readFilterStateFromUrl(search: string): FilterState {
   const view: ViewMode = rawView && VALID_VIEWS.has(rawView) ? rawView : "tickets"
   const rawSort = params.get("sort") as SortMode | null
   const sort: SortMode = rawSort && VALID_SORTS.has(rawSort) ? rawSort : "status"
+  const rawGroup = (params.get("group") ?? "") as GroupByMode
+  const groupBy: GroupByMode = VALID_GROUPS.has(rawGroup) ? rawGroup : ""
   const rawWindow = (params.get("updated") ?? "") as UpdatedWindow
   const updatedWindow: UpdatedWindow = VALID_WINDOWS.has(rawWindow) ? rawWindow : ""
 
@@ -113,6 +121,7 @@ export function readFilterStateFromUrl(search: string): FilterState {
     !activeOnly ||
       params.get("project")?.trim() ||
       params.get("chain")?.trim() ||
+      params.get("tag")?.trim() ||
       params.get("model")?.trim() ||
       updatedWindow ||
       statuses.size > 0 ||
@@ -128,9 +137,13 @@ export function readFilterStateFromUrl(search: string): FilterState {
   return {
     view,
     sort,
+    groupBy,
+    collapsedProjects: new Set<string>(),
+    collapsedTags: new Set<string>(),
     activeOnly,
     project: params.get("project")?.trim() ?? "",
     chain: params.get("chain")?.trim() ?? "",
+    tag: params.get("tag")?.trim() ?? "",
     model: params.get("model")?.trim() ?? "",
     updatedWindow,
     query: params.get("q")?.trim() ?? "",
@@ -157,9 +170,11 @@ export function writeFilterStateToUrl(state: FilterState): void {
   const params = new URLSearchParams()
   if (state.view !== "tickets") params.set("view", state.view)
   if (state.sort !== "status") params.set("sort", state.sort)
+  if (state.groupBy === "project" || state.groupBy === "tag") params.set("group", state.groupBy)
   if (!state.activeOnly) params.set("scope", "all")
   if (state.project) params.set("project", state.project)
   if (state.chain) params.set("chain", state.chain)
+  if (state.tag) params.set("tag", state.tag)
   if (state.model) params.set("model", state.model)
   if (state.updatedWindow) params.set("updated", state.updatedWindow)
   if (state.query) params.set("q", state.query)
@@ -185,6 +200,7 @@ export function countActiveFilters(state: FilterState): number {
   if (!state.activeOnly) n += 1
   if (state.project) n += 1
   if (state.chain) n += 1
+  if (state.tag) n += 1
   if (state.model) n += 1
   if (state.updatedWindow) n += 1
   if (state.query) n += 1
@@ -203,6 +219,7 @@ export function resetFilters(state: FilterState): void {
   state.activeOnly = true
   state.project = ""
   state.chain = ""
+  state.tag = ""
   state.model = ""
   state.updatedWindow = ""
   state.query = ""
@@ -242,6 +259,7 @@ function matchesSearch(item: TaskOverviewItem, rawQuery: string): boolean {
     item.title,
     item.project,
     item.chain ?? "",
+    ...item.tags,
     item.claim?.sessionId ?? "",
     item.claim?.branch ?? "",
     item.batch?.model ?? "",
@@ -265,6 +283,7 @@ export function matchesTaskFilter(
   const statuses = overrides.statuses !== undefined ? overrides.statuses : state.statuses
   const project = overrides.project !== undefined ? overrides.project : state.project
   const chain = overrides.chain !== undefined ? overrides.chain : state.chain
+  const tag = overrides.tag !== undefined ? overrides.tag : state.tag
   const model = overrides.model !== undefined ? overrides.model : state.model
   const updatedWindow = overrides.updatedWindow !== undefined ? overrides.updatedWindow : state.updatedWindow
   const query = overrides.query !== undefined ? overrides.query : state.query
@@ -280,6 +299,7 @@ export function matchesTaskFilter(
   if (statuses.size > 0 && !statuses.has(item.status)) return false
   if (project && item.project !== project) return false
   if (chain && item.chain !== chain) return false
+  if (tag && !item.tags.includes(tag)) return false
   if (model && item.batch?.model !== model) return false
   if (updatedWindow) {
     const updatedMs = Date.parse(item.updatedAt)

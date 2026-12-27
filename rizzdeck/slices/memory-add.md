@@ -9,4 +9,4 @@ rattorney memory add --title "<title>" (--body "<md>" | --body-file <path> | --s
   [--id <id>] [--supersedes <id1,id2>]
 ```
 
-A memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`.
+A memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`. Tags on new memories follow the lowercase tag rule (`^[a-z0-9]+([._:/-][a-z0-9]+)*$`, max 64 chars, e.g. `area:ui`).

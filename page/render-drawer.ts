@@ -71,6 +71,13 @@ function renderOverviewSection(task: TaskDetail, cockpits: SiblingCockpits): HTM
       addFact(dl, "Chain", task.chain, true)
     }
   }
+  if (task.tags && task.tags.length > 0) {
+    const tagRow = el("div", "chip-row")
+    for (const tag of task.tags) {
+      tagRow.appendChild(makeMetaChip(tag, undefined, "Tag"))
+    }
+    addFact(dl, "Tags", tagRow)
+  }
   addFact(dl, "Readiness", task.isReady ? "Ready now" : "Not ready")
   if (task.resolution) addFact(dl, "Resolution", task.resolution)
   addFact(dl, "Created", formatTimestamp(task.createdAt), true)

@@ -377,6 +377,10 @@ test("the serve command starts an authenticated service", async (t) => {
   })
 
   const url = await waitForListeningUrl(child)
+  assert.ok(
+    url.startsWith("http://127.0.0.1:"),
+    `expected --host 127.0.0.1 (argv[1]) to be honored rather than falling back to 0.0.0.0, got ${url}`,
+  )
 
   // The liveness probe is open - a load balancer must not need the token to see the service.
   const health = await fetch(`${url}/health`)

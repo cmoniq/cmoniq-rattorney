@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { runCli } from "../src/cli/main.js"
 import { gitEnvironment } from "../src/core/git-environment.js"
@@ -10,6 +9,7 @@ import { CachedRemoteStore } from "../src/store/cached-remote.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { RemoteHttpStore } from "../src/store/remote.js"
 import { captureStreams } from "./cli-capture.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 
 /**
  * The fixture of the landing tests that prove that every open end of a landing names the
@@ -48,27 +48,13 @@ export interface Fixture {
   readonly worktree: string
 }
 
+const WAY_OUT_TEMPLATE = createWorktreeTemplate("rattorney-land-", (fixture) =>
+  initStandardWorktreeFixture(fixture, { email: "t@localhost", name: "t", commitWorktree: false }),
+)
+
 /** Build the fixture: a bare remote, a primary checkout and a linked worktree. */
 export function makeFixture(): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-land-")))
-  const remote = join(root, "remote.git")
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  const env = fixtureEnv()
-  const git = (cwd: string, args: string[]): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(root, ["init", "--bare", "--initial-branch=main", remote])
-  git(root, ["init", "--initial-branch=main", repo])
-  git(repo, ["config", "user.email", "t@localhost"])
-  git(repo, ["config", "user.name", "t"])
-  git(repo, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(repo, ["add", "."])
-  git(repo, ["commit", "-m", "base"])
-  git(repo, ["remote", "add", "origin", remote])
-  git(repo, ["push", "-q", "-u", "origin", "main"])
-  git(repo, ["worktree", "add", "-q", "-b", "feature/x", worktree])
-  return { root, repo, remote, worktree }
+  return WAY_OUT_TEMPLATE.clone()
 }
 
 /** The environment of a git command in a fixture. */

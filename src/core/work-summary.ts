@@ -76,6 +76,7 @@ export interface TaskSummary {
   status: Task["status"]
   project: string
   chain?: string
+  tags?: string[]
   blockedBy: string[]
   claim?: TaskClaimSummary
   /** The batch marking - only for a task that quotapus runs. */
@@ -98,6 +99,7 @@ export interface IncidentSummary {
   severity: Incident["severity"]
   status: Incident["status"]
   project: string
+  tags?: string[]
   remediationTaskIds: string[]
   createdAt: string
   updatedAt: string
@@ -146,6 +148,7 @@ export function summarizeTask(task: Task): TaskSummary {
     status: task.status,
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
+    ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
     blockedBy: [...task.blockedBy],
     ...(task.claim
       ? {
@@ -189,6 +192,7 @@ export function summarizeIncident(incident: Incident): IncidentSummary {
     severity: incident.severity,
     status: incident.status,
     project: incident.project,
+    ...(incident.tags && incident.tags.length > 0 ? { tags: [...incident.tags] } : {}),
     remediationTaskIds: [...incident.remediationTaskIds],
     createdAt: incident.createdAt,
     updatedAt: incident.updatedAt,

@@ -239,15 +239,20 @@ export class RequestLifecycle {
     }
 
     // The unmentioned open requests of earlier messages of the session are accepted and marked -
-    // but not a request with an open blocking question, which waits for its resolution (D19,
-    // D25, D30), and not a judgement-needed request, which the message carries (SRQ-RAT-126).
+    // except on a chat-only reading, which raises no work and must not silently settle in-flight
+    // requests (explicit decisions above still apply), and except requests with an open blocking
+    // question (D19, D25, D30), an unasked blocking ambiguity, or a judgement-needed verdict
+    // (SRQ-RAT-126).
+    const isChatOnly = Boolean(chatText) && raised.length === 0
     const sessionRecords = await this.store.listMessagesBySession(input.session)
     const accepted: string[] = []
-    for (const earlier of sessionRecords) {
-      if (earlier.id === record.id) continue
-      let decided: string[] = []
-      await this.changeRecord(earlier.id, (fresh) => (decided = acceptLaterReadings(fresh, applied, now)).length > 0)
-      accepted.push(...decided)
+    if (!isChatOnly) {
+      for (const earlier of sessionRecords) {
+        if (earlier.id === record.id) continue
+        let decided: string[] = []
+        await this.changeRecord(earlier.id, (fresh) => (decided = acceptLaterReadings(fresh, applied, now)).length > 0)
+        accepted.push(...decided)
+      }
     }
 
     // The reading lands on the freshest record: the requests of a parallel writer stay on it.

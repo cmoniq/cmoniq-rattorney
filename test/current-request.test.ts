@@ -197,3 +197,36 @@ test("a batch of validations moves the focus and asks for the current request as
   assert.match(await call("validate_request", { validations }), QUESTION)
   assert.deepEqual(readFocus(SESSION, env)?.requests, [ids[2], ids[3]])
 })
+
+test("unfocused multi-request reading omits the contradictory current-request prompt and gives an actionable focus_work call", async (t) => {
+  const { raise } = startSession(t)
+  const { answer } = await raise(["First", "Second"])
+  assert.doesNotMatch(answer, QUESTION, "do not ask to narrow requests while focus is unset")
+  assert.match(answer, /Focus reminder: writes are refused until focus is set\./)
+  assert.match(answer, new RegExp(`focus_work\\(\\{ session: "${SESSION}", abilities: \\["domain:\\.\\.\\."\\] \\}\\)`))
+  assert.doesNotMatch(answer, /profile: "<profile>"/, "omit profile hint when catalog defines no focus profiles")
+})
+
+test("tools/list omits profile from focus_work and read_request.focus schemas when catalog defines no focusProfiles", async (t) => {
+  const { dir, env, store, engine } = startSession(t)
+  const deps: RattorneyMcpDeps = { engine, store, work: new WorkEngine(store, undefined, { env }), defaultSession: SESSION, env, warn: () => {} }
+  type ListedTool = { name: string; description?: string; inputSchema?: { properties?: Record<string, { properties?: Record<string, unknown> }> } }
+
+  // Empty focusProfiles -> profile omitted from both focus_work and read_request.focus schemas.
+  const emptyRes = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps)
+  const emptyTools = (emptyRes!.result as { tools: ListedTool[] }).tools
+  const focusEmpty = emptyTools.find((item) => item.name === "focus_work")
+  const readEmpty = emptyTools.find((item) => item.name === "read_request")
+  assert.equal(focusEmpty?.inputSchema?.properties?.profile, undefined)
+  assert.ok(focusEmpty?.inputSchema?.properties?.abilities)
+  assert.doesNotMatch(focusEmpty?.description ?? "", /Pass a named `profile`/)
+  assert.equal(readEmpty?.inputSchema?.properties?.focus?.properties?.profile, undefined)
+  assert.ok(readEmpty?.inputSchema?.properties?.focus?.properties?.abilities)
+
+  // Non-empty focusProfiles -> profile restored on both tools.
+  const withProfiles = { ...env, ...publishCatalog(dir, [ABILITY], { dev: [ABILITY] }) }
+  const fullRes = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { ...deps, env: withProfiles })
+  const fullTools = (fullRes!.result as { tools: ListedTool[] }).tools
+  assert.ok(fullTools.find((item) => item.name === "focus_work")?.inputSchema?.properties?.profile)
+  assert.ok(fullTools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus?.properties?.profile)
+})

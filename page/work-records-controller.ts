@@ -27,6 +27,7 @@ export function createWorkRecordsController(
     readonly onSelectTask: (taskId: string) => void
     readonly onSelectIncident: (inc: IncidentOverviewItem, cockpits: SiblingCockpits) => void
     readonly onSelectMemory: (mem: MemoryOverviewItem, allMemories: readonly MemoryOverviewItem[]) => void
+    readonly onStateChange?: () => void
     readonly onIncidentCounts?: (counts: IncidentOverviewResponse["counts"]) => void
   },
 ): WorkRecordsController {
@@ -45,18 +46,28 @@ export function createWorkRecordsController(
 
   const drawIncidents = (): void => {
     if (!lastState || lastState.view !== "incidents") return
+    const currentState = lastState
     renderIncidentsView(
       dom.incidentsView,
       incidentsData,
       incidentFilter,
-      lastState.project,
-      lastState.query,
+      currentState.project,
+      currentState.tag,
+      currentState.query,
+      currentState.groupBy,
+      currentState.collapsedProjects,
+      currentState.collapsedTags,
       lastCockpits,
       incidentsLoading,
       incidentsError,
       {
         onFilterChange: (mode) => {
           incidentFilter = mode
+          drawIncidents()
+        },
+        onTagChange: (nextTag) => {
+          currentState.tag = nextTag
+          callbacks.onStateChange?.()
           drawIncidents()
         },
         onSelectIncident: (inc) => callbacks.onSelectIncident(inc, lastCockpits),
@@ -68,14 +79,30 @@ export function createWorkRecordsController(
 
   const drawMemories = (): void => {
     if (!lastState || lastState.view !== "memories") return
-    renderMemoriesView(dom.memoriesView, memoriesData, memState, lastState.query, memoriesLoading, memoriesError, {
-      onChange: () => drawMemories(),
-      onSelectMemory: (mem, allMemories) => {
-        memState.focusedId = mem.id
-        callbacks.onSelectMemory(mem, allMemories)
+    const currentState = lastState
+    memState.tag = currentState.tag
+    renderMemoriesView(
+      dom.memoriesView,
+      memoriesData,
+      memState,
+      currentState.query,
+      currentState.groupBy,
+      currentState.collapsedTags,
+      memoriesLoading,
+      memoriesError,
+      {
+        onChange: () => drawMemories(),
+        onTagChange: (nextTag) => {
+          currentState.tag = nextTag
+          callbacks.onStateChange?.()
+        },
+        onSelectMemory: (mem, allMemories) => {
+          memState.focusedId = mem.id
+          callbacks.onSelectMemory(mem, allMemories)
+        },
+        onRetry: () => void fetchMemories(true),
       },
-      onRetry: () => void fetchMemories(true),
-    })
+    )
   }
 
   const fetchIncidents = async (force = false): Promise<void> => {

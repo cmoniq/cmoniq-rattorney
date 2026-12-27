@@ -78,6 +78,7 @@ export interface LiveRequestItem {
   readonly taskId?: string
   readonly taskShortId?: string
   readonly incidentId?: string
+  readonly tags: readonly string[]
   readonly continues?: string
   readonly requirements: readonly RequirementRefs[]
   readonly pathsCount: number
@@ -170,9 +171,43 @@ function deriveRequestTitle(request: RequestEntry, promptPreview: string): strin
   return promptPreview
 }
 
-function buildLiveItem(message: MessageRecord, request: RequestEntry, promptPreview: string): LiveRequestItem {
+/** Optional tag lookup tables used to inherit tags from linked tasks and incidents. */
+export interface LiveRequestTagLookup {
+  readonly taskTags?: ReadonlyMap<string, readonly string[]>
+  readonly incidentTags?: ReadonlyMap<string, readonly string[]>
+}
+
+function collectInheritedTags(
+  taskId: string | undefined,
+  incidentId: string | undefined,
+  lookup: LiveRequestTagLookup | undefined,
+): string[] {
+  if (!lookup) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  const append = (list: readonly string[] | undefined): void => {
+    if (!list) return
+    for (const tag of list) {
+      if (!tag || seen.has(tag)) continue
+      seen.add(tag)
+      out.push(tag)
+    }
+  }
+  if (taskId) append(lookup.taskTags?.get(taskId))
+  if (incidentId) append(lookup.incidentTags?.get(incidentId))
+  return out
+}
+
+function buildLiveItem(
+  message: MessageRecord,
+  request: RequestEntry,
+  promptPreview: string,
+  tagLookup?: LiveRequestTagLookup,
+): LiveRequestItem {
   const phase = deriveLivePhase(request, message)
   const taskId = request.reading?.taskId?.trim() || undefined
+  const incidentId = request.reading?.incidentId?.trim() || undefined
+  const tags = collectInheritedTags(taskId, incidentId, tagLookup)
   const paths = (message.paths ?? []).slice(0, MAX_RECENT_PATHS)
   const repoName = deriveRepoName(message.repo)
   const awaitingQuestions = questionsOfRequest(request)
@@ -203,7 +238,8 @@ function buildLiveItem(message: MessageRecord, request: RequestEntry, promptPrev
     ...(request.reading?.ambiguity ? { ambiguity: request.reading.ambiguity } : {}),
     ...(validation ? { validation } : {}),
     ...(taskId ? { taskId, taskShortId: deriveShortTaskId(taskId) } : {}),
-    ...(request.reading?.incidentId ? { incidentId: request.reading.incidentId } : {}),
+    ...(incidentId ? { incidentId } : {}),
+    tags,
     ...(request.continues ? { continues: request.continues } : {}),
     requirements: request.reading?.requirements ?? [],
     pathsCount: message.paths?.length ?? 0,
@@ -230,6 +266,7 @@ function buildReadingPlaceholder(message: MessageRecord, promptPreview: string):
     messageState: message.state,
     needsAttention: false,
     awaitingQuestions: [],
+    tags: [],
     requirements: [],
     pathsCount: message.paths?.length ?? 0,
     paths,
@@ -242,6 +279,7 @@ function buildReadingPlaceholder(message: MessageRecord, promptPreview: string):
 export function buildLiveRequestsOverview(
   messages: readonly MessageRecord[],
   nowMs: number = Date.now(),
+  tagLookup?: LiveRequestTagLookup,
 ): LiveRequestsResponse {
   const byPhase: Record<LiveRequestPhase, number> = {
     reading: 0,
@@ -263,7 +301,7 @@ export function buildLiveRequestsOverview(
 
     for (const req of message.requests ?? []) {
       if (isRequestConcluded(req)) continue
-      activeRequests.push(buildLiveItem(message, req, promptPreview))
+      activeRequests.push(buildLiveItem(message, req, promptPreview, tagLookup))
     }
 
     if (activeRequests.length === 0 && message.state === STATE_READING && (message.requests?.length ?? 0) === 0) {
@@ -331,7 +369,7 @@ export function buildLiveRequestsOverview(
     byPhase.question + byPhase.blocked + byPhase["judgement-needed"] + byPhase.unvalidated
 
   const digest = allRequests
-    .map((r) => `${r.id}:${r.phase}:${r.updatedAt}:${r.pathsCount}:${r.awaitingQuestions.length}`)
+    .map((r) => `${r.id}:${r.phase}:${r.updatedAt}:${r.pathsCount}:${r.awaitingQuestions.length}:${r.tags.join(",")}`)
     .join("|")
 
   return {

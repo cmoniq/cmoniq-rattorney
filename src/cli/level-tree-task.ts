@@ -23,13 +23,14 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "create",
       "open a task with its checklist",
-      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags \"<t1,t2>\"] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']",
       [
         ...TASK_GROUP_FLAGS,
         "--project",
         "--title",
         "--status",
         "--chain",
+        "--tags",
         "--requirements",
         "--verify",
         "--body",
@@ -45,8 +46,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "list",
       "the tasks of a project",
-      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>] [--all]",
-      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain", "--all"],
+      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>] [--tags \"<t1,t2>\"] [--all]",
+      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain", "--tags", "--all"],
     ),
     levelOf(
       "maintenance",
@@ -66,8 +67,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "ready",
       "the tasks that can be worked on now",
-      "[--project <id>] [--chain <name>] [--ignore-room-plan]",
-      [...TASK_GROUP_FLAGS, "--project", "--chain", "--ignore-room-plan"],
+      "[--project <id>] [--chain <name>] [--tags \"<t1,t2>\"] [--ignore-room-plan]",
+      [...TASK_GROUP_FLAGS, "--project", "--chain", "--tags", "--ignore-room-plan"],
     ),
     levelOf(
       "show",
@@ -120,7 +121,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "update",
       "move a task to another state or update its content",
-      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]",
       [
         ...TASK_GROUP_FLAGS,
         "--title",
@@ -130,6 +131,10 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--project",
         "--chain",
         "--clear-chain",
+        "--tags",
+        "--clear-tags",
+        "--add-tag",
+        "--remove-tag",
         "--clear-blocked-by",
         "--expect",
         "--requirements",

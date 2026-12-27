@@ -154,6 +154,7 @@ export interface TaskState {
   status: TaskStatus
   body: string
   chain?: string
+  tags?: string[]
   blockedBy: string[]
   verification: TaskVerificationItem[]
 }
@@ -236,6 +237,8 @@ export interface Task extends TaskRequirementContext {
   requirements?: RequirementRefs[]
   /** Optional grouping label for multi-step chains (e.g. "reqcoon-reqoncile"). */
   chain?: string
+  /** Optional cross-cutting grouping tags (e.g. ["area:ui", "release-blocker"]). */
+  tags?: string[]
   /** Predecessor task IDs that must be `resolved` before this task is ready. */
   blockedBy: string[]
   /** Active or last claim with lease + fencing attempt counter. */
@@ -276,6 +279,12 @@ export interface TaskPatch extends TaskRequirementContext {
   body?: string
   /** The chain of the task. `null` clears it - an empty text is refused, so that clearing has one way. */
   chain?: string | null
+  /** Full replacement tag list (`[]` clears tags). Mutually exclusive with `addTags`/`removeTags`. */
+  tags?: readonly unknown[]
+  /** Tags to add incrementally to the task. */
+  addTags?: readonly unknown[]
+  /** Tags to remove incrementally from the task. */
+  removeTags?: readonly unknown[]
   blockedBy?: string[]
   project?: string
   requirements?: RequirementRefs[]
@@ -309,6 +318,8 @@ export interface Incident {
   status: IncidentStatus
   /** Reqcoon project id (e.g. "board", "simon_ide", "rattorney"). */
   project: string
+  /** Optional cross-cutting grouping tags. */
+  tags?: string[]
   requirements?: RequirementRefs[]
   evidence?: string
   rootCause?: string
@@ -320,34 +331,17 @@ export interface Incident {
   resolvedAt?: string
 }
 
-/**
- * Whether a claim still holds its lease.
- *
- * A claim without a parsable expiry is treated as expired: an unreadable lease must not
- * keep a task locked forever.
- */
+/** Whether a claim still holds a valid, unexpired lease. */
 export function isClaimActive(claim: TaskClaim | undefined, nowMs: number): boolean {
   if (!claim) return false
   const expiry = Date.parse(claim.leaseExpiresAt)
-  if (Number.isNaN(expiry)) return false
-  return expiry > nowMs
+  return !Number.isNaN(expiry) && expiry > nowMs
 }
 
 /**
- * Whether a task can be worked on right now.
- *
- * A task is ready when it is `open` (or `ongoing` with a lease that ran out), holds no
- * active lease, and every predecessor of its `blockedBy` list is `resolved`.
- *
- * A batch task is ready only while the room plan of quotapus holds the current 5-hour
- * window (SRQ-RAT-145): quotapus decides when a batch task runs, so a batch task without
- * a plan - or with a plan that does not hold now - is not ready. A plan that says the
- * model left the configuration says the same: quotapus has no room for that task, so the
- * task waits. A runner that works without
- * quotapus asks with `ignoreRoomPlan`, and then the room plan does not count (SRQ-RAT-157).
- *
- * @param dependencies the stored tasks of the repository, keyed by id - a predecessor that
- *   is missing from the map keeps the task out of the ready list.
+ * Whether a task is ready now: `open` (or `ongoing` with an expired lease), unclaimed,
+ * every `blockedBy` predecessor `resolved`, and (for batch tasks unless `ignoreRoomPlan`)
+ * covered by the current quotapus 5-hour room window (`SRQ-RAT-145`, `SRQ-RAT-157`).
  */
 export function isTaskReady(
   task: Task,

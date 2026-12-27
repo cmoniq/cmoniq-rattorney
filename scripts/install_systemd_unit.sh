@@ -126,6 +126,20 @@ unit_dir="${HOME}/.config/systemd/user"
 unit_file="${unit_dir}/${unit_name}.service"
 mkdir -p "${unit_dir}"
 printf '%s\n' "${unit_text}" >"${unit_file}"
+
+if [[ "${host}" == *:* ]]; then
+	ui_url="http://[${host}]:${port}"
+else
+	ui_url="http://${host}:${port}"
+fi
+
+cockpit_links_entry="${tool_root}/dist/src/ui/cockpit-links.js"
+if [[ -f "${cockpit_links_entry}" ]]; then
+	"${node_path}" --input-type=module -e \
+		'import { pathToFileURL } from "node:url"; const mod = await import(pathToFileURL(process.argv[1]).href); mod.registerRattorneyUiUrl(process.argv[2]);' \
+		"${cockpit_links_entry}" "${ui_url}"
+fi
+
 systemctl --user daemon-reload
 
 if [[ "${start_it}" == "yes" ]]; then

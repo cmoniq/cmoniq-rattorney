@@ -15,21 +15,21 @@ export const INCIDENT_LEVEL: LevelNode = levelOf(
     levelOf(
       "open",
       "open an incident with its evidence",
-      "--project <id> --title \"<title>\" [--severity low|medium|high|critical] [--evidence \"<evidence>\"]",
-      ["--project", "--title", "--severity", "--evidence"],
+      "--project <id> --title \"<title>\" [--severity low|medium|high|critical] [--evidence \"<evidence>\"] [--tags \"<t1,t2>\"]",
+      ["--project", "--title", "--severity", "--evidence", "--tags"],
     ),
     levelOf(
       "list",
       "the incidents of a project",
-      "[--project <id>] [--status \"<s1,s2>\"]",
-      ["--project", "--status"],
+      "[--project <id>] [--status \"<s1,s2>\"] [--tags \"<t1,t2>\"]",
+      ["--project", "--status", "--tags"],
     ),
     levelOf("show", "one incident in full", "<id>", []),
     levelOf(
       "update",
       "move an incident to another state",
-      "<id> [--status open|investigating|mitigated|resolved] [--evidence \"<evidence>\"] [--root-cause \"<cause>\"] [--link-task <taskId>]",
-      ["--status", "--evidence", "--root-cause", "--link-task"],
+      "<id> [--status open|investigating|mitigated|resolved] [--evidence \"<evidence>\"] [--root-cause \"<cause>\"] [--link-task <taskId>] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"]",
+      ["--status", "--evidence", "--root-cause", "--link-task", "--tags", "--clear-tags", "--add-tag", "--remove-tag"],
     ),
   ],
 )

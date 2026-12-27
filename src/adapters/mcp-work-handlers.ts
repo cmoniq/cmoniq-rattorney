@@ -4,6 +4,8 @@ import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
 import { nearestId } from "../logging/refusal-message.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
+import { coerceJsonArray } from "./json-array.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
 import { MEMORY_TOOL_HANDLERS } from "./mcp-memory-handlers.js"
 import { withBatchWarning } from "./context-output.js"
@@ -55,6 +57,17 @@ function requirementOptionsOf(
 }
 const AUDIT_PLANS_CHAIN = "audit-plans"
 
+function filterTagsOf(args: Record<string, unknown>): string[] {
+  return (coerceJsonArray<unknown>(args.tags) ?? [])
+    .map((entry) => String(entry).trim())
+    .filter(Boolean)
+}
+
+function rawTagListOf(args: Record<string, unknown>, key: string): readonly unknown[] | undefined {
+  if (args[key] === undefined) return undefined
+  return coerceJsonArray<unknown>(args[key]) ?? [args[key]]
+}
+
 async function runListTasks(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
@@ -62,10 +75,12 @@ async function runListTasks(
   const work = deps.work ?? new WorkEngine(deps.store)
   const explicitChain = typeof args.chain === "string" && args.chain.length > 0 ? args.chain : undefined
   const includeAll = args.includeAll === true
+  const tags = filterTagsOf(args)
   const rawTasks = await work.listTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(explicitChain ? { chain: explicitChain } : {}),
     ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
   })
   const tasks = explicitChain || includeAll ? rawTasks : rawTasks.filter((t) => t.chain !== AUDIT_PLANS_CHAIN)
   return jsonResult(tasks.map(summarizeTask))
@@ -76,9 +91,11 @@ async function runListReadyTasks(
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
+  const tags = filterTagsOf(args)
   const tasks = await work.listReadyTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
   })
   return jsonResult(tasks.map(summarizeTask))
 }
@@ -88,8 +105,10 @@ async function runListIncidents(
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
+  const tags = filterTagsOf(args)
   const incidents = await work.listIncidents({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
   })
   const filtered =
     typeof args.status === "string"
@@ -242,12 +261,15 @@ async function runReportIncident(
   const title = typeof args.title === "string" ? args.title.trim() : ""
   const project = typeof args.project === "string" ? args.project.trim() : ""
   if (!title || !project) return textResult("An incident needs a title and a project.")
+  const tags = rawTagListOf(args, "tags")
   const res = await work.createIncident({
     title,
     project,
     severity: (args.severity ?? "medium") as IncidentSeverity,
     ...(typeof args.evidence === "string" ? { evidence: args.evidence } : {}),
+    ...(tags !== undefined ? { tags } : {}),
   })
+  if (res.violations?.length) reportInputRefusals(res.violations)
   if (!res.ok || !res.value) return textResult(res.detail ?? "The incident could not be opened.")
   return jsonResult(summarizeIncident(res.value))
 }
@@ -258,10 +280,17 @@ async function runUpdateIncident(
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  const tags = rawTagListOf(args, "tags")
+  const addTags = rawTagListOf(args, "addTags")
+  const removeTags = rawTagListOf(args, "removeTags")
   let incident = await work.updateIncident(id, {
     ...(typeof args.status === "string" ? { status: args.status as IncidentStatus } : {}),
     ...(typeof args.rootCause === "string" ? { rootCause: args.rootCause } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+    ...(addTags !== undefined ? { addTags } : {}),
+    ...(removeTags !== undefined ? { removeTags } : {}),
   })
+  if (incident.violations?.length) reportInputRefusals(incident.violations)
   if (!incident.ok || !incident.value) {
     return textResult(incident.detail ?? `Incident ${id} could not be updated.`)
   }

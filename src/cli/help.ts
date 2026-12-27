@@ -72,10 +72,10 @@ Usage:
                    Serves GET/HEAD only (/healthz, /api/tasks, /api/tasks/<id>) and rejects
                    mutating HTTP methods with 405.
 
-  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
-  rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
+  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
+  rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--tags <t1,t2>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
   rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
-  rattorney task ready    [--project <id>] [--chain <name>] [--ignore-room-plan]    (unblocked ready queue)
+  rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>] [--ignore-room-plan]    (unblocked ready queue)
   rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
   rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
   rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
@@ -84,7 +84,7 @@ Usage:
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task renew    <id> [--session <id>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
-  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t1,t2> | --remove-tag <t1,t2>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
   rattorney task snooze  <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
   rattorney task plan    <id> --json '<room plan>' | --batch [--json '<array>']       (room plan(s) of batch tasks, written by quotapus)
   rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
@@ -95,10 +95,10 @@ Usage:
   rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
   rattorney task export   [--dir <out-dir>] [--status <...>]
 
-  rattorney incident open   --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."]
-  rattorney incident list   [--project <id>] [--status <...>]                      (compact summaries)
+  rattorney incident open   --project <id> --title "<title>" [--severity low|medium|high|critical] [--evidence "..."] [--tags <t1,t2>]
+  rattorney incident list   [--project <id>] [--status <...>] [--tags <t1,t2>]     (compact summaries)
   rattorney incident show   <id>
-  rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]
+  rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>] [--tags <t1,t2> | --clear-tags | --add-tag <t1,t2> | --remove-tag <t1,t2>]
 
   rattorney memory add      --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--kind decision|mechanism|preference|episode] [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
   rattorney memory list     [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]  (compact summaries; omits superseded by default)

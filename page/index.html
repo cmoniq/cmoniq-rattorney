@@ -39,6 +39,21 @@
     </div>
 
     <div class="bar-right">
+      <div class="cockpits-anchor">
+        <button class="lc-button lc-button-small lc-menu-button" id="cockpits-menu-btn" type="button" aria-expanded="false" aria-controls="cockpits-popover" hidden>
+          <span>Cockpits</span>
+          <span class="lc-count" id="cockpits-count" data-tone="accent" hidden>0</span>
+        </button>
+        <div class="lc-popover cockpits-popover" id="cockpits-popover" hidden>
+          <div class="cockpits-popover-head">
+            <p class="lc-group-label">Live cockpits</p>
+            <button class="lc-text-button" id="cockpits-palette-trigger" type="button" title="Open quick-jump palette (Ctrl+K)">
+              <kbd class="lc-kbd">Ctrl+K</kbd>
+            </button>
+          </div>
+          <nav class="lc-row-list" id="cockpit-links" aria-label="Live Cmoniq cockpits"></nav>
+        </div>
+      </div>
       <button class="lc-button lc-button-small launch-topbar-btn" id="launch-dock-btn" type="button" aria-expanded="false" aria-controls="launch-composer">
         <span>Launch</span>
         <span class="lc-count" id="launch-dock-count" data-tone="accent" hidden>0</span>
@@ -102,7 +117,7 @@
         <div class="filter-top-row">
           <div class="lc-field filter-search">
             <label class="lc-field-label" for="search-input">Search</label>
-            <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, model, branch" autocomplete="off">
+            <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, tag, model, branch" autocomplete="off">
           </div>
           <div class="lc-field filter-project-inline" id="project-field">
             <label class="lc-field-label" for="project-select">Project</label>
@@ -111,6 +126,11 @@
             </select>
           </div>
           <div class="filter-actions" id="filter-actions">
+            <div class="lc-segmented group-switcher" id="group-switcher" role="group" aria-label="Group by">
+              <button class="lc-seg-btn" type="button" data-group-by="" aria-pressed="true">Flat</button>
+              <button class="lc-seg-btn" type="button" data-group-by="project" aria-pressed="false">Project</button>
+              <button class="lc-seg-btn" type="button" data-group-by="tag" aria-pressed="false">Tag</button>
+            </div>
             <button class="lc-button lc-menu-button" id="filters-toggle-btn" type="button" aria-expanded="false" aria-controls="filter-drawer-body">
               <span>Filters</span>
               <span class="lc-count" id="filter-active-count" data-tone="accent" hidden>0</span>
@@ -135,6 +155,12 @@
               <label class="lc-field-label" for="chain-select">Chain</label>
               <select class="lc-input" id="chain-select">
                 <option value="">All chains</option>
+              </select>
+            </div>
+            <div class="lc-field" id="tag-field">
+              <label class="lc-field-label" for="tag-select">Tag</label>
+              <select class="lc-input" id="tag-select">
+                <option value="">All tags</option>
               </select>
             </div>
             <div class="lc-field" id="model-field">
@@ -179,6 +205,7 @@
         <div class="chip-row">
           <h2>Tasks</h2>
           <span class="lc-count" id="tickets-count">0</span>
+          <div class="chip-row" id="tickets-group-actions" hidden></div>
         </div>
         <span class="lc-small-print" id="tickets-scope-note"></span>
       </div>
@@ -191,6 +218,7 @@
     <section id="chains-view" class="view-stack" aria-label="Task chains" hidden></section>
 
     <section id="board-view" aria-label="Tasks status board" hidden>
+      <div class="project-groups-bar" id="board-group-bar" hidden></div>
       <div class="board-grid" id="board-lanes"></div>
       <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
         <summary id="terminal-summary">Closed tasks</summary>
@@ -215,6 +243,7 @@
         <div class="chip-row">
           <h2>Tasks</h2>
           <span class="lc-count" id="table-count">0</span>
+          <div class="chip-row" id="table-group-actions" hidden></div>
         </div>
         <span class="lc-small-print" id="table-scope-note"></span>
       </div>
@@ -265,6 +294,57 @@
     </div>
   </aside>
 
+  <div class="lc-drawer-backdrop" id="quotapus-backdrop" hidden></div>
+  <aside
+    class="lc-drawer-shell edge-right quotapus-drawer-fixed"
+    id="quotapus-drawer"
+    data-open="false"
+    aria-label="Quotapus subscription room advisor"
+  >
+    <button
+      class="lc-drawer-tab"
+      id="quotapus-btn"
+      type="button"
+      aria-expanded="false"
+      aria-controls="quotapus-drawer-panel"
+      title="Open Quotapus subscription room advisor"
+    >
+      <svg class="lc-drawer-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 3.5L10.5 8 6 12.5"/>
+      </svg>
+      <span id="quotapus-btn-label">Quotapus</span>
+      <span class="lc-dot" id="quotapus-btn-dot" aria-hidden="true"></span>
+      <img class="quotapus-tab-mark" src="quotapus.svg" alt="" width="18" height="18">
+    </button>
+    <div
+      class="lc-drawer-panel drawer-panel"
+      id="quotapus-drawer-panel"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="quotapus-drawer-title"
+      aria-hidden="true"
+    >
+      <div class="lc-panel-head drawer-head">
+        <div class="quotapus-drawer-brand">
+          <img class="bar-mark" src="quotapus.svg" alt="Quotapus" width="32" height="32">
+          <div class="drawer-head-main">
+            <h2 id="quotapus-drawer-title">quotapus</h2>
+            <div class="chip-row" id="quotapus-head-badges"></div>
+          </div>
+        </div>
+        <div class="chip-row">
+          <button class="lc-button lc-button-small" id="quotapus-refresh-btn" type="button">Refresh</button>
+          <button class="lc-icon-button is-quiet" id="quotapus-close-btn" type="button" aria-label="Close quotapus panel">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="drawer-body" id="quotapus-drawer-body"></div>
+    </div>
+  </aside>
+
   <div class="lc-drawer-panel launch-dock" id="launch-dock" role="region" aria-label="Selected tasks launch queue" hidden></div>
 
   <div class="lc-drawer-backdrop" id="launch-backdrop" hidden></div>
@@ -277,6 +357,22 @@
     aria-modal="true"
     aria-label="Launch Session Composer"
   ></aside>
+
+  <dialog class="lc-dialog" id="cockpits-palette" aria-labelledby="cockpits-palette-title">
+    <div class="lc-info-dialog-head">
+      <h2 class="lc-bar-name" id="cockpits-palette-title">Jump to cockpit</h2>
+      <button class="lc-button lc-button-small" id="cockpits-palette-close" type="button">Close</button>
+    </div>
+    <div class="lc-dialog-body">
+      <label class="sr-only" for="cockpits-palette-search">Filter live cockpits</label>
+      <input class="lc-input" id="cockpits-palette-search" type="search" placeholder="Filter live cockpits…" autocomplete="off">
+      <nav class="lc-row-list" id="cockpits-palette-list" aria-label="Filtered live cockpits"></nav>
+      <p class="lc-small-print" id="cockpits-palette-empty" hidden></p>
+    </div>
+    <div class="lc-dialog-foot cockpits-palette-foot">
+      <span class="lc-small-print"><kbd class="lc-kbd">↑↓</kbd> select · <kbd class="lc-kbd">↵</kbd> open in tab · <kbd class="lc-kbd">Esc</kbd> close</span>
+    </div>
+  </dialog>
 
   <div class="lc-toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>

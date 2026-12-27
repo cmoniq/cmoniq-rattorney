@@ -36,6 +36,7 @@ export type TaskNoteKind = "handoff" | "problem" | "info"
 export type ViewMode = "requests" | "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
 export type WorkspaceId = "requests" | "tasks" | "delivery" | "incidents" | "memories"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
+export type GroupByMode = "" | "project" | "tag"
 export type UpdatedWindow = "" | "24h" | "7d" | "30d"
 export type BatchFilterMode = "" | "batch" | "manual"
 export type ClaimFilterMode = "" | "claimed" | "unclaimed"
@@ -168,6 +169,7 @@ export interface TaskVersion {
   readonly status: TaskStatus
   readonly body: string
   readonly chain?: string
+  readonly tags?: readonly string[]
   readonly blockedBy: readonly string[]
 }
 
@@ -178,6 +180,7 @@ export interface TaskOverviewItem {
   readonly status: TaskStatus
   readonly project: string
   readonly chain?: string
+  readonly tags: readonly string[]
   readonly blockedBy: readonly string[]
   readonly unresolvedBlockersCount: number
   readonly blocksCount: number
@@ -218,10 +221,12 @@ export interface TaskOverviewCounts {
   readonly auditPlansTotal: number
 }
 
-export interface SiblingCockpits {
-  readonly reqcoon?: string
-  readonly rizzstructions?: string
-  readonly wotter?: string
+export type SiblingCockpits = Readonly<Record<string, string | undefined>>
+
+export interface AvailableCockpit {
+  readonly tool: string
+  readonly label: string
+  readonly url: string
 }
 
 export interface TaskOverviewResponse {
@@ -234,6 +239,7 @@ export interface TaskOverviewResponse {
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
+  readonly tags: readonly TaskFacetCount[]
   readonly models: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
@@ -246,6 +252,7 @@ export interface TaskDetail {
   readonly status: TaskStatus
   readonly project: string
   readonly chain?: string
+  readonly tags?: readonly string[]
   readonly blockedBy: readonly string[]
   readonly claim?: TaskClaim
   readonly claimActive: boolean

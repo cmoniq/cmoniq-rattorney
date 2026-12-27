@@ -11,6 +11,8 @@
 
 import { parseMemoryMetadata } from "./memory-markdown.js"
 import { reportWrittenRecord } from "../logging/outcome-line.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
+import { InvalidTagError, normalizeTagsInput } from "./tags.js"
 import {
   MEMORY_SCHEMA_VERSION,
   makeMemoryId,
@@ -154,7 +156,13 @@ export class MemoryEngine {
     }
     const kind = input.kind !== undefined ? parseMemoryKind(input.kind) : meta.kind
     const id = probeId || makeMemoryId(title, date)
-    const tags = (input.tags?.length ? input.tags : meta.tags).map((tag) => tag.trim()).filter(Boolean)
+    const rawTags = input.tags !== undefined ? input.tags : meta.tags
+    const checkedTags = normalizeTagsInput(rawTags, "tags")
+    if (!checkedTags.ok) {
+      reportInputRefusals(checkedTags.violations)
+      throw new InvalidTagError(`Invalid memory tags:\n${checkedTags.detail}`, checkedTags.violations)
+    }
+    const tags = checkedTags.tags
     const memory: Memory = {
       id,
       schemaVersion: MEMORY_SCHEMA_VERSION,

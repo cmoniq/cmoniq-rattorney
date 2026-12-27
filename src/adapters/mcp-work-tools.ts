@@ -1,4 +1,5 @@
 import { MEMORY_KINDS } from "../core/memory-model.js"
+import { TAG_LIST_SCHEMA } from "../core/tags.js"
 import { ALL_TASK_STATUSES, TASK_RESOLUTIONS } from "../core/work-model.js"
 import { FOCUS_WORK_TOOL } from "./mcp-focus-work.js"
 import { GET_TASK_HISTORY_TOOL } from "./mcp-task-history.js"
@@ -23,7 +24,7 @@ export const WORK_TOOL_DEFINITIONS = [
   FOCUS_WORK_TOOL,
   {
     name: "list_tasks",
-    description: "List compact task summaries (omits audit-plans unless chain/includeAll; get_task for full).",
+    description: "List task summaries (omits audit-plans unless chain/includeAll).",
     inputSchema: {
       type: "object",
       properties: {
@@ -31,6 +32,7 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         status: { type: "string", description: ALL_TASK_STATUSES.join(", ") },
         chain: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
         includeAll: { type: "boolean" },
       },
     },
@@ -38,13 +40,14 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "list_ready_tasks",
-    description: "List open, unclaimed tasks with resolved predecessors.",
+    description: "List ready open unclaimed tasks.",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         project: { type: "string" },
         chain: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -53,13 +56,14 @@ export const WORK_TOOL_DEFINITIONS = [
   GET_TASK_HISTORY_TOOL,
   {
     name: "list_incidents",
-    description: "List compact incident summaries (get_incident for full).",
+    description: "List incident summaries.",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         project: { type: "string" },
         status: { type: "string", description: "open, investigating, mitigated, resolved" },
+        tags: { type: "array", items: { type: "string" } },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -151,7 +155,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "report_incident",
-    description: "Report an incident with severity and evidence.",
+    description: "Report an incident.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,6 +164,7 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         severity: { type: "string", enum: ["low", "medium", "high", "critical"] },
         evidence: { type: "string" },
+        tags: TAG_LIST_SCHEMA,
       },
       required: ["title", "project"],
     },
@@ -167,7 +172,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "update_incident",
-    description: "Update incident status, root cause, or remediation task.",
+    description: "Update incident status, rootCause, tags, or linkTask.",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,6 +181,9 @@ export const WORK_TOOL_DEFINITIONS = [
         status: { type: "string", enum: ["open", "investigating", "mitigated", "resolved"] },
         rootCause: { type: "string" },
         linkTask: { type: "string" },
+        tags: { ...TAG_LIST_SCHEMA, description: "[] clears." },
+        addTags: TAG_LIST_SCHEMA,
+        removeTags: { type: "array", items: { type: "string" } },
       },
       required: ["id"],
     },
@@ -183,7 +191,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "add_memory",
-    description: "Store immutable retrospective memory (not rules/plans).",
+    description: "Store immutable retrospective memory.",
     inputSchema: {
       type: "object",
       properties: {
@@ -191,7 +199,7 @@ export const WORK_TOOL_DEFINITIONS = [
         title: { type: "string" },
         kind: { type: "string", enum: [...MEMORY_KINDS] },
         date: { type: "string" },
-        tags: { type: "array", items: { type: "string" } },
+        tags: TAG_LIST_SCHEMA,
         id: { type: "string" },
         supersedes: { type: "array", items: { type: "string" } },
       },
@@ -201,7 +209,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "list_memories",
-    description: "List active memory summaries (get_memory for body).",
+    description: "List active memories.",
     inputSchema: {
       type: "object",
       properties: {
@@ -230,7 +238,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "search_memories",
-    description: "Search active memories by text.",
+    description: "Search active memories.",
     inputSchema: {
       type: "object",
       properties: {

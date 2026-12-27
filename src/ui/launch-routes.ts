@@ -30,6 +30,18 @@ export async function handleLaunchRoute(
 ): Promise<boolean> {
   const method = (req.method ?? "GET").toUpperCase()
 
+  if (pathname === "/api/quotapus") {
+    const headOnly = method === "HEAD"
+    if (method !== "GET" && method !== "HEAD") {
+      sendJson(res, 405, { error: "method_not_allowed", allow: ["GET", "HEAD"] }, false, { Allow: "GET, HEAD" })
+      return true
+    }
+    const forceRefresh = parsedUrl.searchParams.get("refresh") === "1"
+    const payload = await deps.inspectLaunchOptions(forceRefresh)
+    sendJson(res, 200, { readOnly: true, quotapus: payload.quotapus }, headOnly, {}, req.headers["accept-encoding"])
+    return true
+  }
+
   if (pathname === "/api/launch/options") {
     const headOnly = method === "HEAD"
     if (method !== "GET" && method !== "HEAD") {

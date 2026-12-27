@@ -7,11 +7,11 @@
  */
 
 import { resolve } from "node:path"
-import { isShellTool, shellCommandOf, type Action, type AgenticIde, type Event, type PromptEvent, type Tool, type ToolHost } from "@cmoniq/cmoniq-ide-adapter"
-import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
+import { isShellTool, shellCommandOf, type Action, type AgenticIde, type Event, type Tool, type ToolHost } from "@cmoniq/cmoniq-ide-adapter"
+import type { FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
+import { isScratchTempOnlyShellWrite } from "../core/focus-gate.js"
 import { RequestContractEngine } from "../core/engine.js"
-import { resolveToolAfterWrites } from "./resolve-written-paths.js"
 import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
@@ -20,10 +20,11 @@ import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
 import type { Store } from "../store/types.js"
 import type { ContractPublicationInput } from "./contract-publisher.js"
-import { standaloneContractCueText } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
 import { requirementFactsOf } from "./contract-requirement-facts.js"
-import { capturePriorAssistantReply, handleSessionEnd } from "./handle-session-end.js"
+import { handlePromptEvent } from "./handle-prompt-event.js"
+import { handleSessionEnd } from "./handle-session-end.js"
+import { handleToolAfter } from "./handle-tool-after.js"
 import { keepSignOfLife } from "./keep-sign-of-life.js"
 import { toRepoRelative } from "./opencode-format.js"
 import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
@@ -32,10 +33,7 @@ import { evaluateSessionFocusWriteGate } from "./session-focus-gate.js"
 import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
 import { createSessionWarningStore } from "./session-warning-store.js"
 import { unrecordedShellCommand } from "./shell-command-message.js"
-import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
 import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, WORK_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
-import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
-import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
 
 /** Resolved checkout directory, repository root, and git worktree facts for one session step. */
 export interface ResolvedSessionCheckout {
@@ -71,18 +69,6 @@ export interface SessionContractToolDeps {
   readonly onFailOpen?: (where: string, err: unknown) => void
   readonly log?: (line: string) => void
   readonly findProcessInside?: (path: string) => string | undefined
-}
-
-/**
- * The origin, the agentic IDE and every further field of a prompt, and - while
- * `promptProvenance` is enabled - the source of each field (SRQ-RAT-176).
- *
- * The text and the session have their own place on the message; every other value of the
- * event is a field of the message, as ide-adapter handed it over.
- */
-function messageFieldsOf(event: PromptEvent, provenance: boolean) {
-  const { kind: _kind, sessionId: _sessionId, prompt: _prompt, ide, origin, sources, ...fields } = event
-  return { origin, ide, fields, ...(provenance ? { sources } : {}) }
 }
 
 /** Build the IDE-agnostic rattorney session contract tool. */
@@ -166,48 +152,18 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       }
 
       if (event.kind === "prompt") {
-        const prompt = event.prompt.trim()
-        if (!prompt) return []
-        const fromProgram = event.origin === "program"
-        if (!fromProgram) clearRequirementSearches(event.sessionId)
-        let recordedUserPrompt = false
-        const promptActions: Action[] = []
-        try {
-          const checkout = await checkoutOf(event.sessionId, event.cwd)
-          if (!fromProgram && checkout.facts && !checkout.facts.isPrimaryCheckout) {
-            const refreshed = refreshCleanSessionWorktree(checkout.dir)
-            if (!refreshed.refreshed) {
-              const driftNotice = promptDriftAdvisory({
-                sessionId: event.sessionId,
-                repoRoot: checkout.repoRoot,
-                warned: warnedOverlaps,
-              })
-              if (driftNotice) promptActions.push({ kind: "say", text: driftNotice })
-            }
-          }
-          if (!fromProgram) await capturePriorAssistantReply(deps.engine, host, event.sessionId)
-          const hadPrior = deps.onPromptRecorded ? (await deps.engine.viewSession(event.sessionId)).length > 0 : false
-          const saved = await deps.engine.recordPrompt({
-            session: event.sessionId,
-            prompt,
-            repo: checkout.repoRoot,
-            branch: checkout.facts?.branch,
-            repoCommon: checkout.facts?.repoCommon,
-            ...messageFieldsOf(event, deps.features?.promptProvenance ?? DEFAULT_FEATURES.promptProvenance),
-          })
-          if (fromProgram) return []
-          recordedUserPrompt = true
-          await deps.onPromptRecorded?.(event.sessionId, saved, hadPrior)
-          await deps.publishContract?.(event.ide, event.sessionId, {
-            current: saved,
-            requirements: await requirementFacts(event.sessionId, checkout),
-          })
-        } catch (err) {
-          deps.onFailOpen?.("prompt", err)
-        }
-        const cueActive = typeof deps.standaloneContractCue === "function" ? deps.standaloneContractCue() : deps.standaloneContractCue === true
-        if (recordedUserPrompt && cueActive) promptActions.push({ kind: "say", text: standaloneContractCueText(event.sessionId) })
-        return promptActions
+        return handlePromptEvent(event, {
+          engine: deps.engine,
+          host,
+          features: deps.features,
+          standaloneContractCue: deps.standaloneContractCue,
+          warnedOverlaps,
+          checkoutOf,
+          requirementFacts,
+          onPromptRecorded: deps.onPromptRecorded,
+          publishContract: deps.publishContract,
+          onFailOpen: deps.onFailOpen,
+        })
       }
 
       if (event.kind === "tool.before") {
@@ -309,7 +265,8 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           })
           if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
 
-          if (!isRattorneyWorkTool) {
+          const isScratchTempWrite = isShellTool(tool) && isScratchTempOnlyShellWrite(shellCommandOf(input), dir, repoRoot)
+          if (!isRattorneyWorkTool && !isScratchTempWrite) {
             const focusGate = await evaluateSessionFocusWriteGate({
               engine: deps.engine, sessionId: event.sessionId, features: deps.features, env: deps.focusEnv, log: deps.log,
             })
@@ -324,43 +281,13 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
       }
 
       if (event.kind === "tool.after") {
-        const tool = event.tool ?? ""
-        // The number of matches of the search that just finished: the result of the call
-        // carries it, and the search it belongs to is the last one of the turn.
-        const searchInput: Record<string, unknown> = {
-          ...(event.command ? { command: event.command } : {}),
-        }
-        if (detectRequirementSearch(tool, searchInput)) {
-          const matches = readMatchCount(event.result)
-          if (matches !== undefined) recordRequirementMatches(event.sessionId, matches)
-        }
-        if (REQUEST_TOOLS.has(bareAttorneyToolName(tool)) || FOCUS_TOOLS.has(bareAttorneyToolName(tool))) return []
-        const input: Record<string, unknown> = {
-          ...(event.path ? { path: event.path } : {}),
-          ...(event.command ? { command: event.command } : {}),
-        }
-        const hasGitChangedPaths = Array.isArray(event.changedPaths) && event.changedPaths.length > 0
-        if (!toolChangesSomething(tool, input) && !hasGitChangedPaths) return []
-        try {
-          const checkout = await checkoutOf(event.sessionId, event.cwd)
-          const { relatives, lastWritePaths } = resolveToolAfterWrites({
-            tool,
-            input,
-            cwd: checkout.dir,
-            repoRoot: checkout.repoRoot,
-            changedPaths: event.changedPaths,
-          })
-          if (relatives.length === 0 && lastWritePaths.length === 0) return []
-          if (relatives.length > 0) await deps.engine.recordWrittenPaths(event.sessionId, [...relatives])
-          await deps.publishContract?.(event.ide, event.sessionId, {
-            requirements: await requirementFacts(event.sessionId, checkout),
-            ...(lastWritePaths.length > 0 ? { lastWrite: { at: new Date().toISOString(), paths: [...lastWritePaths] } } : {}),
-          })
-        } catch (err) {
-          // Best-effort tracking on store outage.
-          deps.onFailOpen?.("execute.after", err)
-        }
-        return []
+        return handleToolAfter(event, {
+          engine: deps.engine,
+          checkoutOf,
+          requirementFacts,
+          publishContract: deps.publishContract,
+          onFailOpen: deps.onFailOpen,
+        })
       }
 
       if (event.kind === "session.end") {

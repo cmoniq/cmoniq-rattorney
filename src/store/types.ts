@@ -147,6 +147,8 @@ export interface TaskFilter {
   status?: TaskStatus
   /** Match any of the named statuses; an empty list matches nothing. */
   statuses?: readonly TaskStatus[]
+  /** Match only tasks carrying every named tag (AND semantics). */
+  tags?: readonly string[]
   /** Match only the tasks with one of these IDs; an empty list matches nothing. */
   ids?: readonly string[]
   /** Match only tasks whose claim names this session id. */
@@ -157,6 +159,8 @@ export interface TaskFilter {
 export interface IncidentFilter {
   project?: string
   status?: IncidentStatus
+  /** Match only incidents carrying every named tag (AND semantics). */
+  tags?: readonly string[]
 }
 
 /**

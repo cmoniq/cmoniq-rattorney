@@ -141,6 +141,7 @@ test("a second install changes nothing", async () => {
     const registry = readFileSync(machine.registryPath, "utf8")
     const config = readFileSync(configPath(machine.env), "utf8")
     const charter = readFileSync(charterPath(machine.env), "utf8")
+    const store = readFileSync(machine.storePath)
     const skills = skillFilesOf(machine)
       .map((skill) => readFileSync(join(machine.skillsDir, skill, "SKILL.md"), "utf8"))
       .join("\n")
@@ -150,6 +151,7 @@ test("a second install changes nothing", async () => {
     assert.equal(readFileSync(machine.registryPath, "utf8"), registry, "the registry was written again")
     assert.equal(readFileSync(configPath(machine.env), "utf8"), config, "the configuration was written again")
     assert.equal(readFileSync(charterPath(machine.env), "utf8"), charter, "the charter was written again")
+    assert.equal(Buffer.compare(readFileSync(machine.storePath), store), 0, "the store was mutated by a second init")
     assert.equal(
       skillFilesOf(machine)
         .map((skill) => readFileSync(join(machine.skillsDir, skill, "SKILL.md"), "utf8"))

@@ -26,7 +26,7 @@ import {
   type ShellText,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { partsWithDirectory, type ShellPart } from "./command-scope.js"
-import { curlOutputs, isReadingNpm, isReadingPython, REMOTE_NAME } from "./file-outputs.js"
+import { curlOutputs, isReadingLinter, isReadingNpm, isReadingPython, REMOTE_NAME } from "./file-outputs.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 import { ShellVariables, temporaryPath } from "./shell-variables.js"
 import { COMMANDS_WITH_ALL_PATHS, COMMANDS_WITH_LAST_PATH, COMMANDS_WITH_LEADING_MODE, extractWrittenPaths } from "./write-detect.js"
@@ -131,6 +131,7 @@ function invocationEffects(
   }
   if (name === "xargs") return xargsEffects(command, args, dir, safeCommands)
   if (name === "npm" && isReadingNpm(args)) return []
+  if (isReadingLinter(name, args)) return []
   if ((name === "python" || name === "python3") && isReadingPython(command, args, heredoc)) return []
   if (name === "git" && isCheckoutNeutralGit(args)) return []
   return commandWrites(command) ? [opaqueEffect(command, dir)] : []

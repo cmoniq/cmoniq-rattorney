@@ -1,13 +1,15 @@
+<!-- generated: public-kit.llms-header -->
 # rattorney (@cmoniq/cmoniq-rattorney)
 
 > Your agent captures your intent before editing, remembers your work within and across sessions, proves every result, and lands only verified commits.
 
-Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-bound commit landing backed by local SQLite (with optional remote HTTP or CouchDB store).
+Request contracts, tasks, memories, and worktree landing.
 
 ## Entry points
-- [README](README.md): Overview, the claim, request-to-landing lifecycle, interfaces, and companion tools.
-- [Quickstart guide](docs/quickstart.md): 5-minute install, copy-paste agent setup prompt, MCP setup, feature toggles, worktrees, and clean uninstall.
-- [Technical reference](docs/reference.md): Complete CLI commands, exit codes, JSON config and 11 feature toggles, 26 MCP tools, git hooks, and storage backends.
+- [README](README.md): Overview, highlights, quick start, and companions.
+- [Quickstart guide](docs/quickstart.md): 5-minute install, copy-paste agent setup prompt, core workflow recipes, worktrees, and clean uninstall
+- [Technical reference](docs/reference.md): Complete CLI commands and flags, exit codes, JSON config and feature toggles, 26 MCP tools, git hooks, and storage backends
+<!-- /generated -->
 - [Install skill](skills/install-rattorney/SKILL.md): Self-contained bootstrap procedure for install, `init`, `doctor`, `update`, and `uninstall`.
 - [Lifecycle diagram spec](assets/lifecycle.json): Machine-readable request-to-landing lifecycle (capture intent, worktree edit, prove result, approve and land, validation return loop).
 
@@ -23,7 +25,9 @@ Request contracts, tasks, memories, incidents, isolated git worktrees, and tree-
 - `rattorney telemetry [status|preview|enable|mute|disable|reset-id] [--json]`: Inspect or toggle optional anonymous daily health pulse (off by default) and local check-ins.
 - `rattorney feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]`: Preview (`--dry-run` default) or submit redacted product feedback.
 
+<!-- generated: public-kit.llms-companions -->
 ## Works with
 - [squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant): Re-read task snapshots drop out: only the latest view of each task stays in context.
 - [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Task focus steps automatically lock and unload active agent abilities in your IDE.
-- [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Tracked writes bind to live workspace requirements — missing project lookups or stale requirement text are caught before code changes land (active only while `reqcoon` is registered and enabled in `cmoniq-tools.json` and `reqcoonLookup` is `true`).
+- [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Tracked writes bind to live workspace requirements — missing project lookups or stale requirement text are caught before code changes land.
+<!-- /generated -->

@@ -45,6 +45,18 @@ export const CHAIN_RULE: InputRule = {
   example: "rattorney-cli",
 }
 
+/** Maximum character length of a single normalized Cmoniq item tag. */
+export const TAG_MAX_LENGTH = 64
+
+/** The single-source rule of an item tag across rattorney (and sibling Cmoniq tools). */
+export const TAG_RULE: InputRule = {
+  field: "tags[]",
+  source: "^[a-z0-9]+([._:/-][a-z0-9]+)*$",
+  maxLength: TAG_MAX_LENGTH,
+  rule: `at most ${TAG_MAX_LENGTH} characters and matches ^[a-z0-9]+([._:/-][a-z0-9]+)*$ (lowercase alphanumeric segments separated by ., _, :, /, or -)`,
+  example: "area:ui",
+}
+
 /** Recognized top-level keys of a reading payload (CLI, MCP, and engine). */
 export const ALLOWED_READING_TOP_KEYS = [
   "session",
@@ -164,6 +176,7 @@ export const INPUT_RULES: readonly InputRule[] = [
   REQUIREMENT_ID_RULE,
   TITLE_RULE,
   CHAIN_RULE,
+  TAG_RULE,
   READING_TOP_KEYS_RULE,
   READING_REQUEST_KEYS_RULE,
   REQUESTED_ACTION_RULE,
@@ -232,6 +245,24 @@ export function checkChain(value: string): InputViolation | undefined {
   const trimmed = trimAround(value)
   if (new RegExp(CHAIN_RULE.source ?? "").test(trimmed)) return undefined
   return violationOf(CHAIN_RULE, trimmed)
+}
+
+/** The tag check of the specification (trim-only; refuses blank, oversized, or non-matching tags). */
+export function checkTag(value: string, field: string = TAG_RULE.field): InputViolation | undefined {
+  const trimmed = trimAround(value)
+  if (trimmed.length === 0) {
+    return { ...violationOf(TAG_RULE, value, "the tag is empty"), field }
+  }
+  if (trimmed.length > TAG_MAX_LENGTH) {
+    return {
+      ...violationOf(TAG_RULE, trimmed, `the tag is ${trimmed.length} characters long`),
+      field,
+    }
+  }
+  if (!new RegExp(TAG_RULE.source ?? "").test(trimmed)) {
+    return { ...violationOf(TAG_RULE, trimmed), field }
+  }
+  return undefined
 }
 
 /**

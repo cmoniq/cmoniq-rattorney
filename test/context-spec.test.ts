@@ -257,8 +257,10 @@ test("TST-HRN-095: every section is written completely, with its start and its e
     }
     const lines = markLines(output)
     for (const start of starts(marks)) {
-      const begin = lines.findIndex((line) => line.includes(`within your context: ${start.id}.`))
-      const end = lines.findIndex((line) => line.includes(`end of the context section ${start.id}.`))
+      const begin = lines.findIndex(
+        (line) => line.startsWith(`${PREFIX} section `) && line.includes(` ${start.id}`),
+      )
+      const end = lines.findIndex((line) => line === `${PREFIX} end ${start.id}`)
       assert.ok(begin >= 0, `${output.name}: the section ${start.id} has no start anchor`)
       assert.ok(end > begin, `${output.name}: the end anchor of ${start.id} does not follow it`)
     }
@@ -302,9 +304,9 @@ test("TST-HRN-098: a landmark refers to an earlier landmark by its landmark id",
 test("TST-HRN-099: every landmark is written outside every context section", () => {
   for (const output of outputs.outputs) {
     const lines = output.text.split("\n")
-    const firstSection = lines.findIndex((line) => line.includes("This is the start of a context section"))
+    const firstSection = lines.findIndex((line) => line.startsWith(`${PREFIX} section `))
     lines.forEach((line, index) => {
-      if (!line.includes("This is a context landmark")) return
+      if (!line.startsWith(`${PREFIX} landmark `)) return
       assert.ok(
         firstSection < 0 || index < firstSection,
         `${output.name}: the landmark lies inside a context section`,
@@ -321,14 +323,48 @@ test("TST-HRN-101: every mark is written in the form that the requirement names"
     lines.forEach((line, index) => {
       const mark = marks[index]
       const expected = mark.landmark
-        ? `${PREFIX} This is a context landmark that situates the ${mark.kind} of ${mark.origin} within your context: ${mark.id}.${mark.refs?.length ? ` It refers to ${mark.refs.join(", ")}.` : ""} It can serve as a point of reference.`
+        ? `${PREFIX} landmark ${mark.kind} ${mark.origin} ${mark.id}${mark.refs?.length ? ` refs ${mark.refs.join(", ")}` : ""}`
         : mark.start
-          ? `${PREFIX} This is the start of a context section that holds the ${mark.kind} of ${mark.origin} within your context: ${mark.id}.${mark.parent ? ` It lies inside ${mark.parent}.` : ""} It can serve as a point of reference.`
-          : `${PREFIX} This is the end of the context section ${mark.id}. It can serve as a point of reference.`
+          ? `${PREFIX} section ${mark.kind} ${mark.origin} ${mark.id}${mark.parent ? ` in ${mark.parent}` : ""}`
+          : `${PREFIX} end ${mark.id}`
       assert.equal(line, expected, `${output.name}: the mark is written in another form`)
       assert.match(mark.id, MARK_ID, `${output.name}: the id ${mark.id} has another form`)
     })
   }
+})
+
+test("TST-HRN-101: parseMarks remains backwards-compatible with legacy verbose context marks", () => {
+  const legacy = [
+    `${PREFIX} This is a context landmark that situates the rattorney.request of r1 within your context: cmon-rattorney-aaaaaaaaaaaa. It refers to cmon-rattorney-000000000000. It can serve as a point of reference.`,
+    `${PREFIX} This is the start of a context section that holds the rattorney.task of t-1 within your context: cmon-rattorney-bbbbbbbbbbbb. It lies inside cmon-rattorney-cccccccccccc. It can serve as a point of reference.`,
+    "body",
+    `${PREFIX} This is the end of the context section cmon-rattorney-bbbbbbbbbbbb. It can serve as a point of reference.`,
+  ].join("\n")
+  const parsed = parseMarks(legacy)
+  assert.deepEqual(parsed, [
+    {
+      kind: "rattorney.request",
+      origin: "r1",
+      id: "cmon-rattorney-aaaaaaaaaaaa",
+      refs: ["cmon-rattorney-000000000000"],
+      start: false,
+      landmark: true,
+    },
+    {
+      kind: "rattorney.task",
+      origin: "t-1",
+      id: "cmon-rattorney-bbbbbbbbbbbb",
+      parent: "cmon-rattorney-cccccccccccc",
+      start: true,
+      landmark: false,
+    },
+    {
+      kind: "",
+      id: "cmon-rattorney-bbbbbbbbbbbb",
+      start: false,
+      landmark: false,
+    },
+  ])
 })
 }
 

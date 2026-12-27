@@ -236,8 +236,8 @@ test("SRQ-RAT-181/182: MCP tools enforce taskFocus, focus_work lock, focusStep, 
   assert.equal(closed.status, "resolved")
 })
 
-test("SRQ-RAT-181/182: CLI task create/claim/focus-step/show/close end-to-end", async () => {
-  seedBatchFocusCatalog()
+test("SRQ-RAT-181/182: CLI task create/claim/focus-step/show/close end-to-end", async (t) => {
+  seedBatchFocusCatalog(t)
   const store = new MemoryStore()
   const session = "ses_cli_focus"
 

@@ -354,12 +354,30 @@ test("the CLI runs the sync and names the conflicts that wait for a decision", a
   const capture = captureStreams()
   t.after(() => capture.restore())
 
-  const syncCode = await runCli(["sync"], store)
-  assert.equal(syncCode, 1)
+  // First verify argv[1] flags on `sync` (--dry-run and --as-json) are preserved rather than dropped.
+  const dryRunCode = await runCli(["sync", "--dry-run"], store)
+  assert.equal(dryRunCode, 0)
   assert.ok(
-    capture.stdout.some((line) => line.includes("parked tasks/task%3Aconflict%3A1")),
-    `the sync named the conflict:\n${capture.stdout.join("")}`,
+    capture.stdout.some((line) => line.includes("Dry run: 1 queued write(s)")),
+    `expected --dry-run to preview without replaying:\n${capture.stdout.join("")}`,
   )
+  assert.equal(store.outbox.get("tasks", "task:conflict:1")?.state, "pending", "dry-run must leave queued writes pending in the outbox")
+
+  capture.stdout.length = 0
+  const syncJsonCode = await runCli(["sync", "--as-json"], store)
+  assert.equal(syncJsonCode, 1)
+  const syncReport = JSON.parse(capture.stdout.join("")) as { parked: number }
+  assert.equal(syncReport.parked, 1)
+
+  capture.stdout.length = 0
+  const checkTreeHelpCode = await runCli(["commit", "check-tree", "--help"], store)
+  assert.equal(checkTreeHelpCode, 0)
+  assert.match(capture.stdout.join(""), /commit check-tree --tree <sha>/)
+
+  capture.stdout.length = 0
+  const resolveHelpCode = await runCli(["conflict", "resolve", "--help"], store)
+  assert.equal(resolveHelpCode, 0)
+  assert.match(capture.stdout.join(""), /conflict resolve --id <db\/document> --keep board\|client/)
 
   capture.stdout.length = 0
   const listCode = await runCli(["conflict", "list"], store)

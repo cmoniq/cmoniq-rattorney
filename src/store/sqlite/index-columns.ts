@@ -33,6 +33,7 @@ export function taskColumns(task: Task): ColumnValues {
     project: task.project,
     chain: task.chain ?? null,
     status: task.status,
+    tags: JSON.stringify(task.tags ?? []),
     created_at: task.createdAt,
   }
 }
@@ -42,6 +43,7 @@ export function incidentColumns(incident: Incident): ColumnValues {
   return {
     project: incident.project,
     status: incident.status,
+    tags: JSON.stringify(incident.tags ?? []),
     created_at: incident.createdAt,
   }
 }

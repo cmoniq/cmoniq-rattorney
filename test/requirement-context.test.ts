@@ -563,7 +563,10 @@ test("readRequirementTextHashesAsync loads installed reqcoon in-process, caches 
   t.after(() => clearRequirementHashCache())
 
   const reqcoonCli = resolve(process.cwd(), "../reqcoon/dist/src/cli.js")
-  if (!existsSync(reqcoonCli)) return
+  if (!existsSync(reqcoonCli)) {
+    t.skip("sibling reqcoon build not present")
+    return
+  }
 
   const binDir = mkdtempSync(join(tmpdir(), "rat-reqcoon-bin-"))
   t.after(() => rmSync(binDir, { recursive: true, force: true }))

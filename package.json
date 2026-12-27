@@ -13,6 +13,8 @@
     "claude-code",
     "opencode",
     "codex",
+    "mcp",
+    "mcp-server",
     "agent-governance",
     "request-contracts",
     "worktree-landing",
@@ -58,10 +60,11 @@
     "build": "if [ -f ../lib/build_atomic.mjs ]; then node ../lib/build_atomic.mjs; else tsc && chmod +x dist/src/cli/main.js; fi && node scripts/build_page.mjs && if [ -f ../lib/publish_build.mjs ]; then node ../lib/publish_build.mjs .; fi",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.page.json",
     "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs --import ./dist/test/suite-setup.js dist/test/*.test.js; else node --test --test-concurrency=4 --import ./dist/test/suite-setup.js dist/test/*.test.js; fi",
+    "test:file": "sh -c 'if [ -f ../lib/run_targeted_tests.mjs ]; then exec node ../lib/run_targeted_tests.mjs \"$@\"; else exec node --test \"$@\"; fi' --",
     "test:unit": "npm run build && node --test --import ./dist/test/suite-setup.js dist/test/core.test.js dist/test/charter.test.js"
   },
   "dependencies": {
-    "@cmoniq/cmoniq-config": "^0.7.0",
+    "@cmoniq/cmoniq-config": "^0.8.0",
     "@cmoniq/cmoniq-ide-adapter": "^0.13.0",
     "@cmoniq/cmoniq-lockodile": "^0.3.0",
     "@cmoniq/cmoniq-logging": "^0.7.0",

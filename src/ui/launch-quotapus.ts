@@ -41,6 +41,11 @@ export interface LaunchQuotaRecommendation {
   readonly fiveHourShareLeft?: number
   readonly fiveHourResetHours?: number
   readonly fiveHourActive: boolean
+  readonly fiveHourIdle?: boolean
+  readonly weeklyPressurePerHour?: number
+  readonly burnRatePerHour?: number
+  readonly projectedUnusedAtReset?: number
+  readonly projectedDepletionHours?: number
   readonly paceStatus?: string
   readonly burnReason?: string
   readonly reason: string
@@ -53,6 +58,10 @@ export interface LaunchQuotaExclusion {
   readonly ide?: LaunchIdeId
   readonly kind: string
   readonly reason: string
+  readonly weekShareLeft?: number
+  readonly weekResetHours?: number
+  readonly fiveHourShareLeft?: number
+  readonly fiveHourResetHours?: number
 }
 
 export interface LaunchQuotapusSummary {
@@ -110,11 +119,30 @@ interface RawAdviseCandidate {
   label?: string
   pool?: string
   usableShareLeft?: number
+  weeklyPressurePerHour?: number
   fiveHourActive?: boolean
-  week?: { shareLeft?: number; hoursUntilReset?: number }
-  fiveHour?: { shareLeft?: number; hoursUntilReset?: number }
-  burn?: { paceStatus?: string; reason?: string }
+  week?: { shareLeft?: number; hoursUntilReset?: number; idle?: boolean }
+  fiveHour?: { shareLeft?: number; hoursUntilReset?: number; idle?: boolean }
+  burn?: {
+    paceStatus?: string
+    burnRatePerHour?: number
+    projectedUnusedAtReset?: number
+    projectedDepletionHours?: number
+    reason?: string
+  }
   reason?: string
+}
+
+interface RawLimitsWindow {
+  model?: string
+  window?: string
+  state?: string
+  shareLeft?: number
+  resetAt?: string
+}
+
+interface RawLimitsPayload {
+  subscriptions?: Array<{ id?: string; windows?: RawLimitsWindow[] }>
 }
 
 interface RawAdviseExclusion {
@@ -179,7 +207,7 @@ export function createLaunchOptionsInspector(deps: LaunchOptionsInspectorDeps = 
     const headers = buildQuotapusRequestHeaders({ env })
     const readAtFallback = new Date(now()).toISOString()
 
-    const [adviseOutcome, servedOutcome] = await Promise.all([
+    const [adviseOutcome, limitsOutcome, servedOutcome] = await Promise.all([
       (async (): Promise<{ ok: true; data: RawAdvisePayload } | { ok: false; reason: string }> => {
         try {
           const response = await fetchImpl(`${baseUrl}/v1/advise`, {
@@ -190,6 +218,18 @@ export function createLaunchOptionsInspector(deps: LaunchOptionsInspectorDeps = 
           return { ok: true, data: (await response.json()) as RawAdvisePayload }
         } catch (err) {
           return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+        }
+      })(),
+      (async (): Promise<RawLimitsPayload | undefined> => {
+        try {
+          const response = await fetchImpl(`${baseUrl}/limits`, {
+            ...(headers ? { headers } : {}),
+            signal: AbortSignal.timeout(QUOTAPUS_FETCH_TIMEOUT_MS),
+          })
+          if (!response.ok) return undefined
+          return (await response.json()) as RawLimitsPayload
+        } catch {
+          return undefined
         }
       })(),
       readServedModels({ env, fetchImpl }),
@@ -236,24 +276,58 @@ export function createLaunchOptionsInspector(deps: LaunchOptionsInspectorDeps = 
             ? { fiveHourResetHours: c.fiveHour.hoursUntilReset }
             : {}),
           fiveHourActive: c.fiveHourActive === true,
+          ...(c.fiveHour?.idle === true ? { fiveHourIdle: true } : {}),
+          ...(typeof c.weeklyPressurePerHour === "number" ? { weeklyPressurePerHour: c.weeklyPressurePerHour } : {}),
+          ...(typeof c.burn?.burnRatePerHour === "number" ? { burnRatePerHour: c.burn.burnRatePerHour } : {}),
+          ...(typeof c.burn?.projectedUnusedAtReset === "number"
+            ? { projectedUnusedAtReset: c.burn.projectedUnusedAtReset }
+            : {}),
+          ...(typeof c.burn?.projectedDepletionHours === "number"
+            ? { projectedDepletionHours: c.burn.projectedDepletionHours }
+            : {}),
           ...(c.burn?.paceStatus ? { paceStatus: c.burn.paceStatus } : {}),
           ...(c.burn?.reason ? { burnReason: c.burn.reason } : {}),
           reason: c.reason?.trim() || `${Math.round((c.usableShareLeft ?? 0) * 100)}% left`,
         }
       })
 
+    const nowMs = now()
+    const limitsByKey = new Map<string, RawLimitsWindow>()
+    for (const sub of limitsOutcome?.subscriptions ?? []) {
+      if (!sub.id) continue
+      for (const win of sub.windows ?? []) {
+        if (win.model && win.window && win.state === "known") {
+          limitsByKey.set(`${sub.id}:${win.model}:${win.window}`, win)
+        }
+      }
+    }
+    const hoursUntil = (iso: string | undefined): number | undefined => {
+      if (!iso) return undefined
+      const diff = (Date.parse(iso) - nowMs) / 3_600_000
+      return Number.isFinite(diff) && diff > 0 ? diff : undefined
+    }
+
     const excluded: LaunchQuotaExclusion[] = (raw.excluded ?? [])
       .filter((e) => typeof e.subscription === "string" && e.kind !== "media_pool")
       .map((e) => {
         const sub = e.subscription!.trim()
+        const pool = e.pool?.trim()
         const mappedIde = ideForSubscription(sub)
+        const w5 = pool ? limitsByKey.get(`${sub}:${pool}:5h`) : undefined
+        const ww = pool ? limitsByKey.get(`${sub}:${pool}:week`) : undefined
+        const fiveHourResetHours = hoursUntil(w5?.resetAt)
+        const weekResetHours = hoursUntil(ww?.resetAt)
         return {
           subscription: sub,
           label: e.label?.trim() || sub,
-          ...(e.pool ? { pool: e.pool } : {}),
+          ...(pool ? { pool } : {}),
           ...(mappedIde ? { ide: mappedIde } : {}),
           kind: e.kind ?? "unknown",
           reason: e.reason?.trim() || "Excluded from recommendations",
+          ...(typeof ww?.shareLeft === "number" ? { weekShareLeft: ww.shareLeft } : {}),
+          ...(weekResetHours !== undefined ? { weekResetHours } : {}),
+          ...(typeof w5?.shareLeft === "number" ? { fiveHourShareLeft: w5.shareLeft } : {}),
+          ...(fiveHourResetHours !== undefined ? { fiveHourResetHours } : {}),
         }
       })
 

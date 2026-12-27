@@ -1,4 +1,8 @@
-import { spawn } from "node:child_process"
+import {
+  findRunningToolUi,
+  openBrowserUrl,
+  registerRunningToolUi,
+} from "@cmoniq/cmoniq-config"
 import { loadConfig } from "../charter/manager.js"
 import { STORE_INIT_WARNED, UI_REFUSED } from "../logging/events.js"
 import { causeOf, printResult, reportRefusal, reportWarning } from "../logging/output.js"
@@ -6,6 +10,11 @@ import { refusalMessage, warningMessage } from "../logging/refusal-message.js"
 import { createStoreFromConfig } from "../store/factory.js"
 import { MemoryStore } from "../store/memory.js"
 import type { Store } from "../store/types.js"
+import {
+  RATTORNEY_TOOL_KEY,
+  RATTORNEY_UI_HEALTH_PATH,
+  RATTORNEY_UI_LABEL,
+} from "../ui/cockpit-links.js"
 import { DEFAULT_UI_HOST, DEFAULT_UI_PORT, isLoopbackHost, startRattorneyUiServer } from "../ui/server.js"
 import { boolFlag, parseArgs, strFlag } from "./args.js"
 
@@ -13,29 +22,10 @@ import { boolFlag, parseArgs, strFlag } from "./args.js"
 export interface UiCommandOptions {
   readonly store?: Store
   readonly pageDir?: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly fetchImpl?: typeof fetch
   readonly waitForSignal?: () => Promise<void>
   readonly openBrowser?: (url: string) => void
-}
-
-function tryOpenBrowser(url: string): void {
-  const candidates: Array<[string, string[]]> =
-    process.platform === "darwin"
-      ? [["open", [url]]]
-      : process.platform === "win32"
-        ? [["cmd.exe", ["/c", "start", "", url]]]
-        : [
-            ["wslview", [url]],
-            ["cmd.exe", ["/c", "start", "", url]],
-            ["xdg-open", [url]],
-          ]
-  const tryNext = (index: number) => {
-    if (index >= candidates.length) return
-    const [bin, args] = candidates[index]
-    const child = spawn(bin, args, { stdio: "ignore", detached: true })
-    child.on("error", () => tryNext(index + 1))
-    child.unref()
-  }
-  tryNext(0)
 }
 
 function resolveUiStore(): Store {
@@ -57,6 +47,10 @@ function waitForShutdown(): Promise<void> {
 
 /**
  * Run `rattorney ui`: loopback-only, strictly read-only task overview Web UI.
+ *
+ * When invoked interactively (without `--no-open`), detects an already-running healthy
+ * rattorney UI instance via `@cmoniq/cmoniq-config` and opens it in the browser instead
+ * of failing with `EADDRINUSE`.
  */
 export async function runUiCommand(rest: string[], options: UiCommandOptions = {}): Promise<number> {
   const { flags, positional } = parseArgs(rest)
@@ -85,7 +79,9 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
     return 2
   }
 
-  const portRaw = strFlag(flags, "port") ?? String(DEFAULT_UI_PORT)
+  const explicitPortRaw = strFlag(flags, "port")
+  const explicitPort = explicitPortRaw !== undefined
+  const portRaw = explicitPortRaw ?? String(DEFAULT_UI_PORT)
   const port = Number(portRaw)
   if (!/^\d+$/.test(portRaw) || !Number.isInteger(port) || port < 0 || port > 65535) {
     reportRefusal(
@@ -97,6 +93,29 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
       UI_REFUSED,
     )
     return 2
+  }
+
+  const noOpen = boolFlag(flags, "no-open")
+  const env = options.env ?? process.env
+  const openBrowser = options.openBrowser ?? openBrowserUrl
+
+  if (!noOpen) {
+    const running = await findRunningToolUi({
+      tool: RATTORNEY_TOOL_KEY,
+      expectedService: "rattorney",
+      host,
+      port,
+      explicitPort,
+      defaultPort: DEFAULT_UI_PORT,
+      healthPath: RATTORNEY_UI_HEALTH_PATH,
+      env,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    })
+    if (running.running) {
+      printResult(`[rattorney] task overview UI already running at ${running.url} (read-only)`)
+      openBrowser(running.url)
+      return 0
+    }
   }
 
   const store = options.store ?? resolveUiStore()
@@ -115,15 +134,36 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
     store,
     host,
     port,
+    env,
     ...(options.pageDir ? { pageDir: options.pageDir } : {}),
+    ...(options.fetchImpl ? { probeFetch: options.fetchImpl } : {}),
   })
   printResult(`[rattorney] task overview UI listening at ${server.url} (read-only)`)
 
-  if (!boolFlag(flags, "no-open")) {
-    ;(options.openBrowser ?? tryOpenBrowser)(server.url)
+  const shouldRegister = options.store === undefined || Boolean(options.env?.CMONIQ_TOOLS_FILE)
+  const registration = shouldRegister
+    ? await registerRunningToolUi({
+        tool: RATTORNEY_TOOL_KEY,
+        url: server.url,
+        label: RATTORNEY_UI_LABEL,
+        healthPath: RATTORNEY_UI_HEALTH_PATH,
+        expectedService: "rattorney",
+        package: "@cmoniq/cmoniq-rattorney",
+        ephemeral: server.port !== DEFAULT_UI_PORT,
+        env,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      })
+    : { registered: false, cleanup: () => {} }
+
+  if (!noOpen) {
+    openBrowser(server.url)
   }
 
-  await (options.waitForSignal ?? waitForShutdown)()
-  await server.close()
+  try {
+    await (options.waitForSignal ?? waitForShutdown)()
+  } finally {
+    registration.cleanup()
+    await server.close()
+  }
   return 0
 }

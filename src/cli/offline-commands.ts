@@ -25,10 +25,12 @@ export async function runOfflineCommand(
       missingFlagRefusal("offline sync", "the offline cache", "The offline cache is not enabled - set offline_cache = true in the config file (or RATTORNEY_OFFLINE_CACHE=1)."), OFFLINE_REFUSED)
     return 2
   }
-  const { flags } = parseArgs(rest)
   if (group === "sync") {
+    const syncArgs = sub === undefined ? rest : [sub, ...rest]
+    const { flags } = parseArgs(syncArgs)
     return await runSyncCommand(cached, flags)
   }
+  const { flags } = parseArgs(rest)
   return await runConflictCommand(cached, sub, flags)
 }
 

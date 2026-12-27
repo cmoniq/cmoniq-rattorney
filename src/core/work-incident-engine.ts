@@ -1,4 +1,5 @@
-import type { Store } from "../store/types.js"
+import type { Store, IncidentFilter } from "../store/types.js"
+import { applyTagMutation, matchesTagsFilter, normalizeTagsInput, tagsRefusal } from "./tags.js"
 import {
   findOpenRemediationTasks,
   formatOpenRemediationTasksWarning,
@@ -25,6 +26,9 @@ export interface IncidentPatch {
   title?: string
   severity?: Incident["severity"]
   status?: IncidentStatus
+  tags?: readonly unknown[]
+  addTags?: readonly unknown[]
+  removeTags?: readonly unknown[]
   evidence?: string
   rootCause?: string
   remediationTaskIds?: string[]
@@ -40,6 +44,7 @@ export interface CreateIncidentInput {
   project: string
   severity?: Incident["severity"]
   status?: IncidentStatus
+  tags?: readonly unknown[]
   requirements?: Incident["requirements"]
   evidence?: string
   rootCause?: string
@@ -61,6 +66,12 @@ export async function createIncident(
 ): Promise<WorkOutcome<Incident>> {
   const now = input.now ?? new Date()
   const id = input.id ?? makeIncidentId(now, input.title)
+  let tags: string[] | undefined
+  if (input.tags !== undefined) {
+    const checkedTags = normalizeTagsInput(input.tags, "tags")
+    if (!checkedTags.ok) return tagsRefusal<Incident>(checkedTags.violations, "The incident is not opened")
+    if (checkedTags.tags.length > 0) tags = checkedTags.tags
+  }
   const stamp = now.toISOString()
   const incident: Incident = {
     id,
@@ -70,6 +81,7 @@ export async function createIncident(
     severity: input.severity ?? "medium",
     status: input.status ?? "open",
     project: input.project,
+    ...(tags ? { tags } : {}),
     ...(input.requirements ? { requirements: input.requirements } : {}),
     ...(input.evidence ? { evidence: input.evidence } : {}),
     ...(input.rootCause ? { rootCause: input.rootCause } : {}),
@@ -88,13 +100,16 @@ export async function getIncident(store: Store, id: string): Promise<Incident | 
   return stored?.value
 }
 
-/** List the incidents, optionally of one project and one status. */
+/** List the incidents, optionally filtered by project, status, and tags (AND). */
 export async function listIncidents(
   store: Store,
-  filter?: { project?: string; status?: IncidentStatus },
+  filter?: IncidentFilter,
 ): Promise<Incident[]> {
   const docs = await store.listIncidents(filter)
-  return docs.map((doc) => doc.value)
+  // Re-check tags in engine so filtering holds even against an older remote server.
+  return docs
+    .map((doc) => doc.value)
+    .filter((incident) => matchesTagsFilter(incident.tags, filter?.tags))
 }
 
 /** Change the fields of an incident. */
@@ -113,6 +128,16 @@ export async function updateIncident(
   if (patch.title !== undefined) next.title = patch.title
   if (patch.severity !== undefined) next.severity = patch.severity
   if (patch.status !== undefined) next.status = patch.status
+  if (patch.tags !== undefined || patch.addTags !== undefined || patch.removeTags !== undefined) {
+    const tagMutation = applyTagMutation(
+      incident.tags,
+      { tags: patch.tags, addTags: patch.addTags, removeTags: patch.removeTags },
+      `Incident ${id} keeps its tags`,
+    )
+    if (!tagMutation.ok) return tagMutation.outcome
+    if (tagMutation.tags.length > 0) next.tags = tagMutation.tags
+    else delete next.tags
+  }
   if (patch.evidence !== undefined) next.evidence = patch.evidence
   if (patch.rootCause !== undefined) next.rootCause = patch.rootCause
   if (patch.remediationTaskIds !== undefined) next.remediationTaskIds = [...patch.remediationTaskIds]

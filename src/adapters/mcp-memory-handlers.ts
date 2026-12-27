@@ -17,9 +17,15 @@ function listingLimit(args: Record<string, unknown>): number | undefined {
   return raw
 }
 
-/** The tags of a call - a transport may deliver them as an array or as a JSON string. */
-function tagsOf(args: Record<string, unknown>): string[] {
+/** The tags of a filter call - a transport may deliver them as an array or as a JSON string. */
+function filterTagsOf(args: Record<string, unknown>): string[] {
   return (coerceJsonArray<string>(args.tags) ?? []).map((tag) => String(tag).trim()).filter(Boolean)
+}
+
+/** Raw tag list for writes, preserving invalid entries so `MemoryEngine.add` refuses them loudly. */
+function rawWriteTagsOf(args: Record<string, unknown>): readonly unknown[] | undefined {
+  if (args.tags === undefined) return undefined
+  return coerceJsonArray<unknown>(args.tags) ?? [args.tags]
 }
 
 /** Validate an optional memory kind argument from MCP; fail loudly on non-string or unknown values. */
@@ -42,7 +48,7 @@ async function runAddMemory(
     return textResult("A memory needs a body: it is the Markdown that is kept, verbatim.")
   }
   const kind = kindOf(args)
-  const tags = tagsOf(args)
+  const rawTags = rawWriteTagsOf(args)
   const supersedes = (coerceJsonArray<string>(args.supersedes) ?? [])
     .map((id) => String(id).trim())
     .filter(Boolean)
@@ -51,7 +57,7 @@ async function runAddMemory(
     ...(typeof args.title === "string" ? { title: args.title } : {}),
     ...(typeof args.date === "string" ? { date: args.date } : {}),
     ...(kind !== undefined ? { kind } : {}),
-    ...(tags.length ? { tags } : {}),
+    ...(rawTags !== undefined ? { tags: rawTags as string[] } : {}),
     ...(typeof args.id === "string" ? { id: args.id } : {}),
     ...(supersedes.length ? { supersedes } : {}),
   })
@@ -63,7 +69,7 @@ async function runListMemories(
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const kind = kindOf(args)
-  const tags = tagsOf(args)
+  const tags = filterTagsOf(args)
   const docs = await memoryEngine(deps).list({
     ...(tags.length ? { tags } : {}),
     ...(kind !== undefined ? { kind } : {}),
@@ -94,7 +100,7 @@ async function runSearchMemories(
 ): Promise<JsonRpcResponse["result"]> {
   const query = typeof args.query === "string" ? args.query : ""
   const kind = kindOf(args)
-  const tags = tagsOf(args)
+  const tags = filterTagsOf(args)
   const limit = listingLimit(args)
   const result = await memoryEngine(deps).searchDetailed({
     query,

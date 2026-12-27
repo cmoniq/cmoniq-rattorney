@@ -52,6 +52,7 @@ function matchesRequestQuery(req: LiveRequestItem, query: string): boolean {
     req.repoName ?? "",
     req.taskShortId ?? "",
     req.requestedAction ?? "",
+    ...req.tags,
     ...req.awaitingQuestions,
   ]
     .join(" ")

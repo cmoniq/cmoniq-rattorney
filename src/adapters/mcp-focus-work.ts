@@ -18,6 +18,7 @@ import {
 import { openInProgressRequestIds } from "../core/focus-gate.js"
 import { refusalOfRequestIds } from "./current-request.js"
 import { checkFocusWorkAgainstLock, clearFocusUnloadReason } from "../core/task-focus.js"
+import { readActiveSessionTargets } from "./session-focus-gate.js"
 import { textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
@@ -86,12 +87,41 @@ export function focusWorkToolAvailable(env?: NodeJS.ProcessEnv): boolean {
   return resolveAbilityCatalog({ env: effectiveEnv }) !== undefined || isRizzstructionsConfigured(effectiveEnv)
 }
 
-/** Build the `focus_work` tool descriptor with the dynamic domain/profile menu for an environment. */
+/** Whether named focus profiles should be advertised in MCP tool schemas for `env`. */
+export function focusProfilesAvailable(env?: NodeJS.ProcessEnv): boolean {
+  const catalog = resolveAbilityCatalog({ env: env ?? process.env })
+  // Keep `profile` available during cold start before `ability-catalog.json` is written.
+  if (!catalog) return true
+  return Object.keys(catalog.focusProfiles).length > 0
+}
+
+/** Build the `focus_work` tool descriptor with the dynamic description and schema for an environment. */
 export function focusWorkToolForEnv(env?: NodeJS.ProcessEnv) {
-  return {
+  const base = {
     ...FOCUS_WORK_TOOL,
     description: focusWorkDescription(env),
   }
+  if (focusProfilesAvailable(env)) return base
+  const { profile: _omit, ...restProperties } = base.inputSchema.properties
+  return {
+    ...base,
+    inputSchema: {
+      ...base.inputSchema,
+      properties: restProperties,
+    },
+  }
+}
+
+/** Prune the `focus` property (or its `profile` field when empty) on a cloned `read_request` schema. */
+export function pruneReadRequestFocusSchema(
+  focusSchema: Record<string, unknown> | undefined,
+  env?: NodeJS.ProcessEnv,
+): void {
+  if (!focusSchema || focusProfilesAvailable(env)) return
+  const props = focusSchema.properties as Record<string, unknown> | undefined
+  if (props) delete props.profile
+  focusSchema.description =
+    "Optional session focus applied atomically with raised requests (abilities or none: true for trivial edits)."
 }
 
 /**
@@ -106,7 +136,11 @@ export function runLockedFocusWork(
   options: FocusWorkOptions,
   openRequestIds: readonly string[] = [],
 ): FocusWorkOutcome {
-  const resolved = resolveFocusInput(args, { ...options, recorded: readFocus(options.session, options.env) })
+  const resolved = resolveFocusInput(args, {
+    ...options,
+    recorded: readFocus(options.session, options.env),
+    activeTargets: options.activeTargets ?? readActiveSessionTargets(options.session, options.env),
+  })
   if (!resolved.ok) return { ok: false, text: resolved.text }
 
   const lockRefusal = checkFocusWorkAgainstLock(options.session, resolved.abilities, options.env)

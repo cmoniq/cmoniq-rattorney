@@ -6,14 +6,18 @@ import { fileURLToPath } from "node:url"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import type { Store } from "../store/types.js"
 import { inspectBackendTopology, type BackendTopologyStatus } from "./backend-status.js"
-import { resolveSiblingCockpits, type SiblingCockpits } from "./cockpit-links.js"
+import {
+  createRattorneyCockpitDiscovery,
+  resolveSiblingCockpits,
+  type SiblingCockpits,
+} from "./cockpit-links.js"
 import { createGenMemo, formatHostUrl, loadAssetIndex, MIME_BY_EXTENSION, SECURITY_HEADERS, sendBytes, sendJson, sendStoreUnavailable } from "./http-helpers.js"
 import { inspectLauncher, type IdeLauncherOptions } from "./ide-launcher.js"
 import { injectCsrfMeta } from "./launch-guard.js"
 import { createLaunchOptionsInspector, type LaunchOptionsInspectorDeps } from "./launch-quotapus.js"
 import { handleLaunchRoute } from "./launch-routes.js"
 import { parseAnalyticsFilter, parseOverviewFilter } from "./query-filters.js"
-import { createRequestsRouteController } from "./requests-routes.js"
+import { createRequestsRouteController, makeTagMapReaders } from "./requests-routes.js"
 import { buildTaskAnalytics, type TaskAnalyticsResponse } from "./task-analytics.js"
 import { createUiTaskCache } from "./task-cache.js"
 import { buildTaskDetail, buildTaskOverview, type TaskOverviewResponse } from "./task-overview-model.js"
@@ -72,6 +76,8 @@ export interface RattorneyUiServerOptions {
   readonly launchOptions?: Omit<LaunchOptionsInspectorDeps, "env" | "now" | "launcherOptions">
   /** Optional override to force-enable or disable in-process delta task caching (for tests). */
   readonly cacheTasks?: boolean
+  /** Optional custom fetch used when probing sibling cockpit health on `GET /api/cockpits`. */
+  readonly probeFetch?: typeof fetch
 }
 
 export interface RattorneyUiServer {
@@ -106,6 +112,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     ...options.launcher,
   }
   const readCockpits = () => resolveSiblingCockpits(options.cockpits, options.env)
+  const cockpitDiscovery = createRattorneyCockpitDiscovery(options.cockpits, options.env, options.probeFetch)
   const readLauncherInfo = () => inspectLauncher(launcherOptions)
   const launchOptionsInspector = createLaunchOptionsInspector({
     ...(options.env ? { env: options.env } : {}),
@@ -133,7 +140,14 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
   const overviewMemo = createGenMemo<TaskOverviewResponse>()
   const analyticsMemo = createGenMemo<TaskAnalyticsResponse>()
-  const requestsRoutes = createRequestsRouteController(options.store, now)
+  const requestsRoutes = createRequestsRouteController(
+    options.store,
+    now,
+    makeTagMapReaders(
+      async () => (await taskCache.getSnapshot()).tasks,
+      () => workRecords.listIncidents(),
+    ),
+  )
 
   let boundPort = port
   let resolveClosed!: () => void
@@ -171,6 +185,20 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
     if (pathname === "/healthz") {
       sendJson(res, 200, { ok: true, service: "rattorney", readOnly: true }, headOnly)
+      return
+    }
+
+    if (pathname === "/api/cockpits") {
+      const forceRefresh = parsedUrl.searchParams.get("refresh") === "1"
+      const live = await cockpitDiscovery.discover(forceRefresh)
+      sendJson(
+        res,
+        200,
+        { available: live.available, checkedAt: live.checkedAt, cockpits: readCockpits() },
+        headOnly,
+        {},
+        req.headers["accept-encoding"],
+      )
       return
     }
 

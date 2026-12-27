@@ -15,7 +15,7 @@ import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
  */
 export const GET_TASK_TOOL = {
   name: "get_task",
-  description: "Read one task in full (pass diff=true and since to see only changes after that time).",
+  description: "Read full task (diff=true & since for changes).",
   inputSchema: {
     type: "object",
     properties: {

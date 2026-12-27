@@ -44,8 +44,10 @@ export async function ensureCouchDatabasesAndIndexes(
   await client.ensureIndex(dbs.tasksDb, "idx-chain-status", ["type", "chain", "status"])
   await client.ensureIndex(dbs.tasksDb, "idx-status", ["type", "status"])
   await client.ensureIndex(dbs.tasksDb, "idx-claim-session", ["type", "claim.sessionId"])
+  await client.ensureIndex(dbs.tasksDb, "idx-tags", ["type", "tags"])
   await client.ensureIndex(dbs.incidentsDb, "idx-project", ["type", "project"])
   await client.ensureIndex(dbs.incidentsDb, "idx-status", ["type", "status"])
+  await client.ensureIndex(dbs.incidentsDb, "idx-tags", ["type", "tags"])
   await client.ensureIndex(dbs.memoriesDb, "idx-date", ["type", "date"])
   await client.ensureIndex(dbs.memoriesDb, "idx-tags", ["type", "tags"])
 }

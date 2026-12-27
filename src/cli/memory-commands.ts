@@ -15,7 +15,9 @@ import { exportMemoriesToDir } from "../core/memory-export.js"
 import { importMemoryCorpus } from "../core/memory-import.js"
 import { summarizeMemory } from "../core/memory-summary.js"
 import { MEMORY_KINDS, parseMemoryKind, type Memory, type MemoryKind } from "../core/memory-model.js"
+import { InvalidTagError } from "../core/tags.js"
 import { boolFlag, listFlag, parseArgs, readStdin, strFlag } from "./args.js"
+import { readCreateTagsFlag, readFilterTagsFlag } from "./tag-flags.js"
 import { printResult, reportNote, reportRefusal, causeOf } from "../logging/output.js"
 import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
 import { MEMORY_NOTED, MEMORY_REFUSED } from "../logging/events.js"
@@ -98,7 +100,7 @@ export async function runMemoryCommand(
   deps: MemoryCommandDeps,
 ): Promise<number> {
   const extracted = extractBodyArg(argv)
-  const { flags, positional } = parseArgs(extracted.rest)
+  const { flags, multi, positional } = parseArgs(extracted.rest)
   const engine = deps.engine
 
   if (!sub) {
@@ -114,13 +116,18 @@ export async function runMemoryCommand(
     }
     const kindParsed = readKindFlag(flags, "memory add", MEMORY_ADD_USAGE)
     if (!kindParsed.ok) return 2
+    const tagsFlag = readCreateTagsFlag(flags, multi, "memory add")
+    if (!tagsFlag.ok) {
+      reportRefusal(tagsFlag.error, MEMORY_REFUSED)
+      return 2
+    }
     try {
       const memory = await engine.add({
         body,
         ...(strFlag(flags, "title") ? { title: strFlag(flags, "title") } : {}),
         ...(strFlag(flags, "date") ? { date: strFlag(flags, "date") } : {}),
         ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
-        ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
+        ...(tagsFlag.provided ? { tags: tagsFlag.tags } : {}),
         ...(strFlag(flags, "id") ? { id: strFlag(flags, "id") } : {}),
         ...(listFlag(flags, "supersedes").length
           ? { supersedes: listFlag(flags, "supersedes") }
@@ -130,7 +137,7 @@ export async function runMemoryCommand(
       return 0
     } catch (err) {
       reportRefusal(failedRefusal("adding the memory", err instanceof Error ? err.message : String(err)), MEMORY_REFUSED, causeOf(err))
-      return 1
+      return err instanceof InvalidTagError ? 2 : 1
     }
   }
 
@@ -138,8 +145,9 @@ export async function runMemoryCommand(
     const listUsage = `rattorney memory list [--kind ${MEMORY_KINDS.join("|")}] [--tags a,b] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]`
     const kindParsed = readKindFlag(flags, "memory list", listUsage)
     if (!kindParsed.ok) return 2
+    const filterTags = readFilterTagsFlag(flags, multi)
     const docs = await engine.list({
-      ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
+      ...(filterTags.length ? { tags: filterTags } : {}),
       ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
       ...(strFlag(flags, "since") ? { since: strFlag(flags, "since") } : {}),
       ...(strFlag(flags, "until") ? { until: strFlag(flags, "until") } : {}),
@@ -200,9 +208,10 @@ export async function runMemoryCommand(
     if (!kindParsed.ok) return 2
     const rawLimit = Number(strFlag(flags, "limit") ?? "")
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
+    const filterTags = readFilterTagsFlag(flags, multi)
     const result = await engine.searchDetailed({
       query,
-      ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
+      ...(filterTags.length ? { tags: filterTags } : {}),
       ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
       ...(strFlag(flags, "since") ? { since: strFlag(flags, "since") } : {}),
       ...(strFlag(flags, "until") ? { until: strFlag(flags, "until") } : {}),

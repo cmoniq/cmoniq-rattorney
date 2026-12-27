@@ -31,6 +31,11 @@ export function parseOverviewFilter(
 
   const project = params.get("project")?.trim() || undefined
   const chain = params.get("chain")?.trim() || undefined
+  const rawTags = [...params.getAll("tag"), ...params.getAll("tags")]
+    .flatMap((part) => part.split(","))
+    .map((part) => part.trim())
+    .filter(Boolean)
+  const tags = rawTags.length > 0 ? [...new Set(rawTags)] : undefined
   const model = params.get("model")?.trim() || undefined
   const query = params.get("q")?.trim() || undefined
   const activeOnly = parseBoolParam(params.get("active"))
@@ -45,6 +50,7 @@ export function parseOverviewFilter(
       ...(project ? { project } : {}),
       ...(statuses ? { statuses } : {}),
       ...(chain ? { chain } : {}),
+      ...(tags ? { tags } : {}),
       ...(model ? { model } : {}),
       ...(query ? { query } : {}),
       ...(activeOnly ? { activeOnly: true } : {}),

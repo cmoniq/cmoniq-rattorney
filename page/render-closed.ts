@@ -1,6 +1,21 @@
 import { el, formatDurationHours } from "./element.js"
 import { DEFAULT_VISIBLE_LIMIT, isTerminalTaskStatus, type FilterState } from "./filters.js"
+import {
+  groupTasksByProject,
+  setAllProjectsCollapsed,
+  sliceGroupedTasks,
+  toneForTaskProjectGroup,
+} from "./project-groups.js"
+import { groupTasksByTag } from "./tag-groups.js"
+import {
+  makeExpandCollapseButton,
+  makeProjectFoldCard,
+  makeTaskGroupTally,
+  syncExpandCollapseButton,
+  syncFoldCardsOpenState,
+} from "./render-project-group.js"
 import { renderTaskTicket } from "./render-ticket.js"
+import { renderPaginationBar } from "./render-tickets-view.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
 const CLOSED_STATUSES: readonly (readonly [TaskStatus, string, string | undefined])[] = [
@@ -29,7 +44,7 @@ function medianCycleHours(items: readonly TaskOverviewItem[]): number | null {
   return durations.length % 2 === 1 ? durations[mid]! : (durations[mid - 1]! + durations[mid]!) / 2
 }
 
-/** Render the Recently Closed tasks view sorted newest-first by `closedAt`. */
+/** Render the Recently Closed tasks view sorted newest-first by `closedAt` (flat or grouped by project). */
 export function renderClosedView(
   container: HTMLElement,
   scopedTasks: readonly TaskOverviewItem[],
@@ -88,15 +103,6 @@ export function renderClosedView(
   summary.appendChild(cycleCell)
   container.appendChild(summary)
 
-  const panel = el("section", "lc-panel")
-  panel.setAttribute("aria-label", "Recently closed tasks")
-
-  const head = el("div", "lc-panel-head")
-  const left = el("div", "chip-row")
-  left.appendChild(el("h2", "", "Closed last"))
-  left.appendChild(el("span", "lc-count", String(filtered.length)))
-  head.appendChild(left)
-
   const pills = el("div", "chip-row")
   const makePill = (label: string, status: TaskStatus | "", count: number): HTMLButtonElement => {
     const btn = el("button", "lc-choice-pill")
@@ -117,6 +123,123 @@ export function renderClosedView(
       pills.appendChild(makePill(label, status, byStatus[status]))
     }
   }
+
+  if (state.groupBy === "project" || state.groupBy === "tag") {
+    const byTag = state.groupBy === "tag"
+    const collapsedSet = byTag ? state.collapsedTags : state.collapsedProjects
+    const groupNoun = byTag ? "tag" : "project"
+    const allGroups = byTag
+      ? groupTasksByTag(filtered, state.sort, "closed")
+      : groupTasksByProject(filtered, state.sort, "closed")
+    const sliced = sliceGroupedTasks(allGroups, state.visibleLimit)
+    const visibleGroups = sliced.groups.map((entry) => entry.group.project)
+
+    const toolbar = el("div", "project-groups-bar closed-groups-bar")
+    const left = el("div", "lc-section-head")
+    left.appendChild(el("h2", "", "Closed last"))
+    left.appendChild(el("span", "lc-count", String(filtered.length)))
+    if (allGroups.length > 0) {
+      left.appendChild(
+        el("span", "lc-small-print", `${allGroups.length} ${groupNoun}${allGroups.length === 1 ? "" : "s"}`),
+      )
+    }
+
+    const stack = el("div", "project-groups-stack")
+    let toggleAllBtn: HTMLButtonElement | undefined
+    if (visibleGroups.length > 1) {
+      toggleAllBtn = makeExpandCollapseButton(visibleGroups, collapsedSet, (shouldCollapse) => {
+        setAllProjectsCollapsed(visibleGroups, collapsedSet, shouldCollapse)
+        syncFoldCardsOpenState(stack, collapsedSet)
+        if (toggleAllBtn !== undefined) {
+          syncExpandCollapseButton(toggleAllBtn, visibleGroups, collapsedSet)
+        }
+      })
+      left.appendChild(toggleAllBtn)
+    }
+    toolbar.appendChild(left)
+    toolbar.appendChild(pills)
+    container.appendChild(toolbar)
+
+    if (filtered.length === 0) {
+      const empty = el("section", "lc-card is-compact")
+      empty.appendChild(el("p", "lc-small-print", "No closed tasks match the current scope filters."))
+      container.appendChild(empty)
+      return
+    }
+
+    for (const { group, visibleTasks, totalInGroup } of sliced.groups) {
+      const body = el("div", "project-group-content")
+      const grid = el("div", "ticket-grid")
+      for (const item of visibleTasks) {
+        grid.appendChild(
+          renderTaskTicket(item, {
+            selectedTaskId: state.selectedTaskId,
+            nowMs,
+            timestampMode: "closed",
+            onSelectTask: callbacks.onSelectTask,
+          }),
+        )
+      }
+      body.appendChild(grid)
+      if (visibleTasks.length < totalInGroup) {
+        body.appendChild(
+          el(
+            "p",
+            "lc-small-print",
+            `Showing ${visibleTasks.length} of ${totalInGroup} closed tasks in ${group.project} — use "Show more" below.`,
+          ),
+        )
+      }
+
+      const countLabel =
+        visibleTasks.length < totalInGroup ? `${visibleTasks.length}/${totalInGroup}` : String(totalInGroup)
+      stack.appendChild(
+        makeProjectFoldCard({
+          project: group.project,
+          headingTag: "h3",
+          countLabel,
+          tone: toneForTaskProjectGroup(group, "closed"),
+          tally: makeTaskGroupTally(group, "closed"),
+          isCollapsed: collapsedSet.has(group.project),
+          body,
+          onToggle: (collapsed) => {
+            if (collapsed) collapsedSet.add(group.project)
+            else collapsedSet.delete(group.project)
+            if (toggleAllBtn !== undefined) {
+              syncExpandCollapseButton(toggleAllBtn, visibleGroups, collapsedSet)
+            }
+          },
+        }),
+      )
+    }
+    container.appendChild(stack)
+
+    const pager = el("div", "pagination-bar")
+    const extraNote =
+      sliced.hiddenGroupsCount > 0
+        ? `${sliced.hiddenGroupsCount} more ${groupNoun}${sliced.hiddenGroupsCount === 1 ? "" : "s"} hidden`
+        : undefined
+    renderPaginationBar(
+      pager,
+      sliced.shownCount,
+      sliced.totalCount,
+      "closed tasks",
+      state,
+      callbacks.onChange,
+      extraNote,
+    )
+    if (!pager.hidden) container.appendChild(pager)
+    return
+  }
+
+  const panel = el("section", "lc-panel")
+  panel.setAttribute("aria-label", "Recently closed tasks")
+
+  const head = el("div", "lc-panel-head")
+  const left = el("div", "chip-row")
+  left.appendChild(el("h2", "", "Closed last"))
+  left.appendChild(el("span", "lc-count", String(filtered.length)))
+  head.appendChild(left)
   head.appendChild(pills)
   panel.appendChild(head)
 
@@ -138,35 +261,9 @@ export function renderClosedView(
     }
     body.appendChild(grid)
 
-    if (filtered.length > visible.length) {
-      const remaining = filtered.length - visible.length
-      const pager = el("div", "pagination-bar")
-      pager.appendChild(
-        el("span", "lc-small-print", `Showing ${visible.length} of ${filtered.length} closed tasks`),
-      )
-      const actions = el("div", "chip-row")
-      const moreBtn = el(
-        "button",
-        "lc-button lc-button-small",
-        `Show ${Math.min(DEFAULT_VISIBLE_LIMIT, remaining)} more`,
-      )
-      moreBtn.type = "button"
-      moreBtn.addEventListener("click", () => {
-        state.visibleLimit += DEFAULT_VISIBLE_LIMIT
-        callbacks.onChange()
-      })
-      actions.appendChild(moreBtn)
-
-      const allBtn = el("button", "lc-text-button", `Show all ${filtered.length}`)
-      allBtn.type = "button"
-      allBtn.addEventListener("click", () => {
-        state.visibleLimit = filtered.length
-        callbacks.onChange()
-      })
-      actions.appendChild(allBtn)
-      pager.appendChild(actions)
-      body.appendChild(pager)
-    }
+    const pager = el("div", "pagination-bar")
+    renderPaginationBar(pager, visible.length, filtered.length, "closed tasks", state, callbacks.onChange)
+    if (!pager.hidden) body.appendChild(pager)
   }
 
   panel.appendChild(body)

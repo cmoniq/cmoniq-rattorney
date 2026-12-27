@@ -37,7 +37,7 @@ export const COMMIT_LEVEL: LevelNode = levelOf(
       "[--sha <sha>] [--repo <dir>]",
       ["--sha", "--repo"],
     ),
-    levelOf("check-tree", "what the ledger holds about a tree", "[--tree <tree>]", ["--tree"]),
+    levelOf("check-tree", "what the ledger holds about a tree", "--tree <sha>", ["--tree"]),
     levelOf(
       "ledger-entry",
       "one entry of the ledger",
@@ -134,7 +134,7 @@ export const CONFLICT_LEVEL: LevelNode = levelOf(
   [],
   [
     levelOf("list", "the conflicts of the offline store", "[--as-json]", ["--as-json"]),
-    levelOf("resolve", "resolve a conflict of the offline store", "--id <id> [--keep]", ["--id", "--keep"]),
+    levelOf("resolve", "resolve a conflict of the offline store", "--id <db/document> --keep board|client", ["--id", "--keep"]),
   ],
 )
 

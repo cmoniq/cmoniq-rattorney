@@ -1,51 +1,37 @@
-import { makeRequirementBadge } from "./cockpit-urls.js"
+import { el } from "./element.js"
 import {
-  el,
-  formatRelativeTime,
-  formatTimestamp,
-  makeMetaChip,
-  makeReviewPill,
-  makeTelemetryTag,
-  truncateText,
-} from "./element.js"
-import type { RequirementRefs, SiblingCockpits, TaskFacetCount } from "./types.js"
+  groupIncidentsByProject,
+  setAllProjectsCollapsed,
+  sliceGroupedIncidents,
+  toneForIncidentProjectGroup,
+} from "./project-groups.js"
+import { groupIncidentsByTag } from "./tag-groups.js"
+import {
+  renderIncidentTicket,
+  type IncidentFilterMode,
+  type IncidentOverviewItem,
+  type IncidentOverviewResponse,
+  type IncidentSeverity,
+  type IncidentStatus,
+} from "./render-incident-ticket.js"
+import {
+  makeExpandCollapseButton,
+  makeIncidentGroupTally,
+  makeProjectFoldCard,
+  syncExpandCollapseButton,
+  syncFoldCardsOpenState,
+} from "./render-project-group.js"
+import type { GroupByMode, SiblingCockpits } from "./types.js"
 
-export type IncidentSeverity = "low" | "medium" | "high" | "critical"
-export type IncidentStatus = "open" | "investigating" | "mitigated" | "resolved"
-export type IncidentFilterMode = "active" | IncidentStatus | "all"
-
-export interface IncidentOverviewItem {
-  readonly id: string
-  readonly title: string
-  readonly severity: IncidentSeverity
-  readonly status: IncidentStatus
-  readonly project: string
-  readonly evidence?: string
-  readonly rootCause?: string
-  readonly remediationTasks: readonly { readonly id: string; readonly shortId: string }[]
-  readonly commits: readonly string[]
-  readonly requestIds: readonly string[]
-  readonly requirements?: readonly RequirementRefs[]
-  readonly createdAt: string
-  readonly updatedAt: string
-  readonly resolvedAt?: string
+export type {
+  IncidentFilterMode,
+  IncidentOverviewItem,
+  IncidentOverviewResponse,
+  IncidentSeverity,
+  IncidentStatus,
 }
 
-export interface IncidentOverviewResponse {
-  readonly generatedAt: string
-  readonly readOnly: true
-  readonly counts: {
-    readonly total: number
-    readonly active: number
-    readonly open: number
-    readonly investigating: number
-    readonly mitigated: number
-    readonly resolved: number
-    readonly highOrCriticalActive: number
-  }
-  readonly projects: readonly TaskFacetCount[]
-  readonly incidents: readonly IncidentOverviewItem[]
-}
+const INCIDENTS_VISIBLE_LIMIT = 60
 
 const FILTER_CHOICES: readonly (readonly [IncidentFilterMode, string])[] = [
   ["active", "Active"],
@@ -56,33 +42,6 @@ const FILTER_CHOICES: readonly (readonly [IncidentFilterMode, string])[] = [
   ["all", "All"],
 ]
 
-function kindForIncident(inc: IncidentOverviewItem): string {
-  if (inc.status === "resolved") return "impl"
-  if (inc.severity === "critical" || inc.severity === "high") return "vis"
-  if (inc.status === "investigating" || inc.severity === "medium") return "srq"
-  return "uc"
-}
-
-function telemetryClassForIncident(status: IncidentStatus): string {
-  switch (status) {
-    case "resolved":
-      return "st-aligned"
-    case "investigating":
-      return "st-stale"
-    case "mitigated":
-      return "st-unimplemented"
-    case "open":
-      return "st-drifted"
-  }
-}
-
-function severityPillTone(severity: IncidentSeverity, resolved: boolean): "good" | "bad" | "quiet" | undefined {
-  if (resolved) return "quiet"
-  if (severity === "critical" || severity === "high") return "bad"
-  if (severity === "low") return "quiet"
-  return undefined
-}
-
 function makeCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
   const cell = el("div", "lc-cell")
   if (tone) cell.dataset.tone = tone
@@ -92,148 +51,34 @@ function makeCell(label: string, value: number, detail: string, tone?: string): 
   return cell
 }
 
-function matchesScope(inc: IncidentOverviewItem, project: string, query: string): boolean {
+function matchesScope(inc: IncidentOverviewItem, project: string, tag: string, query: string): boolean {
   if (project && inc.project !== project) return false
+  if (tag && !inc.tags.includes(tag)) return false
   const needle = query.trim().toLowerCase()
   if (!needle) return true
-  return [inc.id, inc.title, inc.project, inc.severity, inc.status, inc.evidence ?? "", inc.rootCause ?? ""]
+  return [inc.id, inc.title, inc.project, inc.severity, inc.status, ...inc.tags, inc.evidence ?? "", inc.rootCause ?? ""]
     .join(" ")
     .toLowerCase()
     .includes(needle)
 }
 
-function renderIncidentTicket(
-  inc: IncidentOverviewItem,
-  nowMs: number,
-  cockpits: SiblingCockpits,
-  callbacks: {
-    readonly onSelectIncident: (inc: IncidentOverviewItem) => void
-    readonly onSelectTask: (taskId: string) => void
-  },
-): HTMLElement {
-  const isResolved = inc.status === "resolved"
-  const isAttention = !isResolved && (inc.severity === "critical" || inc.severity === "high")
-  const isActive = inc.status === "investigating"
-
-  const classes = [
-    "lc-card-ticket",
-    "ticket-item",
-    isAttention ? "is-attention" : "",
-    isActive ? "is-active" : "",
-  ]
-    .filter(Boolean)
-    .join(" ")
-
-  const ticket = el("article", classes)
-  ticket.dataset.kind = kindForIncident(inc)
-  ticket.dataset.incidentId = inc.id
-  ticket.tabIndex = 0
-  ticket.setAttribute("role", "button")
-  ticket.setAttribute("aria-label", `${inc.title} (${inc.severity} ${inc.status})`)
-
-  ticket.appendChild(el("div", "lc-card-stripe"))
-
-  const body = el("div", "lc-card-body")
-  const meta = el("div", "lc-card-meta")
-  meta.appendChild(el("span", "", inc.id))
-
-  const projBadge = el("span", "lc-kind-badge is-quiet", inc.project)
-  projBadge.dataset.kind = "system"
-  meta.appendChild(projBadge)
-
-  const stampIso = inc.resolvedAt ?? inc.updatedAt
-  const stampLabel = inc.resolvedAt ? "Resolved" : "Updated"
-  const stamp = el("time", "ticket-time", `${stampLabel} ${formatRelativeTime(stampIso, nowMs)}`)
-  stamp.dateTime = stampIso
-  stamp.title = `${stampLabel} ${formatTimestamp(stampIso)} · Created ${formatTimestamp(inc.createdAt)}`
-  meta.appendChild(stamp)
-  body.appendChild(meta)
-
-  body.appendChild(el("div", "lc-card-prose ticket-title", inc.title))
-
-  const chips = el("div", "chip-row")
-  for (const task of inc.remediationTasks) {
-    const btn = el("button", "lc-button lc-button-small", `Task ${task.shortId}`)
-    btn.type = "button"
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation()
-      callbacks.onSelectTask(task.id)
-    })
-    chips.appendChild(btn)
-  }
-  if (inc.commits.length > 0) {
-    chips.appendChild(makeMetaChip(String(inc.commits.length), undefined, "Commits"))
-  }
-  if (inc.requestIds.length > 0) {
-    chips.appendChild(makeMetaChip(String(inc.requestIds.length), undefined, "Requests"))
-  }
-  for (const ref of inc.requirements ?? []) {
-    for (const id of ref.srqs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
-  }
-  if (chips.childElementCount > 0) body.appendChild(chips)
-
-  const summaryNote = inc.rootCause
-    ? `Root cause: ${truncateText(inc.rootCause, 130)}`
-    : inc.evidence
-      ? `Evidence: ${truncateText(inc.evidence, 130)}`
-      : undefined
-  if (summaryNote) {
-    body.appendChild(el("p", "lc-small-print ticket-note", summaryNote))
-  }
-  ticket.appendChild(body)
-
-  const stub = el("div", "lc-card-stub")
-  const topNotch = el("span", "lc-stub-notch top")
-  topNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(topNotch)
-
-  const openBtn = el("button", "lc-button lc-button-small ticket-open-btn", "Details")
-  openBtn.type = "button"
-  openBtn.setAttribute("aria-label", `Open details for incident ${inc.title}`)
-  openBtn.addEventListener("click", (event) => {
-    event.stopPropagation()
-    callbacks.onSelectIncident(inc)
-  })
-  stub.appendChild(openBtn)
-
-  stub.appendChild(makeTelemetryTag(inc.status, telemetryClassForIncident(inc.status)))
-  stub.appendChild(makeReviewPill("Sev", inc.severity, severityPillTone(inc.severity, isResolved)))
-  stub.appendChild(
-    makeReviewPill(
-      "Fix",
-      inc.remediationTasks.length > 0 ? `${inc.remediationTasks.length} task${inc.remediationTasks.length === 1 ? "" : "s"}` : "None",
-      inc.remediationTasks.length > 0 ? "good" : isResolved ? "quiet" : "bad",
-    ),
-  )
-
-  const botNotch = el("span", "lc-stub-notch bot")
-  botNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(botNotch)
-  ticket.appendChild(stub)
-
-  ticket.addEventListener("click", () => callbacks.onSelectIncident(inc))
-  ticket.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault()
-      callbacks.onSelectIncident(inc)
-    }
-  })
-
-  return ticket
-}
-
-/** Render the read-only Incidents view using the canonical cardstock ticket look. */
+/** Render the read-only Incidents view using the canonical cardstock ticket look (flat or grouped by project/tag). */
 export function renderIncidentsView(
   container: HTMLElement,
   data: IncidentOverviewResponse | null,
   filterMode: IncidentFilterMode,
   project: string,
+  tag: string,
   query: string,
+  groupBy: GroupByMode,
+  collapsedProjects: Set<string>,
+  collapsedTags: Set<string>,
   cockpits: SiblingCockpits,
   loading: boolean,
   error: string | null,
   callbacks: {
     readonly onFilterChange: (mode: IncidentFilterMode) => void
+    readonly onTagChange: (tag: string) => void
     readonly onSelectIncident: (inc: IncidentOverviewItem) => void
     readonly onSelectTask: (taskId: string) => void
     readonly onRetry: () => void
@@ -259,7 +104,7 @@ export function renderIncidentsView(
     return
   }
 
-  const scoped = data.incidents.filter((inc) => matchesScope(inc, project, query))
+  const scoped = data.incidents.filter((inc) => matchesScope(inc, project, tag, query))
   const countByMode: Record<IncidentFilterMode, number> = {
     active: scoped.filter((i) => i.status !== "resolved").length,
     open: scoped.filter((i) => i.status === "open").length,
@@ -289,19 +134,145 @@ export function renderIncidentsView(
     pills.appendChild(btn)
   }
   toolbar.appendChild(pills)
-  toolbar.appendChild(el("span", "lc-small-print", "Select any incident ticket to inspect evidence, root cause, and remediation tasks."))
-  container.appendChild(toolbar)
 
   const visible = scoped.filter((i) => (filterMode === "all" ? true : filterMode === "active" ? i.status !== "resolved" : i.status === filterMode))
+  const toolbarRight = el("div", "chip-row")
+  if (groupBy !== "project" && groupBy !== "tag") {
+    toolbarRight.appendChild(
+      el("span", "lc-small-print", "Select any incident ticket to inspect evidence, root cause, and remediation tasks."),
+    )
+  }
+  toolbar.appendChild(toolbarRight)
+  container.appendChild(toolbar)
+
+  if (data.tags.length > 0 || tag) {
+    const tagBar = el("div", "analytics-toolbar")
+    const tagPills = el("div", "chip-row")
+    const allTagBtn = el("button", "lc-choice-pill", "All tags")
+    allTagBtn.type = "button"
+    allTagBtn.setAttribute("aria-pressed", String(!tag))
+    allTagBtn.addEventListener("click", () => callbacks.onTagChange(""))
+    tagPills.appendChild(allTagBtn)
+
+    for (const facet of data.tags.slice(0, 12)) {
+      const btn = el("button", "lc-choice-pill")
+      btn.type = "button"
+      btn.setAttribute("aria-pressed", String(tag === facet.name))
+      btn.appendChild(document.createTextNode(`${facet.name} `))
+      btn.appendChild(el("span", "lc-mono", String(facet.count)))
+      btn.addEventListener("click", () => callbacks.onTagChange(tag === facet.name ? "" : facet.name))
+      tagPills.appendChild(btn)
+    }
+    if (tag && !data.tags.slice(0, 12).some((facet) => facet.name === tag)) {
+      const customBtn = el("button", "lc-choice-pill")
+      customBtn.type = "button"
+      customBtn.setAttribute("aria-pressed", "true")
+      customBtn.textContent = tag
+      customBtn.addEventListener("click", () => callbacks.onTagChange(""))
+      tagPills.appendChild(customBtn)
+    }
+    tagBar.appendChild(tagPills)
+    container.appendChild(tagBar)
+  }
+
   if (visible.length === 0) {
     const empty = el("section", "lc-card lc-empty-state")
     empty.appendChild(el("h2", "", "No incidents match this filter"))
-    empty.appendChild(el("p", "lc-small-print", "Switch to All or clear search/project filters to inspect historical incidents."))
+    empty.appendChild(el("p", "lc-small-print", "Switch to All or clear search/project/tag filters to inspect historical incidents."))
     container.appendChild(empty)
     return
   }
 
   const nowMs = Date.now()
+  if (groupBy === "project" || groupBy === "tag") {
+    const byTag = groupBy === "tag"
+    const collapsedSet = byTag ? collapsedTags : collapsedProjects
+    const groupNoun = byTag ? "tag" : "project"
+    const allGroups = byTag ? groupIncidentsByTag(visible) : groupIncidentsByProject(visible)
+    const sliced = sliceGroupedIncidents(allGroups, INCIDENTS_VISIBLE_LIMIT)
+    const visibleGroups = sliced.groups.map((entry) => entry.group.project)
+
+    const stack = el("div", "project-groups-stack")
+    let toggleAllBtn: HTMLButtonElement | undefined
+    if (visibleGroups.length > 1) {
+      toggleAllBtn = makeExpandCollapseButton(visibleGroups, collapsedSet, (shouldCollapse) => {
+        setAllProjectsCollapsed(visibleGroups, collapsedSet, shouldCollapse)
+        syncFoldCardsOpenState(stack, collapsedSet)
+        if (toggleAllBtn !== undefined) {
+          syncExpandCollapseButton(toggleAllBtn, visibleGroups, collapsedSet)
+        }
+      })
+      toolbarRight.appendChild(toggleAllBtn)
+    }
+    toolbarRight.appendChild(
+      el(
+        "span",
+        "lc-small-print",
+        `${allGroups.length} ${groupNoun}${allGroups.length === 1 ? "" : "s"} · ${visible.length} incident${visible.length === 1 ? "" : "s"}`,
+      ),
+    )
+
+    for (const { group, visibleIncidents, totalInGroup } of sliced.groups) {
+      const body = el("div", "project-group-content")
+      const grid = el("div", "ticket-grid")
+      for (const inc of visibleIncidents) {
+        grid.appendChild(
+          renderIncidentTicket(inc, nowMs, cockpits, {
+            onSelectIncident: callbacks.onSelectIncident,
+            onSelectTask: callbacks.onSelectTask,
+          }),
+        )
+      }
+      body.appendChild(grid)
+      if (visibleIncidents.length < totalInGroup) {
+        body.appendChild(
+          el(
+            "p",
+            "lc-small-print",
+            `Showing ${visibleIncidents.length} of ${totalInGroup} incidents in ${group.project}. Narrow with Search, Project, or Tag filter.`,
+          ),
+        )
+      }
+
+      const countLabel =
+        visibleIncidents.length < totalInGroup ? `${visibleIncidents.length}/${totalInGroup}` : String(totalInGroup)
+      stack.appendChild(
+        makeProjectFoldCard({
+          project: group.project,
+          headingTag: "h2",
+          countLabel,
+          tone: toneForIncidentProjectGroup(group),
+          tally: makeIncidentGroupTally(group),
+          isCollapsed: collapsedSet.has(group.project),
+          body,
+          onToggle: (collapsed) => {
+            if (collapsed) collapsedSet.add(group.project)
+            else collapsedSet.delete(group.project)
+            if (toggleAllBtn !== undefined) {
+              syncExpandCollapseButton(toggleAllBtn, visibleGroups, collapsedSet)
+            }
+          },
+        }),
+      )
+    }
+
+    container.appendChild(stack)
+    if (visible.length > sliced.shownCount) {
+      const hiddenNote =
+        sliced.hiddenGroupsCount > 0
+          ? ` (${sliced.hiddenGroupsCount} more ${groupNoun}${sliced.hiddenGroupsCount === 1 ? "" : "s"} hidden)`
+          : ""
+      container.appendChild(
+        el(
+          "p",
+          "lc-small-print",
+          `Showing top ${sliced.shownCount} of ${visible.length} matching incidents${hiddenNote}. Narrow with Search, Project, or Tag filter.`,
+        ),
+      )
+    }
+    return
+  }
+
   const panel = el("section", "lc-panel")
   const head = el("div", "lc-panel-head")
   const titleRow = el("div", "chip-row")
@@ -313,7 +284,7 @@ export function renderIncidentsView(
 
   const panelBody = el("div", "lc-panel-body")
   const grid = el("div", "ticket-grid")
-  for (const inc of visible.slice(0, 60)) {
+  for (const inc of visible.slice(0, INCIDENTS_VISIBLE_LIMIT)) {
     grid.appendChild(
       renderIncidentTicket(inc, nowMs, cockpits, {
         onSelectIncident: callbacks.onSelectIncident,
@@ -322,8 +293,14 @@ export function renderIncidentsView(
     )
   }
   panelBody.appendChild(grid)
-  if (visible.length > 60) {
-    panelBody.appendChild(el("p", "lc-small-print", `Showing top 60 of ${visible.length} matching incidents. Narrow with Search or Project filter.`))
+  if (visible.length > INCIDENTS_VISIBLE_LIMIT) {
+    panelBody.appendChild(
+      el(
+        "p",
+        "lc-small-print",
+        `Showing top ${INCIDENTS_VISIBLE_LIMIT} of ${visible.length} matching incidents. Narrow with Search or Project filter.`,
+      ),
+    )
   }
   panel.appendChild(panelBody)
   container.appendChild(panel)

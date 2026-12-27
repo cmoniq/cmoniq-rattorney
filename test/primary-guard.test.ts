@@ -11,6 +11,7 @@ import { syncPrimaryCheckout } from "../src/primary/sync-primary-checkout.js"
 import { createWorktree } from "../src/worktree/create-worktree.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../src/hooks/git-facts-cache.js"
 import { createSessionContractTool, gitApprovedPaths, gitBuildApprovedTree, gitDir, handleRattorneyMcpRequest, MemoryStore, readWorktreeFacts, RequestContractEngine, WorkEngine } from "../src/index.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 
 // --- primary-guard.test.ts ---
 {
@@ -31,36 +32,20 @@ interface Fixture {
   readonly remote: string
 }
 
+const GUARD_TEMPLATE = createWorktreeTemplate("rattorney-primary-guard-", (fixture) =>
+  initStandardWorktreeFixture(fixture, {
+    email: "guard@test",
+    name: "Guard Test",
+    extraFilesInWorktree: {
+      "README.md": "the work of the branch\n",
+      "feature.txt": "the work of the branch\n",
+    },
+  }),
+)
+
 /** Build a scratch repository with a remote and a linked worktree that carries a commit. */
 function makeFixture(t: { after: (fn: () => void) => void }): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-primary-guard-")))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "guard@test"])
-  git(["config", "user.name", "Guard Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-
-  // The branch changes a file that the primary checkout holds and adds a new one.
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  writeFileSync(join(worktree, "README.md"), "the work of the branch\n")
-  writeFileSync(join(worktree, "feature.txt"), "the work of the branch\n")
-  git(["add", "-A"], worktree)
-  git(["commit", "-q", "-m", "the work"], worktree)
-  return { root, repo, worktree, remote }
+  return GUARD_TEMPLATE.clone(t)
 }
 
 /** The commit a ref stands at. */

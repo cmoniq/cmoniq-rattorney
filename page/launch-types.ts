@@ -54,6 +54,11 @@ export interface LaunchQuotaRecommendation {
   readonly fiveHourShareLeft?: number
   readonly fiveHourResetHours?: number
   readonly fiveHourActive: boolean
+  readonly fiveHourIdle?: boolean
+  readonly weeklyPressurePerHour?: number
+  readonly burnRatePerHour?: number
+  readonly projectedUnusedAtReset?: number
+  readonly projectedDepletionHours?: number
   readonly paceStatus?: string
   readonly burnReason?: string
   readonly reason: string
@@ -66,6 +71,10 @@ export interface LaunchQuotaExclusion {
   readonly ide?: LaunchIdeId
   readonly kind: string
   readonly reason: string
+  readonly weekShareLeft?: number
+  readonly weekResetHours?: number
+  readonly fiveHourShareLeft?: number
+  readonly fiveHourResetHours?: number
 }
 
 export interface LaunchQuotapusSummary {

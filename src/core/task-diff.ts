@@ -55,6 +55,7 @@ export function parseSinceTime(value: string): number | undefined {
 function fieldsOfNewTask(state: TaskState): string[] {
   const fields = ["title", "status", "body"]
   if (state.chain) fields.push("chain")
+  if (state.tags && state.tags.length > 0) fields.push("tags")
   if (state.blockedBy.length > 0) fields.push("blockedBy")
   if (state.verification.length > 0) fields.push("verification")
   return fields
@@ -68,6 +69,7 @@ function valuesOfFields(state: TaskState, fields: string[]): Partial<TaskState> 
     else if (field === "status") values.status = state.status
     else if (field === "body") values.body = state.body
     else if (field === "chain") values.chain = state.chain
+    else if (field === "tags") values.tags = [...(state.tags ?? [])]
     else if (field === "blockedBy") values.blockedBy = [...state.blockedBy]
     else if (field === "verification") {
       values.verification = state.verification.map((item) => ({ ...item }))

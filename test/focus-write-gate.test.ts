@@ -305,6 +305,97 @@ test("session-ID typo & guessed-slug guard: refuses phantom prompt session when 
   assert.match(slugWithPrompt, new RegExp(realSession))
   assert.equal((await store.listMessagesBySession("preact-ref-cleanup")).length, 0)
 })
+
+test("SRQ-RAT-175: scratch /tmp Bash writes and read-only linters pass focus gate while workspace writes stay refused", async (t) => {
+  const session = "ses-scratch-tmp"
+  const { engine, hook, mcpDeps } = makeHarness(t, session)
+  await engine.recordPrompt({ session, prompt: "Audit candidate hunks" })
+  await callMcp(mcpDeps, "read_request", {
+    session,
+    requests: [{ title: "Audit hunks", "requested-action": "Inspect repo", "expected-result": "Report written" }],
+  })
+
+  // Scratch /tmp snippet + read-only oxlint & biome check/format passes without focus.
+  const scratchLint = [
+    "mkdir -p /tmp/rat-hk && cat > /tmp/rat-hk/snippet.js <<'EOF'",
+    "export let x = 1;",
+    "EOF",
+    "npx oxlint /tmp/rat-hk/snippet.js -c oxlint.json; npx biome check /tmp/rat-hk/snippet.js; npx biome format /tmp/rat-hk/snippet.js",
+  ].join("\n")
+  assert.deepEqual(
+    await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Bash", command: scratchLint }),
+    [],
+  )
+
+  // Mixed /tmp + workspace write, mutating biome --write, relative cwd write (even though test cwd is under tmpdir), and kill stay refused.
+  for (const blockedCmd of [
+    "mkdir -p /tmp/rat-hk && touch src/file.js",
+    "npx biome format --write /tmp/rat-hk/snippet.js",
+    "echo hi > relative-in-cwd.txt",
+    "kill 12345",
+  ]) {
+    const res = await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Bash", command: blockedCmd })
+    assert.equal(res[0]?.kind, "refuse", `expected focus gate to refuse: ${blockedCmd}`)
+  }
+})
+
+test("SRQ-RAT-175: focus_work preserves active target:* from harness status and recorded focus, and refusal surfaces handbooks", async (t) => {
+  const session = "ses-target-preserve"
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-target-preserve-"))
+  const cwd = mkdtempSync(join(tmpdir(), "rattorney-target-cwd-"))
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(cwd, { recursive: true, force: true })
+  })
+  const machine = publishCatalog(
+    dir,
+    ["target:preact", "target:babel", "domain:testing-and-reliability", "domain:general-development"],
+    {},
+  )
+  const stateHome = join(dir, "xdg-state")
+  const { mkdirSync } = await import("node:fs")
+  mkdirSync(join(stateHome, "opencode", "harness"), { recursive: true })
+  writeFileSync(
+    join(stateHome, "opencode", "harness", `${session}.json`),
+    JSON.stringify({ target: { id: "preact", handbooks: ["preact"], derived: true }, prompts: [], updated: 1 }),
+  )
+  const env: NodeJS.ProcessEnv = { ...process.env, ...machine, XDG_STATE_HOME: stateHome, RATTORNEY_CONTRACT_PUBLISH: "off" }
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const work = new WorkEngine(store, undefined, { env })
+  const hook = createSessionContractTool({ engine, store, defaultCwd: cwd, focusEnv: env, guardMode: () => "off", checkoutGuardMode: () => "off" })
+  const mcpDeps: RattorneyMcpDeps = { engine, store, work, defaultSession: session, env, warn: () => {} }
+
+  await engine.recordPrompt({ session, prompt: "Audit preact" })
+  const readOut = await callMcp(mcpDeps, "read_request", {
+    session,
+    requests: [{ title: "Write report", "requested-action": "Write report", "expected-result": "Report exists" }],
+  })
+  assert.match(readOut, /Project handbooks: target:babel, target:preact\./)
+
+  const refused = await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Write", path: join(cwd, "audit-report.json") })
+  assert.equal(refused[0]?.kind, "refuse")
+  if (refused[0]?.kind === "refuse") {
+    assert.match(refused[0].reason, /Project handbooks: target:babel, target:preact\./)
+    assert.match(refused[0].reason, /abilities: \["target:\.\.\.", "domain:\.\.\."\]/)
+    assert.doesNotMatch(refused[0].reason, /profile: "<profile>"/, "omit profile hint when catalog defines no focus profiles")
+  }
+
+  // First focus_work naming only domain preserves active target:preact from harness status.
+  const f1 = await callMcp(mcpDeps, "focus_work", { session, abilities: ["domain:testing-and-reliability"] }, 2)
+  assert.match(f1, /target:preact/)
+  assert.deepEqual(readFocus(session, env)?.abilities, ["target:preact", "domain:testing-and-reliability"])
+
+  // Second focus_work changing domain preserves target:preact from recorded focus.
+  const f2 = await callMcp(mcpDeps, "focus_work", { session, abilities: ["domain:general-development"] }, 3)
+  assert.match(f2, /target:preact/)
+  assert.deepEqual(readFocus(session, env)?.abilities, ["target:preact", "domain:general-development"])
+
+  // Explicit replacement target switches cleanly to target:babel.
+  const f3 = await callMcp(mcpDeps, "focus_work", { session, abilities: ["target:babel", "domain:general-development"] }, 4)
+  assert.match(f3, /target:babel/)
+  assert.deepEqual(readFocus(session, env)?.abilities, ["target:babel", "domain:general-development"])
+})
 }
 
 // --- reading-guard-deadlock.test.ts ---

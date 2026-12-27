@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { homedir } from "node:os"
+import { join } from "node:path"
 import { describe, it } from "node:test"
 import { checkoutGuardVerdict, findPrimaryCheckoutWrite } from "../src/core/checkout-guard.js"
 import { pythonOnlyReads } from "../src/core/python-reads.js"
@@ -127,8 +128,33 @@ describe("SRQ-RAT-075: the places a shell command writes to", () => {
   })
 
   it("resolves the home folder", () => {
-    assert.equal(findWrite("echo x >> ~/notes.txt"), undefined)
-    assert.ok(homedir())
+    const homePrimary = join(homedir(), ".rattorney-test-primary")
+    const homeWorktree = join(homedir(), ".rattorney-test-worktree")
+    assert.ok(
+      findPrimaryCheckoutWrite({
+        tool: "bash",
+        input: { command: "echo x >> ~/.rattorney-test-primary/notes.txt" },
+        cwd: homeWorktree,
+        primaryRoot: homePrimary,
+        linkDirs: ["shared"],
+        safeCommands: ["wotter"],
+        rawWrittenPaths: [],
+      }),
+      "~ expansion into the primary checkout must be flagged as a primary write",
+    )
+    assert.equal(
+      findPrimaryCheckoutWrite({
+        tool: "bash",
+        input: { command: "echo x >> ~/.rattorney-test-outside/notes.txt" },
+        cwd: homeWorktree,
+        primaryRoot: homePrimary,
+        linkDirs: ["shared"],
+        safeCommands: ["wotter"],
+        rawWrittenPaths: [],
+      }),
+      undefined,
+      "~ expansion outside the primary checkout must be allowed",
+    )
   })
 })
 

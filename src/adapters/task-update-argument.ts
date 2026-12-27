@@ -9,6 +9,7 @@ import {
 } from "../core/work-model.js"
 import { coerceJsonArray } from "./json-array.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
+import { TAG_LIST_SCHEMA } from "../core/tags.js"
 import { buildTaskRequirements } from "../core/requirement-context.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
@@ -35,8 +36,7 @@ import {
  */
 
 /** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
-export const TASK_UPDATE_DESCRIPTION =
-  "Update task status, predecessors, project, chain, check result, or note."
+export const TASK_UPDATE_DESCRIPTION = "Update task fields, tags, check, or note."
 
 /** The schema of a focusStep advancement argument on update_task. */
 export const FOCUS_STEP_ARGUMENT_SCHEMA = {
@@ -61,9 +61,12 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
     blockedBy: { type: "array", items: { type: "string" } },
     project: { type: "string" },
     chain: { type: ["string", "null"], pattern: CHAIN_RULE.source, description: "null clears." },
+    tags: { ...TAG_LIST_SCHEMA, description: "[] clears." },
+    addTags: TAG_LIST_SCHEMA,
+    removeTags: { type: "array", items: { type: "string" } },
     note: {
       type: "object",
-      description: 'Object, not string: {"text":"...","kind":"handoff|problem|info"}.',
+      description: '{"text","kind":"handoff|problem|info"}.',
       properties: {
         text: { type: "string" },
         kind: { type: "string", enum: ["handoff", "problem", "info"] },
@@ -102,6 +105,12 @@ export interface TaskUpdateArguments {
   project?: string
   /** The chain of the task; null clears it. */
   chain?: string | null
+  /** Full replacement tag list (`[]` clears). Mutually exclusive with `addTags`/`removeTags`. */
+  tags?: readonly unknown[]
+  /** Tags to add incrementally. */
+  addTags?: readonly unknown[]
+  /** Tags to remove incrementally. */
+  removeTags?: readonly unknown[]
   /** The note to append to the task. */
   note?: { text?: string; kind?: string }
   /** The ids of the requirements that govern the task - the whole set replaces the old one. */
@@ -139,6 +148,10 @@ export async function readTaskUpdateArguments(
 ): Promise<TaskUpdateArguments> {
   const blockers = coerceJsonArray<unknown>(args.blockedBy)
   const requirementIds = coerceJsonArray<unknown>(args.requirements)
+  const tags = args.tags !== undefined ? coerceJsonArray<unknown>(args.tags) ?? [args.tags] : undefined
+  const addTags = args.addTags !== undefined ? coerceJsonArray<unknown>(args.addTags) ?? [args.addTags] : undefined
+  const removeTags =
+    args.removeTags !== undefined ? coerceJsonArray<unknown>(args.removeTags) ?? [args.removeTags] : undefined
   const note = args.note as { text?: string; kind?: string } | undefined
   const verification = args.verification as VerificationArgument | undefined
   const batch = await readBatchMarkingArgument(args, { project: options?.project })
@@ -160,6 +173,9 @@ export async function readTaskUpdateArguments(
       : {}),
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(args.chain === null ? { chain: null } : typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+    ...(addTags !== undefined ? { addTags } : {}),
+    ...(removeTags !== undefined ? { removeTags } : {}),
     ...(note !== undefined ? { note } : {}),
     ...(verification !== undefined ? { verification } : {}),
     ...(batch !== undefined ? { batch } : {}),
@@ -222,6 +238,9 @@ export async function applyTaskUpdateArguments(
     ...(args.blockedBy !== undefined ? { blockedBy: args.blockedBy } : {}),
     ...(args.project !== undefined ? { project: args.project } : {}),
     ...(args.chain !== undefined ? { chain: args.chain } : {}),
+    ...(args.tags !== undefined ? { tags: args.tags } : {}),
+    ...(args.addTags !== undefined ? { addTags: args.addTags } : {}),
+    ...(args.removeTags !== undefined ? { removeTags: args.removeTags } : {}),
     ...(args.batch && args.batch.ok ? { batch: args.batch.marking } : {}),
     ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
     ...(args.wakeUp && args.wakeUp.ok ? { wakeUp: args.wakeUp.value } : {}),
@@ -238,7 +257,7 @@ export async function applyTaskUpdateArguments(
       ok: false,
       reason: "invalid-target",
       detail:
-        "Name what changes: status, blockedBy, project, chain, requirements, batch, taskFocus, focusStep, wakeUp, note or verification.",
+        "Name what changes: status, blockedBy, project, chain, tags, addTags, removeTags, requirements, batch, taskFocus, focusStep, wakeUp, note or verification.",
     }
   }
 

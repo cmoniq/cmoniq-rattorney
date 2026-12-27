@@ -15,7 +15,7 @@ import {
   type StoredDoc,
   type TaskFilter,
 } from "./types.js"
-import { matchesMessage, matchesTask } from "./offline/filters.js"
+import { matchesIncident, matchesMessage, matchesTask } from "./offline/filters.js"
 import { assertSupportedSchema, stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
 import { destroyTestDatabases } from "./couchdb-cleanup.js"
 import { toChangeFeed } from "./couchdb-feed.js"
@@ -240,16 +240,20 @@ export class CouchDBStore extends CouchLedger implements Store {
       const base: Record<string, unknown> = { type: "task" }
       if (filter.project) base.project = filter.project
       if (filter.chain) base.chain = filter.chain
+      if (filter.tags?.length) base.tags = { $all: [...filter.tags] }
       const batches = await Promise.all(
         statuses.map((status) => this.client.findWorkDocs<Task>(this.tasksDb, { ...base, status })),
       )
-      docs = batches.flat()
+      docs = batches.flat().filter((doc) => matchesTask(doc.value, filter))
     } else {
       const selector: Record<string, unknown> = { type: "task" }
       if (filter?.project) selector.project = filter.project
       if (filter?.chain) selector.chain = filter.chain
       if (filter?.status) selector.status = filter.status
-      docs = await this.client.findWorkDocs<Task>(this.tasksDb, selector)
+      if (filter?.tags?.length) selector.tags = { $all: [...filter.tags] }
+      docs = (await this.client.findWorkDocs<Task>(this.tasksDb, selector)).filter((doc) =>
+        matchesTask(doc.value, filter),
+      )
     }
     return docs.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,
@@ -287,7 +291,10 @@ export class CouchDBStore extends CouchLedger implements Store {
     const selector: Record<string, unknown> = { type: "incident" }
     if (filter?.project) selector.project = filter.project
     if (filter?.status) selector.status = filter.status
-    const docs = await this.client.findWorkDocs<Incident>(this.incidentsDb, selector)
+    if (filter?.tags?.length) selector.tags = { $all: [...filter.tags] }
+    const docs = (await this.client.findWorkDocs<Incident>(this.incidentsDb, selector)).filter((doc) =>
+      matchesIncident(doc.value, filter),
+    )
     return docs.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,
     )
@@ -303,13 +310,7 @@ export class CouchDBStore extends CouchLedger implements Store {
     )
   }
 
-  /**
-   * Create a memory - never an update.
-   *
-   * The write is refused when the id exists: a memory is a state from the past, and a memory
-   * that turns out to be wrong is superseded by a *new* memory that names the old one, not
-   * overwritten. That rule lives in the store, not in the discipline of whoever writes.
-   */
+  /** Create an immutable memory (refuses overwriting an existing id; supersede instead). */
   async putMemory(memory: Memory): Promise<StoredDoc<Memory>> {
     assertMemorySchema(memory, memory.id)
     const docPath = `/${encodeURIComponent(this.memoriesDb)}/${encodeURIComponent(memory.id)}`
@@ -381,14 +382,7 @@ export class CouchDBStore extends CouchLedger implements Store {
     return toChangeFeed(db, await this.client.changesSince(database, since))
   }
 
-  /**
-   * Drop test databases (only intended for isolated test cleanup).
-   *
-   * The guard refuses every database whose name does not carry "test": a cleanup that
-   * reaches the production databases destroys the records of the running work, and the
-   * caller of a cleanup cannot see which databases it names. A refused cleanup leaks a
-   * test database - that is the cheap mistake; the other one is not recoverable.
-   */
+  /** Drop test databases (refuses any database name without "test"). */
   async destroyDatabases(): Promise<void> {
     await destroyTestDatabases(this.client, this.databaseNames())
     this.initPromise = undefined

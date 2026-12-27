@@ -12,7 +12,14 @@
  */
 
 import { isAbsolute, relative, resolve } from "node:path"
-import { isShellTool, isWritingTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
+import {
+  gitSubCommand,
+  isShellTool,
+  isWritingTool,
+  shellCommandOf,
+  shellWords,
+  unwrapInvocation,
+} from "@cmoniq/cmoniq-ide-adapter"
 import { shellEffects } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
@@ -82,6 +89,13 @@ function describeWrite(write: PrimaryCheckoutWrite | undefined, sessionWorktree:
   )
 }
 
+/** Whether the shell command part that tripped the primary-checkout guard runs `git reset`. */
+function isGitResetPart(part: string | undefined): boolean {
+  if (!part) return false
+  const invocation = unwrapInvocation(shellWords(part))
+  return invocation?.name === "git" && gitSubCommand(invocation.args).sub === "reset"
+}
+
 /**
  * Decide what a write targeting the primary checkout deserves under the given mode.
  *
@@ -99,12 +113,16 @@ export function checkoutGuardVerdict(
   const whereToWork = options?.sessionWorktree
     ? `Work in your session worktree: ${options.sessionWorktree}.`
     : "Create a session worktree first (`create_session_worktree`, or `rattorney worktree create <branch>`)."
+  const realignHint = isGitResetPart(options?.write?.part)
+    ? " To realign the primary checkout's base branch, run `rattorney primary realign` (never `git reset`)."
+    : ""
   const shared =
     "This write targets the primary checkout of the repository. Every session in this " +
     "checkout shares the git index, the bytes of the files and the one approval token of the " +
     "checkout, so a second session here interferes with the first. " +
     whereToWork +
     " The landing of a finished branch (`rattorney land --request <request-id>`) stays allowed." +
+    realignHint +
     describeWrite(options?.write, options?.sessionWorktree)
   if (mode === "block") {
     return {

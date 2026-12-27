@@ -1,4 +1,5 @@
 import { createAnalyticsController } from "./analytics-controller.js"
+import { mountDefaultCockpitSwitcher } from "./cockpit-switcher.js"
 import { createDetailDrawerController } from "./drawer-controller.js"
 import { DEFAULT_VISIBLE_LIMIT, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
 import { createTaskLaunchController } from "./ide-launch.js"
@@ -12,6 +13,7 @@ import {
 } from "./page-elements.js"
 import { createBackendStatusController } from "./render-backend.js"
 import { mountLaunchComposer } from "./render-launch-composer.js"
+import { createQuotapusSliderController } from "./render-quotapus-drawer.js"
 import { renderIncidentDrawer, renderLiveRequestDrawer, renderMemoryDrawer } from "./render-record-drawer.js"
 import { loadSessionIntoDrawer, resumeSessionInIdeClient } from "./render-session-drawer.js"
 import { renderFilterGroups, renderSummaryStrip } from "./render-summary.js"
@@ -47,6 +49,8 @@ function boot(): void {
     launcher,
   )
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id))
+  const quotapusSlider = createQuotapusSliderController(dom, launcher)
+  const cockpitSwitcher = mountDefaultCockpitSwitcher()
 
   const updateMetaBar = (): void => {
     if (!lastOverview) return
@@ -104,6 +108,10 @@ function boot(): void {
       })
     },
     onSelectMemory: (mem, allMemories) => openMemoryInDrawer(mem, allMemories),
+    onStateChange: () => {
+      writeFilterStateToUrl(state)
+      syncControlInputs(dom, state)
+    },
     onIncidentCounts: (counts) => {
       dom.incidentsNavCount.textContent = String(counts.active)
       dom.incidentsNavCount.hidden = counts.active === 0
@@ -225,6 +233,7 @@ function boot(): void {
 
     syncSelectOptions(dom.projectSelect, "All projects", lastOverview.projects, state.project)
     syncSelectOptions(dom.chainSelect, "All chains", lastOverview.chains, state.chain)
+    syncSelectOptions(dom.tagSelect, "All tags", lastOverview.tags, state.tag)
     syncSelectOptions(dom.modelSelect, "All models", lastOverview.models, state.model)
 
     hideAllViews()
@@ -312,6 +321,8 @@ function boot(): void {
   dom.refreshBtn.addEventListener("click", () => {
     void fetchOverview(true)
     void liveRequests.refresh(true)
+    void quotapusSlider.refresh(true)
+    void cockpitSwitcher.refresh(true)
   })
   dom.retryBtn.addEventListener("click", () => void fetchOverview(true))
   dom.autoRefreshBtn.addEventListener("click", () => {
@@ -347,6 +358,11 @@ function boot(): void {
         launcher.closeComposer()
         return
       }
+      if (quotapusSlider.isOpen()) {
+        event.preventDefault()
+        quotapusSlider.close()
+        return
+      }
       if (drawer.isOpen()) {
         event.preventDefault()
         drawer.close()
@@ -370,7 +386,10 @@ function boot(): void {
   }
   void fetchOverview()
   window.setInterval(() => {
-    if (autoRefreshEnabled && !document.hidden) void fetchOverview()
+    if (autoRefreshEnabled && !document.hidden) {
+      void fetchOverview()
+      void quotapusSlider.refresh(false)
+    }
   }, AUTO_REFRESH_MS)
 }
 

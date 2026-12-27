@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type FocusProfiles, writeAbilityCatalog } from "@cmoniq/cmoniq-ide-adapter"
@@ -41,13 +41,42 @@ export function publishCatalog(
   return env
 }
 
+const allocatedFocusDirs = new Set<string>()
+let exitCleanupRegistered = false
+
+function trackFocusDir(dir: string): void {
+  allocatedFocusDirs.add(dir)
+  if (!exitCleanupRegistered) {
+    exitCleanupRegistered = true
+    process.on("exit", () => {
+      for (const candidate of allocatedFocusDirs) {
+        rmSync(candidate, { recursive: true, force: true })
+      }
+    })
+  }
+}
+
 /**
  * Seed an isolated ability catalog (with focus profiles) for batch-task tests without leaking
  * `abilities.json` into unrelated session-contract hook tests.
+ *
+ * When a `node:test` context `t` is supplied, restores `CMONIQ_WORK_FOCUS_STATE_DIR` and removes
+ * the temporary directory as soon as the test finishes; module-level callers still clean up on
+ * process exit.
  */
-export function seedBatchFocusCatalog(): string {
+export function seedBatchFocusCatalog(t?: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(join(tmpdir(), "rattorney-batch-focus-"))
+  trackFocusDir(dir)
+  const previous = process.env.CMONIQ_WORK_FOCUS_STATE_DIR
   process.env.CMONIQ_WORK_FOCUS_STATE_DIR = dir
+  if (t) {
+    t.after(() => {
+      if (previous === undefined) delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
+      else process.env.CMONIQ_WORK_FOCUS_STATE_DIR = previous
+      allocatedFocusDirs.delete(dir)
+      rmSync(dir, { recursive: true, force: true })
+    })
+  }
   writeAbilityCatalog(
     [
       "domain:general-development",

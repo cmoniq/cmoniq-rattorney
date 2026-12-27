@@ -16,11 +16,11 @@ const VERIFICATION_STATUSES: VerificationStatus[] = ["pending", "passed", "faile
 /** The schema of the argument - the same words in both tools. */
 export const VERIFICATION_ARGUMENT_SCHEMA = {
   type: "object",
-  description: 'Check update by 1-based index or exact text, e.g. {"index":2,"status":"passed","comment":"..."}.',
+  description: "By 1-based index or exact check text.",
   properties: {
     index: { type: "number" },
     check: { type: "string" },
-    newCheck: { type: "string", description: "Rename check preserving status/comment." },
+    newCheck: { type: "string", description: "Rename check." },
     status: { type: "string", enum: ["pending", "passed", "failed", "skipped"] },
     comment: { type: "string" },
   },

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gitEnvironment } from "../src/core/git-environment.js"
 import { MemoryStore } from "../src/store/memory.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 import { runCliCapture } from "./work-cli-helpers.js"
 
 /**
@@ -22,33 +23,13 @@ export interface Fixture {
   readonly worktree: string
 }
 
+const PIPELINE_TEMPLATE = createWorktreeTemplate("rattorney-pipeline-", (fixture) =>
+  initStandardWorktreeFixture(fixture),
+)
+
 /** Build a scratch repository with a remote and a linked worktree. */
 export function makeFixture(t: { after: (fn: () => void) => void }): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-pipeline-")))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "land@test"])
-  git(["config", "user.name", "Land Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  writeFileSync(join(worktree, "feature.txt"), "the work\n")
-  git(["add", "-A"], worktree)
-  git(["commit", "-q", "-m", "the work"], worktree)
+  const { root, repo, worktree } = PIPELINE_TEMPLATE.clone(t)
   return { root, repo, worktree }
 }
 

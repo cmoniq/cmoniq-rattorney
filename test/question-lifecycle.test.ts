@@ -462,3 +462,80 @@ test("a prompt of origin program carries nothing", async () => {
   assert.equal(program.carried, undefined)
 })
 }
+
+// --- chat-only-reading.test.ts ---
+{
+const SESSION = "ses_chat_only_open"
+const FIRST = { "requested-action": "fix the parser", "expected-result": "parser test passes" }
+const SECOND = { "requested-action": "update the docs", "expected-result": "docs mention the new flag" }
+const THIRD = { "requested-action": "add a regression test", "expected-result": "regression test passes" }
+
+test("a chat-only reading leaves earlier open requests open instead of auto-accepting them as unmentioned", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: SESSION, prompt: "Fix the parser and update the docs.", origin: "user" })
+  const initial = await engine.recordReading({ session: SESSION, requests: [FIRST, SECOND] })
+  assert.equal(initial.ok, true, initial.message)
+  const [r1, r2] = initial.raisedIds!
+
+  await engine.recordPrompt({ session: SESSION, prompt: "Quick question: where is the config?", origin: "user" })
+  const chatRead = await engine.recordReading({ session: SESSION, chat: "no task - side question" })
+  assert.equal(chatRead.ok, true, chatRead.message)
+  assert.deepEqual(chatRead.appliedDecisions, [])
+
+  const records = await engine.viewSession(SESSION)
+  assert.equal(records[0].requests[0].decision, undefined, "first open request is not auto-accepted by a chat note")
+  assert.equal(records[0].requests[1].decision, undefined, "second open request is not auto-accepted by a chat note")
+
+  const openIds = (await engine.viewOpen(SESSION)).map((item) => item.id)
+  assert.deepEqual(openIds, [r1, r2])
+
+  const contract = await buildContractState({ engine, records, current: records[records.length - 1] })
+  assert.equal(contract.isChatOnly, true)
+  assert.equal(contract.activeRequests.length, 2, "open requests stay active across a chat-only turn")
+
+  const gate = await engine.checkGate({ session: SESSION, tool: "write", input: { filePath: "/a.ts" } })
+  assert.equal(gate.allowed, true, "open earlier work still covers edits after a chat-only side note")
+})
+
+test("a chat-only reading applies explicit decisions without auto-accepting unmentioned open requests", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: SESSION, prompt: "Fix the parser and update the docs.", origin: "user" })
+  const initial = await engine.recordReading({ session: SESSION, requests: [FIRST, SECOND] })
+  const [r1, r2] = initial.raisedIds!
+
+  await engine.recordPrompt({ session: SESSION, prompt: "The parser fix looks good, keep going on docs.", origin: "user" })
+  const chatRead = await engine.recordReading({
+    session: SESSION,
+    chat: "no task - feedback",
+    decisions: [{ request: r1, kind: "accepted" }],
+  })
+  assert.equal(chatRead.ok, true, chatRead.message)
+  assert.deepEqual(chatRead.appliedDecisions, [r1])
+
+  const records = await engine.viewSession(SESSION)
+  assert.equal(records[0].requests[0].decision?.kind, "accepted")
+  assert.equal(records[0].requests[0].decision?.reason, "mentioned")
+  assert.equal(records[0].requests[1].decision, undefined, "unmentioned request stays open")
+  assert.deepEqual((await engine.viewOpen(SESSION)).map((item) => item.id), [r2])
+})
+
+test("upgrading a chat-only message to a request still auto-accepts unmentioned eligible requests", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  await engine.recordPrompt({ session: SESSION, prompt: "Fix the parser.", origin: "user" })
+  const initial = await engine.recordReading({ session: SESSION, requests: [FIRST] })
+  const r1 = initial.raisedIds![0]
+
+  await engine.recordPrompt({ session: SESSION, prompt: "Actually add a regression test.", origin: "user" })
+  await engine.recordReading({ session: SESSION, chat: "no task - side note" })
+  assert.deepEqual((await engine.viewOpen(SESSION)).map((item) => item.id), [r1])
+
+  const upgrade = await engine.recordReading({ session: SESSION, requests: [THIRD] })
+  assert.equal(upgrade.ok, true, upgrade.message)
+  const records = await engine.viewSession(SESSION)
+  assert.equal(records[0].requests[0].decision?.kind, "accepted")
+  assert.equal(records[0].requests[0].decision?.reason, "unmentioned")
+})
+}

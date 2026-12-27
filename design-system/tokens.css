@@ -16,10 +16,38 @@
   --space-7: 48px;
   --space-8: 64px;
 
+  --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-md: 8px;
+  --radius-plaque: 9px;
   --radius-lg: 12px;
+  --radius-balloon: 20px;
   --radius-pill: 999px;
+
+  /* Contours & canonical hard-offset elevation shadows (synced with tokens.json, SRQ-HRN-109) */
+  --contour-hairline: 1px;
+  --contour-subtle: 1.5px;
+  --contour-default: 2px;
+
+  --shadow-sm: 1px 2px 0 var(--ink-shadow);
+  --shadow-tight: 2px 2px 0 var(--ink-shadow);
+  --shadow-bar: 0 2px 0 var(--ink-shadow);
+  --shadow-panel: inset 0 1px 0 var(--paper-catchlight), 2px 3px 0 var(--ink-shadow);
+  --shadow-panel-offset: 2px 3px 0 var(--ink-shadow);
+  --shadow-topbar-offset: 3px 3px 0 var(--ink-shadow);
+  --shadow-card: inset 0 1px 0 var(--paper-catchlight), 3px 4px 0 var(--ink-shadow);
+  --shadow-card-offset: 3px 4px 0 var(--ink-shadow);
+  --shadow-ticket: inset 0 1px 0 var(--paper-catchlight), 0 2px 0 var(--card-rim), 3px 4px 0 var(--ink-shadow);
+  --shadow-overlay: 4px 5px 0 var(--ink-shadow);
+  --shadow-overlay-card: inset 0 1px 0 var(--paper-catchlight), 4px 5px 0 var(--ink-shadow);
+  --shadow-dialog: 6px 6px 0 var(--ink-shadow);
+  --shadow-control: 0 2px 0 var(--btn-skirt);
+  --shadow-control-hover: 0 3px 0 var(--btn-skirt);
+  --shadow-button: inset 0 1px 0 var(--paper-catchlight), 0 2px 0 var(--btn-skirt);
+  --shadow-button-hover: inset 0 1px 0 var(--paper-catchlight), 0 3px 0 var(--btn-skirt);
+  --shadow-button-primary: inset 0 1px 0 var(--paper-catchlight), 0 3px 0 var(--btn-skirt);
+  --shadow-button-primary-hover: inset 0 1px 0 var(--paper-catchlight), 0 4px 0 var(--btn-skirt);
+  --shadow-pressed: inset 0 2px 0 var(--ink-shadow);
 
   /* SIL OFL 1.1 commercially usable Architectural Blueprint typography stacks */
   --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;

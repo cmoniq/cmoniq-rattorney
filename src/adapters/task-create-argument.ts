@@ -5,6 +5,7 @@ import { coerceJsonArray } from "./json-array.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
 import { readTaskWakeUpArgument, WAKE_UP_CREATE_SCHEMA, type TaskWakeUpRead } from "./task-wakeup-argument.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
+import { TAG_LIST_SCHEMA } from "../core/tags.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { buildTaskRequirements, type RequirementLookup } from "../core/requirement-context.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
@@ -21,7 +22,7 @@ import type { RequirementProjects } from "../core/requirement-projects.js"
  */
 
 /** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
-export const TASK_CREATE_DESCRIPTION = "Create a task with project, optional chain, and checklist."
+export const TASK_CREATE_DESCRIPTION = "Create a task."
 
 /** The schema of a taskFocus argument - shared across create_task and update_task. */
 export const TASK_FOCUS_ARGUMENT_SCHEMA = {
@@ -47,6 +48,7 @@ export const TASK_CREATE_ARGUMENT_SCHEMA = {
     body: { type: "string" },
     status: { type: "string", enum: [...UNFINISHED_STATUSES] },
     chain: { type: "string", pattern: CHAIN_RULE.source },
+    tags: TAG_LIST_SCHEMA,
     blockedBy: { type: "array", items: { type: "string" } },
     verification: { type: "array", items: { type: "string" } },
     requirements: {
@@ -67,6 +69,7 @@ export interface TaskCreateArguments {
   body?: string
   status?: TaskStatus
   chain?: string
+  tags?: readonly unknown[]
   blockedBy?: string[]
   verification?: string[]
   /** The ids of the requirements that govern the task. */
@@ -120,6 +123,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
   const checks = coerceJsonArray<unknown>(args.verification) ?? []
   const blockers = coerceJsonArray<unknown>(args.blockedBy) ?? []
   const requirementIds = coerceJsonArray<unknown>(args.requirements) ?? []
+  const tags = args.tags !== undefined ? coerceJsonArray<unknown>(args.tags) ?? [args.tags] : undefined
   const project = typeof args.project === "string" ? args.project.trim() : ""
   const batch = await readBatchMarkingArgument(args, { project })
   const wakeUp = readTaskWakeUpArgument(args.wakeUp, { allowNull: false })
@@ -133,6 +137,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
     ...(typeof args.body === "string" ? { body: args.body } : {}),
     ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
     ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
+    ...(tags !== undefined ? { tags } : {}),
     ...(blockers.length > 0
       ? { blockedBy: blockers.filter((id): id is string => typeof id === "string") }
       : {}),
@@ -197,6 +202,7 @@ export async function applyTaskCreateArguments(
     ...(args.body !== undefined ? { body: args.body } : {}),
     ...(args.status !== undefined ? { status: args.status } : {}),
     ...(args.chain !== undefined ? { chain: args.chain } : {}),
+    ...(args.tags !== undefined ? { tags: args.tags } : {}),
     blockedBy: args.blockedBy ?? [],
     verification: (args.verification ?? []).map((check) => ({ check })),
     ...(requirements.value.requirements ? { requirements: requirements.value.requirements } : {}),

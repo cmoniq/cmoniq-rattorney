@@ -12,10 +12,10 @@ A task is a piece of work with a done-when checklist. A claim holds a lease, and
 writes of another session.
 
 ```bash
-rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \
+rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] \
   [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
-rattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now
-rattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--all]   # omits audit-plans unless --chain or --all is passed
+rattorney task ready [--project <id>] [--chain <name>] [--tags <t1,t2>]   # what can be worked on now
+rattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--tags <t1,t2>] [--all]   # omits audit-plans unless --chain or --all is passed
 rattorney task show <id> [--md] [--diff --since <time>]
 rattorney task history <id> [--md]
 
@@ -25,6 +25,7 @@ rattorney task verify <id> (--index <1-based> | --check "<exact>") --status pass
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task update <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] \
   [--project <id>] [--chain <name> | --clear-chain] \
+  [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] \
   [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \
   [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
 rattorney task snooze <id> (--until <YYYY-MM-DD> | --clear)     # snooze or unsnooze a waiting task's wake-up trigger
@@ -36,7 +37,7 @@ rattorney task export [--dir <out-dir>] [--status <...>]
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]
 ```
 
-A task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.
+A task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted. Tags use lowercase letters, digits, and internal `. _ : / -` separators (max 64 chars, e.g. `area:ui`), and multi-tag `--tags` filters match items carrying every listed tag (`AND`).
 
 The commands take the session with `--session`; when omitted, `ide-adapter` resolves it from the
 environment (`RATTORNEY_SESSION_ID`, `OPENCODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`,

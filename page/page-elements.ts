@@ -1,14 +1,10 @@
 import { byId, el } from "./element.js"
 import { countActiveFilters, type FilterState } from "./filters.js"
-import type {
-  AnalyticsWindow,
-  SortMode,
-  TaskFacetCount,
-  TaskOverviewCounts,
-  UpdatedWindow,
-  ViewMode,
-  WorkspaceId,
-} from "./types.js"
+import { isProjectGroupingSupported } from "./project-groups.js"
+import { effectiveGroupBy, isTagGroupingSupported } from "./tag-groups.js"
+import type { GroupByMode, TaskFacetCount, ViewMode, WorkspaceId } from "./types.js"
+
+export { analyticsQueryString, bindFilterInputListeners, renderEmptyOverviewState } from "./filter-bindings.js"
 
 /** Map any view mode to its parent UC workspace. */
 export function workspaceForView(view: ViewMode): WorkspaceId {
@@ -40,10 +36,10 @@ const WORKSPACE_HINTS: Readonly<Record<WorkspaceId, string>> = {
 }
 
 const SEARCH_PLACEHOLDERS: Readonly<Record<WorkspaceId, string>> = {
-  requests: "Filter live requests by session, title, branch, IDE, or task (t-…)",
-  tasks: "Title, short ID (t-…), project, chain, model, branch",
-  delivery: "Filter chains, planned runs, or closed tasks by title, ID, project, or branch",
-  incidents: "Search incidents by title, ID, severity, evidence, or root cause",
+  requests: "Filter live requests by session, title, tag, branch, IDE, or task (t-…)",
+  tasks: "Title, short ID (t-…), project, chain, tag, model, branch",
+  delivery: "Filter chains, planned runs, or closed tasks by title, ID, project, tag, or branch",
+  incidents: "Search incidents by title, ID, tag, severity, evidence, or root cause",
   memories: "Search memories by title, tag, kind, date, or body",
 }
 
@@ -61,6 +57,17 @@ export interface PageElements {
   readonly launchDockBar: HTMLElement
   readonly launchBackdrop: HTMLElement
   readonly launchSheet: HTMLElement
+  readonly quotapusBtn: HTMLButtonElement
+  readonly quotapusBtnDot: HTMLElement
+  readonly quotapusBtnLabel: HTMLElement
+  readonly quotapusBackdrop: HTMLElement
+  readonly quotapusDrawer: HTMLElement
+  readonly quotapusPanel: HTMLElement
+  readonly quotapusHeadBadges: HTMLElement
+  readonly quotapusTitle: HTMLElement
+  readonly quotapusBody: HTMLElement
+  readonly quotapusRefreshBtn: HTMLButtonElement
+  readonly quotapusCloseBtn: HTMLButtonElement
   readonly backendBtn: HTMLButtonElement
   readonly backendBtnDot: HTMLElement
   readonly backendBtnLabel: HTMLElement
@@ -74,6 +81,8 @@ export interface PageElements {
   readonly filterPanel: HTMLElement
   readonly searchInput: HTMLInputElement
   readonly filterActions: HTMLElement
+  readonly groupSwitcher: HTMLElement
+  readonly groupButtons: readonly HTMLButtonElement[]
   readonly filtersToggleBtn: HTMLButtonElement
   readonly filterActiveCount: HTMLElement
   readonly clearFiltersBtn: HTMLButtonElement
@@ -83,6 +92,8 @@ export interface PageElements {
   readonly projectSelect: HTMLSelectElement
   readonly chainField: HTMLElement
   readonly chainSelect: HTMLSelectElement
+  readonly tagField: HTMLElement
+  readonly tagSelect: HTMLSelectElement
   readonly modelField: HTMLElement
   readonly modelSelect: HTMLSelectElement
   readonly updatedField: HTMLElement
@@ -99,10 +110,12 @@ export interface PageElements {
   readonly ticketsView: HTMLElement
   readonly ticketsCount: HTMLElement
   readonly ticketsScopeNote: HTMLElement
+  readonly ticketsGroupActions: HTMLElement
   readonly ticketsGrid: HTMLElement
   readonly ticketsPager: HTMLElement
   readonly chainsView: HTMLElement
   readonly boardView: HTMLElement
+  readonly boardGroupBar: HTMLElement
   readonly boardLanes: HTMLElement
   readonly terminalFold: HTMLDetailsElement
   readonly terminalSummary: HTMLElement
@@ -114,6 +127,7 @@ export interface PageElements {
   readonly memoriesView: HTMLElement
   readonly tableView: HTMLElement
   readonly tableScopeNote: HTMLElement
+  readonly tableGroupActions: HTMLElement
   readonly tableCount: HTMLElement
   readonly tableBody: HTMLElement
   readonly tablePager: HTMLElement
@@ -141,6 +155,17 @@ export function bindPageElements(): PageElements {
     launchDockBar: byId("launch-dock"),
     launchBackdrop: byId("launch-backdrop"),
     launchSheet: byId("launch-composer"),
+    quotapusBtn: byId<HTMLButtonElement>("quotapus-btn"),
+    quotapusBtnDot: byId("quotapus-btn-dot"),
+    quotapusBtnLabel: byId("quotapus-btn-label"),
+    quotapusBackdrop: byId("quotapus-backdrop"),
+    quotapusDrawer: byId("quotapus-drawer"),
+    quotapusPanel: byId("quotapus-drawer-panel"),
+    quotapusHeadBadges: byId("quotapus-head-badges"),
+    quotapusTitle: byId("quotapus-drawer-title"),
+    quotapusBody: byId("quotapus-drawer-body"),
+    quotapusRefreshBtn: byId<HTMLButtonElement>("quotapus-refresh-btn"),
+    quotapusCloseBtn: byId<HTMLButtonElement>("quotapus-close-btn"),
     backendBtn: byId<HTMLButtonElement>("backend-btn"),
     backendBtnDot: byId("backend-btn-dot"),
     backendBtnLabel: byId("backend-btn-label"),
@@ -154,6 +179,8 @@ export function bindPageElements(): PageElements {
     filterPanel: byId("filter-panel"),
     searchInput: byId<HTMLInputElement>("search-input"),
     filterActions: byId("filter-actions"),
+    groupSwitcher: byId("group-switcher"),
+    groupButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#group-switcher [data-group-by]")),
     filtersToggleBtn: byId<HTMLButtonElement>("filters-toggle-btn"),
     filterActiveCount: byId("filter-active-count"),
     clearFiltersBtn: byId<HTMLButtonElement>("clear-filters-btn"),
@@ -163,6 +190,8 @@ export function bindPageElements(): PageElements {
     projectSelect: byId<HTMLSelectElement>("project-select"),
     chainField: byId("chain-field"),
     chainSelect: byId<HTMLSelectElement>("chain-select"),
+    tagField: byId("tag-field"),
+    tagSelect: byId<HTMLSelectElement>("tag-select"),
     modelField: byId("model-field"),
     modelSelect: byId<HTMLSelectElement>("model-select"),
     updatedField: byId("updated-field"),
@@ -179,10 +208,12 @@ export function bindPageElements(): PageElements {
     ticketsView: byId("tickets-view"),
     ticketsCount: byId("tickets-count"),
     ticketsScopeNote: byId("tickets-scope-note"),
+    ticketsGroupActions: byId("tickets-group-actions"),
     ticketsGrid: byId("tickets-grid"),
     ticketsPager: byId("tickets-pager"),
     chainsView: byId("chains-view"),
     boardView: byId("board-view"),
+    boardGroupBar: byId("board-group-bar"),
     boardLanes: byId("board-lanes"),
     terminalFold: byId<HTMLDetailsElement>("terminal-fold"),
     terminalSummary: byId("terminal-summary"),
@@ -194,6 +225,7 @@ export function bindPageElements(): PageElements {
     memoriesView: byId("memories-view"),
     tableView: byId("table-view"),
     tableScopeNote: byId("table-scope-note"),
+    tableGroupActions: byId("table-group-actions"),
     tableCount: byId("table-count"),
     tableBody: byId("table-body"),
     tablePager: byId("table-pager"),
@@ -269,88 +301,35 @@ export function syncControlInputs(dom: PageElements, state: FilterState): void {
 
   // Context-aware filter controls
   dom.projectField.hidden = workspace === "requests" || workspace === "memories"
+  const supportsProjectGroup = isProjectGroupingSupported(state.view)
+  const supportsTagGroup = isTagGroupingSupported(state.view)
+  const activeGroup = effectiveGroupBy(state.view, state.groupBy)
+  dom.groupSwitcher.hidden = !supportsProjectGroup && !supportsTagGroup
+  for (const btn of dom.groupButtons) {
+    const mode = (btn.dataset.groupBy ?? "") as GroupByMode
+    if (mode === "project") btn.hidden = !supportsProjectGroup
+    else if (mode === "tag") btn.hidden = !supportsTagGroup
+    else btn.hidden = false
+    btn.setAttribute("aria-pressed", String(activeGroup === mode))
+  }
   dom.sortField.hidden = !isListView
   dom.filtersToggleBtn.hidden = !isTaskWorkspace
 
   const activeCount = countActiveFilters(state)
   dom.filterActiveCount.textContent = String(activeCount)
   dom.filterActiveCount.hidden = activeCount === 0
-  const hasLocalSearchOrProject = Boolean(state.query || (workspace === "incidents" && state.project))
-  dom.clearFiltersBtn.hidden = isTaskWorkspace ? activeCount === 0 : !hasLocalSearchOrProject
+  const hasLocalFilter = Boolean(
+    state.query ||
+      ((workspace === "incidents" || workspace === "memories") && state.tag) ||
+      (workspace === "incidents" && state.project),
+  )
+  dom.clearFiltersBtn.hidden = isTaskWorkspace ? activeCount === 0 : !hasLocalFilter
 
   dom.filtersToggleBtn.setAttribute("aria-expanded", String(isTaskWorkspace && state.filtersExpanded))
   dom.filterDrawerBody.hidden = !isTaskWorkspace || !state.filtersExpanded
   dom.chainField.hidden = !isTaskWorkspace
+  dom.tagField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.modelField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.updatedField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.filterGroupsEl.hidden = !isTaskWorkspace
-}
-
-/** Build the query string for `GET /api/analytics`. */
-export function analyticsQueryString(state: {
-  analyticsDays: AnalyticsWindow
-  project: string
-  chain: string
-  includeAuditPlans: boolean
-}): string {
-  const params = new URLSearchParams()
-  params.set("days", state.analyticsDays)
-  if (state.project) params.set("project", state.project)
-  if (state.chain) params.set("chain", state.chain)
-  if (state.includeAuditPlans) params.set("includeAuditPlans", "1")
-  return params.toString()
-}
-
-/** Wire search, select, and sort controls to filter state mutations. */
-export function bindFilterInputListeners(
-  dom: PageElements,
-  state: FilterState,
-  onFilterInputChange: (reloadAnalytics?: boolean) => void,
-): void {
-  dom.searchInput.addEventListener("input", () => {
-    state.query = dom.searchInput.value
-    onFilterInputChange()
-  })
-  dom.projectSelect.addEventListener("change", () => {
-    state.project = dom.projectSelect.value
-    onFilterInputChange(true)
-  })
-  dom.chainSelect.addEventListener("change", () => {
-    state.chain = dom.chainSelect.value
-    onFilterInputChange(true)
-  })
-  dom.modelSelect.addEventListener("change", () => {
-    state.model = dom.modelSelect.value
-    onFilterInputChange()
-  })
-  dom.updatedSelect.addEventListener("change", () => {
-    state.updatedWindow = dom.updatedSelect.value as UpdatedWindow
-    onFilterInputChange()
-  })
-  dom.sortSelect.addEventListener("change", () => {
-    state.sort = dom.sortSelect.value as SortMode
-    onFilterInputChange()
-  })
-}
-
-/** Populate the shared empty-state card when no tasks match the active filters. */
-export function renderEmptyOverviewState(dom: PageElements, state: FilterState, counts: TaskOverviewCounts): void {
-  dom.emptyState.hidden = false
-  if (counts.total === 0) {
-    dom.emptyTitle.textContent = "No tasks stored yet"
-    dom.emptyDetail.textContent =
-      counts.auditPlansHidden > 0
-        ? `${counts.auditPlansHidden} audit-plans task(s) are hidden by default. Enable "Include audit-plans" to inspect them.`
-        : "Create a task with `rattorney task create` to see it here."
-    dom.emptyResetBtn.hidden = true
-    dom.emptyShowAllBtn.hidden = true
-    return
-  }
-  dom.emptyTitle.textContent = "No tasks match these filters"
-  dom.emptyDetail.textContent =
-    state.activeOnly && counts.terminal > 0
-      ? `${counts.terminal} closed tasks are hidden by Active only. Clear filters or include closed tasks.`
-      : "Adjust or clear your active filters to see matching tasks."
-  dom.emptyResetBtn.hidden = countActiveFilters(state) === 0
-  dom.emptyShowAllBtn.hidden = !state.activeOnly || counts.terminal === 0
 }

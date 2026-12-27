@@ -34,7 +34,6 @@ export type RequestToolName = (typeof REQUEST_TOOL_NAMES)[number]
  */
 export const SESSION_PROPERTY = {
   type: "string",
-  description: "Session id.",
 }
 
 /** The descriptions of the request tools - one text per tool, for every face. */

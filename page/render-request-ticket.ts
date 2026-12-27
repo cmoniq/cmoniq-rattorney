@@ -43,6 +43,7 @@ export interface LiveRequestItem {
   readonly taskId?: string
   readonly taskShortId?: string
   readonly incidentId?: string
+  readonly tags: readonly string[]
   readonly continues?: string
   readonly requirements: readonly RequirementRefs[]
   readonly pathsCount: number
@@ -246,6 +247,12 @@ export function renderLiveRequestTicket(
   for (const ref of req.requirements) {
     for (const id of ref.srqs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
     for (const id of ref.ucs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "uc", id))
+  }
+  for (const tag of req.tags.slice(0, 4)) {
+    chips.appendChild(makeMetaChip(tag, undefined, "Tag"))
+  }
+  if (req.tags.length > 4) {
+    chips.appendChild(makeMetaChip(`+${req.tags.length - 4}`, "other"))
   }
   if (chips.childElementCount > 0) body.appendChild(chips)
 

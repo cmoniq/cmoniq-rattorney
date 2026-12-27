@@ -1,4 +1,5 @@
 import { roomPlanIncludesNow } from "../core/room-plan.js"
+import { matchesTagsFilter } from "../core/tags.js"
 import type { TaskDelivery } from "../core/task-delivery.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import { cloneTaskWakeUp, type TaskWakeUp } from "../core/task-wakeup.js"
@@ -26,6 +27,7 @@ export interface TaskOverviewFilter {
   readonly project?: string
   readonly statuses?: readonly TaskStatus[]
   readonly chain?: string
+  readonly tags?: readonly string[]
   readonly model?: string
   readonly query?: string
   readonly activeOnly?: boolean
@@ -50,6 +52,7 @@ export interface TaskOverviewItem {
   readonly status: TaskStatus
   readonly project: string
   readonly chain?: string
+  readonly tags: readonly string[]
   readonly blockedBy: readonly string[]
   readonly unresolvedBlockersCount: number
   readonly blocksCount: number
@@ -101,6 +104,7 @@ export interface TaskOverviewResponse {
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
+  readonly tags: readonly TaskFacetCount[]
   readonly models: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
@@ -185,6 +189,7 @@ function toOverviewItem(
     status: task.status,
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
+    tags: [...(task.tags ?? [])],
     blockedBy: [...task.blockedBy],
     unresolvedBlockersCount,
     blocksCount: blocksById.get(task.id)?.length ?? 0,
@@ -250,6 +255,22 @@ function collectFacets(items: readonly TaskOverviewItem[], pick: (item: TaskOver
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+function collectMultiFacets(
+  items: readonly TaskOverviewItem[],
+  pick: (item: TaskOverviewItem) => readonly string[],
+): TaskFacetCount[] {
+  const map = new Map<string, number>()
+  for (const item of items) {
+    for (const key of pick(item)) {
+      if (!key) continue
+      map.set(key, (map.get(key) ?? 0) + 1)
+    }
+  }
+  return [...map.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+}
+
 function matchesSearchQuery(item: TaskOverviewItem, rawQuery: string): boolean {
   const needle = rawQuery.trim().toLowerCase()
   if (!needle) return true
@@ -259,6 +280,7 @@ function matchesSearchQuery(item: TaskOverviewItem, rawQuery: string): boolean {
     item.title,
     item.project,
     item.chain ?? "",
+    ...item.tags,
     item.claim?.sessionId ?? "",
     item.claim?.branch ?? "",
     item.batch?.model ?? "",
@@ -288,12 +310,7 @@ export function buildTaskOverview(
   const scopedItems = scopedTasks.map((task) => toOverviewItem(task, byId, blocksById, nowMs))
 
   const byStatus = Object.fromEntries(ALL_TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>
-  let active = 0
-  let terminal = 0
-  let ready = 0
-  let claimed = 0
-  let blocked = 0
-  let batch = 0
+  let active = 0, terminal = 0, ready = 0, claimed = 0, blocked = 0, batch = 0
   for (const item of scopedItems) {
     byStatus[item.status] += 1
     if (TERMINAL_STATUSES.has(item.status)) terminal += 1
@@ -306,6 +323,7 @@ export function buildTaskOverview(
 
   const projects = collectFacets(scopedItems, (item) => item.project)
   const chains = collectFacets(scopedItems, (item) => item.chain)
+  const tags = collectMultiFacets(scopedItems, (item) => item.tags)
   const models = collectFacets(scopedItems, (item) => item.batch?.model)
 
   const statusSet = filter.statuses && filter.statuses.length > 0 ? new Set(filter.statuses) : undefined
@@ -315,6 +333,7 @@ export function buildTaskOverview(
       if (filter.project && item.project !== filter.project) return false
       if (statusSet && !statusSet.has(item.status)) return false
       if (filter.chain && item.chain !== filter.chain) return false
+      if (!matchesTagsFilter(item.tags, filter.tags)) return false
       if (filter.model && item.batch?.model !== filter.model) return false
       if (filter.readyOnly && !item.isReady) return false
       if (filter.batchOnly && !item.batch) return false
@@ -327,21 +346,8 @@ export function buildTaskOverview(
     generatedAt: new Date(nowMs).toISOString(),
     readOnly: true,
     includeAuditPlans,
-    counts: {
-      total: scopedItems.length,
-      active,
-      terminal,
-      byStatus,
-      ready,
-      claimed,
-      blocked,
-      batch,
-      auditPlansHidden: includeAuditPlans ? 0 : auditPlansTotal,
-      auditPlansTotal,
-    },
-    projects,
-    chains,
-    models,
+    counts: { total: scopedItems.length, active, terminal, byStatus, ready, claimed, blocked, batch, auditPlansHidden: includeAuditPlans ? 0 : auditPlansTotal, auditPlansTotal },
+    projects, chains, tags, models,
     totalMatching: matching.length,
     tasks: matching,
   }

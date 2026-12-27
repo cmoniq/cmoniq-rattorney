@@ -1,21 +1,17 @@
-import { existsSync } from "node:fs"
-import { join } from "node:path"
-import { focusWorkDescription } from "@cmoniq/cmoniq-ide-adapter"
 import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
-import { isReqcoonActive } from "../charter/reqcoon-registry.js"
-import { listRegisteredProjects } from "../core/requirement-search.js"
 import { InvalidMemoryKindError } from "../core/memory-model.js"
+import { InvalidTagError } from "../core/tags.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
 import { causeOf } from "../logging/output.js"
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
-import { focusWorkToolAvailable } from "./mcp-focus-work.js"
 import { featureForTool } from "./opencode-tool-names.js"
 import { textResult } from "./mcp-results.js"
 import { REQUEST_TOOL_HANDLERS, withMcpSessionCheckout } from "./mcp-request-handlers.js"
 import { publishContractState, resolveSession } from "./mcp-session.js"
-import { RATTORNEY_MCP_TOOLS, withClaudeDeferralMeta } from "./mcp-tools.js"
+import { filterMcpTools } from "./mcp-tool-filter.js"
+import { RATTORNEY_MCP_TOOLS } from "./mcp-tools.js"
 import type { JsonRpcRequest, JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 import { resolveWorkToolArgs } from "./task-short-id.js"
 import { WORK_TOOL_HANDLERS } from "./mcp-work-handlers.js"
@@ -75,100 +71,6 @@ const FEATURE_ENABLE_FLAGS: Readonly<Record<FeatureKey, string>> = {
   promptProvenance: "--prompt-provenance",
 }
 
-function worktreeToolAvailable(features: FeaturesConfig, repoRoot?: string): boolean {
-  if (features.worktrees) return true
-  return typeof repoRoot === "string" && repoRoot.length > 0 && existsSync(join(repoRoot, ".rattorney", "worktree.json"))
-}
-
-function reqcoonPropertiesActive(
-  features: FeaturesConfig,
-  repoRoot?: string,
-  env?: NodeJS.ProcessEnv,
-): boolean {
-  if (!isReqcoonActive(features, env)) return false
-  if (typeof repoRoot !== "string" || repoRoot.length === 0) return true
-  return listRegisteredProjects(repoRoot).length > 0
-}
-
-function filterMcpTools(
-  features: FeaturesConfig,
-  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env"> = {},
-): readonly unknown[] {
-  const requireSession = deps.requireSession === true
-  const showWorktree = worktreeToolAvailable(features, deps.repoRoot)
-  const showFocusWork = focusWorkToolAvailable(deps.env)
-  const showReqcoon = reqcoonPropertiesActive(features, deps.repoRoot, deps.env)
-  return RATTORNEY_MCP_TOOLS.filter((tool) => {
-    if (tool.name === "create_session_worktree") return showWorktree
-    if (tool.name === "focus_work") return showFocusWork
-    const feature = featureForTool(tool.name)
-    return !feature || features[feature]
-  }).map((tool) => {
-    if (tool.name === "focus_work") {
-      return { ...tool, description: focusWorkDescription(deps.env) }
-    }
-    if (tool.name === "read_request") {
-      if (showReqcoon && showFocusWork && features.tasks && features.incidents) return tool
-      const cloned = structuredClone(tool) as {
-        name: string
-        inputSchema?: {
-          properties?: {
-            focus?: unknown
-            requests?: { items?: { properties?: Record<string, unknown> } }
-          }
-        }
-      }
-      if (!showFocusWork && cloned.inputSchema?.properties) delete cloned.inputSchema.properties.focus
-      const reqProps = cloned.inputSchema?.properties?.requests?.items?.properties
-      if (reqProps) {
-        if (!showReqcoon) {
-          delete reqProps.requirements
-          delete reqProps.concepts
-        }
-        if (!features.tasks) delete reqProps.taskId
-        if (!features.incidents) delete reqProps.incidentId
-      }
-      return cloned
-    }
-    if (tool.name === "create_task" || tool.name === "update_task") {
-      if (showReqcoon && showFocusWork) return tool
-      const cloned = structuredClone(tool) as {
-        name: string
-        inputSchema?: { properties?: Record<string, unknown> }
-      }
-      const props = cloned.inputSchema?.properties
-      if (props) {
-        if (!showReqcoon) delete props.requirements
-        if (!showFocusWork) {
-          delete props.taskFocus
-          delete props.focusStep
-        }
-      }
-      return cloned
-    }
-    return tool
-  }).map(tool => {
-    const withSession =
-      !requireSession || !SESSION_SCOPED_REQUEST_TOOLS.has(tool.name)
-        ? tool
-        : {
-            ...tool,
-            inputSchema: {
-              ...(tool.inputSchema as Record<string, unknown>),
-              required: [
-                ...new Set([
-                  ...(Array.isArray((tool.inputSchema as Record<string, unknown>).required)
-                    ? ((tool.inputSchema as Record<string, unknown>).required as string[])
-                    : []),
-                  "session",
-                ]),
-              ],
-            },
-          }
-    return withClaudeDeferralMeta(withSession)
-  })
-}
-
 /**
  * Pure JSON-RPC 2.0 handler of the rattorney MCP server.
  *
@@ -206,7 +108,7 @@ export async function handleRattorneyMcpRequest(
     return {
       jsonrpc: "2.0",
       id,
-      result: { tools: filterMcpTools(features, deps) },
+      result: { tools: filterMcpTools(features, SESSION_SCOPED_REQUEST_TOOLS, deps) },
     }
   }
 
@@ -324,7 +226,12 @@ async function answerToolCall(
     // A refused write is not an outage: the store answered, and the answer is "no".
     // Reported as a fail-open warning it would read like a result, and the agent would
     // believe that the write had happened - a short id that names no task is like that.
-    if (err instanceof ConflictError || err instanceof ShortTaskIdError || err instanceof InvalidMemoryKindError) {
+    if (
+      err instanceof ConflictError ||
+      err instanceof ShortTaskIdError ||
+      err instanceof InvalidMemoryKindError ||
+      err instanceof InvalidTagError
+    ) {
       const code = err instanceof ConflictError ? -32001 : -32602
       return { jsonrpc: "2.0", id, error: { code, message } }
     }
@@ -352,7 +259,7 @@ export async function runRattorneyMcpServer(
   reloadOverride?: McpSelfReloadController | null,
 ): Promise<void> {
   const features = mergeFeatures(deps.features)
-  const toolsHash = hashMcpTools(filterMcpTools(features, deps))
+  const toolsHash = hashMcpTools(filterMcpTools(features, SESSION_SCOPED_REQUEST_TOOLS, deps))
   const reload =
     reloadOverride === null
       ? undefined

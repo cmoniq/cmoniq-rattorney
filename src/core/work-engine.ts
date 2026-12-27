@@ -1,5 +1,6 @@
 import type { Incident, IncidentStatus, Task, TaskPatch, TaskStatus } from "./work-model.js"
-import type { Store, TaskFilter } from "../store/types.js"
+import type { IncidentFilter, Store, TaskFilter } from "../store/types.js"
+import { matchesTagsFilter } from "./tags.js"
 import { readQuotapusWeeklyShare, type ShareLeftReader } from "./quotapus-limits.js"
 import { nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
@@ -91,7 +92,8 @@ export class WorkEngine {
 
   async listTasks(filter?: TaskFilter): Promise<Task[]> {
     const docs = await this.store.listTasks(filter)
-    return docs.map((doc) => doc.value)
+    // Re-check tags in engine so filtering holds even against an older remote server.
+    return docs.map((doc) => doc.value).filter((task) => matchesTagsFilter(task.tags, filter?.tags))
   }
 
   /** Change the fields of a task. */
@@ -186,6 +188,7 @@ export class WorkEngine {
   async listReadyTasks(filter?: {
     project?: string
     chain?: string
+    tags?: readonly string[]
     now?: Date
     ignoreRoomPlan?: boolean
   }): Promise<Task[]> {
@@ -203,7 +206,7 @@ export class WorkEngine {
     return await incidents.getIncident(this.store, id)
   }
 
-  async listIncidents(filter?: { project?: string; status?: IncidentStatus }): Promise<Incident[]> {
+  async listIncidents(filter?: IncidentFilter): Promise<Incident[]> {
     return await incidents.listIncidents(this.store, filter)
   }
 

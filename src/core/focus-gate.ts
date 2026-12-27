@@ -1,8 +1,16 @@
+import { existsSync, realpathSync } from "node:fs"
+import { tmpdir } from "node:os"
 import {
   formatFocusMenu,
+  readShellText,
+  shellWords,
+  splitShellCommands,
+  unwrapInvocation,
   type AbilityCatalog,
   type WorkFocus,
 } from "@cmoniq/cmoniq-ide-adapter"
+import { shellEffects } from "./checkout-effects.js"
+import { isInsideDir } from "./checkout-guard.js"
 import { isRequestInProgress, type MessageRecord } from "./model.js"
 import type { FocusUnloadReason, TaskFocusLock } from "./task-focus.js"
 
@@ -102,6 +110,64 @@ function unloadHeadline(reason: FocusUnloadReason): string {
   }
 }
 
+/** System temporary roots (`/tmp` and `os.tmpdir()`, plus resolved realpaths where they exist). */
+function systemTempRoots(): string[] {
+  const roots = new Set<string>()
+  for (const candidate of ["/tmp", tmpdir()]) {
+    if (!candidate) continue
+    roots.add(candidate)
+    try {
+      if (existsSync(candidate)) roots.add(realpathSync(candidate))
+    } catch {
+      // Keep lexical candidate when realpath cannot inspect it.
+    }
+  }
+  return [...roots]
+}
+
+const PROCESS_SIGNAL_COMMANDS = new Set(["kill", "killall", "pkill"])
+
+/** Whether a shell command runs a process-signalling command (`kill`/`pkill`/`killall`). */
+function runsProcessSignal(command: string): boolean {
+  const read = readShellText(command)
+  if (!read) return true
+  return splitShellCommands(read.text).some((part) => {
+    const inv = unwrapInvocation(shellWords(part))
+    return inv !== undefined && PROCESS_SIGNAL_COMMANDS.has(inv.name)
+  })
+}
+
+/**
+ * Whether a shell command's detected file writes land exclusively in scratch system temp folders
+ * outside the repository and current working directory.
+ *
+ * Used by the focus write gate (SRQ-RAT-175) so scratch commands (e.g. writing a throwaway snippet
+ * under `/tmp` and checking it with a read-only linter) do not trigger false focus refusals while
+ * keeping any opaque write, process-signalling command, or write inside `repoRoot`/`dir` strictly gated.
+ */
+export function isScratchTempOnlyShellWrite(command: string, dir: string, repoRoot: string): boolean {
+  if (runsProcessSignal(command)) return false
+  const effects = shellEffects(command, dir)
+  const tempRoots = systemTempRoots()
+  return effects.every((effect) => {
+    if (effect.opaque || !effect.path) return false
+    if (isInsideDir(effect.path, repoRoot) || isInsideDir(effect.path, dir)) return false
+    return tempRoots.some((root) => isInsideDir(effect.path!, root))
+  })
+}
+
+/** Concrete `focus_work(...)` call snippet matching the catalog's available profiles and handbooks. */
+function formatFocusCallSnippet(catalog: AbilityCatalog, sessionId?: string): string {
+  const sessionPart = sessionId ? `session: "${sessionId}", ` : ""
+  const hasProfiles = Object.keys(catalog.focusProfiles).length > 0
+  const abilitiesHint = catalog.abilities.some((ability) => ability.startsWith("target:"))
+    ? 'abilities: ["target:...", "domain:..."]'
+    : 'abilities: ["domain:..."]'
+  return hasProfiles
+    ? `focus_work({ ${sessionPart}profile: "<profile>" }) (or ${abilitiesHint} or none: true for trivial edits)`
+    : `focus_work({ ${sessionPart}${abilitiesHint} }) (or none: true for trivial edits)`
+}
+
 /** Actionable refusal naming `focus_work`, session id, open requests, and the compact catalog menu. */
 export function buildFocusRefusal(
   kind: "missing" | "stale",
@@ -118,14 +184,11 @@ export function buildFocusRefusal(
       : "REFUSED: session focus is stale (every request it served is closed or superseded by new open requests)."
   const reqs = openRequestIds.join(", ")
   const menu = formatFocusMenu(catalog)
-  return [
-    headline,
-    `Call focus_work({ session: "${sessionId}", profile: "<profile>" }) (or abilities: ["domain:..."] or none: true for trivial edits) to cover open request(s): ${reqs}.`,
-    menu,
-  ].join("\n")
+  const callLine = `Call ${formatFocusCallSnippet(catalog, sessionId)} to cover open request(s): ${reqs}.`
+  return [headline, callLine, menu].join("\n")
 }
 
-/** Compact one-line reminder appended to readings that open requests without setting a focus. */
-export function buildFocusReadingReminder(catalog: AbilityCatalog): string {
-  return `Focus reminder: before editing, call focus_work (or pass focus on read_request). ${formatFocusMenu(catalog)}`
+/** Compact actionable reminder appended to readings that open requests without setting a focus. */
+export function buildFocusReadingReminder(catalog: AbilityCatalog, sessionId?: string): string {
+  return `Focus reminder: writes are refused until focus is set. Before editing, call ${formatFocusCallSnippet(catalog, sessionId)}. ${formatFocusMenu(catalog)}`
 }

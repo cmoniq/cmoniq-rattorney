@@ -2,6 +2,7 @@ import { readAbilityCatalogWithProfiles, readFocus, writeFocus } from "@cmoniq/c
 import type { RequestContractEngine } from "../core/engine.js"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
 import { isRequestInProgress, type MessageRecord } from "../core/model.js"
+import { readTaskFocusLock } from "../core/task-focus.js"
 
 /**
  * The current request of a session (SRQ-RAT-192).
@@ -58,6 +59,11 @@ export async function askForCurrentRequest(
   const records = await engine.viewSession(session)
   const open = openRequestsOf(records)
   if (open.length < 2 || currentRequestIds(session, records, env).length > 0) return undefined
+  // Do not ask to narrow `requests` while the session has no active focus covering open requests:
+  // `focus_work` with `requests` alone would be refused, and `buildFocusReadingReminder` already prompts it.
+  const focus = readFocus(session, env)
+  const openIds = new Set(open.map(({ id }) => id))
+  if (!focus || (!readTaskFocusLock(session, env) && !focus.requests.some((id) => openIds.has(id)))) return undefined
   return `Several requests are open. Name the one you work on next: focus_work({ session: "${session}", requests: ["<id>"] }) keeps the abilities of the focus. The open requests: ${listRequests(open)}.`
 }
 

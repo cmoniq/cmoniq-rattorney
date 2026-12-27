@@ -1170,7 +1170,7 @@
         "priority": "normal",
         "triggers": [
           {
-            "promptMatches": "remember|recall"
+            "promptMatches": "\\b(rattorney\\s+memory|memor(?:y|ies)|remember\\s+(?:this|that|for\\s+later|preference|decision)|search_memories|past\\s+lesson)\\b"
           },
           {
             "tools": [
@@ -1279,6 +1279,7 @@
       "sections": [
         {
           "id": "bootstrap",
+          "heading": "Bootstrap",
           "slices": [
             {
               "file": "slices/install.md"
@@ -1446,6 +1447,9 @@
         "followUpAction": "Land the branch with rattorney land instead of merging or pushing it by hand."
       },
       "until": "step-end",
+      "followUpCheck": {
+        "commandMatches": "\\brattorney\\s+land\\b"
+      },
       "forms": {
         "fullFile": "files/land-instead-of-merge.md",
         "brief": "Land the branch with rattorney land instead of merging or pushing it by hand.",
@@ -1458,40 +1462,9 @@
       }
     },
     {
-      "id": "rattorney-primary-realign-instead-of-reset",
-      "label": "The realignment instead of the reset",
-      "purpose": "The base branch of the primary checkout is realigned with rattorney primary realign, not reset by hand.",
-      "when": {
-        "condition": {
-          "name": "worktrees"
-        }
-      },
-      "on": [
-        "tool.before"
-      ],
-      "priority": "high",
-      "trigger": {
-        "when": {
-          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+reset[ \\t]+(?:(?:-q|--quiet)[ \\t]+)?--(?:hard|merge|keep)[ \\t]+(?:(?:origin|refs/heads|refs/remotes/origin)[/])?main(?=$|[\\s;&|])"
-        },
-        "followUpAction": "Realign the base branch of the primary checkout with rattorney primary realign instead of resetting it; a reset of the branch of a linked worktree is the work of that worktree."
-      },
-      "until": "step-end",
-      "forms": {
-        "fullFile": "files/primary-realign-instead-of-reset.md",
-        "brief": "Realign the base branch of the primary checkout with rattorney primary realign instead of resetting it.",
-        "nudge": "Realign the base branch with rattorney primary realign."
-      },
-      "standaloneFallback": {
-        "skill": "worktree-and-land",
-        "section": "primary",
-        "callout": "important"
-      }
-    },
-    {
       "id": "rattorney-worktree-instead-of-git-worktree",
       "label": "The worktrees of rattorney instead of the worktrees of git",
-      "purpose": "The linked worktrees are listed and created with rattorney worktree, not with git worktree.",
+      "purpose": "Linked worktrees are created with rattorney worktree create, not with git worktree add.",
       "when": {
         "condition": {
           "name": "worktrees"
@@ -1503,15 +1476,18 @@
       "priority": "high",
       "trigger": {
         "when": {
-          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+worktree[ \\t]+(list|add)(?=$|[\\s;&|)])"
+          "commandMatches": "(?:^|[\\s;&|(])git[ \\t]+worktree[ \\t]+add(?=$|[\\s;&|)])"
         },
-        "followUpAction": "List the worktrees with rattorney worktree list or create one with rattorney worktree create."
+        "followUpAction": "Create the worktree with rattorney worktree create instead of git worktree add."
       },
       "until": "step-end",
+      "followUpCheck": {
+        "commandMatches": "\\brattorney\\s+worktree\\s+create\\b"
+      },
       "forms": {
         "fullFile": "files/worktree-instead-of-git-worktree.md",
-        "brief": "List the worktrees with rattorney worktree list or create one with rattorney worktree create.",
-        "nudge": "Use rattorney worktree list or create."
+        "brief": "Create a linked worktree with rattorney worktree create instead of git worktree add.",
+        "nudge": "Create it with rattorney worktree create."
       },
       "standaloneFallback": {
         "skill": "worktree-and-land",
@@ -1550,6 +1526,9 @@
       },
       "until": {
         "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task[ \\t]+close(?=$|[\\s;&|])"
+      },
+      "followUpCheck": {
+        "commandMatches": "\\brattorney\\s+task\\s+confirm-delivery\\b"
       },
       "forms": {
         "fullFile": "files/confirm-delivery-after-repair.md",

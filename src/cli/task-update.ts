@@ -9,6 +9,7 @@ import { createRequirementLookup } from "../adapters/requirement-lookup.js"
 import type { TaskRequirementOptions } from "../adapters/task-create-argument.js"
 import { taskPlan } from "../core/context-plans.js"
 import { boolFlag, listFlag, readStdin, strFlag } from "./args.js"
+import { readUpdateTagFlags } from "./tag-flags.js"
 import { printJsonWithMarks } from "./context-output.js"
 import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { readTaskFocusFlag } from "./task-focus-step.js"
@@ -43,6 +44,8 @@ export interface TaskUpdateDeps {
   engine: WorkEngine
   /** The session that owns a claim; the writes are fenced by it. */
   session: string
+  /** Optional repeatable flags parsed by the CLI dispatcher. */
+  multi?: Record<string, string[]>
 }
 
 /**
@@ -240,6 +243,11 @@ export async function runTaskUpdate(
     reportRefusal(wakeUpFlag.error, TASK_REFUSED)
     return 2
   }
+  const tagFlags = readUpdateTagFlags(flags, deps.multi ?? {}, "task update")
+  if (!tagFlags.ok) {
+    reportRefusal(tagFlags.error, TASK_REFUSED)
+    return 2
+  }
   const requirements = listFlag(flags, "requirements")
   if (
     title === undefined &&
@@ -252,10 +260,11 @@ export async function runTaskUpdate(
     batch === undefined &&
     !taskFocusFlag.provided &&
     !wakeUpFlag.provided &&
+    !tagFlags.provided &&
     requirements.length === 0
   ) {
     reportRefusal(
-      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
+      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --tags <t1,t2>, --clear-tags, --add-tag <t1,t2>, --remove-tag <t1,t2>, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
     return 2
   }
   const res = await applyTaskUpdateArguments(
@@ -267,6 +276,9 @@ export async function runTaskUpdate(
       ...(project !== undefined ? { project } : {}),
       ...(chain !== undefined ? { chain } : {}),
       ...(clearChain ? { chain: null } : {}),
+      ...(tagFlags.provided && tagFlags.tags !== undefined ? { tags: tagFlags.tags } : {}),
+      ...(tagFlags.provided && tagFlags.addTags !== undefined ? { addTags: tagFlags.addTags } : {}),
+      ...(tagFlags.provided && tagFlags.removeTags !== undefined ? { removeTags: tagFlags.removeTags } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(blockedBy !== undefined ? { blockedBy } : {}),
       ...(expectBlockedBy !== undefined ? { expectBlockedBy } : {}),

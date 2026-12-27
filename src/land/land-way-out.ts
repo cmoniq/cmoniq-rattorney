@@ -173,3 +173,15 @@ export function wayOutOfOpenTasks(commands: readonly string[]): string {
     ...commands.map((command) => `  ${command}`),
   ].join("\n")
 }
+
+/**
+ * Post-landing hint suggesting a handover note and a fresh session so long-running contexts
+ * stay lean after work has landed (SRQ-RAT-168).
+ */
+export function postLandFreshSessionHint(openTaskIds: readonly string[] = []): string {
+  const target = openTaskIds.length === 1 ? openTaskIds[0] : "<task-id>"
+  return [
+    "Next step: work has landed — if more work remains, record a handover note on the task and start a fresh session so context stays lean:",
+    `  rattorney task note ${target} --kind handoff --text "<next steps>"`,
+  ].join("\n")
+}

@@ -25,6 +25,7 @@ function renderChecks(items: TaskVerificationItem[]): string[] {
 function renderState(state: TaskState, changed: string[]): string[] {
   const lines = [`- title: ${state.title}`, `- status: ${state.status}`]
   if (state.chain) lines.push(`- chain: ${state.chain}`)
+  if (state.tags && state.tags.length > 0) lines.push(`- tags: ${state.tags.join(", ")}`)
   lines.push(state.blockedBy.length > 0 ? `- blocked by: ${state.blockedBy.join(", ")}` : "- blocked by: none")
   lines.push(...renderChecks(state.verification))
   if (changed.length > 0) lines.push(`- changed: ${changed.join(", ")}`)
@@ -118,6 +119,7 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
   lines.push(`- status: ${task.status}`)
   lines.push(`- project: ${task.project}`)
   if (task.chain) lines.push(`- chain: ${task.chain}`)
+  if (task.tags && task.tags.length > 0) lines.push(`- tags: ${task.tags.join(", ")}`)
   if (task.blockedBy.length > 0) lines.push(`- blocked by: ${task.blockedBy.join(", ")}`)
   if (task.claim) {
     lines.push(
@@ -208,6 +210,9 @@ function renderDiffValues(diff: TaskDiff): string[] {
   if (current.title !== undefined) lines.push(`- title: ${current.title}`)
   if (current.status !== undefined) lines.push(`- status: ${current.status}`)
   if (current.chain !== undefined) lines.push(`- chain: ${current.chain}`)
+  if (current.tags !== undefined) {
+    lines.push(current.tags.length > 0 ? `- tags: ${current.tags.join(", ")}` : "- tags: none")
+  }
   if (current.blockedBy !== undefined) {
     lines.push(current.blockedBy.length > 0 ? `- blocked by: ${current.blockedBy.join(", ")}` : "- blocked by: none")
   }
@@ -256,6 +261,7 @@ export function renderTaskExport(task: Task): string {
     `status: ${task.status}`,
     `project: ${task.project}`,
     ...(task.chain ? [`chain: ${task.chain}`] : []),
+    ...(task.tags && task.tags.length > 0 ? [`tags: [${task.tags.join(", ")}]`] : []),
     `created: ${task.createdAt}`,
     `updated: ${task.updatedAt}`,
     ...(task.closedAt ? [`closed: ${task.closedAt}`] : []),

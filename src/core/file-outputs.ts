@@ -45,6 +45,46 @@ export function isReadingNpm(args: readonly string[]): boolean {
   return READING_NPM.has(verbs[0] ?? "") || (verbs[0] === "config" && ["get", "list", "ls"].includes(verbs[1] ?? ""))
 }
 
+const BIOME_READ_SUBCOMMANDS = new Set(["check", "lint", "format"])
+const BIOME_WRITE_FLAGS = new Set(["--write", "--apply", "--apply-unsafe", "--unsafe", "--fix"])
+const OXLINT_WRITE_FLAGS = new Set(["--fix", "--fix-suggestions", "--fix-dangerously", "-o", "--output"])
+const ESLINT_WRITE_FLAGS = new Set(["--fix", "--fix-type", "--cache", "-o", "--output-file"])
+
+/** Whether a linter command (direct or via `npx [--no-install]`) strictly checks/prints without modifying files. */
+export function isReadingLinter(name: string, args: readonly string[]): boolean {
+  let tool = name
+  let toolArgs = args
+  if (name === "npx") {
+    let idx = 0
+    while (idx < args.length && args[idx].startsWith("-")) {
+      const flag = args[idx]
+      if (flag !== "--no-install" && flag !== "--no") return false
+      idx += 1
+    }
+    if (idx >= args.length) return false
+    tool = args[idx]
+    toolArgs = args.slice(idx + 1)
+  }
+  if (tool === "oxlint") {
+    return !toolArgs.some((a) => OXLINT_WRITE_FLAGS.has(a) || a.startsWith("--output=") || a.startsWith("--fix"))
+  }
+  if (tool === "biome") {
+    const sub = toolArgs.find((a) => !a.startsWith("-"))
+    if (!sub || !BIOME_READ_SUBCOMMANDS.has(sub)) return false
+    return !toolArgs.some((a) => BIOME_WRITE_FLAGS.has(a) || a.startsWith("--write=") || a.startsWith("--apply"))
+  }
+  if (tool === "eslint") {
+    return !toolArgs.some(
+      (a) =>
+        ESLINT_WRITE_FLAGS.has(a) ||
+        a.startsWith("--fix") ||
+        a.startsWith("--output-file=") ||
+        a.startsWith("--cache"),
+    )
+  }
+  return false
+}
+
 /** The flags of python that change how it starts, not what it runs. */
 const PYTHON_START_FLAG = /^-[IsSEuBq]+$/
 const INLINE_CODE = /\s-[IsSEuBq]*c\s+(?:'([^']*)'|"([^"]*)")(?=\s|$)/

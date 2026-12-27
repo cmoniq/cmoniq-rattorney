@@ -9,6 +9,7 @@ import { landBranch } from "../src/land/land-branch.js"
 import { readLandHooksConfig } from "../src/land/land-hooks-config.js"
 import { gitCommonDir } from "../src/hooks/git-checkout.js"
 import { acquireLandLock, LAND_LOCK_FILE } from "../src/land/land-lock.js"
+import { createWorktreeTemplate, initStandardWorktreeFixture } from "./git-worktree-template.js"
 
 // --- land-hooks.test.ts ---
 {
@@ -28,33 +29,13 @@ interface Fixture {
   readonly remote: string
 }
 
+const HOOKS_TEMPLATE = createWorktreeTemplate("rattorney-hooks-", (fixture) =>
+  initStandardWorktreeFixture(fixture),
+)
+
 /** Build a scratch repository with a remote and a linked worktree. */
 function makeFixture(): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-hooks-")))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "land@test"])
-  git(["config", "user.name", "Land Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  writeFileSync(join(worktree, "feature.txt"), "the work\n")
-  git(["add", "-A"], worktree)
-  git(["commit", "-q", "-m", "the work"], worktree)
-  return { root, repo, worktree, remote }
+  return HOOKS_TEMPLATE.clone()
 }
 
 /** The landing of the branch of a fixture, with the checks of the features turned off. */

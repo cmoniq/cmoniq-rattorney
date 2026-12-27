@@ -20,7 +20,7 @@ import {
   type StoredDoc,
   type TaskFilter,
 } from "./types.js"
-import { matchesMessage, matchesTask } from "./offline/filters.js"
+import { matchesIncident, matchesMessage, matchesTask } from "./offline/filters.js"
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -243,10 +243,8 @@ export class MemoryStore implements Store {
   async listIncidents(filter?: IncidentFilter): Promise<StoredDoc<Incident>[]> {
     const out: StoredDoc<Incident>[] = []
     for (const entry of this.incidents.values()) {
-      const incident = entry.value
-      if (filter?.project && incident.project !== filter.project) continue
-      if (filter?.status && incident.status !== filter.status) continue
-      out.push({ value: clone(incident), rev: entry.rev })
+      if (!matchesIncident(entry.value, filter)) continue
+      out.push({ value: clone(entry.value), rev: entry.rev })
     }
     return out.sort((a, b) =>
       a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,

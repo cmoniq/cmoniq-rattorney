@@ -34,6 +34,7 @@ export interface IncidentOverviewItem {
   readonly severity: IncidentSeverity
   readonly status: IncidentStatus
   readonly project: string
+  readonly tags: readonly string[]
   readonly evidence?: string
   readonly rootCause?: string
   readonly remediationTasks: readonly IncidentTaskRef[]
@@ -59,6 +60,7 @@ export interface IncidentOverviewResponse {
     readonly highOrCriticalActive: number
   }
   readonly projects: readonly TaskFacetCount[]
+  readonly tags: readonly TaskFacetCount[]
   readonly incidents: readonly IncidentOverviewItem[]
 }
 
@@ -108,6 +110,7 @@ export function buildIncidentOverview(
   let resolved = 0
   let highOrCriticalActive = 0
 
+  const allTags: string[] = []
   const items: IncidentOverviewItem[] = incidents.map((inc) => {
     if (inc.status === "open") open += 1
     else if (inc.status === "investigating") investigating += 1
@@ -116,12 +119,15 @@ export function buildIncidentOverview(
     if (inc.status !== "resolved" && (inc.severity === "critical" || inc.severity === "high")) {
       highOrCriticalActive += 1
     }
+    const tags = [...(inc.tags ?? [])]
+    for (const tag of tags) allTags.push(tag)
     return {
       id: inc.id,
       title: inc.title,
       severity: inc.severity,
       status: inc.status,
       project: inc.project,
+      tags,
       ...(inc.evidence ? { evidence: inc.evidence } : {}),
       ...(inc.rootCause ? { rootCause: inc.rootCause } : {}),
       remediationTasks: inc.remediationTaskIds.map((id) => ({ id, shortId: deriveShortTaskId(id) })),
@@ -148,6 +154,7 @@ export function buildIncidentOverview(
     readOnly: true,
     counts: { total: items.length, active, open, investigating, mitigated, resolved, highOrCriticalActive },
     projects: collectFacets(items.map((i) => i.project)),
+    tags: collectFacets(allTags),
     incidents: items,
   }
 }

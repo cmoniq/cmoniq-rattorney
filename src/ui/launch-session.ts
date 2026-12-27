@@ -2,18 +2,21 @@ import { statSync } from "node:fs"
 import type { IncomingMessage } from "node:http"
 import {
   defaultSpawnDetached,
-  findExecutable,
-  resolveTerminal,
   type IdeLauncherOptions,
 } from "./ide-launcher.js"
 import {
-  buildTerminalLaunchArgs,
   IDE_SPECS,
   isLaunchIdeId,
   SUPPORTED_LAUNCH_IDE_IDS,
   type LaunchIdeId,
 } from "./launch-args.js"
 import { readUiLaunchConfig } from "./launch-cwd.js"
+import {
+  findExecutable,
+  prepareTerminalLaunch,
+  resolveTerminal,
+  terminalNotFoundDetail,
+} from "./launch-terminal.js"
 
 const MAX_RESUME_BODY_BYTES = 8 * 1024
 const SAFE_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/
@@ -151,14 +154,15 @@ export function resumeSessionInIde(
     }
   }
 
-  const resolveBinary = options.resolveBinary ?? findExecutable
-  const terminal = resolveTerminal(config, env, resolveBinary)
+  const platform = options.platform ?? process.platform
+  const resolveBinary = options.resolveBinary ?? ((cmd, e) => findExecutable(cmd, e, platform))
+  const terminal = resolveTerminal(config, env, resolveBinary, platform)
   if (!terminal) {
     return {
       ok: false,
       status: 422,
       error: "terminal_not_found",
-      detail: "No supported terminal emulator (ghostty, wezterm, kitty, alacritty, gnome-terminal) was found.",
+      detail: terminalNotFoundDetail(platform),
       recovery: "Install a supported terminal emulator or set ui.launch.terminal in ~/.config/rattorney/config.json.",
     }
   }
@@ -188,14 +192,22 @@ export function resumeSessionInIde(
     ...(override?.extra_args ?? []),
     ...buildResumeSessionArgs(spec.id, input.sessionId, cwd),
   ]
-  const bashBinary = process.platform === "win32" ? undefined : resolveBinary("bash", env)
-  const terminalArgs = buildTerminalLaunchArgs(terminal.name, cwd, ideBinary, ideArgs, bashBinary)
+  const prepared = prepareTerminalLaunch({
+    terminal,
+    cwd,
+    ideBinary,
+    ideArgs,
+    env,
+    resolveBinary,
+    platform,
+    ...(options.nodeBinary ? { nodeBinary: options.nodeBinary } : {}),
+  })
 
   const spawner = options.spawnProcess ?? defaultSpawnDetached
   try {
     const spawned = spawner({
-      binary: terminal.binary,
-      args: terminalArgs,
+      binary: prepared.binary,
+      args: prepared.args,
       cwd,
       env,
     })

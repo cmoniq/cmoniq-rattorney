@@ -366,6 +366,71 @@ test("blocks adversarial edge cases: redirected rattorney command, subdirectory 
   })
   assert.equal(crossRepo[0]?.kind, "refuse")
 })
+
+test("SRQ-RAT-075: primary-checkout guard names rattorney primary realign when refusing primary-checkout git reset, and stays silent on linked worktrees or other writes", async (t) => {
+  withCleanGuardEnv(t)
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-primary-reset-hint-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  const repo = makeRepo(tmp, "repo")
+  declareWorktreeConfig(repo)
+  const wt = createSessionWorktree({ repoRoot: repo, sessionId: "ses_reset_hint" })
+  assert.equal(wt.declared, true)
+
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store, new WorkEngine(store))
+  const tool = createSessionContractTool({ engine, store, defaultCwd: repo })
+  await openWorkingSession(tool, engine, "ses_reset_hint", repo, "claude-code")
+
+  // 1. Primary-checkout git reset forms are refused with the rattorney primary realign hint.
+  for (const command of [
+    "git reset --hard origin/main",
+    `cd ${repo} && git reset -q --hard main`,
+    `git -C ${repo} reset --keep origin/main`,
+  ]) {
+    const actions = await tool.handle({
+      kind: "tool.before",
+      ide: "claude-code",
+      sessionId: "ses_reset_hint",
+      cwd: command.startsWith("git -C") ? wt.path : repo,
+      tool: "Bash",
+      command,
+    })
+    assert.equal(actions.length, 1, `expected refusal for "${command}"`)
+    assert.equal(actions[0]?.kind, "refuse")
+    if (actions[0]?.kind === "refuse") {
+      assert.match(actions[0].reason, /rattorney primary realign/)
+      assert.match(actions[0].reason, /RATTORNEY_GUARD_CHECKOUT=off/)
+      assert.ok(actions[0].reason.includes(wt.path))
+    }
+  }
+
+  // 2. Non-reset primary-checkout writes are still refused without mentioning rattorney primary realign.
+  const editActions = await tool.handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_reset_hint",
+    cwd: repo,
+    tool: "Bash",
+    command: "git checkout -b other",
+  })
+  assert.equal(editActions.length, 1)
+  assert.equal(editActions[0]?.kind, "refuse")
+  if (editActions[0]?.kind === "refuse") {
+    assert.doesNotMatch(editActions[0].reason, /rattorney primary realign/)
+  }
+
+  // 3. git reset inside a linked worktree is allowed with zero false positives.
+  const wtReset = await tool.handle({
+    kind: "tool.before",
+    ide: "claude-code",
+    sessionId: "ses_reset_hint",
+    cwd: wt.path,
+    tool: "Bash",
+    command: `cd ${wt.path} && git reset --hard origin/main`,
+  })
+  assert.deepEqual(wtReset, [])
+})
 }
 
 // --- primary-checkout-nested-repo.test.ts ---

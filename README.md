@@ -124,6 +124,21 @@ rattorney doctor --json                   # 3. Verify config, store, charter, sk
 rattorney hook install --local            # 4. Enable the tree-bound commit gate in a repository
 ```
 
+### MCP Client Config
+
+Add `rattorney mcp` (`io.github.cmoniq/rattorney`) to your MCP client configuration (pass `--require-session` when multiple chats share one server instance):
+
+```json
+{
+  "mcpServers": {
+    "rattorney": {
+      "command": "rattorney",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
 > [!TIP]
 > Ready to connect your coding agent via MCP, toggle individual features, or run multi-session worktrees? See the **[5-Minute Quickstart](docs/quickstart.md)** for a copy-paste agent setup prompt and workflow recipes.
 

@@ -58,6 +58,14 @@ if (existsSync(boxedIcon)) {
   files.set("icon.svg", readFileSync(fallbackIcon))
 }
 
+const boxedQuotapusIcon = join(DESIGN, "img", "brand-marks", "boxed", "quotapus.svg")
+const fallbackQuotapusIcon = join(PACKAGE, "..", "quotapus", "assets", "icon.svg")
+if (existsSync(boxedQuotapusIcon)) {
+  files.set("quotapus.svg", readFileSync(boxedQuotapusIcon))
+} else if (existsSync(fallbackQuotapusIcon)) {
+  files.set("quotapus.svg", readFileSync(fallbackQuotapusIcon))
+}
+
 for (const fontFile of OPTIONAL_FONTS) {
   const fullPath = join(FONT_SOURCE, fontFile)
   if (existsSync(fullPath)) files.set(fontFile, readFileSync(fullPath))

@@ -247,7 +247,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   }
 
   if (group === "serve") {
-    return await runServeCommand(rest, {
+    return await runServeCommand(argv.slice(1), {
       ...(storeOverride ? { store: storeOverride } : {}),
       defaultSession:
         process.env.RATTORNEY_SESSION_ID || process.env.OPENCODE_SESSION_ID || DEFAULT_MCP_SESSION,
@@ -328,7 +328,11 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     return await runReqflectCommand(command, { runCommand: (args) => runCli(args, store) })
   }
 
-  if (group === "sync" || group === "conflict") {
+  if (group === "sync") {
+    return await runOfflineCommand(group, undefined, argv.slice(1), store)
+  }
+
+  if (group === "conflict") {
     return await runOfflineCommand(group, sub, rest, store)
   }
 

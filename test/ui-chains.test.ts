@@ -35,6 +35,7 @@ function makeItem(overrides: Partial<TaskOverviewItem> & { id: string; shortId: 
   return {
     status,
     project: "rattorney",
+    tags: [],
     blockedBy: [],
     unresolvedBlockersCount: 0,
     blocksCount: 0,

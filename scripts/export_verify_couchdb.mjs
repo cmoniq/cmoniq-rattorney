@@ -401,7 +401,7 @@ function importBundle(directory) {
 /** Print what the import did with every database. */
 function printImportReport(report) {
 	for (const [database, entry] of Object.entries(report)) {
-		console.log(`${database}: ${entry.written} documents written, ${entry.unchanged} were already the same`)
+		process.stdout.write(`${database}: ${entry.written} documents written, ${entry.unchanged} were already the same\n`)
 	}
 }
 
@@ -427,9 +427,9 @@ function verifyBundle(directory) {
 function printReport(report) {
 	for (const [database, entry] of Object.entries(report)) {
 		const same = entry.expected.docs_sha256 === entry.actual.docs_sha256
-		console.log(
+		process.stdout.write(
 			`${database}: ${entry.actual.count} documents, ${same ? "identical" : "DIFFERENT"} ` +
-				`(docs ${entry.actual.docs_sha256}, body ${entry.actual.body_sha256})`,
+				`(docs ${entry.actual.docs_sha256}, body ${entry.actual.body_sha256})\n`,
 		)
 	}
 }
@@ -438,7 +438,7 @@ function printReport(report) {
 async function main(argv) {
 	const { command, options } = parseArgs(argv)
 	if (options.help) {
-		console.log("see the header of this file for the usage")
+		process.stdout.write("see the header of this file for the usage\n")
 		return 0
 	}
 	const configPath =
@@ -450,16 +450,16 @@ async function main(argv) {
 	if (command === "checksum") {
 		if (!options.file) throw new Error("checksum needs --file")
 		const payload = JSON.parse(readFileSync(options.file, "utf8"))
-		console.log(JSON.stringify(computeChecksums(payload.rows ?? payload)))
+		process.stdout.write(`${JSON.stringify(computeChecksums(payload.rows ?? payload))}\n`)
 		return 0
 	}
 
 	if (command === "export") {
 		const directory = resolve(options.out || join(tmpdir(), "opencode", `rattorney-export-${Date.now()}`))
 		const manifest = await exportBundle(directory, databases, source)
-		console.log(`the bundle is in ${directory}`)
+		process.stdout.write(`the bundle is in ${directory}\n`)
 		for (const [database, checksums] of Object.entries(manifest.databases)) {
-			console.log(`${database}: ${checksums.count} documents, ${checksums.docs_sha256}`)
+			process.stdout.write(`${database}: ${checksums.count} documents, ${checksums.docs_sha256}\n`)
 		}
 		return 0
 	}
@@ -479,14 +479,14 @@ async function main(argv) {
 			for (const difference of differences) console.error(`  ${difference}`)
 			return 1
 		}
-		console.log("the board holds the same documents as the source")
+		process.stdout.write("the board holds the same documents as the source\n")
 		return 0
 	}
 
 	if (command === "migrate") {
 		const directory = resolve(options.out || join(tmpdir(), "opencode", `rattorney-export-${Date.now()}`))
 		const manifest = await exportBundle(directory, databases, source)
-		console.log(`the bundle is in ${directory}`)
+		process.stdout.write(`the bundle is in ${directory}\n`)
 		printImportReport(importBundle(directory))
 		const { differences, report } = verifyBundle(directory)
 		printReport(report)
@@ -495,11 +495,11 @@ async function main(argv) {
 			for (const difference of differences) console.error(`  ${difference}`)
 			return 1
 		}
-		console.log("the board holds the same documents as the source")
+		process.stdout.write("the board holds the same documents as the source\n")
 		if (!options.keep) {
 			// The bundle holds the records of every session: it is scratch and leaves with the run.
 			rmSync(directory, { recursive: true, force: true })
-			console.log(`the scratch bundle ${directory} is removed`)
+			process.stdout.write(`the scratch bundle ${directory} is removed\n`)
 		}
 		return 0
 	}

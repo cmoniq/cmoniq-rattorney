@@ -1,13 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 import { gitEnvironment } from "../src/core/git-environment.js"
-
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PKG_ROOT = resolve(HERE, "../..")
-const CLI_JS = join(PKG_ROOT, "dist", "src", "cli", "main.js")
+import { SqliteStore } from "../src/index.js"
+import { runCliCapture } from "./work-cli-helpers.js"
 
 /**
  * The fixture of the release status: a workspace with a project of its own and a checkout of
@@ -72,20 +69,23 @@ export function nameStatusCommand(workspace: string, answer: unknown = ANSWER): 
   )
 }
 
-/** Run the built command line in the workspace of the test. */
-export function runReleaseCli(
+/** Run the command line in-process against the SQLite store in the workspace of the test. */
+export async function runReleaseCli(
   fixture: { workspace: string; store: string },
   args: string[],
-): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [CLI_JS, ...args], {
-    cwd: fixture.workspace,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      RATTORNEY_STORE_BACKEND: "local",
-      RATTORNEY_SQLITE_PATH: fixture.store,
-      RATTORNEY_SESSION_ID: "ses_release_e2e",
-    },
-  })
-  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
+): Promise<{ status: number; stdout: string; stderr: string }> {
+  const prevCwd = process.cwd()
+  const prevSession = process.env["RATTORNEY_SESSION_ID"]
+  process.env["RATTORNEY_SESSION_ID"] = "ses_release_e2e"
+  const store = new SqliteStore({ path: fixture.store })
+  process.chdir(fixture.workspace)
+  try {
+    const result = await runCliCapture(args, store)
+    return { status: result.code, stdout: result.out, stderr: result.err }
+  } finally {
+    process.chdir(prevCwd)
+    store.close()
+    if (prevSession === undefined) delete process.env["RATTORNEY_SESSION_ID"]
+    else process.env["RATTORNEY_SESSION_ID"] = prevSession
+  }
 }

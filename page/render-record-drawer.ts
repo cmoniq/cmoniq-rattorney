@@ -74,6 +74,14 @@ export function renderIncidentDrawer(
   timing.appendChild(timingChips)
   bodyEl.appendChild(timing)
 
+  if (inc.tags.length > 0) {
+    const tagSec = makeSection("Tags")
+    const row = el("div", "chip-row")
+    for (const tag of inc.tags) row.appendChild(makeMetaChip(tag, undefined, "Tag"))
+    tagSec.appendChild(row)
+    bodyEl.appendChild(tagSec)
+  }
+
   if (inc.rootCause) {
     const sec = makeSection("Root Cause")
     const pre = el("pre", "lc-text-well is-wrapped")
@@ -238,6 +246,14 @@ export function renderLiveRequestDrawer(
   if (req.continues) metaRow.appendChild(makeMetaChip(req.continues, "other", "Continues"))
   metaSec.appendChild(metaRow)
   bodyEl.appendChild(metaSec)
+
+  if (req.tags.length > 0) {
+    const tagSec = makeSection("Tags (inherited)")
+    const row = el("div", "chip-row")
+    for (const tag of req.tags) row.appendChild(makeMetaChip(tag, undefined, "Tag"))
+    tagSec.appendChild(row)
+    bodyEl.appendChild(tagSec)
+  }
 
   if (req.awaitingQuestions.length > 0) {
     const qSec = makeSection("Awaiting Clarification")

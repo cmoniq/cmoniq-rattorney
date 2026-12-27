@@ -157,10 +157,18 @@ export const IDE_SPECS: readonly IdeSpec[] = [
 
 /**
  * Constant static bash wrapper: executes positional argv (`"$@"`) inside an interactive shell
- * so user PATH/env (`~/.bashrc`) are available while keeping task strings 100% outside shell parsing.
+ * so user PATH/env (`~/.bashrc`) are available while keeping task strings 100% outside shell parsing,
+ * then always holds the terminal window open after exit (0 or non-zero) so the operator can inspect results.
  */
-const INTERACTIVE_EXEC_SCRIPT =
-  '"$@"; status=$?; if [ "$status" -ne 0 ]; then printf \'\\n[rattorney] %s exited with status %s. Press Enter to close.\\n\' "$1" "$status"; read -r _; fi'
+export const INTERACTIVE_EXEC_SCRIPT =
+  '"$@"; status=$?; printf \'\\n[rattorney] %s exited with status %s. Press Enter to close.\\n\' "$1" "$status"; read -r _'
+
+/**
+ * Constant static Node wrapper for platforms without `bash` (e.g. native Windows `wt.exe`):
+ * spawns positional argv directly with zero shell interpolation and holds the window open until Enter.
+ */
+export const NODE_EXEC_KEEP_OPEN_SCRIPT =
+  'const {spawnSync}=require("node:child_process"),{readSync}=require("node:fs");const [b,...a]=process.argv.slice(1);const r=spawnSync(b,a,{stdio:"inherit"});const s=r.error?r.error.message:(r.status??r.signal??1);process.stdout.write("\\n[rattorney] "+b+" exited with status "+s+". Press Enter to close.\\n");try{readSync(0,Buffer.alloc(1),0,1,null)}catch{}'
 
 export function isLaunchIdeId(value: unknown): value is LaunchIdeId {
   return typeof value === "string" && (SUPPORTED_LAUNCH_IDE_IDS as readonly string[]).includes(value)
@@ -269,14 +277,20 @@ export function buildTerminalLaunchArgs(
   ideBinary: string,
   ideArgs: readonly string[],
   bashBinary: string | undefined,
+  nodeBinary?: string,
 ): readonly string[] {
   const inner: readonly string[] = bashBinary
     ? [bashBinary, "-ic", INTERACTIVE_EXEC_SCRIPT, "rattorney-launch", ideBinary, ...ideArgs]
-    : [ideBinary, ...ideArgs]
+    : nodeBinary
+      ? [nodeBinary, "-e", NODE_EXEC_KEEP_OPEN_SCRIPT, "--", ideBinary, ...ideArgs]
+      : [ideBinary, ...ideArgs]
+  const hasKeepOpenWrapper = Boolean(bashBinary || nodeBinary)
 
   switch (terminalName) {
     case "ghostty":
-      return [`--working-directory=${cwd}`, "-e", ...inner]
+      return hasKeepOpenWrapper
+        ? [`--working-directory=${cwd}`, "-e", ...inner]
+        : [`--working-directory=${cwd}`, "--wait-after-command=true", "-e", ...inner]
     case "wezterm":
       return ["start", "--cwd", cwd, "--", ...inner]
     case "kitty":
@@ -285,6 +299,8 @@ export function buildTerminalLaunchArgs(
       return ["--working-directory", cwd, "-e", ...inner]
     case "gnome-terminal":
       return [`--working-directory=${cwd}`, "--", ...inner]
+    case "wt":
+      return ["-d", cwd, "--", ...inner]
     default:
       return ["-e", ...inner]
   }

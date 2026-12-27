@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import {
   readAbilityCatalogWithProfiles,
   readFocus,
@@ -72,6 +75,27 @@ export async function evaluateSessionFocusWriteGate(
   return verdict
 }
 
+/**
+ * Active `target:<id>` project handbooks already loaded for `sessionId` in the harness status file.
+ *
+ * Used by `focus_work` and `read_request.focus` so declaring craft domains or profiles without
+ * repeating `target:<id>` keeps the session's active project handbook instead of dropping it.
+ */
+export function readActiveSessionTargets(sessionId: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const base = env.XDG_STATE_HOME?.trim() || join(env.HOME?.trim() || homedir(), ".local", "state")
+  try {
+    const raw = readFileSync(join(base, "opencode", "harness", `${sessionId}.json`), "utf8")
+    const parsed = JSON.parse(raw) as { target?: { handbooks?: unknown } }
+    const handbooks = parsed.target?.handbooks
+    if (!Array.isArray(handbooks)) return []
+    return handbooks
+      .filter((id): id is string => typeof id === "string" && id.trim().length > 0 && id.trim() !== "general")
+      .map((id) => `target:${id.trim()}`)
+  } catch {
+    return []
+  }
+}
+
 /** Validated pending focus ready to persist once `recordReading` succeeds. */
 export type ValidatedReadingFocus =
   | { readonly ok: true; readonly pending?: Extract<FocusInputResolution, { ok: true }> }
@@ -95,7 +119,11 @@ export function validateReadingFocus(
       message: 'Reading rejected: "focus" must be an object with { profile?, abilities?, none? }.',
     }
   }
-  const resolved = resolveFocusInput(focusArg, { env })
+  const resolved = resolveFocusInput(focusArg, {
+    env,
+    recorded: readFocus(sessionId, env),
+    activeTargets: readActiveSessionTargets(sessionId, env),
+  })
   if (!resolved.ok) {
     return { ok: false, message: `Reading rejected: invalid focus — ${resolved.text}` }
   }
@@ -146,5 +174,5 @@ export function readingFocusReminderIfNeeded(
     taskFocusLock: readTaskFocusLock(sessionId, env),
     sessionId,
   })
-  return verdict.allowed ? undefined : buildFocusReadingReminder(catalog)
+  return verdict.allowed ? undefined : buildFocusReadingReminder(catalog, sessionId)
 }

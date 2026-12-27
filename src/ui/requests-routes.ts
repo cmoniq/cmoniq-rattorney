@@ -1,11 +1,38 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Store } from "../store/types.js"
 import { SECURITY_HEADERS, sendJson, sendStoreUnavailable } from "./http-helpers.js"
-import { buildLiveRequestsOverview, type LiveRequestsResponse } from "./requests-model.js"
+import {
+  buildLiveRequestsOverview,
+  type LiveRequestTagLookup,
+  type LiveRequestsResponse,
+} from "./requests-model.js"
 import { buildSessionTimeline } from "./session-model.js"
 
 const REQUEST_STREAM_POLL_MS = 2_000
 const REQUEST_STREAM_HEARTBEAT_MS = 15_000
+
+export interface RequestsRouteOptions {
+  readonly readTaskTags?: () => Promise<ReadonlyMap<string, readonly string[]>>
+  readonly readIncidentTags?: () => Promise<ReadonlyMap<string, readonly string[]>>
+}
+
+/** Build fail-open cached tag map readers from UI task/incident snapshot sources. */
+export function makeTagMapReaders(
+  readTasks: () => Promise<readonly { readonly id: string; readonly tags?: readonly string[] }[]>,
+  readIncidents: () => Promise<readonly { readonly id: string; readonly tags?: readonly string[] }[]>,
+): RequestsRouteOptions {
+  const toTagMap = (items: readonly { readonly id: string; readonly tags?: readonly string[] }[]) => {
+    const map = new Map<string, readonly string[]>()
+    for (const item of items) {
+      if (item.tags && item.tags.length > 0) map.set(item.id, item.tags)
+    }
+    return map
+  }
+  return {
+    readTaskTags: async () => toTagMap(await readTasks()),
+    readIncidentTags: async () => toTagMap(await readIncidents()),
+  }
+}
 
 export interface RequestsRouteController {
   handle(
@@ -17,16 +44,79 @@ export interface RequestsRouteController {
   closeAll(): void
 }
 
+async function resolveTagLookup(
+  store: Store,
+  messages: Awaited<ReturnType<Store["listAllMessages"]>>,
+  options?: RequestsRouteOptions,
+): Promise<LiveRequestTagLookup> {
+  const neededTaskIds = new Set<string>()
+  const neededIncidentIds = new Set<string>()
+  for (const msg of messages) {
+    for (const req of msg.requests ?? []) {
+      const taskId = req.reading?.taskId?.trim()
+      if (taskId) neededTaskIds.add(taskId)
+      const incidentId = req.reading?.incidentId?.trim()
+      if (incidentId) neededIncidentIds.add(incidentId)
+    }
+  }
+  if (neededTaskIds.size === 0 && neededIncidentIds.size === 0) return {}
+
+  const taskTags = new Map<string, readonly string[]>()
+  const incidentTags = new Map<string, readonly string[]>()
+
+  if (neededTaskIds.size > 0) {
+    try {
+      if (options?.readTaskTags) {
+        const cached = await options.readTaskTags()
+        for (const id of neededTaskIds) {
+          const tags = cached.get(id)
+          if (tags && tags.length > 0) taskTags.set(id, tags)
+        }
+      } else {
+        const docs = await store.listTasks({ ids: [...neededTaskIds] })
+        for (const doc of docs) {
+          if (doc.value.tags && doc.value.tags.length > 0) taskTags.set(doc.value.id, doc.value.tags)
+        }
+      }
+    } catch {
+      // Fail open on tag enrichment so Live Requests stays available even during shared-store hiccups.
+    }
+  }
+
+  if (neededIncidentIds.size > 0) {
+    try {
+      if (options?.readIncidentTags) {
+        const cached = await options.readIncidentTags()
+        for (const id of neededIncidentIds) {
+          const tags = cached.get(id)
+          if (tags && tags.length > 0) incidentTags.set(id, tags)
+        }
+      } else {
+        for (const id of neededIncidentIds) {
+          const doc = await store.getIncident(id)
+          if (doc?.value.tags && doc.value.tags.length > 0) incidentTags.set(id, doc.value.tags)
+        }
+      }
+    } catch {
+      // Fail open on tag enrichment.
+    }
+  }
+
+  return { taskTags, incidentTags }
+}
+
 /** Create read-only `/api/requests` snapshot and `/api/requests/stream` SSE route handlers. */
 export function createRequestsRouteController(
   store: Store,
   now: () => number,
+  options?: RequestsRouteOptions,
 ): RequestsRouteController {
   const sseClients = new Set<{ stop: () => void }>()
 
   const readLiveRequests = async (): Promise<LiveRequestsResponse> => {
     const messages = await store.listAllMessages({ openOnly: true })
-    return buildLiveRequestsOverview(messages, now())
+    const tagLookup = await resolveTagLookup(store, messages, options)
+    return buildLiveRequestsOverview(messages, now(), tagLookup)
   }
 
   return {
