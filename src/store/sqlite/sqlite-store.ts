@@ -372,22 +372,12 @@ export class SqliteStore implements Store {
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     const where: string[] = []
     const params: (string | null)[] = []
-    for (const tag of filter?.tags ?? []) {
-      where.push("EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
-      params.push(tag)
-    }
-    if (filter?.since) {
-      where.push("date >= ?")
-      params.push(filter.since)
-    }
-    if (filter?.until) {
-      where.push("date <= ?")
-      params.push(filter.until)
-    }
-    if (filter?.supersedes) {
-      where.push("EXISTS (SELECT 1 FROM json_each(supersedes) WHERE value = ?)")
-      params.push(filter.supersedes)
-    }
+    const add = (clause: string, value: string): void => { where.push(clause); params.push(value) }
+    for (const tag of filter?.tags ?? []) add("EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)", tag)
+    if (filter?.kind) add("json_extract(payload, '$.kind') = ?", filter.kind)
+    if (filter?.since) add("date >= ?", filter.since)
+    if (filter?.until) add("date <= ?", filter.until)
+    if (filter?.supersedes) add("EXISTS (SELECT 1 FROM json_each(supersedes) WHERE value = ?)", filter.supersedes)
     return listRecords<Memory>(
       this.table,
       KIND_MEMORY,

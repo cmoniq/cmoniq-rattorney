@@ -27,6 +27,7 @@ predecessors), and the session that holds it right now.
 | `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
 | `taskFocus` | the ordered focus steps of the task: `label`, the optional `profile` and `abilities`, the `resolvedAbilities` of the step, its `status` (`pending`, `active`, `completed`, `skipped`), and the `evidence` or `skipReason` of a step that ended |
+| `wakeUp` | optional wake-up trigger on a `backlog` or `blocked` task: UTC calendar date `after` (`YYYY-MM-DD`), deterministic `cue` (`paths`, `commands`, `keywords`, `projects`), and optional `snoozedUntil` (`YYYY-MM-DD`) |
 | `verification` | the checklist: `check`, `status` (`pending`, `passed`, `failed`, `skipped`), optional `comment` |
 | `notes` | the notes: `at`, `kind` (`handoff`, `problem`, `info`), `text`, and the optional `count` and `lastRepeatAt` of a note that was written more than once |
 | `versions` | the earlier versions of the task, in the order of the changes |
@@ -39,7 +40,7 @@ the ready work.
 ### The commands of a task
 
 ```bash
-rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin]
+rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
 rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>]      (compact summaries)
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
 rattorney task ready    [--project <id>] [--chain <name>]                        (the unblocked ready queue)
@@ -48,7 +49,8 @@ rattorney task history  <id> [--md]                                             
 rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
 rattorney task renew    <id> [--session <id>] [--lease-min <n>]
 rattorney task release  <id> [--session <id>] [--force]
-rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
+rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+rattorney task snooze   <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<what was observed>"] [--reason "<why it was skipped>"]
 rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
@@ -99,6 +101,7 @@ These are the writes the update refuses:
 | a predecessor does not exist | `The predecessor <id> does not exist.` |
 | the graph would close a cycle | `The dependency cycle <a -> b -> a> would close.` |
 | the status is terminal (`resolved`, `dropped`, `declined`, `superseded`) | `Task <id> is closed through closeTask - it checks the verification checklist.` |
+| the status is `ongoing` without an active claim | `Task <id> cannot be set to "ongoing" without an active claim — call claim_task / rattorney task claim <id> instead.` |
 
 Two things are not patched by the update: the **claim** (it moves through `task claim` and
 `task release`) and the **checklist** (it moves through `task verify`). Both carry a rule
@@ -109,13 +112,45 @@ The same rules hold in the tools: the MCP tool `update_task` and the OpenCode to
 (`src/adapters/task-update-argument.ts`), and the write itself is one function that all
 three interfaces call.
 
+### Wake-up triggers
+
+A `backlog` or `blocked` task may carry an optional `wakeUp` wake-up trigger so deferred
+follow-ups surface at the right date or session context instead of turning stale inside
+retrospective memories (`SRQ-RAT-196`, `SRQ-RAT-197`):
+
+```bash
+rattorney task create --project rattorney --title "Revisit request grouping" --status backlog \
+  --wake-after 2027-01-02 --wake-cue '{"keywords":["grouping"]}'
+rattorney task snooze <id> --until 2027-01-15
+rattorney task snooze <id> --clear
+rattorney task update <id> --clear-wake-up
+```
+
+- **Allowed statuses:** attaching or modifying `wakeUp` is refused unless the task's resulting
+  status is `backlog` or `blocked`. Promoting a task to `open` (or closing it) succeeds without
+  error and immediately removes it from active wake-up surfacing.
+- **`AND` semantics:** when both `after` (`YYYY-MM-DD`) and `cue` (`paths`, `commands`, `keywords`,
+  or `projects`) are set, `after` acts as an earliest-date gate before `cue` can match.
+- **Project-scoped date-only surfacing:** a task with `after` and no `cue` surfaces only in
+  sessions whose active project handbook matches `task.project`.
+- **Synced snoozing & fail-open publication:** `rattorney task snooze <id> --until <YYYY-MM-DD>`
+  (or `wakeUp.snoozedUntil` in `update_task`) stores snooze state directly on the task record so it
+  replicates across machines. Mutations touching a wake-up trigger (and opportunistic contract
+  publication refreshes) push a compact machine-wide `deferred-wakeups` snapshot (no bodies or
+  notes) to `rizzstructions` fail-open (`SRQ-RIZ-084`).
+
 ### The claim
 
 `rattorney task claim <id>` takes the task for the session: it writes the session, the
 worktree, the branch, the moment of the claim and the lease (30 minutes by default,
-`--lease-min` sets another). A claim also carries an **attempt token** - the number that
+`--lease-min` sets another). When `--session` is omitted, lease commands (`claim`, `renew`,
+and non-`--force` `release`) resolve the active session via `ide-adapter` (environment or
+session worktree) and refuse loudly instead of falling back to `"cli"`. When `--worktree` or
+`--branch` is omitted and the claiming session owns a linked session worktree, `claim` fills
+them in automatically. A claim also carries an **attempt token** - the number that
 counts the claims of the task - and that token fences the writes of a holder that has
-been replaced.
+been replaced. Creating a task directly as `ongoing` or patching an unclaimed task to
+`ongoing` via `updateTask` / `task update` is refused: use `claim_task` / `task claim`.
 
 While the claim lives, every write of another session is refused (the fence), and a
 `task ready` does not offer the task. The claim is refused while the task waits for
@@ -278,8 +313,10 @@ configuration is read.
 
 For both the model check (`GET /v1/models`) and the weekly-share reading at claim and close
 (`GET /limits`), rattorney resolves the quotapus base URL from `RATTORNEY_QUOTAPUS_URL`, then
-`QUOTAPUS_REMOTE_URL`, then `http://127.0.0.1:8791`, and attaches `Authorization: Bearer` when
-`QUOTAPUS_API_TOKEN` is set.
+`QUOTAPUS_REMOTE_URL` (empty string opts out to loopback), then optional
+`$XDG_CONFIG_HOME/quotapus/remote.env` (`~/.config/quotapus/remote.env`), then
+`http://127.0.0.1:8791`, and attaches `Authorization: Bearer` when `QUOTAPUS_API_TOKEN` is set
+(in env or, when using the URL from `remote.env`, in `remote.env`).
 
 ### The room plans
 
@@ -317,15 +354,19 @@ that resolve it.
 
 ## The memories
 
-A memory is what a later session should not have to find again: a decision, an insight, a
-lesson with the reason it was learned. A memory is written once and never rewritten - a
-wrong memory is superseded by a new one that names it.
+A memory is what a later session should not have to find again: retrospective knowledge
+tagged with an optional `--kind` (`decision`, `mechanism`, `preference`, or `episode`).
+Standing action rules belong in gates, `rizzstructions`, or `AGENTS.md`, and next steps
+belong in tasks. A memory is written once and never rewritten - a wrong memory is
+superseded by a new one that names it, and superseded memories are omitted from `list` and
+`search` by default unless `--include-superseded` (or `includeSuperseded: true` in MCP) is
+passed.
 
 ```bash
-rattorney memory add      --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
-rattorney memory list     [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]
+rattorney memory add      --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--kind decision|mechanism|preference|episode] [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
+rattorney memory list     [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]
 rattorney memory show     <id> [--as-json]
-rattorney memory search   "<text>" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]
+rattorney memory search   "<text>" [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--include-superseded] [--limit <n>] [--as-json]
 rattorney memory import   --dir <folder> [--index <index.json>] [--dry-run]
 rattorney memory export   --out <folder>
 ```

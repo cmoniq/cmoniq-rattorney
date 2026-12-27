@@ -5,6 +5,7 @@ import { VERSION } from "../cli/help.js"
 import { mergeFeatures, type FeatureKey, type FeaturesConfig } from "../charter/features.js"
 import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { listRegisteredProjects } from "../core/requirement-search.js"
+import { InvalidMemoryKindError } from "../core/memory-model.js"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import { ConflictError } from "../store/types.js"
 import { causeOf } from "../logging/output.js"
@@ -323,7 +324,7 @@ async function answerToolCall(
     // A refused write is not an outage: the store answered, and the answer is "no".
     // Reported as a fail-open warning it would read like a result, and the agent would
     // believe that the write had happened - a short id that names no task is like that.
-    if (err instanceof ConflictError || err instanceof ShortTaskIdError) {
+    if (err instanceof ConflictError || err instanceof ShortTaskIdError || err instanceof InvalidMemoryKindError) {
       const code = err instanceof ConflictError ? -32001 : -32602
       return { jsonrpc: "2.0", id, error: { code, message } }
     }

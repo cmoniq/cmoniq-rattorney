@@ -15,7 +15,12 @@ import {
   type FocusGateVerdict,
 } from "../core/focus-gate.js"
 import type { MessageRecord } from "../core/model.js"
-import { checkFocusWorkAgainstLock, readTaskFocusLock } from "../core/task-focus.js"
+import {
+  checkFocusWorkAgainstLock,
+  clearFocusUnloadReason,
+  readFocusUnloadReason,
+  readTaskFocusLock,
+} from "../core/task-focus.js"
 import { FOCUS_REFUSED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
 
@@ -52,6 +57,7 @@ export async function evaluateSessionFocusWriteGate(
     focus: readFocus(params.sessionId, env),
     taskFocusLock: readTaskFocusLock(params.sessionId, env),
     sessionId: params.sessionId,
+    unloadReason: readFocusUnloadReason(params.sessionId, env),
   })
   if (!verdict.allowed) {
     params.log?.(
@@ -114,6 +120,7 @@ export function commitReadingFocus(
     setAt: now(),
     toolCalls: 0,
   }
+  clearFocusUnloadReason(sessionId, env)
   writeFocus(sessionId, focus, env)
   return focus
 }

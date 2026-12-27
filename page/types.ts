@@ -1,5 +1,24 @@
 /** Browser-side DTO types matching `GET /api/tasks` and `GET /api/tasks/:id`. */
+import type { LauncherInfo } from "./launch-types.js"
 import type { BackendTopologyStatus } from "./render-backend.js"
+export type {
+  LaunchEffort,
+  LaunchIdeCapabilities,
+  LaunchIdeDetailedInfo,
+  LaunchIdeId,
+  LaunchIdeInfo,
+  LaunchMode,
+  LaunchModelOption,
+  LaunchOptionsResponse,
+  LaunchQuotaExclusion,
+  LaunchQuotaRecommendation,
+  LaunchQuotapusSummary,
+  LaunchTaskResponse,
+  LaunchTaskWarning,
+  LaunchTaskWarningKind,
+  LauncherInfo,
+  QueuedLaunchTask,
+} from "./launch-types.js"
 
 export type TaskStatus =
   | "backlog"
@@ -14,39 +33,14 @@ export type TaskStatus =
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
 export type TaskNoteKind = "handoff" | "problem" | "info"
-export type ViewMode = "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
+export type ViewMode = "requests" | "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
+export type WorkspaceId = "requests" | "tasks" | "delivery" | "incidents" | "memories"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
 export type UpdatedWindow = "" | "24h" | "7d" | "30d"
 export type BatchFilterMode = "" | "batch" | "manual"
 export type ClaimFilterMode = "" | "claimed" | "unclaimed"
 export type AnalyticsWindow = "14" | "30" | "all"
 export type ChainFilterMode = "active" | "feature" | "special" | "blocked" | "completed" | "all"
-export type LaunchIdeId = "opencode" | "claude-code" | "antigravity" | "codex"
-
-export interface LaunchIdeInfo {
-  readonly id: LaunchIdeId
-  readonly label: string
-  readonly shortLabel: string
-  readonly available: boolean
-}
-
-export interface LauncherInfo {
-  readonly enabled: boolean
-  readonly terminal?: string
-  readonly ides: readonly LaunchIdeInfo[]
-}
-
-export interface LaunchTaskResponse {
-  readonly ok: true
-  readonly ide: LaunchIdeId
-  readonly label: string
-  readonly taskId: string
-  readonly shortId: string
-  readonly cwd: string
-  readonly cwdSource: "worktree" | "project" | "config"
-  readonly terminal: string
-  readonly pid?: number
-}
 
 export interface TaskRef {
   readonly id: string

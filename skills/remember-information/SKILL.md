@@ -12,12 +12,12 @@ Look for what earlier sessions learned **before** you start the work, and read t
 before you rely on it:
 
 ```bash
-rattorney memory search "<text>" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]
-rattorney memory list [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]
+rattorney memory search "<text>" [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--include-superseded] [--limit <n>] [--as-json]
+rattorney memory list [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]
 rattorney memory show <id> [--as-json]      # the body, verbatim
 ```
 
-A memory reflects what was true when it was written; a memory that another one supersedes is history.
+Superseded memories are omitted from `search` and `list` by default; pass `--include-superseded` (or `includeSuperseded: true` in MCP) to inspect replaced history.
 
 ## Export the memories
 

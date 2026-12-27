@@ -1,3 +1,4 @@
+import { MEMORY_KINDS } from "../core/memory-model.js"
 import { ALL_TASK_STATUSES, TASK_RESOLUTIONS } from "../core/work-model.js"
 import { FOCUS_WORK_TOOL } from "./mcp-focus-work.js"
 import { GET_TASK_HISTORY_TOOL } from "./mcp-task-history.js"
@@ -22,7 +23,7 @@ export const WORK_TOOL_DEFINITIONS = [
   FOCUS_WORK_TOOL,
   {
     name: "list_tasks",
-    description: "List compact task summaries (omits audit-plans chain unless chain or includeAll is set; call get_task for full record).",
+    description: "List compact task summaries (omits audit-plans unless chain/includeAll; get_task for full).",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,14 +31,14 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         status: { type: "string", description: ALL_TASK_STATUSES.join(", ") },
         chain: { type: "string" },
-        includeAll: { type: "boolean", description: "Include machine-generated audit-plans tasks." },
+        includeAll: { type: "boolean" },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   },
   {
     name: "list_ready_tasks",
-    description: "List open, unclaimed tasks with resolved predecessors (summaries).",
+    description: "List open, unclaimed tasks with resolved predecessors.",
     inputSchema: {
       type: "object",
       properties: {
@@ -52,7 +53,7 @@ export const WORK_TOOL_DEFINITIONS = [
   GET_TASK_HISTORY_TOOL,
   {
     name: "list_incidents",
-    description: "List compact incident summaries (call get_incident for full record).",
+    description: "List compact incident summaries (get_incident for full).",
     inputSchema: {
       type: "object",
       properties: {
@@ -99,7 +100,7 @@ export const WORK_TOOL_DEFINITIONS = [
         id: { type: "string" },
         worktree: { type: "string" },
         branch: { type: "string" },
-        leaseMinutes: { type: "number", description: "Default 30." },
+        leaseMinutes: { type: "number" },
       },
       required: ["id"],
     },
@@ -135,13 +136,13 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "close_task",
-    description: "Close a task (completed requires all checks passed/skipped unless force=true).",
+    description: "Close a task (completed checks verification unless force=true).",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         id: { type: "string" },
-        resolution: { type: "string", enum: [...TASK_RESOLUTIONS], description: "Default: completed." },
+        resolution: { type: "string", enum: [...TASK_RESOLUTIONS] },
         force: { type: "boolean" },
       },
       required: ["id"],
@@ -150,14 +151,14 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "report_incident",
-    description: "Report an incident with severity and observed evidence.",
+    description: "Report an incident with severity and evidence.",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         title: { type: "string" },
         project: { type: "string" },
-        severity: { type: "string", enum: ["low", "medium", "high", "critical"], description: "Default: medium." },
+        severity: { type: "string", enum: ["low", "medium", "high", "critical"] },
         evidence: { type: "string" },
       },
       required: ["title", "project"],
@@ -166,7 +167,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "update_incident",
-    description: "Update incident status, root cause, or linked remediation task.",
+    description: "Update incident status, root cause, or remediation task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -182,13 +183,14 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "add_memory",
-    description: "Store an immutable Markdown memory (supersede prior ids if correcting).",
+    description: "Store immutable retrospective memory (not rules/plans).",
     inputSchema: {
       type: "object",
       properties: {
-        body: { type: "string", description: "Verbatim Markdown body." },
+        body: { type: "string" },
         title: { type: "string" },
-        date: { type: "string", description: "YYYY-MM-DD (default today)." },
+        kind: { type: "string", enum: [...MEMORY_KINDS] },
+        date: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
         id: { type: "string" },
         supersedes: { type: "array", items: { type: "string" } },
@@ -199,14 +201,16 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "list_memories",
-    description: "List compact memory summaries (call get_memory for body).",
+    description: "List active memory summaries (get_memory for body).",
     inputSchema: {
       type: "object",
       properties: {
+        kind: { type: "string", enum: [...MEMORY_KINDS] },
         tags: { type: "array", items: { type: "string" } },
-        since: { type: "string", description: "YYYY-MM-DD." },
-        until: { type: "string", description: "YYYY-MM-DD." },
+        since: { type: "string" },
+        until: { type: "string" },
         supersedes: { type: "string" },
+        includeSuperseded: { type: "boolean" },
         limit: { type: "number" },
       },
     },
@@ -214,7 +218,7 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "get_memory",
-    description: "Read one memory in full.",
+    description: "Read one memory.",
     inputSchema: {
       type: "object",
       properties: {
@@ -226,14 +230,16 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "search_memories",
-    description: "Search memories by text (returns summaries).",
+    description: "Search active memories by text.",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string" },
+        kind: { type: "string", enum: [...MEMORY_KINDS] },
         tags: { type: "array", items: { type: "string" } },
-        since: { type: "string", description: "YYYY-MM-DD." },
-        until: { type: "string", description: "YYYY-MM-DD." },
+        since: { type: "string" },
+        until: { type: "string" },
+        includeSuperseded: { type: "boolean" },
         limit: { type: "number" },
       },
       required: ["query"],

@@ -44,21 +44,21 @@ export const MEMORY_LEVEL: LevelNode = levelOf(
     levelOf(
       "add",
       "store a memory",
-      "--title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) [--date <YYYY-MM-DD>] [--tags \"<tag1,tag2>\"] [--id <id>] [--supersedes <id>]",
-      ["--title", "--body", "--body-file", "--stdin", "--date", "--tags", "--id", "--supersedes"],
+      "--title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) [--kind decision|mechanism|preference|episode] [--date <YYYY-MM-DD>] [--tags \"<tag1,tag2>\"] [--id <id>] [--supersedes <id>]",
+      ["--title", "--body", "--body-file", "--stdin", "--kind", "--date", "--tags", "--id", "--supersedes"],
     ),
     levelOf(
       "list",
       "the memories of the store",
-      "[--tags \"<tag1,tag2>\"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--supersedes <id>] [--limit <n>] [--as-json]",
-      ["--tags", "--since", "--until", "--supersedes", "--limit", "--as-json"],
+      "[--kind decision|mechanism|preference|episode] [--tags \"<tag1,tag2>\"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]",
+      ["--kind", "--tags", "--since", "--until", "--supersedes", "--include-superseded", "--limit", "--as-json"],
     ),
     levelOf("show", "one memory in full", "<id> [--as-json]", ["--as-json"]),
     levelOf(
       "search",
       "the memories that carry a text",
-      '"<text>" [--tags "<tag1,tag2>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--limit <n>] [--as-json]',
-      ["--tags", "--since", "--until", "--limit", "--as-json"],
+      '"<text>" [--kind decision|mechanism|preference|episode] [--tags "<tag1,tag2>"] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--include-superseded] [--limit <n>] [--as-json]',
+      ["--kind", "--tags", "--since", "--until", "--include-superseded", "--limit", "--as-json"],
     ),
     levelOf(
       "import",

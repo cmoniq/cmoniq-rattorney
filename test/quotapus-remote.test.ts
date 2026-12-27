@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 import {
   QUOTAPUS_BASE_URL,
@@ -129,6 +132,63 @@ test("quotapus request headers attach Bearer auth only when a non-empty token is
     buildQuotapusRequestHeaders({ apiToken: "", env: { QUOTAPUS_API_TOKEN: TEST_TOKEN } }),
     undefined,
   )
+})
+
+test("quotapus URL and header resolution fall back to XDG quotapus/remote.env without leaking across explicit overrides", async (t) => {
+  const fixture = await startAuthenticatedQuotapus({
+    token: TEST_TOKEN,
+    models: [TEST_MODEL],
+    initialWeeklyShare: 0.55,
+  })
+  t.after(() => fixture.stop())
+
+  const scratch = mkdtempSync(join(tmpdir(), "rattorney-quotapus-remote-env-"))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  mkdirSync(join(scratch, "quotapus"), { recursive: true })
+  writeFileSync(
+    join(scratch, "quotapus", "remote.env"),
+    `# shared workstation quotapus remote config\nexport QUOTAPUS_REMOTE_URL="${fixture.url}/"\nQUOTAPUS_API_TOKEN=${TEST_TOKEN}\n`,
+    "utf8",
+  )
+
+  const xdgOnly = { XDG_CONFIG_HOME: scratch }
+  assert.equal(resolveQuotapusBaseUrl(xdgOnly), fixture.url)
+  assert.deepEqual(buildQuotapusRequestHeaders({ env: xdgOnly }), {
+    authorization: `Bearer ${TEST_TOKEN}`,
+  })
+
+  // Explicit RATTORNEY_QUOTAPUS_URL or QUOTAPUS_REMOTE_URL overrides remote.env and never sends remote.env's token.
+  assert.equal(
+    resolveQuotapusBaseUrl({ XDG_CONFIG_HOME: scratch, RATTORNEY_QUOTAPUS_URL: "http://127.0.0.1:9999/" }),
+    "http://127.0.0.1:9999",
+  )
+  assert.equal(
+    buildQuotapusRequestHeaders({
+      env: { XDG_CONFIG_HOME: scratch, RATTORNEY_QUOTAPUS_URL: "http://127.0.0.1:9999" },
+    }),
+    undefined,
+  )
+  assert.equal(
+    buildQuotapusRequestHeaders({
+      env: { XDG_CONFIG_HOME: scratch, QUOTAPUS_REMOTE_URL: "http://127.0.0.1:9998" },
+    }),
+    undefined,
+  )
+
+  // Explicit empty QUOTAPUS_REMOTE_URL="" opts out of remote.env and returns to loopback default.
+  assert.equal(resolveQuotapusBaseUrl({ XDG_CONFIG_HOME: scratch, QUOTAPUS_REMOTE_URL: "" }), QUOTAPUS_BASE_URL)
+  assert.equal(
+    buildQuotapusRequestHeaders({ env: { XDG_CONFIG_HOME: scratch, QUOTAPUS_REMOTE_URL: "" } }),
+    undefined,
+  )
+
+  // End-to-end limits and models calls authenticate automatically from remote.env.
+  const limits = await readQuotapusWeeklyShare(TEST_MODEL, { env: xdgOnly })
+  assert.equal(limits.state, "known")
+  assert.equal(limits.shareLeft, 0.55)
+  const models = await readServedModels({ env: xdgOnly })
+  assert.equal(models.state, "known")
+  if (models.state === "known") assert.deepEqual(models.models, [TEST_MODEL])
 })
 
 test("TST-RAT-146 & TST-RAT-158: readQuotapusWeeklyShare and readServedModels honor QUOTAPUS_REMOTE_URL and QUOTAPUS_API_TOKEN", async (t) => {

@@ -1,18 +1,7 @@
 import { deliveryRefusal } from "./task-delivery.js"
+import { validateWakeUpForStatus, type TaskWakeUp } from "./task-wakeup.js"
 import { requirementContextFields, type TaskRequirementContext } from "./requirement-context.js"
-import {
-  WORK_SCHEMA_VERSION,
-  applyRequirementContext,
-  isTaskReady,
-  isTerminalStatus,
-  makeTaskId,
-  type RequirementRefs,
-  type Task,
-  type TaskFocusStepInput,
-  type TaskPatch,
-  type TaskStatus,
-  type VerificationStatus,
-} from "./work-model.js"
+import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTaskReady, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
 import type { Store } from "../store/types.js"
 import { detectCycle, missingPredecessorDetail, refusedPredecessorChange } from "./work-dependencies.js"
 import { applyBatchMarking, applyRoomPlan, type BatchMarking } from "./work-batch.js"
@@ -54,6 +43,8 @@ export interface CreateTaskInput extends TaskRequirementContext {
   batch?: BatchMarking
   /** Ordered focus steps required on batch and audit-plans tasks, optional on ordinary tasks. */
   taskFocus?: readonly TaskFocusStepInput[]
+  /** Optional wake-up trigger for `backlog` or `blocked` tasks (`SRQ-RAT-196`). */
+  wakeUp?: TaskWakeUp
   now?: Date
 }
 
@@ -73,11 +64,10 @@ export async function createTaskRecord(
   const chainRefused = chainRefusal<Task>(input.chain, "The task is not created")
   if (chainRefused) return chainRefused
   if (input.status !== undefined && isTerminalStatus(input.status)) {
-    return {
-      ok: false,
-      reason: "invalid-target",
-      detail: `Task ${id} cannot be created with terminal status ${input.status}.`,
-    }
+    return { ok: false, reason: "invalid-target", detail: `Task ${id} cannot be created with terminal status ${input.status}.` }
+  }
+  if (input.status === "ongoing") {
+    return { ok: false, reason: "invalid-target", detail: `Task ${id} cannot be created with status ongoing - create it as open and claim it with claim_task / rattorney task claim.` }
   }
   if (await taskIsKnown(store, id)) {
     return { ok: false, reason: "conflict", conflict: true, detail: existingTaskDetail(id) }
@@ -86,6 +76,9 @@ export async function createTaskRecord(
   if (brokenBody) return { ok: false, reason: "invalid-target", detail: brokenBody }
   const focusCheck = focus.resolveForCreate(input)
   if (!focusCheck.ok) return { ok: false, reason: "invalid-target", detail: focusCheck.detail }
+  const status = input.status ?? "open"
+  const wakeUpCheck = input.wakeUp !== undefined ? validateWakeUpForStatus(input.wakeUp, status, id) : undefined
+  if (wakeUpCheck && !wakeUpCheck.ok) return { ok: false, reason: "invalid-target", detail: wakeUpCheck.detail }
   const blockedBy = [...(input.blockedBy ?? [])]
   // The task's own id is no predecessor that is missing: it is the task being created
   // right now, and a task that waits for itself is a cycle - the cycle check names it.
@@ -102,7 +95,7 @@ export async function createTaskRecord(
     schemaVersion: WORK_SCHEMA_VERSION,
     type: "task",
     title: input.title,
-    status: input.status ?? "open",
+    status,
     project: input.project,
     ...(input.requirements ? { requirements: input.requirements } : {}),
     ...requirementContextFields(input),
@@ -112,6 +105,7 @@ export async function createTaskRecord(
     notes: [],
     ...(input.batch ? { batch: applyBatchMarking(undefined, input.batch) } : {}),
     ...(focusCheck.steps ? { taskFocus: focusCheck.steps } : {}),
+    ...(wakeUpCheck?.ok ? { wakeUp: wakeUpCheck.value } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(input.branch ? { branch: input.branch } : {}),
     commits: [...(input.commits ?? [])],
@@ -189,6 +183,15 @@ export async function updateTaskRecord(
     if (!validated.ok) return { ok: false, reason: "invalid-target", detail: validated.detail }
     next.taskFocus = validated.steps
   }
+  if (patch.wakeUp !== undefined) {
+    if (patch.wakeUp === null) {
+      delete next.wakeUp
+    } else {
+      const checked = validateWakeUpForStatus(patch.wakeUp, next.status, id)
+      if (!checked.ok) return { ok: false, reason: "invalid-target", detail: checked.detail }
+      next.wakeUp = checked.value
+    }
+  }
   if (patch.blockedBy !== undefined) {
     const blockedBy = [...patch.blockedBy]
     const missing = await missingPredecessorDetail(store, blockedBy)
@@ -199,6 +202,9 @@ export async function updateTaskRecord(
   }
   if (patch.status !== undefined && isTerminalStatus(patch.status)) {
     return { ok: false, reason: "invalid-target", detail: `Task ${id} is closed through closeTask - it checks the verification checklist.` }
+  }
+  if (patch.status === "ongoing" && !isClaimActive(task.claim, nowMs)) {
+    return { ok: false, reason: "invalid-target", detail: `Task ${id} moves to ongoing through claimTask (claim_task / rattorney task claim ${id}) - setting status to ongoing without an active claim leaves the task unleased.` }
   }
   next.updatedAt = nowIso(opts?.now)
   return await writeTask(store, next, stored.rev, { before: task, sessionId: opts?.sessionId })

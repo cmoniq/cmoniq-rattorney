@@ -1,5 +1,13 @@
 import { makeRequirementBadge } from "./cockpit-urls.js"
-import { el, formatRelativeTime, formatTimestamp, makeMetaChip } from "./element.js"
+import {
+  el,
+  formatRelativeTime,
+  formatTimestamp,
+  makeMetaChip,
+  makeReviewPill,
+  makeTelemetryTag,
+  truncateText,
+} from "./element.js"
 import type { RequirementRefs, SiblingCockpits, TaskFacetCount } from "./types.js"
 
 export type IncidentSeverity = "low" | "medium" | "high" | "critical"
@@ -48,11 +56,31 @@ const FILTER_CHOICES: readonly (readonly [IncidentFilterMode, string])[] = [
   ["all", "All"],
 ]
 
-function toneForIncident(inc: IncidentOverviewItem): string {
-  if (inc.status === "resolved") return "good"
-  if (inc.severity === "critical" || inc.severity === "high") return "bad"
-  if (inc.status === "investigating" || inc.severity === "medium") return "warn"
-  return "open"
+function kindForIncident(inc: IncidentOverviewItem): string {
+  if (inc.status === "resolved") return "impl"
+  if (inc.severity === "critical" || inc.severity === "high") return "vis"
+  if (inc.status === "investigating" || inc.severity === "medium") return "srq"
+  return "uc"
+}
+
+function telemetryClassForIncident(status: IncidentStatus): string {
+  switch (status) {
+    case "resolved":
+      return "st-aligned"
+    case "investigating":
+      return "st-stale"
+    case "mitigated":
+      return "st-unimplemented"
+    case "open":
+      return "st-drifted"
+  }
+}
+
+function severityPillTone(severity: IncidentSeverity, resolved: boolean): "good" | "bad" | "quiet" | undefined {
+  if (resolved) return "quiet"
+  if (severity === "critical" || severity === "high") return "bad"
+  if (severity === "low") return "quiet"
+  return undefined
 }
 
 function makeCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
@@ -74,7 +102,127 @@ function matchesScope(inc: IncidentOverviewItem, project: string, query: string)
     .includes(needle)
 }
 
-/** Render the read-only Incidents view with severity/status filtering and remediation task links. */
+function renderIncidentTicket(
+  inc: IncidentOverviewItem,
+  nowMs: number,
+  cockpits: SiblingCockpits,
+  callbacks: {
+    readonly onSelectIncident: (inc: IncidentOverviewItem) => void
+    readonly onSelectTask: (taskId: string) => void
+  },
+): HTMLElement {
+  const isResolved = inc.status === "resolved"
+  const isAttention = !isResolved && (inc.severity === "critical" || inc.severity === "high")
+  const isActive = inc.status === "investigating"
+
+  const classes = [
+    "lc-card-ticket",
+    "ticket-item",
+    isAttention ? "is-attention" : "",
+    isActive ? "is-active" : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+
+  const ticket = el("article", classes)
+  ticket.dataset.kind = kindForIncident(inc)
+  ticket.dataset.incidentId = inc.id
+  ticket.tabIndex = 0
+  ticket.setAttribute("role", "button")
+  ticket.setAttribute("aria-label", `${inc.title} (${inc.severity} ${inc.status})`)
+
+  ticket.appendChild(el("div", "lc-card-stripe"))
+
+  const body = el("div", "lc-card-body")
+  const meta = el("div", "lc-card-meta")
+  meta.appendChild(el("span", "", inc.id))
+
+  const projBadge = el("span", "lc-kind-badge is-quiet", inc.project)
+  projBadge.dataset.kind = "system"
+  meta.appendChild(projBadge)
+
+  const stampIso = inc.resolvedAt ?? inc.updatedAt
+  const stampLabel = inc.resolvedAt ? "Resolved" : "Updated"
+  const stamp = el("time", "ticket-time", `${stampLabel} ${formatRelativeTime(stampIso, nowMs)}`)
+  stamp.dateTime = stampIso
+  stamp.title = `${stampLabel} ${formatTimestamp(stampIso)} · Created ${formatTimestamp(inc.createdAt)}`
+  meta.appendChild(stamp)
+  body.appendChild(meta)
+
+  body.appendChild(el("div", "lc-card-prose ticket-title", inc.title))
+
+  const chips = el("div", "chip-row")
+  for (const task of inc.remediationTasks) {
+    const btn = el("button", "lc-button lc-button-small", `Task ${task.shortId}`)
+    btn.type = "button"
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation()
+      callbacks.onSelectTask(task.id)
+    })
+    chips.appendChild(btn)
+  }
+  if (inc.commits.length > 0) {
+    chips.appendChild(makeMetaChip(String(inc.commits.length), undefined, "Commits"))
+  }
+  if (inc.requestIds.length > 0) {
+    chips.appendChild(makeMetaChip(String(inc.requestIds.length), undefined, "Requests"))
+  }
+  for (const ref of inc.requirements ?? []) {
+    for (const id of ref.srqs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
+  }
+  if (chips.childElementCount > 0) body.appendChild(chips)
+
+  const summaryNote = inc.rootCause
+    ? `Root cause: ${truncateText(inc.rootCause, 130)}`
+    : inc.evidence
+      ? `Evidence: ${truncateText(inc.evidence, 130)}`
+      : undefined
+  if (summaryNote) {
+    body.appendChild(el("p", "lc-small-print ticket-note", summaryNote))
+  }
+  ticket.appendChild(body)
+
+  const stub = el("div", "lc-card-stub")
+  const topNotch = el("span", "lc-stub-notch top")
+  topNotch.setAttribute("aria-hidden", "true")
+  stub.appendChild(topNotch)
+
+  const openBtn = el("button", "lc-button lc-button-small ticket-open-btn", "Details")
+  openBtn.type = "button"
+  openBtn.setAttribute("aria-label", `Open details for incident ${inc.title}`)
+  openBtn.addEventListener("click", (event) => {
+    event.stopPropagation()
+    callbacks.onSelectIncident(inc)
+  })
+  stub.appendChild(openBtn)
+
+  stub.appendChild(makeTelemetryTag(inc.status, telemetryClassForIncident(inc.status)))
+  stub.appendChild(makeReviewPill("Sev", inc.severity, severityPillTone(inc.severity, isResolved)))
+  stub.appendChild(
+    makeReviewPill(
+      "Fix",
+      inc.remediationTasks.length > 0 ? `${inc.remediationTasks.length} task${inc.remediationTasks.length === 1 ? "" : "s"}` : "None",
+      inc.remediationTasks.length > 0 ? "good" : isResolved ? "quiet" : "bad",
+    ),
+  )
+
+  const botNotch = el("span", "lc-stub-notch bot")
+  botNotch.setAttribute("aria-hidden", "true")
+  stub.appendChild(botNotch)
+  ticket.appendChild(stub)
+
+  ticket.addEventListener("click", () => callbacks.onSelectIncident(inc))
+  ticket.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      callbacks.onSelectIncident(inc)
+    }
+  })
+
+  return ticket
+}
+
+/** Render the read-only Incidents view using the canonical cardstock ticket look. */
 export function renderIncidentsView(
   container: HTMLElement,
   data: IncidentOverviewResponse | null,
@@ -86,6 +234,7 @@ export function renderIncidentsView(
   error: string | null,
   callbacks: {
     readonly onFilterChange: (mode: IncidentFilterMode) => void
+    readonly onSelectIncident: (inc: IncidentOverviewItem) => void
     readonly onSelectTask: (taskId: string) => void
     readonly onRetry: () => void
   },
@@ -105,7 +254,7 @@ export function renderIncidentsView(
   }
   if (!data || loading) {
     const card = el("section", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print", "Loading read-only incidents…"))
+    card.appendChild(el("p", "lc-small-print", "Loading incidents…"))
     container.appendChild(card)
     return
   }
@@ -125,7 +274,7 @@ export function renderIncidentsView(
   kpis.appendChild(makeCell("Active incidents", countByMode.active, "Open, investigating, or mitigated", countByMode.active > 0 ? "warn" : "good"))
   kpis.appendChild(makeCell("Critical / High", highCrit, "Active high-severity incidents", highCrit > 0 ? "bad" : undefined))
   kpis.appendChild(makeCell("Investigating", countByMode.investigating, `${countByMode.mitigated} mitigated`, countByMode.investigating > 0 ? "open" : undefined))
-  kpis.appendChild(makeCell("Resolved", countByMode.resolved, `${scoped.length} total matching scope`, "good"))
+  kpis.appendChild(makeCell("Resolved", countByMode.resolved, `${scoped.length} matching scope`, "good"))
   container.appendChild(kpis)
 
   const toolbar = el("div", "analytics-toolbar")
@@ -140,7 +289,7 @@ export function renderIncidentsView(
     pills.appendChild(btn)
   }
   toolbar.appendChild(pills)
-  toolbar.appendChild(el("span", "lc-small-print", "Read-only incident ledger — remediation tasks open in the task drawer."))
+  toolbar.appendChild(el("span", "lc-small-print", "Select any incident ticket to inspect evidence, root cause, and remediation tasks."))
   container.appendChild(toolbar)
 
   const visible = scoped.filter((i) => (filterMode === "all" ? true : filterMode === "active" ? i.status !== "resolved" : i.status === filterMode))
@@ -153,45 +302,29 @@ export function renderIncidentsView(
   }
 
   const nowMs = Date.now()
-  const stack = el("div", "record-card-stack")
+  const panel = el("section", "lc-panel")
+  const head = el("div", "lc-panel-head")
+  const titleRow = el("div", "chip-row")
+  titleRow.appendChild(el("h2", "", "Incidents"))
+  titleRow.appendChild(el("span", "lc-count", String(visible.length)))
+  head.appendChild(titleRow)
+  head.appendChild(el("span", "lc-small-print", filterMode === "active" ? "Active incidents" : `Status: ${filterMode}`))
+  panel.appendChild(head)
+
+  const panelBody = el("div", "lc-panel-body")
+  const grid = el("div", "ticket-grid")
   for (const inc of visible.slice(0, 60)) {
-    const card = el("article", "lc-card is-compact")
-    card.dataset.tone = toneForIncident(inc)
-    const head = el("div", "lc-card-head")
-    const left = el("div", "chip-row")
-    const sevBadge = el("span", "lc-kind-badge", inc.severity)
-    sevBadge.dataset.kind = inc.severity === "critical" || inc.severity === "high" ? "vis" : inc.severity === "medium" ? "srq" : "doc"
-    left.appendChild(sevBadge)
-    left.appendChild(el("h3", "", inc.title))
-    left.appendChild(makeMetaChip(inc.status, toneForIncident(inc)))
-    const proj = el("span", "lc-kind-badge is-quiet", inc.project)
-    proj.dataset.kind = "system"
-    left.appendChild(proj)
-    head.appendChild(left)
-    const timeEl = el("span", "lc-small-print", formatRelativeTime(inc.resolvedAt ?? inc.updatedAt, nowMs))
-    timeEl.title = `Created ${formatTimestamp(inc.createdAt)} · Updated ${formatTimestamp(inc.updatedAt)}`
-    head.appendChild(timeEl)
-    card.appendChild(head)
-
-    if (inc.evidence) card.appendChild(el("p", "record-prose", `Evidence: ${inc.evidence}`))
-    if (inc.rootCause) card.appendChild(el("p", "record-prose", `Root cause: ${inc.rootCause}`))
-
-    const meta = el("div", "chip-row")
-    meta.appendChild(el("span", "lc-mono lc-small-print", inc.id))
-    for (const task of inc.remediationTasks) {
-      const btn = el("button", "lc-button lc-button-small", `Task ${task.shortId}`)
-      btn.type = "button"
-      btn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-      meta.appendChild(btn)
-    }
-    for (const ref of inc.requirements ?? []) {
-      for (const id of ref.srqs ?? []) meta.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
-    }
-    card.appendChild(meta)
-    stack.appendChild(card)
+    grid.appendChild(
+      renderIncidentTicket(inc, nowMs, cockpits, {
+        onSelectIncident: callbacks.onSelectIncident,
+        onSelectTask: callbacks.onSelectTask,
+      }),
+    )
   }
-  container.appendChild(stack)
+  panelBody.appendChild(grid)
   if (visible.length > 60) {
-    container.appendChild(el("p", "lc-small-print", `Showing top 60 of ${visible.length} matching incidents. Narrow with Search or Project filter.`))
+    panelBody.appendChild(el("p", "lc-small-print", `Showing top 60 of ${visible.length} matching incidents. Narrow with Search or Project filter.`))
   }
+  panel.appendChild(panelBody)
+  container.appendChild(panel)
 }

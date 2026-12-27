@@ -1,7 +1,7 @@
 import { readAbilityCatalogWithProfiles, readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
-import { readTaskFocusLock } from "../core/task-focus.js"
+import { clearFocusUnloadReason, readTaskFocusLock } from "../core/task-focus.js"
 
 /** The abilities that fit the next request too: a skill belongs to one job and arrives by itself. */
 const CARRIED_ABILITY = /^(?:target|domain):/
@@ -26,6 +26,7 @@ export async function carryFocusToReading(
   if (!focus?.requests.length || abilities.length === 0) return undefined
   const open = (await engine.viewSession(session)).flatMap(openInProgressRequestIds)
   if (focus.requests.some((id) => open.includes(id))) return undefined
+  clearFocusUnloadReason(session, env)
   writeFocus(session, { requests: [...raisedIds], abilities, setAt: Date.now(), toolCalls: 0 }, env)
   return `The focus stays: ${abilities.join(", ")}. If this is other work, call focus_work.`
 }

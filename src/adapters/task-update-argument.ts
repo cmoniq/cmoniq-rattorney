@@ -12,6 +12,7 @@ import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
 import { buildTaskRequirements } from "../core/requirement-context.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
+import { readTaskWakeUpArgument, WAKE_UP_UPDATE_SCHEMA, type TaskWakeUpRead } from "./task-wakeup-argument.js"
 import { TASK_FOCUS_ARGUMENT_SCHEMA, type TaskRequirementOptions } from "./task-create-argument.js"
 import {
   VERIFICATION_ARGUMENT_SCHEMA,
@@ -77,6 +78,7 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
     batch: BATCH_ARGUMENT_SCHEMA,
     taskFocus: TASK_FOCUS_ARGUMENT_SCHEMA,
     focusStep: FOCUS_STEP_ARGUMENT_SCHEMA,
+    wakeUp: WAKE_UP_UPDATE_SCHEMA,
   },
 }
 
@@ -112,6 +114,8 @@ export interface TaskUpdateArguments {
   taskFocus?: readonly TaskFocusStepInput[]
   /** Advance (conclude or skip) the active focus step of the task. */
   focusStep?: FocusStepActionInput
+  /** Wake-up trigger to set or clear (`null`) on a waiting task. */
+  wakeUp?: TaskWakeUpRead
 }
 
 /**
@@ -138,6 +142,7 @@ export async function readTaskUpdateArguments(
   const note = args.note as { text?: string; kind?: string } | undefined
   const verification = args.verification as VerificationArgument | undefined
   const batch = await readBatchMarkingArgument(args, { project: options?.project })
+  const wakeUp = readTaskWakeUpArgument(args.wakeUp, { allowNull: true })
   const taskFocus =
     args.taskFocus !== undefined
       ? (coerceJsonArray<TaskFocusStepInput>(args.taskFocus) ?? (args.taskFocus as readonly TaskFocusStepInput[]))
@@ -160,6 +165,7 @@ export async function readTaskUpdateArguments(
     ...(batch !== undefined ? { batch } : {}),
     ...(taskFocus !== undefined ? { taskFocus } : {}),
     ...(focusStep !== undefined ? { focusStep } : {}),
+    ...(wakeUp !== undefined ? { wakeUp } : {}),
   }
 }
 
@@ -197,6 +203,9 @@ export async function applyTaskUpdateArguments(
   if (args.batch && !args.batch.ok) {
     return { ok: false, reason: "invalid-target", detail: args.batch.detail }
   }
+  if (args.wakeUp && !args.wakeUp.ok) {
+    return { ok: false, reason: "invalid-target", detail: args.wakeUp.detail }
+  }
   const requirements = await buildTaskRequirements({
     ids: args.requirements,
     projects: options.projects,
@@ -215,6 +224,7 @@ export async function applyTaskUpdateArguments(
     ...(args.chain !== undefined ? { chain: args.chain } : {}),
     ...(args.batch && args.batch.ok ? { batch: args.batch.marking } : {}),
     ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
+    ...(args.wakeUp && args.wakeUp.ok ? { wakeUp: args.wakeUp.value } : {}),
     ...(requirements.value.requirements ? { requirements: requirements.value.requirements } : {}),
     ...(requirements.value.context ? { requirementContext: requirements.value.context } : {}),
   }
@@ -228,7 +238,7 @@ export async function applyTaskUpdateArguments(
       ok: false,
       reason: "invalid-target",
       detail:
-        "Name what changes: status, blockedBy, project, chain, requirements, batch, taskFocus, focusStep, note or verification.",
+        "Name what changes: status, blockedBy, project, chain, requirements, batch, taskFocus, focusStep, wakeUp, note or verification.",
     }
   }
 

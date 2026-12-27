@@ -135,6 +135,18 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
     lines.push(...renderRoomPlan(task))
   }
 
+  if (task.wakeUp) {
+    lines.push("", "## Wake-up trigger", "")
+    if (task.wakeUp.after) lines.push(`- after: ${task.wakeUp.after}`)
+    if (task.wakeUp.cue) {
+      if (task.wakeUp.cue.paths?.length) lines.push(`- cue paths: ${task.wakeUp.cue.paths.join(", ")}`)
+      if (task.wakeUp.cue.commands?.length) lines.push(`- cue commands: ${task.wakeUp.cue.commands.join(", ")}`)
+      if (task.wakeUp.cue.keywords?.length) lines.push(`- cue keywords: ${task.wakeUp.cue.keywords.join(", ")}`)
+      if (task.wakeUp.cue.projects?.length) lines.push(`- cue projects: ${task.wakeUp.cue.projects.join(", ")}`)
+    }
+    if (task.wakeUp.snoozedUntil) lines.push(`- snoozed until: ${task.wakeUp.snoozedUntil}`)
+  }
+
   if (task.taskFocus && task.taskFocus.length > 0) {
     lines.push("", "## Task focus", "")
     for (let i = 0; i < task.taskFocus.length; i += 1) {

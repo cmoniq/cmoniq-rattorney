@@ -522,4 +522,190 @@ test("a refused memory write is an error, not a warning that reads like a result
   assert.match(second.error?.message ?? "", /already exists/)
   assert.equal(second.error?.code, -32001)
 })
+
+test("a memory without an explicit or body date falls back to today instead of empty date or mem__ id", async () => {
+  const store = new MemoryStore()
+  const clock = (): Date => new Date("2026-12-26T17:45:00.000Z")
+  const engine = new MemoryEngine(store, clock)
+
+  const added = await engine.add({
+    title: "Plain body without front matter date",
+    tags: ["rattorney"],
+    body: "Observed behavior without front matter or Created line.",
+  })
+
+  assert.equal(added.date, "2026-12-26")
+  assert.equal(added.id, "mem_2026-12-26_plain-body-without-front-matter-date")
+  assert.ok(!added.id.startsWith("mem__"))
+})
+
+test("memory kind is stored, parsed from front matter, filtered in CLI/MCP, exported, and invalid kinds are refused", async (t) => {
+  const store = new MemoryStore()
+  const clock = (): Date => new Date("2026-12-26T18:00:00.000Z")
+  const engine = new MemoryEngine(store, clock)
+
+  const decision = await engine.add({
+    title: "Use split store for local contracts",
+    kind: "decision",
+    tags: ["rattorney"],
+    body: "Keep session contracts in local SQLite.",
+  })
+  const mechanism = await engine.add({
+    body: "---\ntitle: Linux execve preserves starttime\ndate: 2026-12-26\nkind: mechanism\ntags: [linux]\n---\n\nDetails.\n",
+  })
+  assert.equal(decision.kind, "decision")
+  assert.equal(mechanism.kind, "mechanism")
+
+  assert.deepEqual(
+    (await engine.list({ kind: "decision" })).map((doc) => doc.value.id),
+    [decision.id],
+  )
+  assert.deepEqual(
+    (await engine.search({ query: "execve", kind: "mechanism" })).map((doc) => doc.value.id),
+    [mechanism.id],
+  )
+  assert.deepEqual(await engine.search({ query: "execve", kind: "preference" }), [])
+
+  // CLI add / list / search with --kind and refusal of invalid --kind.
+  const cliAdded = await captureCli(
+    ["memory", "add", "--title", "Simon prefers concise replies", "--kind", "preference", "--date", "2026-12-26", "--body", "Short evidence-first replies."],
+    store,
+  )
+  assert.match(cliAdded, /mem_2026-12-26_simon-prefers-concise-replies/)
+  const cliListed = await captureCli(["memory", "list", "--kind", "preference"], store)
+  assert.match(cliListed, /1 memories/)
+  assert.match(cliListed, /\(preference\)/)
+
+  // MCP add / list / search with kind and refusal of unknown kind.
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    memories: engine,
+    defaultSession: "ses_kind",
+    warn: () => {},
+  }
+  const callMcp = async (name: string, args: Record<string, unknown>): Promise<JsonRpcResponse> =>
+    (await handleRattorneyMcpRequest(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      deps,
+    )) as JsonRpcResponse
+
+  const badAdd = await callMcp("add_memory", { title: "Bad", kind: "todo", body: "Not a valid kind." })
+  assert.equal(badAdd.result, undefined)
+  assert.equal(badAdd.error?.code, -32602)
+  assert.match(badAdd.error?.message ?? "", /Unknown memory kind "todo".*decision, mechanism, preference, episode/)
+
+  const epAdd = await callMcp("add_memory", { title: "Incident episode", kind: "episode", body: "What happened." })
+  const epSummary = JSON.parse(
+    ((epAdd.result as { content?: Array<{ text?: string }> }).content?.[0]?.text) ?? "null",
+  ) as { kind?: string }
+  assert.equal(epSummary.kind, "episode")
+
+  const mcpByKind = await callMcp("list_memories", { kind: "episode" })
+  const epList = JSON.parse(
+    ((mcpByKind.result as { content?: Array<{ text?: string }> }).content?.[0]?.text) ?? "null",
+  ) as Array<{ id: string; kind?: string }>
+  assert.equal(epList.length, 1)
+  assert.equal(epList[0]?.kind, "episode")
+
+  // Export preserves kind in index.json.
+  const out = mkdtempSync(join(tmpdir(), "rattorney-memory-kind-export-"))
+  t.after(() => rmSync(out, { recursive: true, force: true }))
+  await captureCli(["memory", "export", "--out", out], store)
+  const catalog = JSON.parse(readFileSync(join(out, "index.json"), "utf8")) as {
+    memories: Array<{ id: string; kind?: string }>
+  }
+  assert.equal(catalog.memories.find((entry) => entry.id === decision.id)?.kind, "decision")
+})
+
+test("superseded memories are omitted from default list and search unless includeSuperseded is set, while export keeps all", async (t) => {
+  const store = new MemoryStore()
+  const clock = (): Date => new Date("2026-12-26T18:10:00.000Z")
+  const engine = new MemoryEngine(store, clock)
+
+  const oldMem = await engine.add({
+    title: "Old caching design",
+    kind: "decision",
+    date: "2026-12-20",
+    tags: ["cache", "legacy"],
+    body: "Old caching design uses fixed TTL.",
+  })
+  // Superseding memory has DIFFERENT tags and kind to prove cross-tag supersession still hides oldMem.
+  const newMem = await engine.add({
+    title: "Current caching design",
+    kind: "mechanism",
+    date: "2026-12-26",
+    tags: ["cache-v2"],
+    body: "New caching design uses delta feed.",
+    supersedes: [oldMem.id],
+  })
+
+  // Engine defaults omit oldMem (even when filtering by a tag only oldMem carries).
+  assert.deepEqual((await engine.list()).map((doc) => doc.value.id), [newMem.id])
+  assert.deepEqual((await engine.list({ tags: ["legacy"] })).map((doc) => doc.value.id), [])
+  assert.deepEqual(
+    (await engine.list({ tags: ["legacy"], includeSuperseded: true })).map((doc) => doc.value.id),
+    [oldMem.id],
+  )
+  assert.deepEqual((await engine.search({ query: "caching design" })).map((doc) => doc.value.id), [newMem.id])
+  assert.deepEqual(
+    (await engine.search({ query: "caching design", includeSuperseded: true })).map((doc) => doc.value.id),
+    [newMem.id, oldMem.id],
+  )
+
+  // CLI defaults omit oldMem; --include-superseded brings it back.
+  const cliDefaultList = await captureCli(["memory", "list", "--as-json"], store)
+  assert.deepEqual((JSON.parse(cliDefaultList) as Array<{ id: string }>).map((m) => m.id), [newMem.id])
+  const cliAllList = await captureCli(["memory", "list", "--include-superseded", "--as-json"], store)
+  assert.deepEqual(
+    (JSON.parse(cliAllList) as Array<{ id: string }>).map((m) => m.id),
+    [oldMem.id, newMem.id],
+  )
+  const cliDefaultSearch = await captureCli(["memory", "search", "caching design", "--as-json"], store)
+  assert.deepEqual((JSON.parse(cliDefaultSearch) as Array<{ id: string }>).map((m) => m.id), [newMem.id])
+  const cliAllSearch = await captureCli(
+    ["memory", "search", "--include-superseded", "caching design", "--as-json"],
+    store,
+  )
+  assert.deepEqual(
+    (JSON.parse(cliAllSearch) as Array<{ id: string }>).map((m) => m.id),
+    [newMem.id, oldMem.id],
+  )
+
+  // MCP defaults omit oldMem; includeSuperseded: true returns both.
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    memories: engine,
+    defaultSession: "ses_sup",
+    warn: () => {},
+  }
+  const callJson = async (name: string, args: Record<string, unknown>): Promise<Array<{ id: string }>> => {
+    const res = (await handleRattorneyMcpRequest(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      deps,
+    )) as JsonRpcResponse
+    return JSON.parse(((res.result as { content?: Array<{ text?: string }> }).content?.[0]?.text) ?? "[]") as Array<{
+      id: string
+    }>
+  }
+  assert.deepEqual((await callJson("list_memories", {})).map((m) => m.id), [newMem.id])
+  assert.deepEqual(
+    (await callJson("list_memories", { includeSuperseded: true })).map((m) => m.id),
+    [oldMem.id, newMem.id],
+  )
+  assert.deepEqual((await callJson("search_memories", { query: "caching design" })).map((m) => m.id), [newMem.id])
+  assert.deepEqual(
+    (await callJson("search_memories", { query: "caching design", includeSuperseded: true })).map((m) => m.id),
+    [newMem.id, oldMem.id],
+  )
+
+  // Export keeps the entire historical archive including superseded memories.
+  const out = mkdtempSync(join(tmpdir(), "rattorney-memory-sup-export-"))
+  t.after(() => rmSync(out, { recursive: true, force: true }))
+  const exported = await captureCli(["memory", "export", "--out", out], store)
+  assert.match(exported, /Exported 2 memories/)
+})
 }

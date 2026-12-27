@@ -528,6 +528,7 @@ interface WorkCondition {
   readonly tools?: readonly string[]
   readonly commandMatches?: string
   readonly outputMatches?: string
+  readonly promptMatches?: string
 }
 
 /** The work of a step of a session, as a trigger reads it. */
@@ -535,6 +536,7 @@ interface Work {
   readonly tool?: string
   readonly command?: string
   readonly output?: string
+  readonly prompt?: string
 }
 
 /**
@@ -554,6 +556,7 @@ function opensWindow(
     }
     if (condition.commandMatches && !new RegExp(condition.commandMatches, "i").test(work.command ?? "")) return false
     if (condition.outputMatches && !new RegExp(condition.outputMatches, "i").test(work.output ?? "")) return false
+    if (condition.promptMatches && !new RegExp(condition.promptMatches, "i").test(work.prompt ?? "")) return false
     return true
   }
   return holds(window.when) || (window.any ?? []).some(holds)
@@ -577,6 +580,135 @@ test("the window of the confirm-delivery opens on the close of rattorney and on 
   // A close that was not refused opens nothing.
   assert.ok(!opensWindow(window, { tool: "mcp__rattorney__close_task", output: "Task t-1 closed as completed." }))
   assert.ok(!opensWindow(window, { tool: "bash", command: "rattorney task close t-1", output: "Task t-1 closed as completed." }))
+})
+
+/**
+ * The four skills of rattorney that answer to the two shapes of one work: the command line of
+ * the shell and the tool of the MCP server.
+ *
+ * A tool of the MCP server carries the name of the IDE that calls it: `mcp__rattorney__claim_task`
+ * in Claude Code and `rattorney_claim_task` in OpenCode. A call of the shell carries the name of
+ * the shell: `Bash`.
+ */
+const TWO_SHAPE_SKILLS: readonly {
+  readonly id: string
+  readonly command: string
+  readonly tools: readonly string[]
+}[] = [
+  {
+    id: "manage-tasks",
+    command: "rattorney task list",
+    tools: ["list_tasks", "list_ready_tasks", "get_task", "get_task_history", "create_task", "claim_task", "update_task", "close_task", "release_task"],
+  },
+  {
+    id: "manage-incidents",
+    command: "rattorney incident list",
+    tools: ["list_incidents", "get_incident", "report_incident", "update_incident"],
+  },
+  {
+    id: "memorize-information",
+    command: "rattorney memory add --title \"A lesson\"",
+    tools: ["add_memory"],
+  },
+  {
+    id: "remember-information",
+    command: "rattorney memory search \"a lesson\"",
+    tools: ["search_memories", "list_memories", "get_memory"],
+  },
+]
+
+/**
+ * The window of a skill: its triggers are the alternatives that open it, the first one and the
+ * ones beside it.
+ */
+function windowOfSkill(skill: { readonly triggers: readonly WorkCondition[] }): {
+  readonly when: WorkCondition
+  readonly any: readonly WorkCondition[]
+} {
+  assert.ok(skill.triggers.length > 0, "the skill has no trigger")
+  return { when: skill.triggers[0], any: skill.triggers.slice(1) }
+}
+
+/** Every condition on the work that the deck holds, wherever it stands in it. */
+function workConditions(play: Rizzplay): { readonly where: string; readonly condition: WorkCondition }[] {
+  const found: { where: string; condition: WorkCondition }[] = []
+  for (const skill of play.skills) {
+    for (const trigger of skill.triggers) found.push({ where: `the trigger of ${skill.id}`, condition: trigger })
+  }
+  for (const reminder of play.reminders) {
+    for (const trigger of reminder.triggers ?? []) found.push({ where: `the trigger of ${reminder.id}`, condition: trigger })
+  }
+  for (const instruction of play.conditionalInstructions) {
+    const window = instruction.trigger
+    if (window === undefined) continue
+    found.push({ where: `the trigger of ${instruction.id}`, condition: window.when })
+    for (const alternative of window.any ?? []) {
+      found.push({ where: `the trigger of ${instruction.id}`, condition: alternative })
+    }
+  }
+  return found
+}
+
+test("the work skills of rattorney answer to their command and to their MCP tools", () => {
+  const play = rizzplayOf(ALL_ON)
+  for (const { id, command, tools } of TWO_SHAPE_SKILLS) {
+    const skill = play.skills.find((entry) => entry.id === id)
+    assert.ok(skill !== undefined, `${id} is missing from the rizzplay`)
+    const window = windowOfSkill(skill)
+
+    // The command line of the shell.
+    assert.ok(opensWindow(window, { tool: "Bash", command }), `${id} does not answer to "${command}"`)
+    // The tools of the MCP server, in the spelling of every IDE.
+    for (const tool of tools) {
+      assert.ok(opensWindow(window, { tool: `mcp__rattorney__${tool}` }), `${id} does not answer to mcp__rattorney__${tool}`)
+      assert.ok(opensWindow(window, { tool: `rattorney_${tool}` }), `${id} does not answer to rattorney_${tool}`)
+    }
+  }
+})
+
+test("the command of the work skills of rattorney answers to the command and to nothing else", () => {
+  const play = rizzplayOf(ALL_ON)
+  const matches = (id: string, command: string) => {
+    const skill = play.skills.find((entry) => entry.id === id)
+    assert.ok(skill !== undefined, `${id} is missing from the rizzplay`)
+    return opensWindow(windowOfSkill(skill), { tool: "Bash", command })
+  }
+  // The command of the memory of one shape does not answer to the other.
+  assert.ok(matches("memorize-information", "rattorney memory add --title \"A lesson\""))
+  assert.ok(!matches("memorize-information", "rattorney memory search \"a lesson\""))
+  assert.ok(matches("remember-information", "rattorney memory export --out ./memories"))
+  assert.ok(!matches("remember-information", "rattorney memory import --dir ./corpus"))
+  // The word inside a path or inside a text is not a command.
+  assert.ok(!matches("manage-tasks", "/usr/local/bin/rattorney task list"))
+  assert.ok(!matches("manage-tasks", "grep -r 'rattorney task' ."))
+  assert.ok(!matches("manage-incidents", "echo \"rattorney incident list\""))
+})
+
+test("every work skill of rattorney has one trigger for its tools and one for its command", () => {
+  const play = rizzplayOf(ALL_ON)
+  for (const { id, tools } of TWO_SHAPE_SKILLS) {
+    const skill = play.skills.find((entry) => entry.id === id)
+    assert.ok(skill !== undefined, `${id} is missing from the rizzplay`)
+    const withTools = skill.triggers.filter((trigger) => trigger.tools !== undefined)
+    const withCommand = skill.triggers.filter((trigger) => trigger.commandMatches !== undefined)
+    assert.equal(withTools.length, 1, `${id} has ${withTools.length} triggers with tools`)
+    assert.equal(withCommand.length, 1, `${id} has ${withCommand.length} triggers with a command`)
+    // The tools and the command are two shapes of one work: they stand in two objects, so that the
+    // conditions of one object can hold.
+    assert.deepEqual(Object.keys(withTools[0]).sort(), ["tools"], `${id} mixes the tools with another condition`)
+    assert.deepEqual(Object.keys(withCommand[0]).sort(), ["commandMatches"], `${id} mixes the command with another condition`)
+    // The tools of the skill, each in the spelling of every IDE.
+    assert.deepEqual(
+      [...(withTools[0].tools ?? [])].sort(),
+      [...tools.flatMap((tool) => [`mcp__rattorney__${tool}`, `rattorney_${tool}`])].sort(),
+      `${id} names other tools`,
+    )
+  }
+  // No call of an IDE carries the name of the MCP server alone, so a trigger that names it can
+  // never match.
+  for (const { where, condition } of workConditions(play)) {
+    assert.ok(!(condition.tools ?? []).includes("rattorney"), `${where} names the tool rattorney`)
+  }
 })
 
 test("the warning about a missing documentation follows the documentation warning and the commit format", () => {

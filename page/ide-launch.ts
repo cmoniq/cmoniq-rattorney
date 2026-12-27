@@ -1,12 +1,66 @@
-import { el, makeMetaChip } from "./element.js"
-import { isTerminalTaskStatus } from "./filters.js"
-import type { LaunchIdeId, LauncherInfo, LaunchTaskResponse, TaskDetail } from "./types.js"
+import { buildCombinedPromptPreview, pickInitialModelForIde, queuedTaskChanged, toQueuedTask } from "./launch-prompt.js"
+import type {
+  LaunchEffort,
+  LaunchIdeDetailedInfo,
+  LaunchIdeId,
+  LauncherInfo,
+  LaunchMode,
+  LaunchOptionsResponse,
+  LaunchTaskResponse,
+  QueuedLaunchTask,
+} from "./launch-types.js"
+import type { TaskOverviewItem } from "./types.js"
 
-/** Browser controller wiring CSRF-protected `POST /api/launch` calls and toast feedback. */
+export { toQueuedTask }
+
+const MAX_SELECTED_TASKS = 10
+
+export interface LaunchComposerState {
+  readonly selectedTasks: readonly QueuedLaunchTask[]
+  readonly composerOpen: boolean
+  readonly launcher?: LauncherInfo
+  readonly options?: LaunchOptionsResponse
+  readonly optionsLoading: boolean
+  readonly optionsError?: string
+  readonly ide: LaunchIdeId
+  readonly model: string
+  readonly useCustomModel: boolean
+  readonly customModel: string
+  readonly effort: "" | LaunchEffort
+  readonly mode: LaunchMode
+  readonly extraInstructions: string
+  readonly promptText: string
+  readonly promptEdited: boolean
+  readonly launching: boolean
+}
+
+/** Browser controller owning multi-task selection, quotapus-backed options, and CSRF-protected `POST /api/launch`. */
 export interface TaskLaunchController {
   getLauncher(): LauncherInfo | undefined
   setLauncher(info: LauncherInfo | undefined): void
-  launch(taskId: string, shortId: string, ide: LaunchIdeId, button?: HTMLButtonElement): Promise<void>
+  syncTaskCatalog(tasks: readonly TaskOverviewItem[]): void
+  getState(): LaunchComposerState
+  subscribe(listener: () => void): () => void
+  isSelected(taskId: string): boolean
+  selectionIndex(taskId: string): number
+  toggleTask(task: QueuedLaunchTask): void
+  addTask(task: QueuedLaunchTask): void
+  removeTask(taskId: string): void
+  moveTask(taskId: string, delta: -1 | 1): void
+  clearSelection(): void
+  openComposer(ensureTask?: QueuedLaunchTask): void
+  closeComposer(): void
+  refreshOptions(force?: boolean): Promise<void>
+  setIde(ide: LaunchIdeId): void
+  setModel(model: string, custom?: boolean): void
+  setCustomModel(value: string): void
+  setEffort(effort: "" | LaunchEffort): void
+  setMode(mode: LaunchMode): void
+  setExtraInstructions(value: string): void
+  setPromptText(value: string): void
+  resetPromptText(): void
+  applyRecommendation(ide: LaunchIdeId, model?: string): void
+  launchSelected(): Promise<void>
   showToast(message: string, tone?: "good" | "bad" | "accent"): void
 }
 
@@ -15,10 +69,53 @@ function readCsrfNonce(): string {
   return meta?.content.trim() ?? ""
 }
 
-/** Create the shared launcher controller for ticket cards and the task detail drawer. */
+function findIdeInfo(options: LaunchOptionsResponse | undefined, ide: LaunchIdeId): LaunchIdeDetailedInfo | undefined {
+  return options?.ides.find((entry) => entry.id === ide)
+}
+
+/** Create the shared multi-task launch queue & composer controller. */
 export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchController {
-  let launcherInfo: LauncherInfo | undefined
+  const listeners = new Set<() => void>()
   let toastTimer: number | undefined
+  let optionsReqSeq = 0
+  let userPickedIde = false
+
+  let selectedTasks: QueuedLaunchTask[] = []
+  let composerOpen = false
+  let launcherInfo: LauncherInfo | undefined
+  let optionsData: LaunchOptionsResponse | undefined
+  let optionsLoading = false
+  let optionsError: string | undefined
+  let ide: LaunchIdeId = "opencode"
+  let model = ""
+  let useCustomModel = false
+  let customModel = ""
+  let effort: "" | LaunchEffort = ""
+  let mode: LaunchMode = "default"
+  let extraInstructions = ""
+  let promptText = ""
+  let promptEdited = false
+  let launching = false
+
+  const emit = (): void => {
+    for (const listener of listeners) listener()
+  }
+
+  const refreshGeneratedPrompt = (): void => {
+    if (!promptEdited) {
+      promptText = buildCombinedPromptPreview(selectedTasks, extraInstructions)
+    }
+  }
+
+  const clampIdeOptions = (): void => {
+    const info = findIdeInfo(optionsData, ide)
+    if (!info) return
+    if (effort && !info.capabilities.efforts.includes(effort)) effort = ""
+    if (!info.capabilities.modes.includes(mode)) mode = "default"
+    if (!useCustomModel && model && !info.models.some((m) => m.id === model)) {
+      model = pickInitialModelForIde(ide, optionsData, selectedTasks)
+    }
+  }
 
   const showToast = (message: string, tone: "good" | "bad" | "accent" = "accent"): void => {
     toastEl.textContent = message
@@ -28,26 +125,83 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     toastTimer = window.setTimeout(() => {
       toastEl.hidden = true
       toastTimer = undefined
-    }, 5000)
+    }, 5500)
   }
 
-  const launch = async (
-    taskId: string,
-    shortId: string,
-    ide: LaunchIdeId,
-    button?: HTMLButtonElement,
-  ): Promise<void> => {
+  const refreshOptions = async (force = false): Promise<void> => {
+    if (!force && optionsData && !optionsError) return
+    optionsLoading = true
+    optionsError = undefined
+    emit()
+    const seq = ++optionsReqSeq
+    try {
+      const res = await fetch(force ? "/api/launch/options?refresh=1" : "/api/launch/options", { cache: "no-store" })
+      const payload = (await res.json()) as LaunchOptionsResponse & { detail?: string }
+      if (seq !== optionsReqSeq) return
+      if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`)
+      optionsData = payload
+      launcherInfo = payload.launcher
+      if (!userPickedIde) {
+        const top = payload.quotapus.topSuggestion
+        const topIdeAvailable = top && payload.ides.some((i) => i.id === top.ide && i.available)
+        if (top && topIdeAvailable) {
+          ide = top.ide
+          model = top.model ?? pickInitialModelForIde(top.ide, payload, selectedTasks)
+        } else {
+          const firstAvail = payload.ides.find((i) => i.available)
+          if (firstAvail) {
+            ide = firstAvail.id
+            model = pickInitialModelForIde(firstAvail.id, payload, selectedTasks)
+          }
+        }
+      }
+      clampIdeOptions()
+      optionsError = undefined
+    } catch (err) {
+      if (seq !== optionsReqSeq) return
+      optionsError = err instanceof Error ? err.message : String(err)
+    } finally {
+      if (seq === optionsReqSeq) {
+        optionsLoading = false
+        emit()
+      }
+    }
+  }
+
+  const addTask = (task: QueuedLaunchTask): void => {
+    if (selectedTasks.some((t) => t.id === task.id)) return
+    if (selectedTasks.length >= MAX_SELECTED_TASKS) {
+      showToast(`At most ${MAX_SELECTED_TASKS} tasks can be combined in one launch.`, "bad")
+      return
+    }
+    selectedTasks = [...selectedTasks, task]
+    refreshGeneratedPrompt()
+    emit()
+  }
+
+  const removeTask = (taskId: string): void => {
+    const next = selectedTasks.filter((t) => t.id !== taskId)
+    if (next.length === selectedTasks.length) return
+    selectedTasks = next
+    refreshGeneratedPrompt()
+    emit()
+  }
+
+  const toggleTask = (task: QueuedLaunchTask): void => {
+    if (selectedTasks.some((t) => t.id === task.id)) removeTask(task.id)
+    else addTask(task)
+  }
+
+  const launchSelected = async (): Promise<void> => {
+    if (launching || selectedTasks.length === 0) return
     const csrfNonce = readCsrfNonce()
     if (!csrfNonce) {
       showToast("Session launcher unavailable: reload the page to obtain a fresh CSRF nonce.", "bad")
       return
     }
-    const previousLabel = button?.textContent ?? ""
-    if (button) {
-      button.disabled = true
-      button.dataset.loading = "true"
-      button.textContent = "Starting…"
-    }
+    const chosenModel = (useCustomModel ? customModel : model).trim()
+    launching = true
+    emit()
     try {
       const res = await fetch("/api/launch", {
         method: "POST",
@@ -55,7 +209,15 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
           "Content-Type": "application/json",
           "X-CSRF-Token": csrfNonce,
         },
-        body: JSON.stringify({ taskId, ide }),
+        body: JSON.stringify({
+          taskIds: selectedTasks.map((t) => t.id),
+          ide,
+          ...(chosenModel ? { model: chosenModel } : {}),
+          ...(effort ? { effort } : {}),
+          ...(mode !== "default" ? { mode } : {}),
+          ...(extraInstructions.trim() ? { extraInstructions: extraInstructions.trim() } : {}),
+          ...(promptEdited && promptText.trim() ? { promptOverride: promptText.trim() } : {}),
+        }),
       })
       const payload = (await res.json()) as Partial<LaunchTaskResponse> & {
         error?: string
@@ -70,16 +232,25 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
         return
       }
       const cwdTail = payload.cwd ? payload.cwd.split("/").filter(Boolean).slice(-2).join("/") : ""
-      const label = payload.label || ide
-      showToast(`Started ${label} for ${payload.shortId ?? shortId}${cwdTail ? ` in ${cwdTail}` : ""}`, "good")
+      const ids = payload.shortIds?.join(" + ") || payload.shortId || selectedTasks.map((t) => t.shortId).join(" + ")
+      const modelTag = payload.model ? ` [${payload.model}]` : ""
+      const warningCount = payload.warnings?.length ?? 0
+      const warningNote =
+        warningCount > 0 ? ` (${warningCount} pre-launch warning${warningCount === 1 ? "" : "s"})` : ""
+      showToast(
+        `Started ${payload.label || ide}${modelTag} for ${ids}${cwdTail ? ` in ${cwdTail}` : ""}${warningNote}`,
+        warningCount > 0 ? "accent" : "good",
+      )
+      selectedTasks = []
+      extraInstructions = ""
+      promptEdited = false
+      promptText = ""
+      composerOpen = false
     } catch (err) {
       showToast(`Launch failed: ${err instanceof Error ? err.message : String(err)}`, "bad")
     } finally {
-      if (button) {
-        button.disabled = false
-        delete button.dataset.loading
-        button.textContent = previousLabel
-      }
+      launching = false
+      emit()
     }
   }
 
@@ -87,76 +258,139 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     getLauncher: () => launcherInfo,
     setLauncher: (info) => {
       launcherInfo = info
+      if (!userPickedIde && info) {
+        const first = info.ides.find((i) => i.available)
+        if (first && !optionsData) ide = first.id
+      }
+      emit()
     },
-    launch,
+    syncTaskCatalog: (tasks) => {
+      if (selectedTasks.length === 0) return
+      const byId = new Map(tasks.map((t) => [t.id, t]))
+      let changed = false
+      const next = selectedTasks.map((sel) => {
+        const fresh = byId.get(sel.id)
+        if (!fresh) return sel
+        const updated = toQueuedTask(fresh)
+        if (queuedTaskChanged(sel, updated)) {
+          changed = true
+          return updated
+        }
+        return sel
+      })
+      if (changed) {
+        selectedTasks = next
+        refreshGeneratedPrompt()
+        emit()
+      }
+    },
+    getState: () => ({
+      selectedTasks,
+      composerOpen,
+      ...(launcherInfo ? { launcher: launcherInfo } : {}),
+      ...(optionsData ? { options: optionsData } : {}),
+      optionsLoading,
+      ...(optionsError ? { optionsError } : {}),
+      ide,
+      model,
+      useCustomModel,
+      customModel,
+      effort,
+      mode,
+      extraInstructions,
+      promptText,
+      promptEdited,
+      launching,
+    }),
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    isSelected: (taskId) => selectedTasks.some((t) => t.id === taskId),
+    selectionIndex: (taskId) => selectedTasks.findIndex((t) => t.id === taskId),
+    toggleTask,
+    addTask,
+    removeTask,
+    moveTask: (taskId, delta) => {
+      const idx = selectedTasks.findIndex((t) => t.id === taskId)
+      const target = idx + delta
+      if (idx < 0 || target < 0 || target >= selectedTasks.length) return
+      const copy = [...selectedTasks]
+      const [item] = copy.splice(idx, 1)
+      copy.splice(target, 0, item!)
+      selectedTasks = copy
+      refreshGeneratedPrompt()
+      emit()
+    },
+    clearSelection: () => {
+      selectedTasks = []
+      promptEdited = false
+      promptText = ""
+      emit()
+    },
+    openComposer: (ensureTask) => {
+      if (ensureTask) addTask(ensureTask)
+      composerOpen = true
+      refreshGeneratedPrompt()
+      emit()
+      void refreshOptions(false)
+    },
+    closeComposer: () => {
+      if (!composerOpen) return
+      composerOpen = false
+      emit()
+    },
+    refreshOptions,
+    setIde: (nextIde) => {
+      userPickedIde = true
+      ide = nextIde
+      useCustomModel = false
+      model = pickInitialModelForIde(nextIde, optionsData, selectedTasks)
+      clampIdeOptions()
+      emit()
+    },
+    setModel: (nextModel, custom = false) => {
+      useCustomModel = custom
+      if (!custom) model = nextModel
+      emit()
+    },
+    setCustomModel: (value) => {
+      useCustomModel = true
+      customModel = value
+      emit()
+    },
+    setEffort: (nextEffort) => {
+      effort = nextEffort
+      emit()
+    },
+    setMode: (nextMode) => {
+      mode = nextMode
+      emit()
+    },
+    setExtraInstructions: (value) => {
+      extraInstructions = value
+      refreshGeneratedPrompt()
+      emit()
+    },
+    setPromptText: (value) => {
+      promptText = value
+      promptEdited = true
+      emit()
+    },
+    resetPromptText: () => {
+      promptEdited = false
+      promptText = buildCombinedPromptPreview(selectedTasks, extraInstructions)
+      emit()
+    },
+    applyRecommendation: (recIde, recModel) => {
+      userPickedIde = true
+      ide = recIde
+      useCustomModel = false
+      model = recModel ?? pickInitialModelForIde(recIde, optionsData, selectedTasks)
+      clampIdeOptions()
+      emit()
+    },
+    launchSelected,
     showToast,
   }
-}
-
-/**
- * Render consistent Ligne Claire IDE launch buttons for a task.
- * Returns `undefined` when launching is disabled or no IDE entries are configured.
- */
-export function renderIdeLaunchRow(
-  taskId: string,
-  shortId: string,
-  controller: TaskLaunchController | undefined,
-  variant: "compact" | "drawer",
-): HTMLElement | undefined {
-  const info = controller?.getLauncher()
-  if (!controller || !info || !info.enabled || info.ides.length === 0) return undefined
-
-  const row = el("div", variant === "compact" ? "ticket-launch-row" : "chip-row launch-row")
-  if (variant === "compact") {
-    row.appendChild(el("span", "lc-group-label", "Start"))
-  }
-
-  for (const ide of info.ides) {
-    const label = variant === "compact" ? ide.shortLabel : ide.label
-    const btn = el("button", "lc-button lc-button-small launch-ide-btn", label)
-    btn.type = "button"
-    btn.dataset.ide = ide.id
-    btn.disabled = !ide.available || !info.terminal
-    const reason = !info.terminal
-      ? "No supported terminal emulator detected on this host"
-      : !ide.available
-        ? `${ide.label} binary not found on PATH`
-        : `Start ${shortId} in ${ide.label} (${info.terminal})`
-    btn.title = reason
-    btn.setAttribute("aria-label", `Start ${shortId} in ${ide.label}`)
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation()
-      void controller.launch(taskId, shortId, ide.id, btn)
-    })
-    row.appendChild(btn)
-  }
-
-  return row
-}
-
-/** Render the "Start Session" action panel at the top of the task detail drawer for active tasks. */
-export function renderDrawerLaunchSection(
-  task: TaskDetail,
-  controller: TaskLaunchController | undefined,
-): HTMLElement | undefined {
-  if (isTerminalTaskStatus(task.status)) return undefined
-  const row = renderIdeLaunchRow(task.id, task.shortId, controller, "drawer")
-  if (!row) return undefined
-
-  const section = el("section", "drawer-section")
-  const head = el("div", "drawer-section-head")
-  head.appendChild(el("h3", "lc-group-label", "Start Session"))
-  const worktreeHint = task.claim?.worktree ?? task.delivery?.worktree ?? task.worktree
-  head.appendChild(makeMetaChip(worktreeHint ? "Worktree" : "Project repo", worktreeHint ? "accent" : "open"))
-  section.appendChild(head)
-
-  const card = el("div", "lc-card is-compact")
-  card.appendChild(row)
-  const info = controller?.getLauncher()
-  const terminalNote = info?.terminal
-    ? `Opens a new ${info.terminal} window in ${worktreeHint ? "the task worktree" : "the project repository"} with an initial task prompt.`
-    : "No supported terminal emulator was detected on PATH."
-  card.appendChild(el("p", "lc-small-print launch-hint", terminalNote))
-  section.appendChild(card)
-  return section
 }

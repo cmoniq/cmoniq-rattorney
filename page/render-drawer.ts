@@ -1,6 +1,7 @@
 import { makeAbilityChip, makeCockpitLink, makeRequirementBadge, projectReqcoonUrl, sessionStudioUrl, targetStudioUrl } from "./cockpit-urls.js"
 import { el, formatPercent, formatTimestamp, makeMetaChip, makeStatusTag, telemetryClassForFocusStep, telemetryClassForVerification, toneForNoteKind } from "./element.js"
-import { renderDrawerLaunchSection, type TaskLaunchController } from "./ide-launch.js"
+import type { TaskLaunchController } from "./ide-launch.js"
+import { renderDrawerLaunchSection } from "./launch-controls.js"
 import { getSpecialChainSpec } from "./special-chains.js"
 import type { SiblingCockpits, TaskDetail, TaskRef } from "./types.js"
 

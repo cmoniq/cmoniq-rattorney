@@ -203,24 +203,40 @@ function idsOfRequests(requests: readonly GateRequest[]): string[] {
   return ids
 }
 
-/** The refusal of a reading whose requirement context is stale. */
+/** The refusal of a reading whose requirement context is stale or lacks a recorded text hash. */
 function buildStaleRefusal(
   stale: ReadonlyArray<{ index: number; changed: ReadonlyArray<{ id: string; textHash?: string }> }>,
 ): string {
-  const lines: string[] = [
-    "The reading is not on record: the requirement context of the reading is stale - the wording of a governing requirement changed since the context was taken.",
-    "",
-  ]
+  const allEntries = stale.flatMap((entry) => entry.changed)
+  const hasChanged = allEntries.some((item) => Boolean(item.textHash))
+  const hasMissing = allEntries.some((item) => !item.textHash)
+  const header =
+    hasChanged && hasMissing
+      ? "The reading is not on record: the requirement context of the reading is stale - governing requirements changed or have no recorded text hash."
+      : hasMissing
+        ? "The reading is not on record: the requirement context of the reading is stale - a governing requirement has no recorded text hash, so freshness cannot be verified."
+        : "The reading is not on record: the requirement context of the reading is stale - the wording of a governing requirement changed since the context was taken."
+  const lines: string[] = [header, ""]
   for (const entry of stale) {
     lines.push(`Request #${entry.index}:`)
     for (const changed of entry.changed) {
-      lines.push(`  ${changed.id} (text hash ${changed.textHash ?? "unknown"})`)
+      lines.push(
+        changed.textHash
+          ? `  ${changed.id} (text hash ${changed.textHash})`
+          : `  ${changed.id} (no text hash recorded)`,
+      )
     }
   }
   lines.push("")
   lines.push("Do this first:")
-  const ids = [...new Set(stale.flatMap((entry) => entry.changed.map((changed) => changed.id)))]
-  lines.push(`1. Show the changed requirements again: ${ids.map((id) => `reqcoon show ${id}`).join(", ")}.`)
+  const ids = [...new Set(allEntries.map((changed) => changed.id))]
+  const showStep =
+    hasMissing && !hasChanged
+      ? `1. Show the requirements to record their current text hash: ${ids.map((id) => `reqcoon show ${id}`).join(", ")}.`
+      : hasChanged && !hasMissing
+        ? `1. Show the changed requirements again: ${ids.map((id) => `reqcoon show ${id}`).join(", ")}.`
+        : `1. Show the requirements again: ${ids.map((id) => `reqcoon show ${id}`).join(", ")}.`
+  lines.push(showStep)
   lines.push("2. Record the reading again with the requirements that govern it.")
   return lines.join("\n")
 }

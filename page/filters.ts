@@ -59,7 +59,7 @@ export interface FilterState {
 /** Default number of task tickets/rows rendered per page before "Show more". */
 export const DEFAULT_VISIBLE_LIMIT = 60
 
-const VALID_VIEWS = new Set<ViewMode>(["tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
+const VALID_VIEWS = new Set<ViewMode>(["requests", "tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
 const VALID_CHAIN_FILTERS = new Set<ChainFilterMode>(["active", "feature", "special", "blocked", "completed", "all"])
 const VALID_SORTS = new Set<SortMode>(["status", "updated", "created", "project", "title"])
 const VALID_WINDOWS = new Set<UpdatedWindow>(["", "24h", "7d", "30d"])
@@ -109,6 +109,22 @@ export function readFilterStateFromUrl(search: string): FilterState {
   const rawChainFilter = (params.get("chainFilter") ?? "active") as ChainFilterMode
   const chainFilter: ChainFilterMode = VALID_CHAIN_FILTERS.has(rawChainFilter) ? rawChainFilter : "active"
 
+  const hasAdvancedUrlFilter = Boolean(
+    !activeOnly ||
+      params.get("project")?.trim() ||
+      params.get("chain")?.trim() ||
+      params.get("model")?.trim() ||
+      updatedWindow ||
+      statuses.size > 0 ||
+      params.get("ready") === "1" ||
+      batchMode ||
+      claimMode ||
+      params.get("blockers") === "1" ||
+      params.get("failing") === "1" ||
+      params.get("notes") === "1" ||
+      params.get("audit") === "1",
+  )
+
   return {
     view,
     sort,
@@ -130,7 +146,7 @@ export function readFilterStateFromUrl(search: string): FilterState {
     chainFilter,
     chainLimit: 20,
     closedStatusFilter: "",
-    filtersExpanded: true,
+    filtersExpanded: hasAdvancedUrlFilter,
     selectedTaskId: params.get("task")?.trim() ?? "",
     visibleLimit: DEFAULT_VISIBLE_LIMIT,
   }

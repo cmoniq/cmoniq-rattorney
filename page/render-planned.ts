@@ -166,7 +166,7 @@ export function renderPlannedView(
             selectedTaskId,
             nowMs,
             extraPill,
-            launcher: item.isReady ? launcher : undefined,
+            launcher,
             extraChip: win
               ? {
                   label: item.batch?.readyNow ? "Active window" : "Next window",
@@ -193,6 +193,7 @@ export function renderPlannedView(
             selectedTaskId,
             nowMs,
             extraPill: { key: "Plan", value: "Next wk", tone: "quiet" },
+            launcher,
             extraChip: item.batch?.roomPlan?.reason
               ? { label: "Plan", text: item.batch.roomPlan.reason, tone: "warn" }
               : { label: "Plan", text: "Next week", tone: "warn" },
@@ -215,6 +216,7 @@ export function renderPlannedView(
             selectedTaskId,
             nowMs,
             extraPill: { key: "Plan", value: kind === "unconfigured-model" ? "No model" : kind, tone: "quiet" },
+            launcher,
             extraChip: item.batch?.roomPlan?.reason
               ? { label: "Room", text: item.batch.roomPlan.reason, tone: "other" }
               : undefined,
@@ -236,6 +238,7 @@ export function renderPlannedView(
           renderTaskTicket(item, {
             selectedTaskId,
             nowMs,
+            launcher,
             onSelectTask,
           }),
       ),

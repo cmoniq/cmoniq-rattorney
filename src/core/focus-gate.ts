@@ -4,7 +4,7 @@ import {
   type WorkFocus,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { isRequestInProgress, type MessageRecord } from "./model.js"
-import type { TaskFocusLock } from "./task-focus.js"
+import type { FocusUnloadReason, TaskFocusLock } from "./task-focus.js"
 
 /**
  * Pure write-time focus gate and refusal/reminder builders (SRQ-RAT-175).
@@ -38,6 +38,8 @@ export interface FocusWriteGateInput {
   readonly taskFocusLock: TaskFocusLock | undefined
   /** Conversation session id named in actionable refusals. */
   readonly sessionId: string
+  /** Optional record of the task/step transition that unloaded the session focus. */
+  readonly unloadReason?: FocusUnloadReason
 }
 
 /** Open in-progress request ids on a governing message record. */
@@ -64,7 +66,7 @@ export function evaluateFocusWriteGate(input: FocusWriteGateInput): FocusGateVer
     return {
       allowed: false,
       kind: "missing",
-      reason: buildFocusRefusal("missing", input.sessionId, input.openRequestIds, input.catalog),
+      reason: buildFocusRefusal("missing", input.sessionId, input.openRequestIds, input.catalog, input.unloadReason),
     }
   }
   const openSet = new Set(input.openRequestIds)
@@ -79,16 +81,40 @@ export function evaluateFocusWriteGate(input: FocusWriteGateInput): FocusGateVer
   return { allowed: true }
 }
 
+/** Format a specific refusal headline when focus was automatically unloaded by a task transition. */
+function unloadHeadline(reason: FocusUnloadReason): string {
+  const taskRef = `${reason.shortId} (${reason.taskId})`
+  const stepRef =
+    reason.stepIndex !== undefined && reason.stepLabel
+      ? `focus step #${reason.stepIndex} (${reason.stepLabel}) on task ${taskRef}`
+      : `task ${taskRef}`
+  switch (reason.kind) {
+    case "step-concluded":
+      return `REFUSED: session focus was unloaded when ${stepRef} was concluded.`
+    case "step-skipped":
+      return `REFUSED: session focus was unloaded when ${stepRef} was skipped.`
+    case "task-claimed":
+      return `REFUSED: session focus was unloaded when task ${taskRef} was claimed without an active focus step.`
+    case "task-released":
+      return `REFUSED: session focus was unloaded when ${stepRef} was released.`
+    case "task-closed":
+      return `REFUSED: session focus was unloaded when ${stepRef} was closed.`
+  }
+}
+
 /** Actionable refusal naming `focus_work`, session id, open requests, and the compact catalog menu. */
 export function buildFocusRefusal(
   kind: "missing" | "stale",
   sessionId: string,
   openRequestIds: readonly string[],
   catalog: AbilityCatalog,
+  unloadReason?: FocusUnloadReason,
 ): string {
   const headline =
     kind === "missing"
-      ? "REFUSED: session focus is missing before writing."
+      ? unloadReason
+        ? unloadHeadline(unloadReason)
+        : "REFUSED: session focus is missing before writing."
       : "REFUSED: session focus is stale (every request it served is closed or superseded by new open requests)."
   const reqs = openRequestIds.join(", ")
   const menu = formatFocusMenu(catalog)

@@ -7,8 +7,10 @@ import type { TaskDetailResponse } from "./types.js"
 
 export interface DetailDrawerController {
   readonly open: (taskId: string, captureTrigger?: boolean) => Promise<void>
+  readonly openCustom: (render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void) => void
   readonly close: () => void
   readonly isOpen: () => boolean
+  readonly rerender: () => void
 }
 
 /** Manage the read-only task detail drawer lifecycle, focus return, and fetch sequencing. */
@@ -20,11 +22,28 @@ export function createDetailDrawerController(
 ): DetailDrawerController {
   let detailRequestSeq = 0
   let lastTriggerEl: HTMLElement | null = null
+  let lastPayload: TaskDetailResponse | null = null
 
   const isOpen = (): boolean => dom.detailDrawer.dataset.open === "true"
 
+  const rerender = (): void => {
+    if (!isOpen() || !lastPayload) return
+    renderTaskDetailDrawer(
+      dom.drawerHeadBadges,
+      dom.drawerTitle,
+      dom.drawerBody,
+      lastPayload.task,
+      (nextId) => {
+        void open(nextId, false)
+      },
+      lastPayload.cockpits ?? {},
+      launcher,
+    )
+  }
+
   const close = (): void => {
     state.selectedTaskId = ""
+    lastPayload = null
     dom.detailDrawer.dataset.open = "false"
     dom.detailDrawer.setAttribute("aria-hidden", "true")
     dom.detailBackdrop.hidden = true
@@ -61,17 +80,8 @@ export function createDetailDrawerController(
         return
       }
       if (payload.launcher) launcher?.setLauncher(payload.launcher)
-      renderTaskDetailDrawer(
-        dom.drawerHeadBadges,
-        dom.drawerTitle,
-        dom.drawerBody,
-        payload.task,
-        (nextId) => {
-          void open(nextId, false)
-        },
-        payload.cockpits ?? {},
-        launcher,
-      )
+      lastPayload = payload
+      rerender()
     } catch (err) {
       if (seq !== detailRequestSeq) return
       dom.drawerTitle.textContent = "Failed to load task"
@@ -79,8 +89,25 @@ export function createDetailDrawerController(
     }
   }
 
+  const openCustom = (render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void): void => {
+    if (
+      document.activeElement instanceof HTMLElement &&
+      !dom.detailDrawer.contains(document.activeElement)
+    ) {
+      lastTriggerEl = document.activeElement
+    }
+    detailRequestSeq += 1
+    state.selectedTaskId = ""
+    lastPayload = null
+    dom.detailBackdrop.hidden = false
+    dom.detailDrawer.dataset.open = "true"
+    dom.detailDrawer.setAttribute("aria-hidden", "false")
+    render(dom.drawerHeadBadges, dom.drawerTitle, dom.drawerBody)
+    onStateChange()
+  }
+
   dom.drawerCloseBtn.addEventListener("click", close)
   dom.detailBackdrop.addEventListener("click", close)
 
-  return { open, close, isOpen }
+  return { open, openCustom, close, isOpen, rerender }
 }

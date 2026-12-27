@@ -5,12 +5,13 @@
  * context window of an agent and leave no room for the work. The body waits for `get_memory`.
  */
 
-import type { Memory } from "./memory-model.js"
+import type { Memory, MemoryKind } from "./memory-model.js"
 
 export interface MemorySummary {
   id: string
   title: string
   date: string
+  kind?: MemoryKind
   tags: string[]
   /** The first lines of the body - enough to recognize the memory, not enough to read it. */
   excerpt: string
@@ -41,6 +42,7 @@ export function summarizeMemory(memory: Memory, excerptLines = 3): MemorySummary
     id: memory.id,
     title: memory.title,
     date: memory.date,
+    ...(memory.kind !== undefined ? { kind: memory.kind } : {}),
     tags: memory.tags,
     excerpt: memoryExcerpt(memory.body, excerptLines),
     ...(memory.supersedes?.length ? { supersedes: memory.supersedes } : {}),

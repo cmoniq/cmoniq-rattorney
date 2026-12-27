@@ -153,7 +153,7 @@ function renderChainCard(
           nowMs,
           extraChip: predecessorChip(item, allById),
           onSelectTask: callbacks.onSelectTask,
-          launcher: item.isReady || item.status === "ongoing" ? callbacks.launcher : undefined,
+          launcher: callbacks.launcher,
         }),
       )
     }

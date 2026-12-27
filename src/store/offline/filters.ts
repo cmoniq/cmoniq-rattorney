@@ -48,6 +48,7 @@ export function matchesIncident(incident: Incident, filter?: IncidentFilter): bo
 /** The memories of the filter - every tag of the filter has to be on the memory. */
 export function matchesMemory(memory: Memory, filter?: MemoryFilter): boolean {
   if (filter?.tags?.length && !filter.tags.every((tag) => memory.tags.includes(tag))) return false
+  if (filter?.kind && memory.kind !== filter.kind) return false
   if (filter?.since && memory.date < filter.since) return false
   if (filter?.until && memory.date > filter.until) return false
   if (filter?.supersedes && !(memory.supersedes ?? []).includes(filter.supersedes)) return false

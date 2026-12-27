@@ -1,18 +1,24 @@
+import { createAnalyticsController } from "./analytics-controller.js"
 import { createDetailDrawerController } from "./drawer-controller.js"
-import { countActiveFilters, DEFAULT_VISIBLE_LIMIT, filterAndSortTasks, matchesSharedScopeFilters, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
+import { DEFAULT_VISIBLE_LIMIT, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
 import { createTaskLaunchController } from "./ide-launch.js"
-import { analyticsQueryString, bindPageElements, isTypingTarget, syncControlInputs, syncSelectOptions } from "./page-elements.js"
-import { renderAnalyticsView } from "./render-analytics.js"
+import {
+  bindFilterInputListeners,
+  bindPageElements,
+  isTypingTarget,
+  syncControlInputs,
+  syncSelectOptions,
+  workspaceForView,
+} from "./page-elements.js"
 import { createBackendStatusController } from "./render-backend.js"
-import { renderTaskBoard } from "./render-board.js"
-import { renderChainsView } from "./render-chains.js"
-import { renderClosedView } from "./render-closed.js"
-import { renderPlannedView } from "./render-planned.js"
+import { mountLaunchComposer } from "./render-launch-composer.js"
+import { renderIncidentDrawer, renderLiveRequestDrawer, renderMemoryDrawer } from "./render-record-drawer.js"
+import { loadSessionIntoDrawer, resumeSessionInIdeClient } from "./render-session-drawer.js"
 import { renderFilterGroups, renderSummaryStrip } from "./render-summary.js"
-import { renderTaskTable } from "./render-table.js"
-import { renderPaginationBar, renderTicketsGrid } from "./render-tickets-view.js"
+import { renderTaskWorkspaceView } from "./render-workspace-view.js"
+import { createLiveRequestsController } from "./requests-controller.js"
 import { startTheme } from "./theme.js"
-import type { SortMode, TaskAnalyticsResponse, TaskOverviewResponse, UpdatedWindow, ViewMode } from "./types.js"
+import type { TaskOverviewResponse, ViewMode, WorkspaceId } from "./types.js"
 import { createWorkRecordsController } from "./work-records-controller.js"
 
 const AUTO_REFRESH_MS = 15_000
@@ -23,72 +29,122 @@ function boot(): void {
   const state = readFilterStateFromUrl(window.location.search)
 
   let lastOverview: TaskOverviewResponse | null = null
-  let lastAnalytics: TaskAnalyticsResponse | null = null
-  let lastAnalyticsQuery = ""
-  let analyticsLoading = false
-  let analyticsError: string | null = null
-  let analyticsReqSeq = 0
   let autoRefreshEnabled = true
 
+  let lastTasksSubView: "tickets" | "board" | "table" =
+    state.view === "board" || state.view === "table" ? state.view : "tickets"
+  let lastDeliverySubView: "chains" | "planned" | "closed" | "changes" =
+    state.view === "planned" || state.view === "closed" || state.view === "changes" ? state.view : "chains"
+
   const launcher = createTaskLaunchController(dom.toastEl)
-  const drawer = createDetailDrawerController(dom, state, () => {
-    writeFilterStateToUrl(state)
-    renderOverview()
-  }, launcher)
+  const drawer = createDetailDrawerController(
+    dom,
+    state,
+    () => {
+      writeFilterStateToUrl(state)
+      renderOverview()
+    },
+    launcher,
+  )
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id))
-  const workRecords = createWorkRecordsController(dom, (id) => void drawer.open(id))
 
-  const renderChangesSection = (): void => {
-    renderAnalyticsView(
-      dom.changesView,
-      lastAnalytics,
-      state.analyticsDays,
-      state.query,
-      lastOverview?.cockpits ?? {},
-      analyticsLoading,
-      analyticsError,
-      {
-        onChangeWindow: (win) => {
-          state.analyticsDays = win
-          writeFilterStateToUrl(state)
-          void fetchAnalytics(true)
-        },
-        onSelectTask: (id) => void drawer.open(id),
-      },
-    )
-  }
-
-  const fetchAnalytics = async (force = false): Promise<void> => {
-    const qs = analyticsQueryString(state)
-    if (!force && qs === lastAnalyticsQuery && lastAnalytics && !analyticsError) return
-    lastAnalyticsQuery = qs
-    analyticsLoading = true
-    analyticsError = null
-    if (state.view === "changes") renderChangesSection()
-
-    const seq = ++analyticsReqSeq
-    try {
-      const res = await fetch(`/api/analytics?${qs}`, { cache: "no-store" })
-      if (seq !== analyticsReqSeq) return
-      const payload = (await res.json()) as TaskAnalyticsResponse & { detail?: string; recovery?: string }
-      if (!res.ok) {
-        throw new Error([payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — "))
-      }
-      lastAnalytics = payload
-      analyticsError = null
-    } catch (err) {
-      if (seq !== analyticsReqSeq) return
-      analyticsError = err instanceof Error ? err.message : String(err)
-    } finally {
-      if (seq === analyticsReqSeq) {
-        analyticsLoading = false
-        if (state.view === "changes") renderChangesSection()
-      }
+  const updateMetaBar = (): void => {
+    if (!lastOverview) return
+    const ts = new Date(lastOverview.generatedAt).toLocaleTimeString()
+    const liveCounts = liveRequests.getCounts()
+    const parts: string[] = []
+    if (liveCounts && liveCounts.total > 0) {
+      parts.push(`${liveCounts.total} live req`)
     }
+    parts.push(`${lastOverview.counts.active} active`)
+    parts.push(`${lastOverview.counts.ready} ready`)
+    parts.push(`${lastOverview.counts.terminal} closed`)
+    parts.push(ts)
+    dom.metaEl.textContent = parts.join(" · ")
   }
+
+  const resumeSession = (sessionId: string, ide?: string): void => {
+    void resumeSessionInIdeClient(sessionId, ide, (msg, tone) => launcher.showToast(msg, tone))
+  }
+  const openSession = (sessionId: string, cockpits: NonNullable<TaskOverviewResponse["cockpits"]>, highlightId?: string): void => {
+    void loadSessionIntoDrawer(drawer, sessionId, cockpits, (id) => void drawer.open(id, false), highlightId, resumeSession)
+  }
+
+  const liveRequests = createLiveRequestsController(dom, {
+    onSelectRequest: (req, cockpits) => {
+      drawer.openCustom((badges, titleEl, bodyEl) => {
+        renderLiveRequestDrawer(badges, titleEl, bodyEl, req, cockpits, (taskId) => void drawer.open(taskId, false), (sid, hid) => openSession(sid, cockpits, hid), resumeSession)
+      })
+    },
+    onLoadSession: (sessionId, cockpits, highlightRequestId) => openSession(sessionId, cockpits, highlightRequestId),
+    onResumeSession: resumeSession,
+    onSelectTask: (id) => void drawer.open(id),
+    onCountsChange: (counts) => {
+      dom.liveNavCount.textContent = String(counts.total)
+      dom.liveNavCount.hidden = counts.total === 0
+      dom.liveNavCount.dataset.tone = counts.needsAttention > 0 ? "bad" : "accent"
+      updateMetaBar()
+    },
+  })
+
+  const openMemoryInDrawer = (
+    mem: Parameters<typeof renderMemoryDrawer>[3],
+    allMemories: Parameters<typeof renderMemoryDrawer>[4],
+  ): void => {
+    drawer.openCustom((badges, titleEl, bodyEl) => {
+      renderMemoryDrawer(badges, titleEl, bodyEl, mem, allMemories, (nextMem) => openMemoryInDrawer(nextMem, allMemories))
+    })
+  }
+
+  const workRecords = createWorkRecordsController(dom, {
+    onSelectTask: (id) => void drawer.open(id),
+    onSelectIncident: (inc, cockpits) => {
+      drawer.openCustom((badges, titleEl, bodyEl) => {
+        renderIncidentDrawer(badges, titleEl, bodyEl, inc, cockpits, (taskId) => void drawer.open(taskId, false))
+      })
+    },
+    onSelectMemory: (mem, allMemories) => openMemoryInDrawer(mem, allMemories),
+    onIncidentCounts: (counts) => {
+      dom.incidentsNavCount.textContent = String(counts.active)
+      dom.incidentsNavCount.hidden = counts.active === 0
+      dom.incidentsNavCount.dataset.tone = counts.highOrCriticalActive > 0 ? "bad" : "warn"
+    },
+  })
+
+  mountLaunchComposer(
+    {
+      topbarBtn: dom.launchDockBtn,
+      topbarCount: dom.launchDockCount,
+      dockBar: dom.launchDockBar,
+      backdrop: dom.launchBackdrop,
+      sheet: dom.launchSheet,
+    },
+    launcher,
+  )
+  let lastLaunchQueueKey = ""
+  launcher.subscribe(() => {
+    const key = launcher
+      .getState()
+      .selectedTasks.map((t) => t.id)
+      .join(",")
+    if (key === lastLaunchQueueKey) return
+    lastLaunchQueueKey = key
+    renderOverview()
+    drawer.rerender()
+  })
+
+  const analytics = createAnalyticsController(dom, {
+    onChangeWindow: (win) => {
+      state.analyticsDays = win
+      writeFilterStateToUrl(state)
+      void analytics.fetch(state, lastOverview?.cockpits ?? {}, true)
+    },
+    onSelectTask: (id) => void drawer.open(id),
+  })
 
   const hideAllViews = (): void => {
     dom.emptyState.hidden = true
+    dom.requestsView.hidden = true
     dom.ticketsView.hidden = true
     dom.chainsView.hidden = true
     dom.boardView.hidden = true
@@ -102,10 +158,20 @@ function boot(): void {
 
   const setView = (mode: ViewMode): void => {
     state.view = mode
+    if (mode === "tickets" || mode === "board" || mode === "table") lastTasksSubView = mode
+    if (mode === "chains" || mode === "planned" || mode === "closed" || mode === "changes") lastDeliverySubView = mode
     state.visibleLimit = DEFAULT_VISIBLE_LIMIT
     writeFilterStateToUrl(state)
     renderOverview()
-    if (mode === "changes") void fetchAnalytics()
+    if (mode === "changes") void analytics.fetch(state, lastOverview?.cockpits ?? {})
+  }
+
+  const setWorkspace = (workspace: WorkspaceId): void => {
+    if (workspace === "requests") setView("requests")
+    else if (workspace === "tasks") setView(lastTasksSubView)
+    else if (workspace === "delivery") setView(lastDeliverySubView)
+    else if (workspace === "incidents") setView("incidents")
+    else if (workspace === "memories") setView("memories")
   }
 
   const clearAllFilters = (): void => {
@@ -118,12 +184,21 @@ function boot(): void {
       void fetchOverview()
     } else {
       renderOverview()
-      if (state.view === "changes") void fetchAnalytics(true)
+      if (state.view === "changes") void analytics.fetch(state, lastOverview?.cockpits ?? {}, true)
     }
   }
 
   const renderOverview = (): void => {
     syncControlInputs(dom, state)
+
+    if (state.view === "requests") {
+      dom.loadingState.hidden = true
+      hideAllViews()
+      dom.requestsView.hidden = false
+      liveRequests.render(state, lastOverview?.cockpits ?? {})
+      return
+    }
+
     if (!lastOverview) return
 
     dom.loadingState.hidden = true
@@ -156,8 +231,8 @@ function boot(): void {
 
     if (state.view === "changes") {
       dom.changesView.hidden = false
-      renderChangesSection()
-      void fetchAnalytics()
+      analytics.render(state, lastOverview.cockpits ?? {})
+      void analytics.fetch(state, lastOverview.cockpits ?? {})
       return
     }
     if (state.view === "incidents") {
@@ -171,101 +246,15 @@ function boot(): void {
       return
     }
 
-    if (state.view === "chains") {
-      dom.chainsView.hidden = false
-      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
-      renderChainsView(dom.chainsView, scoped, lastOverview.tasks, state, {
-        onSelectTask: (id) => void drawer.open(id),
-        onChange: () => {
-          writeFilterStateToUrl(state)
-          renderOverview()
-        },
-        onFilterChainInTickets: (chainName) => {
-          state.chain = chainName
-          state.activeOnly = false
-          setView("tickets")
-        },
-        launcher,
-      })
-      return
-    }
-
-    if (state.view === "planned") {
-      dom.plannedView.hidden = false
-      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
-      renderPlannedView(dom.plannedView, scoped, state.selectedTaskId, (id) => void drawer.open(id), launcher)
-      return
-    }
-
-    if (state.view === "closed") {
-      dom.closedView.hidden = false
-      const scoped = lastOverview.tasks.filter((item) => matchesSharedScopeFilters(item, state))
-      renderClosedView(dom.closedView, scoped, state, {
-        onSelectTask: (id) => void drawer.open(id),
-        onChange: () => renderOverview(),
-      })
-      return
-    }
-
-    const matching = filterAndSortTasks(lastOverview.tasks, state)
-    const scopeText = [
-      state.activeOnly ? "Active only" : "All statuses",
-      lastOverview.counts.auditPlansHidden > 0
-        ? `${lastOverview.counts.auditPlansHidden} audit-plans hidden`
-        : "All chains",
-    ].join(" · ")
-    dom.ticketsCount.textContent = String(matching.length)
-    dom.ticketsScopeNote.textContent = scopeText
-    dom.tableCount.textContent = String(matching.length)
-    dom.tableScopeNote.textContent = scopeText
-
-    if (matching.length === 0) {
-      dom.emptyState.hidden = false
-      if (lastOverview.counts.total === 0) {
-        dom.emptyTitle.textContent = "No tasks stored yet"
-        dom.emptyDetail.textContent =
-          lastOverview.counts.auditPlansHidden > 0
-            ? `${lastOverview.counts.auditPlansHidden} audit-plans task(s) are hidden by default. Enable "Include audit-plans" to inspect them.`
-            : "Create a task with `rattorney task create` to see it here."
-        dom.emptyResetBtn.hidden = true
-        dom.emptyShowAllBtn.hidden = true
-      } else {
-        dom.emptyTitle.textContent = "No tasks match these filters"
-        dom.emptyDetail.textContent =
-          state.activeOnly && lastOverview.counts.terminal > 0
-            ? `${lastOverview.counts.terminal} closed tasks are hidden by Active only. Clear filters or include closed tasks.`
-            : "Adjust or clear your active filters to see matching tasks."
-        dom.emptyResetBtn.hidden = countActiveFilters(state) === 0
-        dom.emptyShowAllBtn.hidden = !state.activeOnly || lastOverview.counts.terminal === 0
-      }
-      return
-    }
-
-    if (state.view === "table") {
-      dom.tableView.hidden = false
-      const visible = matching.slice(0, state.visibleLimit)
-      renderTaskTable(dom.tableBody, visible, state.selectedTaskId, (id) => void drawer.open(id))
-      renderPaginationBar(dom.tablePager, visible.length, matching.length, "tasks", state, () => renderOverview())
-    } else if (state.view === "board") {
-      dom.boardView.hidden = false
-      renderTaskBoard(
-        dom.boardLanes,
-        dom.terminalFold,
-        dom.terminalSummary,
-        dom.terminalGrid,
-        matching,
-        state,
-        (id) => void drawer.open(id),
-        launcher,
-      )
-    } else {
-      dom.ticketsView.hidden = false
-      renderTicketsGrid(dom.ticketsGrid, dom.ticketsPager, matching, state, {
-        onSelectTask: (id) => void drawer.open(id),
-        onChange: () => renderOverview(),
-        launcher,
-      })
-    }
+    renderTaskWorkspaceView(dom, lastOverview, state, launcher, {
+      onSelectTask: (id) => void drawer.open(id),
+      onChange: () => {
+        writeFilterStateToUrl(state)
+        renderOverview()
+      },
+      onRerender: () => renderOverview(),
+      onSetView: (mode) => setView(mode),
+    })
   }
 
   const fetchOverview = async (forceRefresh = false): Promise<void> => {
@@ -282,12 +271,12 @@ function boot(): void {
       }
       lastOverview = payload
       launcher.setLauncher(payload.launcher)
+      launcher.syncTaskCatalog(payload.tasks)
       backendStatus.update(payload.backend)
       dom.errorBox.hidden = true
-      const ts = new Date(payload.generatedAt).toLocaleTimeString()
-      dom.metaEl.textContent = `${payload.counts.active} active · ${payload.counts.ready} ready · ${payload.counts.terminal} closed · ${ts}`
+      updateMetaBar()
       renderOverview()
-      if (state.view === "changes") void fetchAnalytics(true)
+      if (state.view === "changes") void analytics.fetch(state, payload.cockpits ?? {}, true)
       if (state.view === "incidents" || state.view === "memories") {
         workRecords.refreshActive(state, payload.cockpits ?? {}, forceRefresh)
       }
@@ -306,18 +295,29 @@ function boot(): void {
     }
   }
 
-  for (const btn of dom.viewButtons) {
+  for (const btn of dom.workspaceButtons) {
     btn.addEventListener("click", () => {
-      const mode = btn.dataset.view as ViewMode | undefined
+      const workspace = btn.dataset.workspace as WorkspaceId | undefined
+      if (workspace) setWorkspace(workspace)
+    })
+  }
+
+  for (const btn of dom.subnavButtons) {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.subview as ViewMode | undefined
       if (mode) setView(mode)
     })
   }
 
-  dom.refreshBtn.addEventListener("click", () => void fetchOverview(true))
+  dom.refreshBtn.addEventListener("click", () => {
+    void fetchOverview(true)
+    void liveRequests.refresh(true)
+  })
   dom.retryBtn.addEventListener("click", () => void fetchOverview(true))
   dom.autoRefreshBtn.addEventListener("click", () => {
     autoRefreshEnabled = !autoRefreshEnabled
     dom.autoRefreshBtn.setAttribute("aria-checked", String(autoRefreshEnabled))
+    liveRequests.setLiveEnabled(autoRefreshEnabled)
   })
   dom.filtersToggleBtn.addEventListener("click", () => {
     state.filtersExpanded = !state.filtersExpanded
@@ -335,39 +335,23 @@ function boot(): void {
     state.visibleLimit = DEFAULT_VISIBLE_LIMIT
     writeFilterStateToUrl(state)
     renderOverview()
-    if (reloadAnalytics && state.view === "changes") void fetchAnalytics(true)
+    if (reloadAnalytics && state.view === "changes") void analytics.fetch(state, lastOverview?.cockpits ?? {}, true)
   }
 
-  dom.searchInput.addEventListener("input", () => {
-    state.query = dom.searchInput.value
-    onFilterInputChange()
-  })
-  dom.projectSelect.addEventListener("change", () => {
-    state.project = dom.projectSelect.value
-    onFilterInputChange(true)
-  })
-  dom.chainSelect.addEventListener("change", () => {
-    state.chain = dom.chainSelect.value
-    onFilterInputChange(true)
-  })
-  dom.modelSelect.addEventListener("change", () => {
-    state.model = dom.modelSelect.value
-    onFilterInputChange()
-  })
-  dom.updatedSelect.addEventListener("change", () => {
-    state.updatedWindow = dom.updatedSelect.value as UpdatedWindow
-    onFilterInputChange()
-  })
-  dom.sortSelect.addEventListener("change", () => {
-    state.sort = dom.sortSelect.value as SortMode
-    onFilterInputChange()
-  })
+  bindFilterInputListeners(dom, state, onFilterInputChange)
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && drawer.isOpen()) {
-      event.preventDefault()
-      drawer.close()
-      return
+    if (event.key === "Escape") {
+      if (launcher.getState().composerOpen) {
+        event.preventDefault()
+        launcher.closeComposer()
+        return
+      }
+      if (drawer.isOpen()) {
+        event.preventDefault()
+        drawer.close()
+        return
+      }
     }
     if (isTypingTarget(event.target)) return
     if (event.key === "/") {
@@ -376,9 +360,14 @@ function boot(): void {
     } else if (event.key === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault()
       void fetchOverview(true)
+      void liveRequests.refresh(true)
     }
   })
 
+  // Render immediately if landing on Live Requests so SSE data appears without waiting for /api/tasks.
+  if (workspaceForView(state.view) === "requests") {
+    renderOverview()
+  }
   void fetchOverview()
   window.setInterval(() => {
     if (autoRefreshEnabled && !document.hidden) void fetchOverview()

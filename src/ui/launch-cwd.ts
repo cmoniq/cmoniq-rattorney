@@ -10,6 +10,7 @@ import type { Task } from "../core/work-model.js"
 export interface LaunchIdeOverride {
   readonly command?: string
   readonly extra_args?: readonly string[]
+  readonly models?: readonly string[]
 }
 
 /** Optional `ui.launch` section in `~/.config/rattorney/config.json`. */
@@ -70,10 +71,14 @@ export function readUiLaunchConfig(env: NodeJS.ProcessEnv = process.env): UiLaun
         const extraArgs = Array.isArray(entry.extra_args)
           ? entry.extra_args.filter((a): a is string => typeof a === "string")
           : undefined
-        if (command || extraArgs) {
+        const models = Array.isArray(entry.models)
+          ? entry.models.filter((m): m is string => typeof m === "string" && m.trim().length > 0).map((m) => m.trim())
+          : undefined
+        if (command || extraArgs || models) {
           ides[k] = {
             ...(command ? { command } : {}),
             ...(extraArgs && extraArgs.length > 0 ? { extra_args: extraArgs } : {}),
+            ...(models && models.length > 0 ? { models } : {}),
           }
         }
       }

@@ -8,9 +8,12 @@ import type { Store } from "../store/types.js"
 import { inspectBackendTopology, type BackendTopologyStatus } from "./backend-status.js"
 import { resolveSiblingCockpits, type SiblingCockpits } from "./cockpit-links.js"
 import { createGenMemo, formatHostUrl, loadAssetIndex, MIME_BY_EXTENSION, SECURITY_HEADERS, sendBytes, sendJson, sendStoreUnavailable } from "./http-helpers.js"
-import { inspectLauncher, isLaunchIdeId, launchTaskInIde, type IdeLauncherOptions } from "./ide-launcher.js"
-import { injectCsrfMeta, readLaunchJsonBody, validateLaunchRequest } from "./launch-guard.js"
+import { inspectLauncher, type IdeLauncherOptions } from "./ide-launcher.js"
+import { injectCsrfMeta } from "./launch-guard.js"
+import { createLaunchOptionsInspector, type LaunchOptionsInspectorDeps } from "./launch-quotapus.js"
+import { handleLaunchRoute } from "./launch-routes.js"
 import { parseAnalyticsFilter, parseOverviewFilter } from "./query-filters.js"
+import { createRequestsRouteController } from "./requests-routes.js"
 import { buildTaskAnalytics, type TaskAnalyticsResponse } from "./task-analytics.js"
 import { createUiTaskCache } from "./task-cache.js"
 import { buildTaskDetail, buildTaskOverview, type TaskOverviewResponse } from "./task-overview-model.js"
@@ -65,6 +68,8 @@ export interface RattorneyUiServerOptions {
   readonly env?: NodeJS.ProcessEnv
   /** Optional IDE session launcher overrides (used by CLI or deterministic tests). */
   readonly launcher?: IdeLauncherOptions
+  /** Optional quotapus & model discovery overrides (used by deterministic tests). */
+  readonly launchOptions?: Omit<LaunchOptionsInspectorDeps, "env" | "now" | "launcherOptions">
   /** Optional override to force-enable or disable in-process delta task caching (for tests). */
   readonly cacheTasks?: boolean
 }
@@ -102,6 +107,12 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
   }
   const readCockpits = () => resolveSiblingCockpits(options.cockpits, options.env)
   const readLauncherInfo = () => inspectLauncher(launcherOptions)
+  const launchOptionsInspector = createLaunchOptionsInspector({
+    ...(options.env ? { env: options.env } : {}),
+    now,
+    launcherOptions,
+    ...options.launchOptions,
+  })
   const taskCache = createUiTaskCache({
     store: options.store,
     now,
@@ -122,6 +133,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
   const overviewMemo = createGenMemo<TaskOverviewResponse>()
   const analyticsMemo = createGenMemo<TaskAnalyticsResponse>()
+  const requestsRoutes = createRequestsRouteController(options.store, now)
 
   let boundPort = port
   let resolveClosed!: () => void
@@ -129,55 +141,23 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     resolveClosed = resolve
   })
 
-  const handleLaunchPost = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const guard = validateLaunchRequest(req, boundPort, csrfToken)
-    if (!guard.ok) {
-      sendJson(res, guard.status, { error: guard.error, detail: guard.detail }, false)
-      return
-    }
-    const body = await readLaunchJsonBody(req)
-    if (!body.ok) {
-      sendJson(res, body.status, { error: body.error, detail: body.detail }, false)
-      return
-    }
-    if (!isLaunchIdeId(body.ide)) {
-      sendJson(res, 400, { error: "unknown_ide", detail: `Unsupported IDE "${body.ide}".` }, false)
-      return
-    }
-    try {
-      const found = await taskCache.getTaskForLaunch(body.taskId)
-      if (!found) {
-        sendJson(res, 404, { error: "task_not_found", detail: `No task found for "${body.taskId}".` }, false)
-        return
-      }
-      const outcome = launchTaskInIde(found, body.ide, launcherOptions)
-      sendJson(res, outcome.ok ? 200 : outcome.status, outcome, false)
-    } catch (err) {
-      if (err instanceof ShortTaskIdError) {
-        const ambiguous = /names \d+ tasks/.test(err.message)
-        sendJson(
-          res,
-          ambiguous ? 409 : 404,
-          { error: ambiguous ? "ambiguous_task_id" : "task_not_found", detail: err.message },
-          false,
-        )
-        return
-      }
-      sendStoreUnavailable(res, err, false)
-    }
-  }
-
   const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = (req.method ?? "GET").toUpperCase()
     const parsedUrl = new URL(req.url ?? "/", `http://${DEFAULT_UI_HOST}`)
     const pathname = parsedUrl.pathname
 
-    if (pathname === "/api/launch") {
-      if (method !== "POST") {
-        sendJson(res, 405, { error: "method_not_allowed", allow: ["POST"] }, method === "HEAD", { Allow: "POST" })
-        return
-      }
-      await handleLaunchPost(req, res)
+    if (
+      await handleLaunchRoute(req, res, pathname, parsedUrl, {
+        getBoundPort: () => boundPort,
+        csrfToken,
+        launcherOptions,
+        getTaskForLaunch: (id) => taskCache.getTaskForLaunch(id),
+        getAllTasksForLaunch: async () => (await taskCache.getSnapshot()).tasks,
+        getSessionMessages: (sessionId) => options.store.listMessagesBySession(sessionId),
+        now,
+        inspectLaunchOptions: (forceRefresh) => launchOptionsInspector.inspect(forceRefresh),
+      })
+    ) {
       return
     }
 
@@ -217,6 +197,10 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
       } catch (err) {
         sendStoreUnavailable(res, err, headOnly)
       }
+      return
+    }
+
+    if (await requestsRoutes.handle(req, res, pathname, headOnly)) {
       return
     }
 
@@ -363,6 +347,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
   const close = (): Promise<void> => {
     taskCache.stop()
+    requestsRoutes.closeAll()
     if (!closing) {
       closing = new Promise<void>((resolveClose, rejectClose) => {
         server.closeIdleConnections?.()

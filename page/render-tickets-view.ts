@@ -65,7 +65,7 @@ export function renderTicketsGrid(
       renderTaskTicket(item, {
         selectedTaskId: state.selectedTaskId,
         nowMs,
-        launcher: item.isReady ? callbacks.launcher : undefined,
+        launcher: callbacks.launcher,
         onSelectTask: callbacks.onSelectTask,
       }),
     )

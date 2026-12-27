@@ -1,7 +1,11 @@
 import { timingSafeEqual } from "node:crypto"
 import type { IncomingMessage } from "node:http"
 
-const MAX_LAUNCH_BODY_BYTES = 16 * 1024
+const MAX_LAUNCH_BODY_BYTES = 32 * 1024
+const MAX_LAUNCH_TASKS = 10
+const MAX_MODEL_CHARS = 160
+const MAX_EXTRA_CHARS = 4_000
+const MAX_PROMPT_OVERRIDE_CHARS = 16_000
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 
 export type GuardResult =
@@ -9,7 +13,17 @@ export type GuardResult =
   | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
 
 export type LaunchBodyResult =
-  | { readonly ok: true; readonly taskId: string; readonly ide: string }
+  | {
+      readonly ok: true
+      readonly taskId: string
+      readonly taskIds: readonly string[]
+      readonly ide: string
+      readonly model?: string
+      readonly effort?: string
+      readonly mode?: string
+      readonly extraInstructions?: string
+      readonly promptOverride?: string
+    }
   | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
 
 function parseHostHeader(rawHost: string | undefined): { hostname: string; port: string } | undefined {
@@ -113,7 +127,7 @@ export async function readLaunchJsonBody(req: IncomingMessage): Promise<LaunchBo
       const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk
       total += buf.length
       if (total > MAX_LAUNCH_BODY_BYTES) {
-        finish({ ok: false, status: 413, error: "payload_too_large", detail: "Launch request body exceeds 16 KiB." })
+        finish({ ok: false, status: 413, error: "payload_too_large", detail: "Launch request body exceeds 32 KiB." })
         req.resume()
         return
       }
@@ -138,17 +152,88 @@ export async function readLaunchJsonBody(req: IncomingMessage): Promise<LaunchBo
         return
       }
       const record = parsed as Record<string, unknown>
-      const taskId = typeof record.taskId === "string" ? record.taskId.trim() : ""
+      const taskIds: string[] = []
+      const seen = new Set<string>()
+      const addId = (rawId: unknown): void => {
+        if (typeof rawId !== "string") return
+        const trimmed = rawId.trim()
+        if (!trimmed || seen.has(trimmed)) return
+        seen.add(trimmed)
+        taskIds.push(trimmed)
+      }
+      if (Array.isArray(record.taskIds)) {
+        for (const item of record.taskIds) addId(item)
+      }
+      addId(record.taskId)
+
       const ide = typeof record.ide === "string" ? record.ide.trim() : ""
-      if (!taskId) {
-        finish({ ok: false, status: 400, error: "missing_task_id", detail: "Field `taskId` is required." })
+      if (taskIds.length === 0) {
+        finish({
+          ok: false,
+          status: 400,
+          error: "missing_task_id",
+          detail: "Field `taskId` or non-empty `taskIds` is required.",
+        })
+        return
+      }
+      if (taskIds.length > MAX_LAUNCH_TASKS) {
+        finish({
+          ok: false,
+          status: 400,
+          error: "too_many_tasks",
+          detail: `At most ${MAX_LAUNCH_TASKS} tasks can be combined in one launch.`,
+        })
         return
       }
       if (!ide) {
         finish({ ok: false, status: 400, error: "missing_ide", detail: "Field `ide` is required." })
         return
       }
-      finish({ ok: true, taskId, ide })
+
+      const model = typeof record.model === "string" ? record.model.trim() : ""
+      if (model.length > MAX_MODEL_CHARS || /[\r\n\0]/.test(model)) {
+        finish({
+          ok: false,
+          status: 400,
+          error: "invalid_model",
+          detail: `Field \`model\` must be a single line of at most ${MAX_MODEL_CHARS} characters.`,
+        })
+        return
+      }
+      const effort = typeof record.effort === "string" ? record.effort.trim() : ""
+      const mode = typeof record.mode === "string" ? record.mode.trim() : ""
+      const extraInstructions = typeof record.extraInstructions === "string" ? record.extraInstructions.trim() : ""
+      if (extraInstructions.length > MAX_EXTRA_CHARS) {
+        finish({
+          ok: false,
+          status: 400,
+          error: "invalid_extra_instructions",
+          detail: `Field \`extraInstructions\` exceeds ${MAX_EXTRA_CHARS} characters.`,
+        })
+        return
+      }
+      const promptOverride = typeof record.promptOverride === "string" ? record.promptOverride.trim() : ""
+      if (promptOverride.length > MAX_PROMPT_OVERRIDE_CHARS) {
+        finish({
+          ok: false,
+          status: 400,
+          error: "invalid_prompt_override",
+          detail: `Field \`promptOverride\` exceeds ${MAX_PROMPT_OVERRIDE_CHARS} characters.`,
+        })
+        return
+      }
+
+      finish({
+        ok: true,
+        taskId: taskIds[0]!,
+        taskIds,
+        ide,
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(mode ? { mode } : {}),
+        ...(extraInstructions ? { extraInstructions } : {}),
+        ...(promptOverride ? { promptOverride } : {}),
+      })
     })
 
     req.on("error", (err) => {

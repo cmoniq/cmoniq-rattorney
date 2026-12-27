@@ -13,9 +13,10 @@ import { createReadBudgetTool } from "../src/adapters/read-budget-tool.js"
 import { recordRequirementSearch, requirementSearchesOfTurn } from "../src/adapters/requirement-turn.js"
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../src/charter/features.js"
 import { writeCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
-import { buildInstruction, createDefaultReadBudgetTool, createDefaultSessionContractTool, loadCharter, phaseInstruction } from "../src/index.js"
+import { buildInstruction, createContractPublisher, createDefaultReadBudgetTool, createDefaultSessionContractTool, loadCharter, phaseInstruction } from "../src/index.js"
 import { resolveDefaultStore } from "../src/store/default-store.js"
 import { readLimitOf } from "../src/adapters/read-budget.js"
+import { serviceEnv, startFakeService } from "./service-fixtures.js"
 
 // --- governing-message.test.ts ---
 {
@@ -300,6 +301,72 @@ test("self-disclosure and mood stay allowed on origins user, unknown, and origin
     requests: [REQUEST],
   })
   assert.equal(legacyRes.ok, true)
+})
+
+test("after a program notification and a file write, the contract publisher still publishes the governing message (SRQ-RAT-177)", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "rattorney-governing-pub-"))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const service = await startFakeService(t, stateDir)
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+  const publisher = createContractPublisher({ engine, store, program: "claude-code", env: serviceEnv(stateDir) })
+  const sessionId = "ses_program_notif_write"
+  const tool = createSessionContractTool({
+    engine,
+    store,
+    defaultCwd: "/repo",
+    resolveFacts: () => ({
+      repoRoot: "/repo",
+      repoCommon: "/repo/.git",
+      gitDir: "/repo/.git/worktrees/feat",
+      branch: "feat/test",
+      isPrimaryCheckout: false,
+    }),
+    guardMode: () => "off",
+    checkoutGuardMode: () => "off",
+    publishContract: async (_ide, sid, input) => {
+      await publisher.publish(sid, input)
+    },
+  })
+
+  await tool.handle({ ...promptOf("user", "fix the contract publisher"), sessionId })
+  const reading = await engine.recordReading({
+    session: sessionId,
+    requests: [{ "requested-action": "fix the contract publisher", "expected-result": "publishes governing message" }],
+  })
+  assert.equal(reading.ok, true, reading.message)
+
+  // Background command completion notification arrives (origin: program).
+  await tool.handle({
+    ...promptOf("program", "<task-notification><task-id>bg-1</task-id>done</task-notification>"),
+    sessionId,
+  })
+
+  // File write triggers contract publication without an explicit input.current.
+  await tool.handle({
+    kind: "tool.after",
+    ide: "claude-code",
+    sessionId,
+    tool: "Edit",
+    path: "/repo/src/adapters/contract-publisher.ts",
+    result: "ok",
+  })
+
+  const afterWrite = service.publications.at(-1)?.value
+  assert.ok(afterWrite, "file write must publish contract state")
+  assert.equal(afterWrite.phase, "working", "published phase must stay working (governing message), not reading (notification)")
+  const requests = afterWrite.requests as Array<Record<string, unknown>>
+  assert.equal(requests.length, 1, "governing message requests must remain published")
+  assert.equal(requests[0]!.meaning, "fix the contract publisher")
+  assert.deepEqual(afterWrite.paths, ["src/adapters/contract-publisher.ts"])
+
+  // A session whose only prompt has origin program still publishes that prompt as current.
+  const progSession = "ses_program_only_publish"
+  await engine.recordPrompt({ session: progSession, prompt: "run batch task", origin: "program" })
+  await publisher.publish(progSession)
+  const progPub = service.publications.at(-1)?.value
+  assert.ok(progPub, "program-only session must still publish its contract state")
+  assert.equal(progPub.phase, "reading")
 })
 }
 

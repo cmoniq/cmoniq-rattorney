@@ -1,4 +1,4 @@
-import type { Memory } from "../core/memory-model.js"
+import type { Memory, MemoryKind } from "../core/memory-model.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import type { Incident, IncidentSeverity, IncidentStatus } from "../core/work-model.js"
 import { unwrapCachedRemoteStore } from "../store/split-store.js"
@@ -67,6 +67,7 @@ export interface MemoryOverviewItem {
   readonly id: string
   readonly title: string
   readonly date: string
+  readonly kind?: MemoryKind
   readonly tags: readonly string[]
   readonly body: string
   readonly supersedes: readonly string[]
@@ -175,6 +176,7 @@ export function buildMemoryOverview(
       id: mem.id,
       title: mem.title,
       date: mem.date,
+      ...(mem.kind !== undefined ? { kind: mem.kind } : {}),
       tags: [...mem.tags],
       body: mem.body,
       supersedes: [...(mem.supersedes ?? [])],

@@ -37,6 +37,7 @@ describe("rattorney scripts/install_systemd_unit.sh", () => {
       defaultUnit.stdout,
       new RegExp(`ExecStart=/usr/bin/node ${fakeEntry} ui --host 127\\.0\\.0\\.1 --port 4175 --no-open`),
     )
+    assert.match(defaultUnit.stdout, /EnvironmentFile=-%h\/\.config\/quotapus\/remote\.env/)
     assert.match(defaultUnit.stdout, /Restart=always/)
     assert.doesNotMatch(defaultUnit.stdout, /\/usr\/bin:.*\/usr\/bin/)
 

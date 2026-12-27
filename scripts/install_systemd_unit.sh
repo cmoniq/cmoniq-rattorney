@@ -11,6 +11,7 @@ readonly DEFAULT_UNIT_NAME="rattorney-ui"
 readonly DEFAULT_HOST="127.0.0.1"
 readonly DEFAULT_PORT="4175"
 readonly RESTART_DELAY_SECONDS="5"
+readonly DEFAULT_QUOTAPUS_REMOTE_ENV="%h/.config/quotapus/remote.env"
 readonly KNOWN_ARGS="--host <h>, --port <p>, --unit <name>, --entry <path>, --node <path>, --no-start, --print-unit, --help"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -106,6 +107,7 @@ unit_text="$(
 	printf '[Service]\n'
 	printf 'Type=simple\n'
 	printf 'Environment="PATH=%s"\n' "${service_path}"
+	printf 'EnvironmentFile=-%s\n' "${DEFAULT_QUOTAPUS_REMOTE_ENV}"
 	printf 'ExecStart=%s %s ui --host %s --port %s --no-open\n' \
 		"${node_path}" "${entry_path}" "${host}" "${port}"
 	printf 'Restart=always\n'

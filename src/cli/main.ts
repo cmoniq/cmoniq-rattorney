@@ -300,7 +300,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     return await runTaskCommand(sub, rest, {
       engine: work,
       store,
-      session: agentSessionOf() || "cli",
+      session: agentSessionOf() || undefined,
     })
   }
 

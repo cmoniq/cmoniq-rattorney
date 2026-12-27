@@ -4,6 +4,33 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.12.0 - 2026-12-26
+
+### Added
+
+- Align the `rattorney ui` cockpit around workflow workspaces (`Live`, `Tasks`, `Delivery`, `Incidents`, `Memories`) with unified cardstock tickets, a live request radar, an in-drawer chronological session timeline loader, and `Resume in <IDE>` controls.
+- Add a two-step, CSRF-protected Launch Composer in `rattorney ui` with multi-task selection, model selection, live `quotapus` subscription advice, and pre-launch eligibility and active-claim warnings.
+- Add task wake-up triggers (`--wake-after`, `--wake-cue`), task snoozing (`rattorney task snooze`), and a deferred-wakeups publisher.
+- Add memory `kind` metadata (`decision`, `mechanism`, `preference`, `episode`), omit superseded memories by default in listings and searches, and fix empty-date fallback handling.
+
+### Changed
+
+- Track written paths and publish `lastWrite` from `@cmoniq/cmoniq-ide-adapter`'s Git before/after worktree diffs in dedicated session worktrees (capturing scripts and `git apply` without shell-parsing ghosts while keeping static `write-detect` fallback in shared checkouts).
+- Name the active task and focus step when refusing a file write at the focus gate.
+
+### Fixed
+
+- Exempt plain `git restore` reverts (to index or `HEAD`) from the requirement write gate while keeping cross-ref `--source` restores gated, and report missing governing text hashes explicitly instead of claiming the requirement changed.
+- Load optional `~/.config/quotapus/remote.env` fallback in `rattorney` and `rattorney-ui.service` so remote quota advice works cleanly.
+- Harden CLI session resolution, worktree claim protection, and the `ongoing` status guard on task claims.
+- Exempt store-only `rattorney` task commands from focus and primary-checkout write gates.
+- Publish the governing message record (rather than the latest raw record) to `rizzstructions`.
+- Trigger all four `rattorney` work skills on both CLI commands and MCP tool invocations.
+
+### Documentation
+
+- Update technical and work references for the redesigned `rattorney ui` workspaces, session timeline and IDE resume, Launch Composer and `quotapus` `remote.env` fallback, task wake-up triggers and snoozing, memory kinds and routing guidance, CLI claim guards, `git restore` exemption, missing text-hash reporting, and Git-backed worktree write tracking.
+
 ## 0.11.0 - 2026-12-26
 
 ### added

@@ -9,6 +9,9 @@
  * `unknown` with the reason, and the claim or the close goes on.
  */
 
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
 /** What is known about the share left of a weekly window. */
 export interface ShareLeftReading {
   /** Whether the share left is known. */
@@ -30,21 +33,85 @@ export const QUOTAPUS_BASE_URL = "http://127.0.0.1:8791"
 /** Where quotapus answers with the room left in the subscriptions by default. */
 export const QUOTAPUS_LIMITS_URL = `${QUOTAPUS_BASE_URL}/limits`
 
+/** Optional workstation environment file shared with quotapus CLI and systemd timers. */
+const QUOTAPUS_REMOTE_ENV_FILENAME = "remote.env"
+
 /** How long rattorney waits for quotapus before it gives the reading up. */
 const READ_TIMEOUT_MS = 5_000
 
+interface QuotapusRemoteEnv {
+  readonly remoteUrl?: string
+  readonly apiToken?: string
+}
+
+function unquoteEnvValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  const commentIdx = trimmed.search(/[\t ]#/)
+  return (commentIdx === -1 ? trimmed : trimmed.slice(0, commentIdx)).trim()
+}
+
+function resolveQuotapusRemoteEnvPath(env: NodeJS.ProcessEnv): string | undefined {
+  const xdgConfig = env.XDG_CONFIG_HOME?.trim()
+  if (xdgConfig) return join(xdgConfig, "quotapus", QUOTAPUS_REMOTE_ENV_FILENAME)
+  const home = env.HOME?.trim()
+  if (home) return join(home, ".config", "quotapus", QUOTAPUS_REMOTE_ENV_FILENAME)
+  return undefined
+}
+
+function readQuotapusRemoteEnv(env: NodeJS.ProcessEnv): QuotapusRemoteEnv | undefined {
+  const filePath = resolveQuotapusRemoteEnvPath(env)
+  if (!filePath || !existsSync(filePath)) return undefined
+  try {
+    const lines = readFileSync(filePath, "utf8").split(/\r?\n/)
+    let remoteUrl: string | undefined
+    let apiToken: string | undefined
+    for (const line of lines) {
+      const match = /^\s*(?:export\s+)?(QUOTAPUS_REMOTE_URL|QUOTAPUS_API_TOKEN)\s*=\s*(.*)$/.exec(line)
+      if (!match?.[1]) continue
+      const value = unquoteEnvValue(match[2] ?? "")
+      if (match[1] === "QUOTAPUS_REMOTE_URL") {
+        remoteUrl = /^https?:\/\/[^\s]+$/.test(value) ? value.replace(/\/+$/, "") : undefined
+      } else {
+        apiToken = value.length > 0 ? value : undefined
+      }
+    }
+    return {
+      ...(remoteUrl ? { remoteUrl } : {}),
+      ...(apiToken ? { apiToken } : {}),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+function hasExplicitEnvKey(env: NodeJS.ProcessEnv, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(env, key) && env[key] !== undefined
+}
+
 /**
- * Resolve the quotapus base URL from the environment.
+ * Resolve the quotapus base URL from the environment or optional `quotapus/remote.env`.
  *
  * Precedence: `RATTORNEY_QUOTAPUS_URL` (explicit rattorney/test override) ->
- * `QUOTAPUS_REMOTE_URL` (shared remote quotapus contract, SRQ-QTP-018) ->
+ * `QUOTAPUS_REMOTE_URL` (shared remote quotapus contract, SRQ-QTP-018; empty string opts out) ->
+ * `$XDG_CONFIG_HOME/quotapus/remote.env` (`~/.config/quotapus/remote.env`) ->
  * local loopback default (`http://127.0.0.1:8791`).
  */
 export function resolveQuotapusBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.RATTORNEY_QUOTAPUS_URL?.trim()
   if (override !== undefined && override.length > 0) return override.replace(/\/+$/, "")
-  const remote = env.QUOTAPUS_REMOTE_URL?.trim()
-  if (remote !== undefined && remote.length > 0) return remote.replace(/\/+$/, "")
+  if (hasExplicitEnvKey(env, "QUOTAPUS_REMOTE_URL")) {
+    const remote = env.QUOTAPUS_REMOTE_URL?.trim()
+    if (remote !== undefined && remote.length > 0) return remote.replace(/\/+$/, "")
+    return QUOTAPUS_BASE_URL
+  }
+  const fromFile = readQuotapusRemoteEnv(env)
+  if (fromFile?.remoteUrl) return fromFile.remoteUrl
   return QUOTAPUS_BASE_URL
 }
 
@@ -55,18 +122,29 @@ export function quotapusLimitsUrl(env: NodeJS.ProcessEnv = process.env): string 
 
 /**
  * Build request headers for quotapus HTTP calls, attaching `Authorization: Bearer`
- * when a token is provided explicitly or via `QUOTAPUS_API_TOKEN` (SRQ-QTP-018).
+ * when a token is provided explicitly, via `QUOTAPUS_API_TOKEN`, or via `quotapus/remote.env`
+ * when the active base URL comes from `remote.env` (SRQ-QTP-018).
  */
 export function buildQuotapusRequestHeaders(options?: {
   apiToken?: string
   env?: NodeJS.ProcessEnv
 }): Record<string, string> | undefined {
-  const raw =
-    options?.apiToken !== undefined
-      ? options.apiToken.trim()
-      : (options?.env ?? process.env).QUOTAPUS_API_TOKEN?.trim()
-  if (raw !== undefined && raw.length > 0) {
-    return { authorization: `Bearer ${raw}` }
+  if (options?.apiToken !== undefined) {
+    const raw = options.apiToken.trim()
+    return raw.length > 0 ? { authorization: `Bearer ${raw}` } : undefined
+  }
+  const env = options?.env ?? process.env
+  const fromEnv = env.QUOTAPUS_API_TOKEN?.trim()
+  if (fromEnv !== undefined && fromEnv.length > 0) {
+    return { authorization: `Bearer ${fromEnv}` }
+  }
+  const override = env.RATTORNEY_QUOTAPUS_URL?.trim()
+  if ((override !== undefined && override.length > 0) || hasExplicitEnvKey(env, "QUOTAPUS_REMOTE_URL")) {
+    return undefined
+  }
+  const fromFile = readQuotapusRemoteEnv(env)
+  if (fromFile?.remoteUrl && fromFile.apiToken) {
+    return { authorization: `Bearer ${fromFile.apiToken}` }
   }
   return undefined
 }

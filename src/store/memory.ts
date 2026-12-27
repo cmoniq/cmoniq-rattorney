@@ -289,6 +289,7 @@ export class MemoryStore implements Store {
     for (const entry of this.memories.values()) {
       const memory = entry.value
       if (filter?.tags?.length && !filter.tags.every((tag) => memory.tags.includes(tag))) continue
+      if (filter?.kind && memory.kind !== filter.kind) continue
       if (filter?.since && memory.date < filter.since) continue
       if (filter?.until && memory.date > filter.until) continue
       if (filter?.supersedes && !(memory.supersedes ?? []).includes(filter.supersedes)) continue

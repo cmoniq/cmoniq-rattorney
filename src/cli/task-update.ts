@@ -3,6 +3,7 @@ import type { WorkEngine } from "../core/work-engine.js"
 import { isTerminalStatus, UNFINISHED_STATUSES, type TaskStatus } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
 import { applyTaskUpdateArguments } from "../adapters/task-update-argument.js"
+import { readCliWakeUpFlags } from "../adapters/task-wakeup-argument.js"
 import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { createRequirementLookup } from "../adapters/requirement-lookup.js"
 import type { TaskRequirementOptions } from "../adapters/task-create-argument.js"
@@ -234,6 +235,11 @@ export async function runTaskUpdate(
     reportRefusal(taskFocusFlag.error, TASK_REFUSED)
     return 2
   }
+  const wakeUpFlag = readCliWakeUpFlags(flags, { allowClear: true, existing: current?.wakeUp })
+  if (wakeUpFlag.provided && !wakeUpFlag.ok) {
+    reportRefusal(wakeUpFlag.error, TASK_REFUSED)
+    return 2
+  }
   const requirements = listFlag(flags, "requirements")
   if (
     title === undefined &&
@@ -245,10 +251,11 @@ export async function runTaskUpdate(
     blockedBy === undefined &&
     batch === undefined &&
     !taskFocusFlag.provided &&
+    !wakeUpFlag.provided &&
     requirements.length === 0
   ) {
     reportRefusal(
-      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
+      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
     return 2
   }
   const res = await applyTaskUpdateArguments(
@@ -265,6 +272,7 @@ export async function runTaskUpdate(
       ...(expectBlockedBy !== undefined ? { expectBlockedBy } : {}),
       ...(batch !== undefined ? { batch } : {}),
       ...(taskFocusFlag.provided && taskFocusFlag.ok ? { taskFocus: taskFocusFlag.steps } : {}),
+      ...(wakeUpFlag.provided && wakeUpFlag.ok ? { wakeUp: { ok: true, value: wakeUpFlag.value } } : {}),
       ...(requirements.length > 0 ? { requirements } : {}),
     },
     deps.session,

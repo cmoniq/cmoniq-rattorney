@@ -1,5 +1,6 @@
 import type { TaskDelivery } from "./task-delivery.js"
 import { deriveShortTaskId } from "./task-short-id.js"
+import { cloneTaskWakeUp, type TaskWakeUp } from "./task-wakeup.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
 import type { RoomPlan } from "./room-plan.js"
@@ -83,6 +84,8 @@ export interface TaskSummary {
   delivery?: TaskDelivery
   /** Compact summary of ordered focus steps, when present. */
   taskFocusSummary?: TaskFocusSummary
+  /** Optional wake-up trigger on a waiting task. */
+  wakeUp?: TaskWakeUp
   verificationSummary: TaskVerificationSummary
   /** ISO-8601 timestamp when the task was created. */
   createdAt: string
@@ -172,6 +175,7 @@ export function summarizeTask(task: Task): TaskSummary {
     ...(task.taskFocus && task.taskFocus.length > 0
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
       : {}),
+    ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
     verificationSummary: summarizeVerification(task.verification),
     createdAt: task.createdAt,
   }

@@ -1,23 +1,9 @@
 import { roomPlanIncludesNow } from "../core/room-plan.js"
 import type { TaskDelivery } from "../core/task-delivery.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
-import {
-  ALL_TASK_STATUSES,
-  isClaimActive,
-  isTaskReady,
-  type Task,
-  type TaskNote,
-  type TaskResolution,
-  type TaskStatus,
-} from "../core/work-model.js"
-import {
-  summarizeTaskFocus,
-  summarizeVerification,
-  type TaskBatchSummary,
-  type TaskClaimSummary,
-  type TaskFocusSummary,
-  type TaskVerificationSummary,
-} from "../core/work-summary.js"
+import { cloneTaskWakeUp, type TaskWakeUp } from "../core/task-wakeup.js"
+import { ALL_TASK_STATUSES, isClaimActive, isTaskReady, type Task, type TaskNote, type TaskResolution, type TaskStatus } from "../core/work-model.js"
+import { summarizeTaskFocus, summarizeVerification, type TaskBatchSummary, type TaskClaimSummary, type TaskFocusSummary, type TaskVerificationSummary } from "../core/work-summary.js"
 
 /** Chain name for machine-generated audit-plans tasks omitted by default (SRQ-RAT-014). */
 export const AUDIT_PLANS_CHAIN = "audit-plans"
@@ -72,6 +58,7 @@ export interface TaskOverviewItem {
   readonly batch?: TaskBatchSummary
   readonly delivery?: TaskDelivery
   readonly taskFocusSummary?: TaskFocusSummary
+  readonly wakeUp?: TaskWakeUp
   readonly verificationSummary: TaskVerificationSummary
   readonly notesCount: number
   readonly latestNote?: TaskNote
@@ -227,9 +214,8 @@ function toOverviewItem(
         }
       : {}),
     ...(task.delivery ? { delivery: { ...task.delivery } } : {}),
-    ...(task.taskFocus && task.taskFocus.length > 0
-      ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
-      : {}),
+    ...(task.taskFocus && task.taskFocus.length > 0 ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) } : {}),
+    ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
     verificationSummary: summarizeVerification(task.verification),
     notesCount: task.notes.length,
     ...(latestNote ? { latestNote } : {}),

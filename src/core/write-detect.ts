@@ -21,7 +21,7 @@ import {
 import { commandScope, partsWithDirectory, resolveInDirectory } from "./command-scope.js"
 import { commandChangesSomething } from "./write-detect-commands.js"
 
-export { commandChangesSomething, isRattorneySelfCommand } from "./write-detect-commands.js"
+export { commandChangesSomething, isRattorneySelfCommand, isRattorneyWorkCommand } from "./write-detect-commands.js"
 
 export const FILE_READ_TOOLS = new Set([
   "read",
@@ -72,7 +72,43 @@ export const COMMANDS_WITH_ALL_PATHS = new Set([
 /** The commands whose first operand is a mode or an owner, not a path. */
 export const COMMANDS_WITH_LEADING_MODE = new Set(["chmod", "chown"])
 export const COMMANDS_WITH_LAST_PATH = new Set(["cp", "install", "ln", "patch"])
-const GIT_COMMANDS_WITH_PATHS = new Set(["checkout", "restore"])
+const GIT_COMMANDS_WITH_PATHS = new Set(["checkout"])
+/** `git restore` flags whose value occupies the next token. */
+const GIT_RESTORE_VALUE_FLAGS = new Set(["-s", "--source", "--conflict"])
+
+/**
+ * Target paths of `git restore` when it pulls files from a non-HEAD `--source` ref.
+ *
+ * Plain `git restore` (and `--source=HEAD`) only reverts local edits back to the index or
+ * committed HEAD state, so it is exempt from requirement write gating.
+ */
+function gitRestoreWritePaths(rest: readonly string[]): string[] {
+  let source: string | undefined
+  const positional: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]
+    if (arg === "--") {
+      return source && source !== "HEAD" ? rest.slice(i + 1).filter((p) => !p.startsWith("-")) : []
+    }
+    if (arg.startsWith("--source=")) {
+      source = arg.slice("--source=".length)
+      continue
+    }
+    if (arg.startsWith("-s") && arg.length > 2) {
+      source = arg.slice(2)
+      continue
+    }
+    if (GIT_RESTORE_VALUE_FLAGS.has(arg)) {
+      const value = rest[i + 1]
+      if ((arg === "-s" || arg === "--source") && value !== undefined) source = value
+      i += 1
+      continue
+    }
+    if (arg.startsWith("-")) continue
+    positional.push(arg)
+  }
+  return source && source !== "HEAD" ? positional : []
+}
 
 /**
  * The variables the command itself sets: `NAME=value` and `export NAME=value`.
@@ -183,9 +219,13 @@ function namedOutputs(command: string): string[] {
     const target = flag >= 0 ? args[flag + 1] : args.find((arg) => arg.startsWith("--output="))?.slice("--output=".length)
     return target ? [target] : []
   }
-  const separator = args.indexOf("--")
-  if (name === "git" && separator >= 0 && GIT_COMMANDS_WITH_PATHS.has(gitSubCommand(args).sub ?? "")) {
-    return args.slice(separator + 1).filter((arg) => !arg.startsWith("-"))
+  if (name === "git") {
+    const { sub, rest } = gitSubCommand(args)
+    if (sub === "restore") return gitRestoreWritePaths(rest)
+    const separator = args.indexOf("--")
+    if (separator >= 0 && GIT_COMMANDS_WITH_PATHS.has(sub ?? "")) {
+      return args.slice(separator + 1).filter((arg) => !arg.startsWith("-"))
+    }
   }
   return []
 }

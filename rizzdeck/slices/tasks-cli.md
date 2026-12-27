@@ -3,7 +3,7 @@ writes of another session.
 
 ```bash
 rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \
-  [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin]
+  [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
 rattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now
 rattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--all]   # omits audit-plans unless --chain or --all is passed
 rattorney task show <id> [--md] [--diff --since <time>]
@@ -15,7 +15,9 @@ rattorney task verify <id> (--index <1-based> | --check "<exact>") --status pass
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task update <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] \
   [--project <id>] [--chain <name> | --clear-chain] \
-  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]
+  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \
+  [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+rattorney task snooze <id> (--until <YYYY-MM-DD> | --clear)     # snooze or unsnooze a waiting task's wake-up trigger
 rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]   # a landed task whose post-landing step was repaired by hand
 rattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]
 rattorney task release <id> [--session <id>] [--force]

@@ -12,11 +12,13 @@ import {
 import { checkFence, type WorkOutcome, type WriteGuard } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
 import {
+  clearFocusUnloadReason,
   clearTaskFocusLock,
   readAbilityCatalogData,
   readTaskFocusLock,
   taskRequiresFocus,
   validateTaskFocusSteps,
+  writeFocusUnloadReason,
   writeTaskFocusLock,
   type AbilityCatalogData,
   type FocusStatePublisher,
@@ -24,6 +26,7 @@ import {
   type TaskFocusValidation,
   type WorkEngineFocusOptions,
 } from "./task-focus.js"
+import { deriveShortTaskId } from "./task-short-id.js"
 import { publishFocusToRizzstructions } from "./task-focus-publish.js"
 
 /** Parameters for advancing (concluding or skipping) the active focus step of a task. */
@@ -111,11 +114,17 @@ export class TaskFocusController {
   /** Apply the claimed task's active focus step (or clear any earlier focus when claiming a task without taskFocus). */
   async onClaim(task: Task, sessionId: string, nowMs: number): Promise<void> {
     const env = this.env()
+    const stamp = new Date(nowMs).toISOString()
     if (!task.taskFocus || task.taskFocus.length === 0) {
       const hadPrior = readFocus(sessionId, env) !== undefined || readTaskFocusLock(sessionId, env) !== undefined
       if (!hadPrior) return
       clearTaskFocusLock(sessionId, env)
       clearFocus(sessionId, env)
+      writeFocusUnloadReason(
+        sessionId,
+        { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp },
+        env,
+      )
       await this.publish(sessionId, { abilities: [], unloaded: true })
       return
     }
@@ -123,10 +132,16 @@ export class TaskFocusController {
     clearFocus(sessionId, env)
     const activeIndex = task.taskFocus.findIndex((step) => step.status === "active")
     if (activeIndex === -1) {
+      writeFocusUnloadReason(
+        sessionId,
+        { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp },
+        env,
+      )
       await this.publish(sessionId, { abilities: [], unloaded: true })
       return
     }
     const step = task.taskFocus[activeIndex]
+    clearFocusUnloadReason(sessionId, env)
     writeFocus(
       sessionId,
       { requests: [], abilities: [...step.resolvedAbilities], setAt: nowMs, toolCalls: 0 },
@@ -169,9 +184,25 @@ export class TaskFocusController {
       if (lock?.taskId === task.id) sessions.add(candidate)
     }
 
+    const activeStepIdx = context.before?.taskFocus?.findIndex((step) => step.status === "active") ?? -1
+    const activeStepBefore = activeStepIdx >= 0 ? context.before?.taskFocus?.[activeStepIdx] : undefined
+    const unloadKind = isTerminalStatus(task.status) ? "task-closed" : "task-released"
+    const unloadAt = new Date(context.nowMs).toISOString()
+
     for (const session of sessions) {
       clearTaskFocusLock(session, env)
       clearFocus(session, env)
+      writeFocusUnloadReason(
+        session,
+        {
+          kind: unloadKind,
+          taskId: task.id,
+          shortId: deriveShortTaskId(task.id),
+          ...(activeStepBefore ? { stepIndex: activeStepIdx + 1, stepLabel: activeStepBefore.label } : {}),
+          at: unloadAt,
+        },
+        env,
+      )
       await this.publish(session, { abilities: [], unloaded: true })
     }
   }
@@ -278,6 +309,7 @@ export class TaskFocusController {
       clearFocus(sessionId, env)
       if (nextIndex !== -1) {
         const nextStep = updatedSteps[nextIndex]
+        clearFocusUnloadReason(sessionId, env)
         writeFocus(
           sessionId,
           { requests: [], abilities: [...nextStep.resolvedAbilities], setAt: nowMs, toolCalls: 0 },
@@ -295,6 +327,18 @@ export class TaskFocusController {
         )
         await this.publish(sessionId, { abilities: [...nextStep.resolvedAbilities] })
       } else {
+        writeFocusUnloadReason(
+          sessionId,
+          {
+            kind: params.action === "conclude" ? "step-concluded" : "step-skipped",
+            taskId: task.id,
+            shortId: deriveShortTaskId(task.id),
+            stepIndex: activeNumber,
+            stepLabel: activeStep.label,
+            at: stamp,
+          },
+          env,
+        )
         await this.publish(sessionId, { abilities: [], unloaded: true })
       }
     }

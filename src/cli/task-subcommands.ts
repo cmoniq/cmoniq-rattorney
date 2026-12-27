@@ -1,11 +1,14 @@
+import { resolveCommandSession } from "@cmoniq/cmoniq-ide-adapter"
 import { runDeliverySubcommand } from "./task-delivery.js"
 import { runLeaseSubcommand } from "./task-lease-commands.js"
+import { readWorktreeSession } from "../worktree/worktree-session.js"
 import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { applyTaskCreateArguments, requirementOptionsOf } from "../adapters/task-create-argument.js"
+import { readCliWakeUpFlags } from "../adapters/task-wakeup-argument.js"
 import { buildTaskHistory, readTaskHistory } from "../core/task-history.js"
 import { diffTaskSince, parseSinceTime } from "../core/task-diff.js"
 import { taskPlan } from "../core/context-plans.js"
@@ -28,6 +31,7 @@ import { runMaintenanceCommand } from "./task-maintenance.js"
 import { runTaskPlan } from "./task-plan.js"
 import { renderTaskDiffMarkdown, renderTaskExport, renderTaskHistoryMarkdown, renderTaskMarkdown } from "./task-render.js"
 import { readOptionalBody, runTaskUpdate } from "./task-update.js"
+import { runTaskSnooze } from "./task-snooze.js"
 import { readTaskFocusFlag, runTaskFocusStep } from "./task-focus-step.js"
 import { runTaskRenameCheck, runTaskVerify } from "./task-verification.js"
 import { printResult, reportRefusal, causeOf } from "../logging/output.js"
@@ -38,8 +42,8 @@ export interface TaskCommandDeps {
   engine: WorkEngine
   /** The store the tasks live in - the history of a task is read from it. */
   store: Store
-  /** The session that owns a claim; the writes of the group are fenced by it. */
-  session: string
+  /** Optional session from the caller/environment; omitted when unresolved so `resolveCommandSession` decides. */
+  session?: string
 }
 
 /** The arguments of the task group, parsed once for every subcommand. */
@@ -75,11 +79,26 @@ export async function runTaskSubcommand(
 ): Promise<number> {
   const { flags, multi, positional } = args
   const engine = deps.engine
-  const session = strFlag(flags, "session") || deps.session
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
+  const explicitSession = strFlag(flags, "session") || deps.session
+  const commandHint = `rattorney task ${sub} ${positional[0] ?? "<id>"} --session <session-id>`
+  const sessionResolution = resolveCommandSession({
+    ...(explicitSession ? { explicitSession } : {}),
+    cwd: process.cwd(),
+    commandHint,
+  })
+  const worktreeSession = !explicitSession ? readWorktreeSession(process.cwd()) : ""
+  const resolvedSession =
+    explicitSession ||
+    (sessionResolution.ok && sessionResolution.source === "env" ? sessionResolution.sessionId : "") ||
+    worktreeSession ||
+    (sessionResolution.ok ? sessionResolution.sessionId : "") ||
+    undefined
+  const sessionInstruction = sessionResolution.ok ? undefined : sessionResolution.instruction
+  const session = resolvedSession ?? "cli"
 
   if (sub === "create") {
     const project = strFlag(flags, "project")
@@ -102,6 +121,11 @@ export async function runTaskSubcommand(
       reportRefusal(taskFocusFlag.error, TASK_REFUSED)
       return 2
     }
+    const wakeUpFlag = readCliWakeUpFlags(flags)
+    if (wakeUpFlag.provided && !wakeUpFlag.ok) {
+      reportRefusal(wakeUpFlag.error, TASK_REFUSED)
+      return 2
+    }
     const initialStatus = strFlag(flags, "status")
     if (initialStatus !== undefined && !UNFINISHED_STATUSES.includes(initialStatus as TaskStatus)) {
       reportRefusal(unknownValueRefusal("task status", initialStatus, [...UNFINISHED_STATUSES]), TASK_REFUSED)
@@ -119,6 +143,7 @@ export async function runTaskSubcommand(
       ...(requirements.length > 0 ? { requirements } : {}),
       ...(batch !== undefined ? { batch } : {}),
       ...(taskFocusFlag.provided && taskFocusFlag.ok ? { taskFocus: taskFocusFlag.steps } : {}),
+      ...(wakeUpFlag.provided && wakeUpFlag.ok ? { wakeUp: { ok: true, value: wakeUpFlag.value } } : {}),
     }, requirementOptionsOf())
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal("creating the task", res.detail ?? "The store did not accept the task."), TASK_REFUSED)
@@ -222,11 +247,15 @@ export async function runTaskSubcommand(
   const delivered = await runDeliverySubcommand(sub, deps.store, engine, positional[0], flags, session)
   if (delivered !== undefined) return delivered
 
-  const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, session)
+  const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, resolvedSession, sessionInstruction)
   if (leased !== undefined) return leased
 
   if (sub === "update") {
     return await runTaskUpdate(positional[0], flags, { engine, session })
+  }
+
+  if (sub === "snooze") {
+    return await runTaskSnooze(positional[0], flags, { engine, session })
   }
 
   if (sub === "plan") {

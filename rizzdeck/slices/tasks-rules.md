@@ -10,8 +10,14 @@
   `wotter status` shows every target current, then run
   `rattorney task confirm-delivery <id> --reason "<what was repaired>"` and `rattorney task close <id>`.
   `--force` does not close it, and the delivery record is never written by hand.
-- **The status** (`open`, `ongoing`, `blocked`) is set with `task update`; a task is closed only with
-  `task close`, which checks the checklist.
+- **The status** (`backlog`, `open`, `blocked`) is set with `task update`; `ongoing` requires an active
+  claim via `task claim` (creating or updating an unclaimed task to `ongoing` is refused), and a task is
+  closed only with `task close`, which checks the checklist.
+- **Wake-up triggers** (`--wake-after <YYYY-MM-DD>`, `--wake-cue '<json>'`) attach only to `backlog` or
+  `blocked` tasks: use them for deferred intentions instead of storing future reminders inside memories.
+  When both `after` and `cue` are set, both must match (`after` gates `cue`); date-only triggers surface
+  only in sessions matching the task's project. Snooze with `rattorney task snooze <id> --until <YYYY-MM-DD>`,
+  promote with `rattorney task update <id> --status open`, or drop with `rattorney task close <id> --resolution dropped`.
 - **The history** keeps every earlier state; a note changes no state and adds no version.
 - **A note that repeats the last note** of the task - the same kind and the same text - counts on
   that note instead of joining it: the note carries the count of the writings and the moment of

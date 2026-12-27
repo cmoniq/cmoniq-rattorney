@@ -5,10 +5,13 @@ import {
   formatRelativeTime,
   formatTimestamp,
   makeMetaChip,
+  makeReviewPill,
   makeStatusTag,
+  truncateText,
 } from "./element.js"
 import { isTerminalTaskStatus } from "./filters.js"
-import { renderIdeLaunchRow, type TaskLaunchController } from "./ide-launch.js"
+import type { TaskLaunchController } from "./ide-launch.js"
+import { renderTaskSelectToggle } from "./launch-controls.js"
 import { getSpecialChainSpec } from "./special-chains.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
 
@@ -47,14 +50,6 @@ function kindForStatus(status: TaskStatus): string {
   }
 }
 
-function makeReviewPill(key: string, value: string, tone?: "good" | "bad" | "quiet"): HTMLSpanElement {
-  const cls = tone ? `lc-review-pill rp-${tone}` : "lc-review-pill"
-  const pill = el("span", cls)
-  pill.appendChild(el("span", "rp-key", key))
-  pill.appendChild(el("span", "", value))
-  return pill
-}
-
 function primaryStubPill(item: TaskOverviewItem, isDeferred: boolean): HTMLSpanElement {
   if (isTerminalTaskStatus(item.status)) {
     const cycle = formatCycleDuration(item.createdAt, item.closedAt)
@@ -81,12 +76,6 @@ function checksStubPill(item: TaskOverviewItem): HTMLSpanElement | undefined {
   return makeReviewPill("Checks", `${passed}/${total}`, passed === total ? "good" : undefined)
 }
 
-function truncateNote(text: string, maxChars = 110): string {
-  const oneLine = text.replace(/\s+/g, " ").trim()
-  if (oneLine.length <= maxChars) return oneLine
-  return `${oneLine.slice(0, maxChars - 1)}…`
-}
-
 /**
  * Render one task using Reqcoon's canonical multi-ply cardstock ticket (`lc-card-ticket`).
  * Left stripe reflects status kind; body shows ID, project, title, and metadata; right
@@ -94,6 +83,7 @@ function truncateNote(text: string, maxChars = 110): string {
  */
 export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOptions): HTMLElement {
   const isSelected = options.selectedTaskId === item.id || options.selectedTaskId === item.shortId
+  const isLaunchQueued = options.launcher?.isSelected(item.id) === true
   const specialChain = getSpecialChainSpec(item.chain)
   const isAttention =
     (item.status === "blocked" && specialChain?.id !== "deferred") ||
@@ -103,7 +93,7 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   const classes = [
     "lc-card-ticket",
     "ticket-item",
-    isSelected ? "is-selected" : "",
+    isSelected || isLaunchQueued ? "is-selected" : "",
     isAttention ? "is-attention" : "",
     item.claimActive ? "is-active" : "",
     item.status === "backlog" ? "is-orphan" : "",
@@ -179,11 +169,11 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
 
   if (item.latestNote) {
     const prefix = item.latestNote.kind ? `[${item.latestNote.kind}] ` : ""
-    body.appendChild(el("p", "lc-small-print ticket-note", `${prefix}${truncateNote(item.latestNote.text)}`))
+    body.appendChild(el("p", "lc-small-print ticket-note", `${prefix}${truncateText(item.latestNote.text)}`))
   }
   if (options.launcher && !isTerminalTaskStatus(item.status)) {
-    const launchRow = renderIdeLaunchRow(item.id, item.shortId, options.launcher, "compact")
-    if (launchRow) body.appendChild(launchRow)
+    const selectRow = renderTaskSelectToggle(item, options.launcher, "card")
+    if (selectRow) body.appendChild(selectRow)
   }
   ticket.appendChild(body)
 

@@ -4,11 +4,42 @@ import { homedir } from "node:os"
 import { delimiter, isAbsolute, join } from "node:path"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import type { Task } from "../core/work-model.js"
+import {
+  buildTaskLaunchPrompt,
+  buildTerminalLaunchArgs,
+  collectLaunchTaskWarnings,
+  IDE_SPECS,
+  isLaunchEffort,
+  isLaunchIdeId,
+  isLaunchMode,
+  SUPPORTED_LAUNCH_EFFORTS,
+  SUPPORTED_LAUNCH_IDE_IDS,
+  SUPPORTED_LAUNCH_MODES,
+  type LaunchEffort,
+  type LaunchIdeCapabilities,
+  type LaunchIdeId,
+  type LaunchMode,
+  type LaunchSessionOptions,
+} from "./launch-args.js"
 import { readUiLaunchConfig, resolveTaskWorkingDir, type UiLaunchConfig, type WorkingDirSource } from "./launch-cwd.js"
 
-/** Canonical identifiers for supported interactive agentic IDEs. */
-export const SUPPORTED_LAUNCH_IDE_IDS = ["opencode", "claude-code", "antigravity", "codex"] as const
-export type LaunchIdeId = (typeof SUPPORTED_LAUNCH_IDE_IDS)[number]
+export {
+  buildTaskLaunchPrompt,
+  buildTerminalLaunchArgs,
+  collectLaunchTaskWarnings,
+  IDE_SPECS,
+  isLaunchEffort,
+  isLaunchIdeId,
+  isLaunchMode,
+  SUPPORTED_LAUNCH_EFFORTS,
+  SUPPORTED_LAUNCH_IDE_IDS,
+  SUPPORTED_LAUNCH_MODES,
+  type LaunchEffort,
+  type LaunchIdeCapabilities,
+  type LaunchIdeId,
+  type LaunchMode,
+  type LaunchSessionOptions,
+}
 
 export interface LaunchIdeInfo {
   readonly id: LaunchIdeId
@@ -38,6 +69,8 @@ export interface IdeLauncherOptions {
   readonly config?: UiLaunchConfig
   readonly spawnProcess?: SpawnLauncherProcess
   readonly resolveBinary?: (command: string, env: NodeJS.ProcessEnv) => string | undefined
+  readonly now?: () => number
+  readonly allTasksById?: ReadonlyMap<string, Task>
 }
 
 export type LaunchTaskResult =
@@ -47,10 +80,16 @@ export type LaunchTaskResult =
       readonly label: string
       readonly taskId: string
       readonly shortId: string
+      readonly taskIds: readonly string[]
+      readonly shortIds: readonly string[]
+      readonly model?: string
+      readonly effort?: LaunchEffort
+      readonly mode?: LaunchMode
       readonly cwd: string
       readonly cwdSource: WorkingDirSource
       readonly terminal: string
       readonly pid?: number
+      readonly warnings?: readonly string[]
     }
   | {
       readonly ok: false
@@ -60,45 +99,6 @@ export type LaunchTaskResult =
       readonly recovery: string
     }
 
-interface IdeSpec {
-  readonly id: LaunchIdeId
-  readonly label: string
-  readonly shortLabel: string
-  readonly defaultCommand: string
-  readonly buildArgs: (prompt: string, cwd: string) => readonly string[]
-}
-
-const IDE_SPECS: readonly IdeSpec[] = [
-  {
-    id: "opencode",
-    label: "OpenCode",
-    shortLabel: "OC",
-    defaultCommand: "opencode",
-    buildArgs: (prompt, cwd) => ["--prompt", prompt, cwd],
-  },
-  {
-    id: "claude-code",
-    label: "Claude Code",
-    shortLabel: "Claude",
-    defaultCommand: "claude",
-    buildArgs: (prompt) => [prompt],
-  },
-  {
-    id: "antigravity",
-    label: "Antigravity",
-    shortLabel: "AGY",
-    defaultCommand: "agy",
-    buildArgs: (prompt) => ["--prompt-interactive", prompt],
-  },
-  {
-    id: "codex",
-    label: "Codex",
-    shortLabel: "Codex",
-    defaultCommand: "codex",
-    buildArgs: (prompt) => [prompt],
-  },
-]
-
 const TERMINAL_CANDIDATES = [
   "ghostty",
   "wezterm",
@@ -107,17 +107,6 @@ const TERMINAL_CANDIDATES = [
   "gnome-terminal",
   "x-terminal-emulator",
 ] as const
-
-/**
- * Constant static bash wrapper: executes positional argv (`"$@"`) inside an interactive shell
- * so user PATH/env (`~/.bashrc`) are available while keeping task strings 100% outside shell parsing.
- */
-const INTERACTIVE_EXEC_SCRIPT =
-  '"$@"; status=$?; if [ "$status" -ne 0 ]; then printf \'\\n[rattorney] %s exited with status %s. Press Enter to close.\\n\' "$1" "$status"; read -r _; fi'
-
-export function isLaunchIdeId(value: unknown): value is LaunchIdeId {
-  return typeof value === "string" && (SUPPORTED_LAUNCH_IDE_IDS as readonly string[]).includes(value)
-}
 
 function isExecutableFile(candidate: string): boolean {
   try {
@@ -156,7 +145,7 @@ export function findExecutable(command: string, env: NodeJS.ProcessEnv = process
   return undefined
 }
 
-function resolveTerminal(
+export function resolveTerminal(
   config: UiLaunchConfig,
   env: NodeJS.ProcessEnv,
   resolveBinary: (command: string, env: NodeJS.ProcessEnv) => string | undefined,
@@ -177,48 +166,7 @@ function resolveTerminal(
   return undefined
 }
 
-/** Build a clean, single-paragraph initial prompt seeding an agent session for a rattorney task. */
-export function buildTaskLaunchPrompt(task: Task): string {
-  const shortId = deriveShortTaskId(task.id)
-  const cleanTitle = task.title.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
-  const chainPart = task.chain ? `, chain: ${task.chain}` : ""
-  return (
-    `Claim and work on rattorney task ${shortId} (${task.id}): "${cleanTitle}" ` +
-    `(project: ${task.project}, status: ${task.status}${chainPart}). ` +
-    `Start by inspecting the full task details with rattorney (get_task / rattorney task show ${shortId}), ` +
-    `claim it if unclaimed, review its linked requirements and verification checks, and follow the project handbook.`
-  )
-}
-
-/** Build argv array for launching a terminal emulator running the IDE command without shell interpolation. */
-export function buildTerminalLaunchArgs(
-  terminalName: string,
-  cwd: string,
-  ideBinary: string,
-  ideArgs: readonly string[],
-  bashBinary: string | undefined,
-): readonly string[] {
-  const inner: readonly string[] = bashBinary
-    ? [bashBinary, "-ic", INTERACTIVE_EXEC_SCRIPT, "rattorney-launch", ideBinary, ...ideArgs]
-    : [ideBinary, ...ideArgs]
-
-  switch (terminalName) {
-    case "ghostty":
-      return [`--working-directory=${cwd}`, "-e", ...inner]
-    case "wezterm":
-      return ["start", "--cwd", cwd, "--", ...inner]
-    case "kitty":
-      return ["--directory", cwd, ...inner]
-    case "alacritty":
-      return ["--working-directory", cwd, "-e", ...inner]
-    case "gnome-terminal":
-      return [`--working-directory=${cwd}`, "--", ...inner]
-    default:
-      return ["-e", ...inner]
-  }
-}
-
-function defaultSpawnDetached(spec: SpawnSpec): { readonly pid?: number } {
+export function defaultSpawnDetached(spec: SpawnSpec): { readonly pid?: number } {
   const child = spawn(spec.binary, [...spec.args], {
     cwd: spec.cwd,
     env: spec.env,
@@ -260,12 +208,23 @@ export function inspectLauncher(options: IdeLauncherOptions = {}): LauncherInfo 
   }
 }
 
-/** Spawn a detached interactive terminal session for the requested IDE and rattorney task. */
-export function launchTaskInIde(
-  task: Task,
+/** Spawn a detached interactive terminal session for one or multiple combined rattorney tasks. */
+export function launchTasksInIde(
+  tasks: readonly Task[],
   ideId: LaunchIdeId,
+  sessionOptions: LaunchSessionOptions = {},
   options: IdeLauncherOptions = {},
 ): LaunchTaskResult {
+  if (tasks.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: "missing_task_id",
+      detail: "At least one task is required to launch a session.",
+      recovery: "Select one or more tasks before launching.",
+    }
+  }
+
   const env = options.env ?? process.env
   const config = options.config ?? readUiLaunchConfig(env)
   if (config.enabled === false) {
@@ -314,7 +273,8 @@ export function launchTaskInIde(
     }
   }
 
-  const resolvedCwd = resolveTaskWorkingDir(task, {
+  const primaryTask = tasks[0]!
+  const resolvedCwd = resolveTaskWorkingDir(primaryTask, {
     config,
     workspaceRoot: options.workspaceRoot,
     env,
@@ -329,8 +289,13 @@ export function launchTaskInIde(
     }
   }
 
-  const prompt = buildTaskLaunchPrompt(task)
-  const ideArgs = [...(override?.extra_args ?? []), ...spec.buildArgs(prompt, resolvedCwd.cwd)]
+  const prompt =
+    sessionOptions.promptOverride?.trim() ||
+    buildTaskLaunchPrompt(tasks, sessionOptions.extraInstructions)
+  const ideArgs = [
+    ...(override?.extra_args ?? []),
+    ...spec.buildArgs(prompt, resolvedCwd.cwd, sessionOptions),
+  ]
   const bashBinary = process.platform === "win32" ? undefined : resolveBinary("bash", env)
   const terminalArgs = buildTerminalLaunchArgs(terminal.name, resolvedCwd.cwd, ideBinary, ideArgs, bashBinary)
 
@@ -342,16 +307,25 @@ export function launchTaskInIde(
       cwd: resolvedCwd.cwd,
       env,
     })
+    const taskIds = tasks.map((task) => task.id)
+    const shortIds = tasks.map((task) => deriveShortTaskId(task.id))
+    const warnings = collectLaunchTaskWarnings(tasks, (options.now ?? Date.now)(), options.allTasksById)
     return {
       ok: true,
       ide: spec.id,
       label: spec.label,
-      taskId: task.id,
-      shortId: deriveShortTaskId(task.id),
+      taskId: taskIds[0]!,
+      shortId: shortIds[0]!,
+      taskIds,
+      shortIds,
+      ...(sessionOptions.model?.trim() ? { model: sessionOptions.model.trim() } : {}),
+      ...(sessionOptions.effort ? { effort: sessionOptions.effort } : {}),
+      ...(sessionOptions.mode && sessionOptions.mode !== "default" ? { mode: sessionOptions.mode } : {}),
       cwd: resolvedCwd.cwd,
       cwdSource: resolvedCwd.source,
       terminal: terminal.name,
       ...(spawned.pid !== undefined ? { pid: spawned.pid } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     }
   } catch (err) {
     return {
@@ -362,4 +336,13 @@ export function launchTaskInIde(
       recovery: `Verify that "${terminal.name}" can open a window in the current desktop session.`,
     }
   }
+}
+
+/** Backward-compatible single-task launch wrapper. */
+export function launchTaskInIde(
+  task: Task,
+  ideId: LaunchIdeId,
+  options: IdeLauncherOptions = {},
+): LaunchTaskResult {
+  return launchTasksInIde([task], ideId, {}, options)
 }

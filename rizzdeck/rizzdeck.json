@@ -815,9 +815,28 @@
         "triggers": [
           {
             "tools": [
-              "rattorney"
-            ],
-            "commandMatches": "rattorney task"
+              "mcp__rattorney__list_tasks",
+              "rattorney_list_tasks",
+              "mcp__rattorney__list_ready_tasks",
+              "rattorney_list_ready_tasks",
+              "mcp__rattorney__get_task",
+              "rattorney_get_task",
+              "mcp__rattorney__get_task_history",
+              "rattorney_get_task_history",
+              "mcp__rattorney__create_task",
+              "rattorney_create_task",
+              "mcp__rattorney__claim_task",
+              "rattorney_claim_task",
+              "mcp__rattorney__update_task",
+              "rattorney_update_task",
+              "mcp__rattorney__close_task",
+              "rattorney_close_task",
+              "mcp__rattorney__release_task",
+              "rattorney_release_task"
+            ]
+          },
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task(?=$|[\\s;&|])"
           }
         ],
         "forms": {
@@ -948,9 +967,18 @@
         "triggers": [
           {
             "tools": [
-              "rattorney"
-            ],
-            "commandMatches": "rattorney incident"
+              "mcp__rattorney__list_incidents",
+              "rattorney_list_incidents",
+              "mcp__rattorney__get_incident",
+              "rattorney_get_incident",
+              "mcp__rattorney__report_incident",
+              "rattorney_report_incident",
+              "mcp__rattorney__update_incident",
+              "rattorney_update_incident"
+            ]
+          },
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+incident(?=$|[\\s;&|])"
           }
         ],
         "forms": {
@@ -1048,14 +1076,17 @@
           },
           {
             "tools": [
-              "rattorney"
-            ],
-            "commandMatches": "rattorney memory (add|import)"
+              "mcp__rattorney__add_memory",
+              "rattorney_add_memory"
+            ]
+          },
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+memory[ \\t]+(?:add|import)(?=$|[\\s;&|)])"
           }
         ],
         "forms": {
-          "brief": "Keep a durable lesson, decision or fact as an immutable rattorney memory - a fact, never a plan.",
-          "nudge": "Record durable lessons in rattorney memory."
+          "brief": "Keep retrospective knowledge (decision, mechanism, preference, episode) as an immutable rattorney memory - never a plan or standing action rule.",
+          "nudge": "Record retrospective knowledge in rattorney memory."
         }
       },
       "sections": [
@@ -1143,9 +1174,16 @@
           },
           {
             "tools": [
-              "rattorney"
-            ],
-            "commandMatches": "rattorney memory (search|list|get|export)"
+              "mcp__rattorney__search_memories",
+              "rattorney_search_memories",
+              "mcp__rattorney__list_memories",
+              "rattorney_list_memories",
+              "mcp__rattorney__get_memory",
+              "rattorney_get_memory"
+            ]
+          },
+          {
+            "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+memory[ \\t]+(?:search|list|get|export)(?=$|[\\s;&|)])"
           }
         ],
         "forms": {
@@ -1348,7 +1386,7 @@
       "priority": "normal",
       "forms": {
         "fullFile": "files/memorization.md",
-        "brief": "Search the memories before the work; keep a lesson as a memory - a fact, never a plan.",
+        "brief": "Search memories before work; keep retrospective knowledge (decision, mechanism, preference, episode) in memory, standing rules in gates/rizzstructions/AGENTS.md, and plans in tasks.",
         "nudge": "Search the memories first."
       },
       "standaloneFallback": {

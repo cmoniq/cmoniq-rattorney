@@ -244,6 +244,8 @@ export interface Task extends TaskRequirementContext {
   batch?: TaskBatch
   /** Ordered focus steps that govern the session focus while this task is worked. */
   taskFocus?: readonly TaskFocusStep[]
+  /** Optional wake-up trigger on a waiting (`backlog` or `blocked`) task (`SRQ-RAT-196`). */
+  wakeUp?: import("./task-wakeup.js").TaskWakeUp
   /** Structured "done when" checks (addressed by 1-based index or exact check text; NO synthetic id). */
   verification: TaskVerificationItem[]
   /** Free-form append-only notes (problems hit, important info, handoff context; NO sessionId). */
@@ -285,6 +287,8 @@ export interface TaskPatch extends TaskRequirementContext {
   batch?: BatchMarking
   /** Ordered focus steps that govern the session focus while this task is worked. */
   taskFocus?: readonly TaskFocusStepInput[]
+  /** Wake-up trigger on a waiting task; `null` clears it. */
+  wakeUp?: import("./task-wakeup.js").TaskWakeUp | null
 }
 
 /** The change of the requirement context of a task. */

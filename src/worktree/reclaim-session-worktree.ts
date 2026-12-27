@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import type { AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
-import { isClaimActive } from "../core/work-model.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
+import { buildActiveClaimMatcher } from "./claimed-worktrees.js"
 import { cleanWorktrees } from "./clean-worktrees.js"
 import { declaresWorktreeDiscipline, sessionWorktreePath } from "./create-session-worktree.js"
 import { findSessionWorktree } from "./find-session-worktree.js"
@@ -38,16 +38,9 @@ export async function reclaimUnneededSessionWorktree(
   const target = recorded ?? (existsSync(convention) ? convention : undefined)
   if (!target) return false
 
-  let claimed: Set<string>
+  let isClaimed: (path: string, branch?: string) => boolean
   try {
-    const docs = await input.store.listTasks({ statuses: ["ongoing", "open", "blocked"] })
-    claimed = new Set<string>()
-    const nowMs = Date.now()
-    for (const doc of docs) {
-      const claim = doc.value.claim
-      if (!isClaimActive(claim, nowMs)) continue
-      if (claim?.worktree) claimed.add(resolve(claim.worktree))
-    }
+    isClaimed = await buildActiveClaimMatcher(input.store)
   } catch {
     // Fail closed: never delete a worktree when active task claims cannot be verified.
     return false
@@ -57,7 +50,7 @@ export async function reclaimUnneededSessionWorktree(
     const result = cleanWorktrees({
       repoRoot: primary,
       apply: true,
-      isClaimed: (path) => claimed.has(resolve(path)),
+      isClaimed,
       untouchedMinAgeMs: 0,
       targetPaths: new Set([resolve(target)]),
       ...(input.findProcessInside ? { findProcessInside: input.findProcessInside } : {}),

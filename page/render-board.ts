@@ -52,7 +52,7 @@ export function renderTaskBoard(
           renderTaskTicket(item, {
             selectedTaskId: state.selectedTaskId,
             nowMs,
-            launcher: item.isReady ? launcher : undefined,
+            launcher,
             onSelectTask,
           }),
         )

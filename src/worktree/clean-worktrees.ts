@@ -54,8 +54,8 @@ export interface CleanWorktreesOptions {
   readonly repoRoot: string
   /** Whether the worktrees are removed or only listed. */
   readonly apply: boolean
-  /** Whether a task claims the worktree at that path. */
-  readonly isClaimed: (path: string) => boolean
+  /** Whether a task claims the worktree at that path (and optional branch). */
+  readonly isClaimed: (path: string, branch?: string) => boolean
   /** Minimum inactivity age (ms) for untouched/merged-in-base/empty session worktrees (default 1 hour). */
   readonly untouchedMinAgeMs?: number
   /** Minimum inactivity age (ms) before a protected dirty or unlanded worktree enters `needsAttention` (default 6 hours). */
@@ -156,7 +156,7 @@ function assessEntry(
   repoRoot: string,
   entry: WorktreeEntry,
   options: {
-    readonly isClaimed: (path: string) => boolean
+    readonly isClaimed: (path: string, branch?: string) => boolean
     readonly untouchedMinAgeMs: number
     readonly attentionMinAgeMs: number
     readonly nowMs: number
@@ -204,7 +204,7 @@ function assessEntry(
     )
     return { headSha, reason, ...(attention ? { attention } : {}) }
   }
-  if (options.isClaimed(entry.path)) return { headSha, reason: "a task claims it" }
+  if (options.isClaimed(entry.path, entry.branch)) return { headSha, reason: "a task claims it" }
 
   if (isWorktreeDirty(entry.path)) {
     const reflog = inspectHeadReflog(entry.path)

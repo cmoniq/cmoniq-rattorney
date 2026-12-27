@@ -1,13 +1,11 @@
 import * as plans from "../core/context-plans.js"
-import { MemoryEngine, memorySearchOmittedNote } from "../core/memory-engine.js"
-import { summarizeMemory } from "../core/memory-summary.js"
 import type { IncidentSeverity, IncidentStatus, TaskResolution, TaskStatus } from "../core/work-model.js"
 import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
-import { coerceJsonArray } from "./json-array.js"
 import { nearestId } from "../logging/refusal-message.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
+import { MEMORY_TOOL_HANDLERS } from "./mcp-memory-handlers.js"
 import { withBatchWarning } from "./context-output.js"
 import { jsonResult, markedJsonResult, textResult } from "./mcp-results.js"
 import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
@@ -24,6 +22,7 @@ import {
   readTaskCreateArguments,
   type TaskRequirementOptions,
 } from "./task-create-argument.js"
+import { inferClaimWorktree } from "../worktree/claimed-worktrees.js"
 import {
   applyTaskUpdateArguments,
   readTaskUpdateArguments,
@@ -139,11 +138,17 @@ async function runClaimTask(
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  const sessionId = await resolveSession(args, deps)
+  const explicitWorktree = typeof args.worktree === "string" && args.worktree.trim() ? args.worktree : undefined
+  const explicitBranch = typeof args.branch === "string" && args.branch.trim() ? args.branch : undefined
+  const inferred = !explicitWorktree || !explicitBranch ? inferClaimWorktree(sessionId, deps.repoRoot) : {}
+  const worktree = explicitWorktree ?? inferred.worktree
+  const branch = explicitBranch ?? inferred.branch
   const res = await work.claimTask({
     taskId: id,
-    sessionId: await resolveSession(args, deps),
-    ...(typeof args.worktree === "string" ? { worktree: args.worktree } : {}),
-    ...(typeof args.branch === "string" ? { branch: args.branch } : {}),
+    sessionId,
+    ...(worktree ? { worktree } : {}),
+    ...(branch ? { branch } : {}),
     ...(typeof args.leaseMinutes === "number"
       ? { leaseMs: args.leaseMinutes * 60_000 }
       : {}),
@@ -272,99 +277,6 @@ async function runUpdateIncident(
   return jsonResult(summarizeIncidentWithWarnings(incident.value!, openTasks))
 }
 
-/** The memory engine of the call - the deps may carry one, otherwise it is built from the store. */
-function memoryEngine(deps: RattorneyMcpDeps): MemoryEngine {
-  return deps.memories ?? new MemoryEngine(deps.store)
-}
-
-/** The maximum number of documents a listing carries, when the caller names one. */
-function listingLimit(args: Record<string, unknown>): number | undefined {
-  const raw = args.limit
-  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return undefined
-  return raw
-}
-
-/** The tags of a call - a transport may deliver them as an array or as a JSON string. */
-function tagsOf(args: Record<string, unknown>): string[] {
-  return (coerceJsonArray<string>(args.tags) ?? []).map((tag) => String(tag).trim()).filter(Boolean)
-}
-
-async function runAddMemory(
-  args: Record<string, unknown>,
-  deps: RattorneyMcpDeps,
-): Promise<JsonRpcResponse["result"]> {
-  const body = typeof args.body === "string" ? args.body : ""
-  if (!body.trim()) {
-    return textResult("A memory needs a body: it is the Markdown that is kept, verbatim.")
-  }
-  const tags = tagsOf(args)
-  const supersedes = (coerceJsonArray<string>(args.supersedes) ?? [])
-    .map((id) => String(id).trim())
-    .filter(Boolean)
-  const memory = await memoryEngine(deps).add({
-    body,
-    ...(typeof args.title === "string" ? { title: args.title } : {}),
-    ...(typeof args.date === "string" ? { date: args.date } : {}),
-    ...(tags.length ? { tags } : {}),
-    ...(typeof args.id === "string" ? { id: args.id } : {}),
-    ...(supersedes.length ? { supersedes } : {}),
-  })
-  return jsonResult(summarizeMemory(memory))
-}
-
-async function runListMemories(
-  args: Record<string, unknown>,
-  deps: RattorneyMcpDeps,
-): Promise<JsonRpcResponse["result"]> {
-  const tags = tagsOf(args)
-  const docs = await memoryEngine(deps).list({
-    ...(tags.length ? { tags } : {}),
-    ...(typeof args.since === "string" ? { since: args.since } : {}),
-    ...(typeof args.until === "string" ? { until: args.until } : {}),
-    ...(typeof args.supersedes === "string" ? { supersedes: args.supersedes } : {}),
-  })
-  const limit = listingLimit(args)
-  const shown = limit ? docs.slice(0, limit) : docs
-  return jsonResult(shown.map((doc) => summarizeMemory(doc.value)))
-}
-
-async function runGetMemory(
-  args: Record<string, unknown>,
-  deps: RattorneyMcpDeps,
-): Promise<JsonRpcResponse["result"]> {
-  const id = typeof args.id === "string" ? args.id : ""
-  const doc = await memoryEngine(deps).get(id)
-  if (!doc) return textResult(`No memory with the id ${id}.`)
-  // The full memory: the body is what the caller came for.
-  return jsonResult(doc.value)
-}
-
-async function runSearchMemories(
-  args: Record<string, unknown>,
-  deps: RattorneyMcpDeps,
-): Promise<JsonRpcResponse["result"]> {
-  const query = typeof args.query === "string" ? args.query : ""
-  const tags = tagsOf(args)
-  const limit = listingLimit(args)
-  const result = await memoryEngine(deps).searchDetailed({
-    query,
-    ...(tags.length ? { tags } : {}),
-    ...(typeof args.since === "string" ? { since: args.since } : {}),
-    ...(typeof args.until === "string" ? { until: args.until } : {}),
-    ...(limit ? { limit } : {}),
-  })
-  const summaries = result.memories.map((doc) => summarizeMemory(doc.value))
-  if (result.omitted > 0) {
-    return {
-      content: [
-        { type: "text", text: JSON.stringify(summaries, null, 2) },
-        { type: "text", text: memorySearchOmittedNote(result) },
-      ],
-    }
-  }
-  return jsonResult(summaries)
-}
-
 /** The work tool of a call - the name decides the handler. */
 
 export const WORK_TOOL_HANDLERS: Record<
@@ -385,9 +297,6 @@ export const WORK_TOOL_HANDLERS: Record<
   close_task: runCloseTask,
   report_incident: runReportIncident,
   update_incident: runUpdateIncident,
-  add_memory: runAddMemory,
-  list_memories: runListMemories,
-  get_memory: runGetMemory,
-  search_memories: runSearchMemories,
+  ...MEMORY_TOOL_HANDLERS,
 }
 

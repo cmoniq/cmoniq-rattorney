@@ -1,10 +1,15 @@
-import { readFileSync } from "node:fs"
 import { readFocus } from "@cmoniq/cmoniq-ide-adapter"
-import { join } from "node:path"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { MessageRecord } from "../core/model.js"
+import { governingOf } from "../core/target-record.js"
 import type { PublishedFocusState } from "../core/task-focus.js"
-import { publishingProgram } from "../core/task-focus-publish.js"
+import {
+  fetchRizzstructionsWithTimeout,
+  isRizzstructionsPublicationSilent,
+  publishingProgram,
+  rizzstructionsServiceUrl,
+} from "../core/task-focus-publish.js"
+import { maybeHydrateDeferredWakeups } from "../core/task-wakeup-publish.js"
 import type { Store } from "../store/types.js"
 import {
   buildContractState,
@@ -117,13 +122,14 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
 
   return {
     async publish(session: string, input?: ContractPublicationInput): Promise<void> {
-      if (isPublicationSilent(env)) return
-      const url = serviceUrl(env)
+      if (isRizzstructionsPublicationSilent(env)) return
+      const url = rizzstructionsServiceUrl(env)
       if (!url) return
       try {
         const value = await buildValue(url, session, input)
         if (!value) return
         await postState(url, program, session, value, timeoutMs)
+        await maybeHydrateDeferredWakeups(options.store, env, timeoutMs)
       } catch {
         // The state of the contract is published again with the next change: a publication
         // that fails costs the service the phase of this request, nothing more.
@@ -145,7 +151,10 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
   ): Promise<Record<string, unknown> | undefined> {
     try {
       const records = input?.records ?? (await options.engine.viewSession(session))
-      const current = input?.current ?? records[records.length - 1]
+      // A program prompt leaves the governing message unchanged (SRQ-RAT-177); fall back to the
+      // governing record rather than the newest raw record so post-notification writes do not
+      // publish an unread notification as the open message.
+      const current = input?.current ?? governingOf(records)
       if (!current) {
         if (input?.focus !== undefined) {
           return {
@@ -194,72 +203,12 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
  * rattorney sessions without rizzstructions fall back to a concise 1-line prompt cue.
  */
 export function isRizzstructionsActive(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !isPublicationSilent(env) && serviceUrl(env) !== undefined
+  return !isRizzstructionsPublicationSilent(env) && rizzstructionsServiceUrl(env) !== undefined
 }
 
 /** Concise 1-line UserPromptSubmit cue emitted only in standalone mode without rizzstructions. */
 export function standaloneContractCueText(sessionId: string): string {
   return `Request contract active (session ${sessionId}): call read_request before editing (omit prompt; concise fields) and validate_request before finishing (batch via validations[]; omit expected-result unless refining).`
-}
-
-/**
- * Whether the publication is switched off.
- *
- * The switch is the way out for a machine that does not want its contract state published:
- * `RATTORNEY_CONTRACT_PUBLISH=off` keeps the publisher silent, and the work of the session
- * goes on as if the service were not there.
- */
-function isPublicationSilent(env: NodeJS.ProcessEnv): boolean {
-  return env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off"
-}
-
-/**
- * The url of the service of this machine - nothing when no service announced itself.
- *
- * The address file is the protocol between the service and its clients; its shape is the one
- * of the rizzstructions package (`src/service/address.ts`). It is repeated here on purpose:
- * a copy of a few lines is cheaper than a dependency on a sibling project.
- */
-function serviceUrl(env: NodeJS.ProcessEnv): string | undefined {
-  const dir = serviceStateDir(env)
-  if (!dir) return undefined
-  try {
-    const parsed = JSON.parse(readFileSync(join(dir, "service.json"), "utf8")) as {
-      url?: string
-      pid?: number
-    }
-    if (typeof parsed.url !== "string" || !parsed.url) return undefined
-    if (typeof parsed.pid === "number" && parsed.pid > 0 && !isProcessAlive(parsed.pid)) return undefined
-    return parsed.url.replace(/\/$/, "")
-  } catch {
-    return undefined
-  }
-}
-
-/** The directory the state of the service lives in. */
-function serviceStateDir(env: NodeJS.ProcessEnv): string | undefined {
-  const state = env.RIZZSTRUCTIONS_STATE_DIR?.trim()
-  if (state) return state
-  const xdg = env.XDG_STATE_HOME?.trim()
-  if (xdg) return join(xdg, "rizzstructions")
-  const home = env.HOME?.trim()
-  if (home) return join(home, ".local", "state", "rizzstructions")
-  return undefined
-}
-
-/**
- * Is the process of the address still alive?
- *
- * A process of another user is alive even when the signal is refused; only the error that
- * names a missing process says that it is gone.
- */
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM"
-  }
 }
 
 /** The contract state the service holds for the session. */
@@ -271,7 +220,7 @@ async function readHeldContract(
 ): Promise<{ requirements?: ContractRequirementFacts; focus?: PublishedFocusState } | undefined> {
   const query = new URLSearchParams({ program, session, namespace: CONTRACT_NAMESPACE })
   try {
-    const response = await fetchWithTimeout(`${url}/state?${query.toString()}`, timeoutMs)
+    const response = await fetchRizzstructionsWithTimeout(`${url}/state?${query.toString()}`, timeoutMs)
     if (!response?.ok) return undefined
     const body = (await response.json()) as {
       value?: { requirements?: ContractRequirementFacts; focus?: PublishedFocusState }
@@ -290,37 +239,11 @@ async function postState(
   value: Record<string, unknown>,
   timeoutMs: number,
 ): Promise<void> {
-  const response = await fetchWithTimeout(`${url}/state`, timeoutMs, {
+  const response = await fetchRizzstructionsWithTimeout(`${url}/state`, timeoutMs, {
     program,
     session,
     namespace: CONTRACT_NAMESPACE,
     value,
   })
   if (!response?.ok) return
-}
-
-/**
- * A call to the service that gives up after the timeout.
- *
- * The service of the machine listens on the loopback interface: a call that fails is fast,
- * and only a service that hangs costs the timeout.
- */
-async function fetchWithTimeout(
-  url: string,
-  timeoutMs: number,
-  body?: Record<string, unknown>,
-): Promise<Response | undefined> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    return await fetch(url, {
-      method: body ? "POST" : "GET",
-      ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
-      signal: controller.signal,
-    })
-  } catch {
-    return undefined
-  } finally {
-    clearTimeout(timer)
-  }
 }

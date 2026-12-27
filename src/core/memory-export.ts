@@ -12,10 +12,12 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { MemoryEngine } from "./memory-engine.js"
+import type { MemoryKind } from "./memory-model.js"
 
 export interface MemoryExportEntry {
   id: string
   title: string
+  kind?: MemoryKind
   tags: string[]
   created: string
 }
@@ -39,7 +41,7 @@ export async function exportMemoriesToDir(
   engine: MemoryEngine,
   outDir: string,
 ): Promise<MemoryExportResult> {
-  const docs = await engine.list()
+  const docs = await engine.list({ includeSuperseded: true })
   mkdirSync(outDir, { recursive: true })
 
   const files: string[] = []
@@ -52,6 +54,7 @@ export async function exportMemoriesToDir(
     catalog.push({
       id: memory.id,
       title: memory.title,
+      ...(memory.kind !== undefined ? { kind: memory.kind } : {}),
       tags: memory.tags,
       created: memory.date,
     })

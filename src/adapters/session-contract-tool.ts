@@ -7,15 +7,15 @@
  */
 
 import { resolve } from "node:path"
-import type { Action, AgenticIde, Event, PromptEvent, Tool, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
+import { isShellTool, shellCommandOf, type Action, type AgenticIde, type Event, type PromptEvent, type Tool, type ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
 import { RequestContractEngine } from "../core/engine.js"
-import { knownWrites } from "../core/known-writes.js"
+import { resolveToolAfterWrites } from "./resolve-written-paths.js"
 import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
-import { extractWrittenPaths, toolChangesSomething } from "../core/write-detect.js"
+import { extractWrittenPaths, isRattorneyWorkCommand, toolChangesSomething } from "../core/write-detect.js"
 import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
 import type { Store } from "../store/types.js"
@@ -33,7 +33,7 @@ import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./
 import { createSessionWarningStore } from "./session-warning-store.js"
 import { unrecordedShellCommand } from "./shell-command-message.js"
 import { clearRequirementSearches, readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
-import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
+import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, WORK_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
 import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
 
@@ -261,10 +261,13 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           const { dir, repoRoot, facts } = checkout
           const rawWritten = extractWrittenPaths(tool, input, dir)
           const written = rawWritten.map((p) => toRepoRelative(p, dir, repoRoot))
+          // Store-only rattorney work tools and CLI commands never touch repository files (SRQ-RAT-175).
+          const isRattorneyWorkTool =
+            WORK_TOOLS.has(bareTool) || (isShellTool(tool) && isRattorneyWorkCommand(shellCommandOf(input)))
 
-          const mode = guardModeOf(repoRoot, facts?.repoCommon)
-          if (mode !== "off") {
-            const guardFacts = facts && resolve(facts.repoRoot) === resolve(repoRoot) ? facts : (resolveFacts(repoRoot) ?? facts)
+          if (!isRattorneyWorkTool) {
+            const mode = guardModeOf(repoRoot, facts?.repoCommon)
+            const guardFacts = mode !== "off" ? (facts && resolve(facts.repoRoot) === resolve(repoRoot) ? facts : (resolveFacts(repoRoot) ?? facts)) : undefined
             if (guardFacts) {
               const verdict = guardVerdict(guardFacts, mode)
               if (verdict.action === "block") {
@@ -276,25 +279,17 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
                 actions.push({ kind: "say", text: verdict.reason })
               }
             }
-          }
-
-          const checkoutVerdict = evaluatePrimaryCheckoutGuard({
-            sessionId: event.sessionId,
-            dir,
-            facts,
-            tool,
-            input,
-            rawWrittenPaths: rawWritten,
-            resolveFacts,
-            checkoutGuardModeOf,
-          })
-          if (checkoutVerdict.action === "block") {
-            deps.log?.(`rattorney: checkout guard denied session_id=${event.sessionId}`)
-            return [{ kind: "refuse", reason: checkoutVerdict.reason ?? "The checkout guard refuses this write." }]
-          }
-          if (checkoutVerdict.action === "warn" && checkoutVerdict.reason && !warnings.has(event.sessionId, "checkout")) {
-            warnings.mark(event.sessionId, "checkout")
-            actions.push({ kind: "say", text: checkoutVerdict.reason })
+            const checkoutVerdict = evaluatePrimaryCheckoutGuard({
+              sessionId: event.sessionId, dir, facts, tool, input, rawWrittenPaths: rawWritten, resolveFacts, checkoutGuardModeOf,
+            })
+            if (checkoutVerdict.action === "block") {
+              deps.log?.(`rattorney: checkout guard denied session_id=${event.sessionId}`)
+              return [{ kind: "refuse", reason: checkoutVerdict.reason ?? "The checkout guard refuses this write." }]
+            }
+            if (checkoutVerdict.action === "warn" && checkoutVerdict.reason && !warnings.has(event.sessionId, "checkout")) {
+              warnings.mark(event.sessionId, "checkout")
+              actions.push({ kind: "say", text: checkoutVerdict.reason })
+            }
           }
 
           const scope = await evaluateWriteScopeAndOverlaps({
@@ -314,14 +309,12 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           })
           if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
 
-          const focusGate = await evaluateSessionFocusWriteGate({
-            engine: deps.engine,
-            sessionId: event.sessionId,
-            features: deps.features,
-            env: deps.focusEnv,
-            log: deps.log,
-          })
-          if (!focusGate.allowed) return [{ kind: "refuse", reason: focusGate.reason }]
+          if (!isRattorneyWorkTool) {
+            const focusGate = await evaluateSessionFocusWriteGate({
+              engine: deps.engine, sessionId: event.sessionId, features: deps.features, env: deps.focusEnv, log: deps.log,
+            })
+            if (!focusGate.allowed) return [{ kind: "refuse", reason: focusGate.reason }]
+          }
         } catch (err) {
           // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("execute.before", err)
@@ -346,17 +339,22 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           ...(event.path ? { path: event.path } : {}),
           ...(event.command ? { command: event.command } : {}),
         }
-        if (!toolChangesSomething(tool, input)) return []
+        const hasGitChangedPaths = Array.isArray(event.changedPaths) && event.changedPaths.length > 0
+        if (!toolChangesSomething(tool, input) && !hasGitChangedPaths) return []
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
-          const rawPaths = extractWrittenPaths(tool, input, checkout.dir)
-          const written = knownWrites(tool, input, checkout.dir)
-          if (rawPaths.length === 0 && written.length === 0) return []
-          const relatives = rawPaths.map((p) => toRepoRelative(p, checkout.dir, checkout.repoRoot))
-          await deps.engine.recordWrittenPaths(event.sessionId, relatives)
+          const { relatives, lastWritePaths } = resolveToolAfterWrites({
+            tool,
+            input,
+            cwd: checkout.dir,
+            repoRoot: checkout.repoRoot,
+            changedPaths: event.changedPaths,
+          })
+          if (relatives.length === 0 && lastWritePaths.length === 0) return []
+          if (relatives.length > 0) await deps.engine.recordWrittenPaths(event.sessionId, [...relatives])
           await deps.publishContract?.(event.ide, event.sessionId, {
             requirements: await requirementFacts(event.sessionId, checkout),
-            ...(written.length > 0 ? { lastWrite: { at: new Date().toISOString(), paths: written } } : {}),
+            ...(lastWritePaths.length > 0 ? { lastWrite: { at: new Date().toISOString(), paths: [...lastWritePaths] } } : {}),
           })
         } catch (err) {
           // Best-effort tracking on store outage.

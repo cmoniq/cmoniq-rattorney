@@ -14,9 +14,12 @@ import { reportWrittenRecord } from "../logging/outcome-line.js"
 import {
   MEMORY_SCHEMA_VERSION,
   makeMemoryId,
+  parseMemoryKind,
   type Memory,
   type MemoryFilter,
+  type MemoryKind,
 } from "./memory-model.js"
+import { matchesMemory } from "../store/offline/filters.js"
 import type { Store, StoredDoc } from "../store/types.js"
 
 export interface AddMemoryInput {
@@ -26,6 +29,8 @@ export interface AddMemoryInput {
   title?: string
   /** The day the memory was written (YYYY-MM-DD). */
   date?: string
+  /** Optional retrospective kind: decision, mechanism, preference, or episode. */
+  kind?: MemoryKind
   /** The tags that make the memory findable. Read out of the body when they are not given. */
   tags?: string[]
   /** The Markdown of the memory, verbatim. */
@@ -86,6 +91,25 @@ export function memorySearchOmittedNote(result: MemorySearchResult): string {
   return `${result.omitted} more memories matched and were left out (${result.memories.length} of ${result.total} shown; pass limit or narrow the query to see more).`
 }
 
+/** Return the first defined string that carries non-whitespace text. */
+function firstNonEmpty(...values: ReadonlyArray<string | undefined>): string | undefined {
+  for (const value of values) {
+    if (value !== undefined && value.trim().length > 0) return value.trim()
+  }
+  return undefined
+}
+
+/** Collect every memory id named in any memory's `supersedes` list. */
+export function collectSupersededIds(docs: readonly StoredDoc<Memory>[]): Set<string> {
+  const superseded = new Set<string>()
+  for (const doc of docs) {
+    for (const oldId of doc.value.supersedes ?? []) {
+      superseded.add(oldId)
+    }
+  }
+  return superseded
+}
+
 /**
  * The day a date names, normalized to `YYYY-MM-DD`.
  *
@@ -121,13 +145,14 @@ export class MemoryEngine {
     }
     const probeId = input.id?.trim() ?? ""
     const meta = parseMemoryMetadata(input.body, probeId)
-    const date = normalizeDate(input.date ?? meta.date ?? this.today())
-    const title = (input.title ?? meta.title).trim()
+    const date = normalizeDate(firstNonEmpty(input.date, meta.date, this.today()))
+    const title = firstNonEmpty(input.title, meta.title) ?? ""
     if (!title) {
       throw new Error(
         "A memory needs a title: it is what a later session finds it by. Write a heading, or pass a title.",
       )
     }
+    const kind = input.kind !== undefined ? parseMemoryKind(input.kind) : meta.kind
     const id = probeId || makeMemoryId(title, date)
     const tags = (input.tags?.length ? input.tags : meta.tags).map((tag) => tag.trim()).filter(Boolean)
     const memory: Memory = {
@@ -136,6 +161,7 @@ export class MemoryEngine {
       type: "memory",
       title,
       date,
+      ...(kind !== undefined ? { kind } : {}),
       tags,
       body: input.body,
       ...(input.supersedes?.length ? { supersedes: input.supersedes } : {}),
@@ -151,9 +177,39 @@ export class MemoryEngine {
     return this.store.getMemory(id)
   }
 
-  /** The memories matching the filter, oldest first. */
+  /**
+   * The memories matching the filter, oldest first.
+   *
+   * Memories superseded by a newer record are omitted by default so recall favors current
+   * knowledge; pass `includeSuperseded: true` to inspect historical superseded records.
+   */
   async list(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
-    return this.store.listMemories(filter)
+    const validatedKind = filter?.kind !== undefined ? parseMemoryKind(filter.kind) : undefined
+    const normalizedFilter: MemoryFilter | undefined = filter
+      ? {
+          ...filter,
+          ...(validatedKind !== undefined ? { kind: validatedKind } : {}),
+        }
+      : undefined
+    if (normalizedFilter?.includeSuperseded === true) {
+      const storeFilter: MemoryFilter = {
+        ...(normalizedFilter.tags?.length ? { tags: normalizedFilter.tags } : {}),
+        ...(normalizedFilter.kind !== undefined ? { kind: normalizedFilter.kind } : {}),
+        ...(normalizedFilter.since ? { since: normalizedFilter.since } : {}),
+        ...(normalizedFilter.until ? { until: normalizedFilter.until } : {}),
+        ...(normalizedFilter.supersedes ? { supersedes: normalizedFilter.supersedes } : {}),
+      }
+      const docs = await this.store.listMemories(storeFilter)
+      // Re-check in engine so filters (such as `kind`) hold even against an older remote server.
+      return docs.filter((doc) => matchesMemory(doc.value, normalizedFilter))
+    }
+    // Load the full set once so a superseding memory with different tags/kind still hides
+    // the older record it replaces.
+    const allDocs = await this.store.listMemories()
+    const supersededIds = collectSupersededIds(allDocs)
+    return allDocs.filter(
+      (doc) => !supersededIds.has(doc.value.id) && matchesMemory(doc.value, normalizedFilter),
+    )
   }
 
   /**
@@ -164,15 +220,18 @@ export class MemoryEngine {
    * 2. Remaining memories containing distinct query words (at least 3 letters or holding a
    *    digit, case-insensitive), ordered by distinct word hits descending, then newest first.
    *
+   * Superseded memories are omitted by default unless `includeSuperseded: true` is passed.
    * An explicit `limit` cuts the ordered list. Without a limit, every whole-phrase match and
    * at most {@link DEFAULT_WORD_MATCH_LIMIT} word-only matches are returned.
    */
   async searchDetailed(query: MemoryQuery): Promise<MemorySearchResult> {
-    const docs = await this.store.listMemories({
+    const docs = await this.list({
       ...(query.tags?.length ? { tags: query.tags } : {}),
+      ...(query.kind !== undefined ? { kind: query.kind } : {}),
       ...(query.since ? { since: query.since } : {}),
       ...(query.until ? { until: query.until } : {}),
       ...(query.supersedes ? { supersedes: query.supersedes } : {}),
+      ...(query.includeSuperseded === true ? { includeSuperseded: true } : {}),
     })
     const explicitLimit =
       query.limit !== undefined && Number.isFinite(query.limit) && query.limit > 0

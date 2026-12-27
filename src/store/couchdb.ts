@@ -351,6 +351,7 @@ export class CouchDBStore extends CouchLedger implements Store {
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     const selector: Record<string, unknown> = { type: "memory" }
     if (filter?.tags?.length) selector.tags = { $all: filter.tags }
+    if (filter?.kind) selector.kind = filter.kind
     if (filter?.since || filter?.until) {
       const range: Record<string, string> = {}
       if (filter.since) range.$gte = filter.since

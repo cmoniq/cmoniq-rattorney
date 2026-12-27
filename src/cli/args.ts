@@ -31,11 +31,14 @@ export const BOOLEAN_FLAGS = new Set([
   // The switches of the memory group: they stand on their own.
   "dry-run",
   "include-readme",
+  "include-superseded",
   "as-json",
   // `task update --clear-chain <id>` would take the id as the value of the switch.
   "clear-chain",
-  // The same for the predecessors: the switch stands on its own.
+  // The same for the predecessors and wake-up triggers: the switches stand on their own.
   "clear-blocked-by",
+  "clear-wake-up",
+  "clear",
   // `task show --diff <id>` would take the id as the value of the switch.
   "diff",
   // The switches of the worktree group and of the landing: they stand on their own.
@@ -130,7 +133,7 @@ const POSITIONAL_ARGUMENTS: Record<string, Record<string, readonly string[]>> = 
   task: {
     ...Object.fromEntries(["create", "list", "ready", "export"].map((sub) => [sub, []])),
     ...Object.fromEntries(
-      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "claim", "renew", "release", "update", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
+      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "claim", "renew", "release", "update", "snooze", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
         .map((sub) => [sub, ["<id>"]]),
     ),
   },

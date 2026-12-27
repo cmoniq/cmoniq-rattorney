@@ -20,13 +20,14 @@
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { basename, join, relative } from "node:path"
 import { parseMemoryMetadata } from "./memory-markdown.js"
-import { memoryDateFromId, type Memory } from "./memory-model.js"
+import { isMemoryKind, memoryDateFromId, type Memory, type MemoryKind } from "./memory-model.js"
 import { normalizeDate, type MemoryEngine } from "./memory-engine.js"
 import { ConflictError } from "../store/types.js"
 
 export interface MemoryIndexEntry {
   id: string
   title?: string
+  kind?: string
   tags?: string[]
   /** The day the memory was written. The index wrote it as a number in some entries. */
   created?: string | number
@@ -102,17 +103,19 @@ export function memoryFromFile(
   path: string,
   id: string,
   index: MemoryIndexEntry[],
-): { id: string; title: string; date: string; tags: string[]; body: string } {
+): { id: string; title: string; date: string; kind?: MemoryKind; tags: string[]; body: string } {
   const body = readFileSync(path, "utf8")
   const entry = index.find((candidate) => candidate.id === id)
   // The metadata is parsed without an id, so that the fallback to the id stays visible.
   const meta = parseMemoryMetadata(body, "")
   const title = String(entry?.title ?? "").trim() || meta.title.trim() || id
   const date = normalizeDate(String(entry?.created ?? "").trim() || meta.date.trim() || memoryDateFromId(id))
+  const rawEntryKind = typeof entry?.kind === "string" ? entry.kind.trim().toLowerCase() : undefined
+  const kind = rawEntryKind !== undefined && isMemoryKind(rawEntryKind) ? rawEntryKind : meta.kind
   const tags = entry?.tags?.length
     ? entry.tags.map((tag) => String(tag).trim()).filter(Boolean)
     : meta.tags
-  return { id, title, date, tags, body }
+  return { id, title, date, ...(kind !== undefined ? { kind } : {}), tags, body }
 }
 
 /**

@@ -3,6 +3,7 @@ import type { WorkEngine, WorkOutcome } from "../core/work-engine.js"
 import { UNFINISHED_STATUSES, type Task, type TaskFocusStepInput, type TaskStatus } from "../core/work-model.js"
 import { coerceJsonArray } from "./json-array.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
+import { readTaskWakeUpArgument, WAKE_UP_CREATE_SCHEMA, type TaskWakeUpRead } from "./task-wakeup-argument.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { buildTaskRequirements, type RequirementLookup } from "../core/requirement-context.js"
@@ -41,19 +42,20 @@ export const TASK_FOCUS_ARGUMENT_SCHEMA = {
 export const TASK_CREATE_ARGUMENT_SCHEMA = {
   type: "object",
   properties: {
-    title: { type: "string", description: "Headline (<=65 chars)." },
+    title: { type: "string" },
     project: { type: "string" },
-    body: { type: "string", description: "Markdown plan." },
-    status: { type: "string", enum: [...UNFINISHED_STATUSES], description: "Default: open." },
+    body: { type: "string" },
+    status: { type: "string", enum: [...UNFINISHED_STATUSES] },
     chain: { type: "string", pattern: CHAIN_RULE.source },
     blockedBy: { type: "array", items: { type: "string" } },
-    verification: { type: "array", items: { type: "string" }, description: "Done-when checks." },
+    verification: { type: "array", items: { type: "string" } },
     requirements: {
       type: "array",
       items: { type: "string", pattern: REQUIREMENT_ID_RULE.source },
     },
     batch: BATCH_ARGUMENT_SCHEMA,
     taskFocus: TASK_FOCUS_ARGUMENT_SCHEMA,
+    wakeUp: WAKE_UP_CREATE_SCHEMA,
   },
   required: ["title", "project"],
 }
@@ -73,6 +75,8 @@ export interface TaskCreateArguments {
   batch?: BatchMarkingRead
   /** Ordered focus steps for the task. */
   taskFocus?: readonly TaskFocusStepInput[]
+  /** Optional wake-up trigger on a waiting task - the reader keeps the refusal of a bad trigger. */
+  wakeUp?: TaskWakeUpRead
 }
 
 /**
@@ -118,6 +122,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
   const requirementIds = coerceJsonArray<unknown>(args.requirements) ?? []
   const project = typeof args.project === "string" ? args.project.trim() : ""
   const batch = await readBatchMarkingArgument(args, { project })
+  const wakeUp = readTaskWakeUpArgument(args.wakeUp, { allowNull: false })
   const taskFocus =
     args.taskFocus !== undefined
       ? (coerceJsonArray<TaskFocusStepInput>(args.taskFocus) ?? (args.taskFocus as readonly TaskFocusStepInput[]))
@@ -139,6 +144,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
       : {}),
     ...(batch !== undefined ? { batch } : {}),
     ...(taskFocus !== undefined ? { taskFocus } : {}),
+    ...(wakeUp !== undefined ? { wakeUp } : {}),
   }
 }
 
@@ -162,6 +168,12 @@ export async function applyTaskCreateArguments(
   }
   if (args.batch && !args.batch.ok) {
     return { ok: false, reason: "invalid-target", detail: args.batch.detail }
+  }
+  if (args.wakeUp && !args.wakeUp.ok) {
+    return { ok: false, reason: "invalid-target", detail: args.wakeUp.detail }
+  }
+  if (args.wakeUp?.ok && args.wakeUp.value === null) {
+    return { ok: false, reason: "invalid-target", detail: "wakeUp cannot be null on create." }
   }
   if (args.status !== undefined && !UNFINISHED_STATUSES.includes(args.status)) {
     return {
@@ -191,6 +203,7 @@ export async function applyTaskCreateArguments(
     ...(requirements.value.context ? { requirementContext: requirements.value.context } : {}),
     ...(args.batch && args.batch.ok ? { batch: args.batch.marking } : {}),
     ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
+    ...(args.wakeUp?.ok && args.wakeUp.value !== null ? { wakeUp: args.wakeUp.value } : {}),
   })
   // The refusal of a value of the input specification is an event of its own: the archive
   // names the field that breaks the rule and the rule itself.

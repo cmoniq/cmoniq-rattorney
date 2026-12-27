@@ -19,12 +19,33 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node
 }
 
-/** Create a canonical `lc-telemetry-tag` status badge with LED dot. */
-export function makeStatusTag(status: TaskStatus): HTMLSpanElement {
-  const tag = el("span", `lc-telemetry-tag ${telemetryClassForStatus(status)}`)
+/** Create a canonical `lc-telemetry-tag` badge with LED dot for any label and status class. */
+export function makeTelemetryTag(label: string, statusClass: string): HTMLSpanElement {
+  const tag = el("span", `lc-telemetry-tag ${statusClass}`)
   tag.appendChild(el("span", "lc-telemetry-led"))
-  tag.appendChild(document.createTextNode(status))
+  tag.appendChild(document.createTextNode(label))
   return tag
+}
+
+/** Create a canonical `lc-telemetry-tag` status badge with LED dot for a task status. */
+export function makeStatusTag(status: TaskStatus): HTMLSpanElement {
+  return makeTelemetryTag(status, telemetryClassForStatus(status))
+}
+
+/** Create a canonical `lc-review-pill` key/value stub pill used on cardstock tickets. */
+export function makeReviewPill(key: string, value: string, tone?: "good" | "bad" | "quiet"): HTMLSpanElement {
+  const cls = tone ? `lc-review-pill rp-${tone}` : "lc-review-pill"
+  const pill = el("span", cls)
+  pill.appendChild(el("span", "rp-key", key))
+  pill.appendChild(el("span", "", value))
+  return pill
+}
+
+/** Collapse whitespace and truncate a text snippet for cardstock ticket previews. */
+export function truncateText(text: string, maxChars = 110): string {
+  const oneLine = text.replace(/\s+/g, " ").trim()
+  if (oneLine.length <= maxChars) return oneLine
+  return `${oneLine.slice(0, maxChars - 1)}…`
 }
 
 /** Create a canonical `lc-meta-chip` with optional semantic `data-tone` and lead label. */

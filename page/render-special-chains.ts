@@ -146,7 +146,7 @@ function renderBatchDeliveryBody(
             ? { label: item.batch?.readyNow ? "Window" : "Next", text: formatWindowRange(firstWin.start, firstWin.end), tone: item.batch?.readyNow ? "good" : "open" }
             : undefined,
           onSelectTask: callbacks.onSelectTask,
-          launcher: item.isReady || item.status === "ongoing" ? callbacks.launcher : undefined,
+          launcher: callbacks.launcher,
         }),
       )
     }
@@ -201,7 +201,7 @@ function renderMaintenanceBody(
         selectedTaskId: state.selectedTaskId,
         nowMs,
         onSelectTask: callbacks.onSelectTask,
-        launcher: item.isReady || item.status === "ongoing" ? callbacks.launcher : undefined,
+        launcher: callbacks.launcher,
       }))
     }
     body.appendChild(grid)

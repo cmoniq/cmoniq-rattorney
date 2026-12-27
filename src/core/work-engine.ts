@@ -14,6 +14,8 @@ import {
   type UpdateVerificationParams,
 } from "./task-checklist.js"
 import { TaskLease, type ClaimParams, type ReleaseParams, type RenewLeaseParams } from "./task-lease.js"
+import { snoozeTaskRecord, type SnoozeTaskParams } from "./task-wakeup.js"
+import { publishDeferredWakeups } from "./task-wakeup-publish.js"
 import {
   createTaskRecord,
   listReadyTaskRecords,
@@ -33,6 +35,7 @@ export type { ClaimParams } from "./task-lease.js"
 export type { PublishedFocusState, WorkEngineFocusOptions } from "./task-focus.js"
 export type { UpdateFocusStepParams } from "./task-focus-engine.js"
 export type { CreateTaskInput, RoomPlanBatchEntry, RoomPlanBatchFailure, RoomPlanBatchResult } from "./task-mutations.js"
+export type { SnoozeTaskParams } from "./task-wakeup.js"
 export type { WorkOutcome, WorkRefusal, WriteGuard, WriteOptions } from "./work-outcome.js"
 export type { TaskPatch } from "./work-model.js"
 
@@ -57,6 +60,7 @@ export class WorkEngine {
   private readonly leases: TaskLease
   private readonly checklist: TaskChecklist
   private readonly focus: TaskFocusController
+  private readonly publishEnv: NodeJS.ProcessEnv | undefined
 
   constructor(
     private readonly store: Store,
@@ -66,13 +70,18 @@ export class WorkEngine {
     this.leases = new TaskLease(store, shareLeftReader)
     this.checklist = new TaskChecklist(store, shareLeftReader)
     this.focus = new TaskFocusController(store, focusOptions)
+    this.publishEnv = focusOptions.env
   }
 
   // --- Tasks -----------------------------------------------------------------
 
   /** Create a task. */
   async createTask(input: CreateTaskInput): Promise<WorkOutcome<Task>> {
-    return await createTaskRecord(this.store, this.focus, input)
+    const res = await createTaskRecord(this.store, this.focus, input)
+    if (res.ok && res.value?.wakeUp !== undefined) {
+      await publishDeferredWakeups(this.store, this.publishEnv)
+    }
+    return res
   }
 
   async getTask(id: string): Promise<Task | undefined> {
@@ -87,7 +96,21 @@ export class WorkEngine {
 
   /** Change the fields of a task. */
   async updateTask(id: string, patch: TaskPatch, opts?: WriteOptions): Promise<WorkOutcome<Task>> {
-    return await updateTaskRecord(this.store, this.focus, id, patch, opts)
+    const before = await this.getTask(id)
+    const res = await updateTaskRecord(this.store, this.focus, id, patch, opts)
+    if (res.ok && res.value && (before?.wakeUp !== undefined || res.value.wakeUp !== undefined)) {
+      await publishDeferredWakeups(this.store, this.publishEnv)
+    }
+    return res
+  }
+
+  /** Snooze (or clear snooze on) a waiting task carrying a wake-up trigger (`SRQ-RAT-196`). */
+  async snoozeTask(params: SnoozeTaskParams): Promise<WorkOutcome<Task>> {
+    const res = await snoozeTaskRecord(this.store, params)
+    if (res.ok && res.value) {
+      await publishDeferredWakeups(this.store, this.publishEnv)
+    }
+    return res
   }
 
   /** Write the room plan of a batch task. */
@@ -148,10 +171,14 @@ export class WorkEngine {
   /** Close a task - the checklist and task focus decide whether it is done. */
   async closeTask(params: CloseTaskParams): Promise<WorkOutcome<Task>> {
     const { outcome, before } = await this.checklist.close(params)
-    if (outcome.ok && outcome.value)
+    if (outcome.ok && outcome.value) {
       await this.focus.onReleaseOrClose(outcome.value, {
         callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
       })
+      if (before?.wakeUp !== undefined || outcome.value.wakeUp !== undefined) {
+        await publishDeferredWakeups(this.store, this.publishEnv)
+      }
+    }
     return outcome
   }
 

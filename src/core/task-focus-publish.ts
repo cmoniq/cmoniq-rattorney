@@ -26,6 +26,11 @@ export function publishingProgram(env: NodeJS.ProcessEnv, probeProcessTree: bool
   return env.RATTORNEY_PROGRAM?.trim() || detectAgenticIde(env, { probeProcessTree }) || DEFAULT_PROGRAM
 }
 
+/** Whether publication to rizzstructions is explicitly switched off via environment. */
+export function isRizzstructionsPublicationSilent(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off"
+}
+
 /** Publish a session's active or explicitly unloaded focus state to rizzstructions. */
 export async function publishFocusToRizzstructions(
   session: string,
@@ -33,8 +38,8 @@ export async function publishFocusToRizzstructions(
   env: NodeJS.ProcessEnv = process.env,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<void> {
-  if (env.RATTORNEY_CONTRACT_PUBLISH?.trim().toLowerCase() === "off") return
-  const url = serviceUrl(env)
+  if (isRizzstructionsPublicationSilent(env)) return
+  const url = rizzstructionsServiceUrl(env)
   if (!url) return
   const program = publishingProgram(env, env === process.env)
   try {
@@ -43,7 +48,7 @@ export async function publishFocusToRizzstructions(
       ...(existing ?? {}),
       focus,
     }
-    await fetchWithTimeout(`${url}/state`, timeoutMs, {
+    await fetchRizzstructionsWithTimeout(`${url}/state`, timeoutMs, {
       program,
       session,
       namespace: CONTRACT_NAMESPACE,
@@ -54,7 +59,10 @@ export async function publishFocusToRizzstructions(
   }
 }
 
-function serviceUrl(env: NodeJS.ProcessEnv): string | undefined {
+/** Locate the loopback URL of the running rizzstructions service, or `undefined` when absent. */
+export function rizzstructionsServiceUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const explicit = env.RIZZSTRUCTIONS_SERVICE_URL?.trim()
+  if (explicit) return explicit.replace(/\/$/, "")
   const dir = serviceStateDir(env)
   if (!dir) return undefined
   try {
@@ -96,7 +104,7 @@ async function readExistingContractValue(
   timeoutMs: number,
 ): Promise<Record<string, unknown> | undefined> {
   const query = new URLSearchParams({ program, session, namespace: CONTRACT_NAMESPACE })
-  const response = await fetchWithTimeout(`${url}/state?${query.toString()}`, timeoutMs)
+  const response = await fetchRizzstructionsWithTimeout(`${url}/state?${query.toString()}`, timeoutMs)
   if (!response?.ok) return undefined
   const body = (await response.json()) as { value?: unknown }
   if (typeof body.value === "object" && body.value !== null && !Array.isArray(body.value)) {
@@ -105,7 +113,8 @@ async function readExistingContractValue(
   return undefined
 }
 
-async function fetchWithTimeout(
+/** Perform a fail-open GET or JSON POST against the loopback rizzstructions service with timeout. */
+export async function fetchRizzstructionsWithTimeout(
   url: string,
   timeoutMs: number,
   body?: Record<string, unknown>,

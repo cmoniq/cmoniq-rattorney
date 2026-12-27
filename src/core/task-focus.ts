@@ -55,6 +55,14 @@ export interface TaskFocusLock {
   readonly requiredAbilities: readonly string[]
 }
 
+export {
+  clearFocusUnloadReason,
+  focusUnloadFile,
+  readFocusUnloadReason,
+  writeFocusUnloadReason,
+  type FocusUnloadReason,
+} from "./focus-unload.js"
+
 /** Result of validating and resolving a taskFocus step list. */
 export type TaskFocusValidation =
   | { readonly ok: true; readonly steps: readonly TaskFocusStep[] }

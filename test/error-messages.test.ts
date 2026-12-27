@@ -148,7 +148,7 @@ test("an empty prompt is refused with the value that was received and the way ou
 
 /** The refusal of a command that was called without the values it takes: the verdict and the way out. */
 const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> = [
-  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|focus-step|plan|verify|rename-check|note|edit|close|export> [options]" },
+  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]" },
   { argv: ["request"], command: "request", usage: "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close> [options]" },
   { argv: ["request", "prompt", "--text", " "], command: "request prompt", usage: 'rattorney request prompt --session <id> --text "<prompt>"' },
   { argv: ["request", "clarify"], command: "request clarify", usage: 'rattorney request clarify --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]' },
@@ -175,9 +175,9 @@ const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> 
   { argv: ["incident", "show"], command: "incident show", usage: "rattorney incident show <id>" },
   { argv: ["incident", "update"], command: "incident update", usage: 'rattorney incident update <id> [--status investigating|mitigated|resolved] [--evidence "..."] [--root-cause "..."] [--link-task <taskId>]' },
   { argv: ["memory"], command: "memory", usage: "rattorney memory <add|list|show|search|import|export> [options]" },
-  { argv: ["memory", "add"], command: "memory add", usage: 'rattorney memory add --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]' },
+  { argv: ["memory", "add"], command: "memory add", usage: 'rattorney memory add --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--kind decision|mechanism|preference|episode] [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]' },
   { argv: ["memory", "show"], command: "memory show", usage: "rattorney memory show <id> [--as-json]" },
-  { argv: ["memory", "search"], command: "memory search", usage: 'rattorney memory search "<text>" [--tags a,b] [--since d] [--until d] [--as-json]' },
+  { argv: ["memory", "search"], command: "memory search", usage: 'rattorney memory search "<text>" [--kind decision|mechanism|preference|episode] [--tags a,b] [--since d] [--until d] [--include-superseded] [--as-json]' },
   { argv: ["memory", "import"], command: "memory import", usage: "rattorney memory import --dir <folder> [--index <index.json>] [--dry-run]" },
   { argv: ["memory", "export"], command: "memory export", usage: "rattorney memory export --out <folder>" },
   { argv: ["config"], command: "config", usage: "rattorney config <show|set|feature|migrate> [options]" },
@@ -329,8 +329,8 @@ test("not-found refusals name the record, store, and nearest ID when prefix is d
 
 /** The refusal of a step that broke: the verdict and the cause the error names. */
 const FAILED_REFUSALS: Array<{ argv: string[]; action: string; cause: string }> = [
-  { argv: ["task", "claim", "task:2026-12-08-nope"], action: "claiming the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
-  { argv: ["task", "release", "task:2026-12-08-nope"], action: "releasing the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
+  { argv: ["task", "claim", "task:2026-12-08-nope", "--session", "ses_test"], action: "claiming the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
+  { argv: ["task", "release", "task:2026-12-08-nope", "--session", "ses_test"], action: "releasing the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
   { argv: ["task", "close", "task:2026-12-08-nope"], action: "closing the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
   { argv: ["task", "update", "task:2026-12-08-nope", "--expect", "x", "--blocked-by", "a"], action: "updating the task task:2026-12-08-nope", cause: "Task task:2026-12-08-nope does not exist." },
 ]
@@ -349,7 +349,7 @@ const MISSING_FLAG_REFUSALS: Array<{ argv: string[]; verdict: string; why: strin
   { argv: ["commit", "check-tree"], verdict: "REFUSED: rattorney commit check-tree needs --tree <sha>.", why: "The command was called without the tree it checks.", wayOut: "  rattorney commit check-tree --tree <sha>" },
   { argv: ["task", "plan", "task:2026-12-08-nope"], verdict: "REFUSED: rattorney task plan needs --json '<room plan>'.", why: "The command was called without the room plan it writes.", wayOut: '  rattorney task plan <id> --json \'{"kind":"windows","windows":[{"start":"<iso>","end":"<iso>"}]}\'' },
   { argv: ["incident", "update", "inc:2026-12-08-nope"], verdict: "REFUSED: rattorney incident update needs one of --status, --evidence, --root-cause or --link-task.", why: "The command was called without the value that says what changes.", wayOut: "  rattorney incident update <id> --status investigating" },
-  { argv: ["task", "update", "task:2026-12-08-nope"], verdict: "REFUSED: rattorney task update needs a change to name.", why: "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, or --batch-model <model> --room-estimate <share>." },
+  { argv: ["task", "update", "task:2026-12-08-nope"], verdict: "REFUSED: rattorney task update needs a change to name.", why: "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, or --batch-model <model> --room-estimate <share>." },
   { argv: ["task", "update", "task:2026-12-08-nope", "--chain", "x", "--clear-chain"], verdict: "REFUSED: rattorney task update needs --chain <name> or --clear-chain.", why: "The command was called without the chain it sets or removes." },
   { argv: ["task", "update", "task:2026-12-08-nope", "--blocked-by", "a", "--clear-blocked-by"], verdict: "REFUSED: rattorney task update needs one way to change the predecessors.", why: "--blocked-by <id1,id2> sets them, --clear-blocked-by removes them." },
   { argv: ["task", "update", "task:2026-12-08-nope", "--blocked-by", ""], verdict: "REFUSED: rattorney task update needs the predecessors it sets.", why: "Name the predecessors: --blocked-by <id1,id2>." },

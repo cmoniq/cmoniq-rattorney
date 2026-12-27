@@ -1,2 +1,1 @@
-Search the memories before the work starts. When the work teaches a lesson, a decision or a fact that a
-later session needs, keep it as a memory - a fact, never a plan.
+Search the memories before the work starts. Keep retrospective knowledge (`decision`, `mechanism`, `preference`, `episode`) as a memory — put standing action rules in gates, `rizzstructions`, or `AGENTS.md`, and plans in tasks.

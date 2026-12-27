@@ -14,10 +14,10 @@ import { memorySearchOmittedNote, type MemoryEngine } from "../core/memory-engin
 import { exportMemoriesToDir } from "../core/memory-export.js"
 import { importMemoryCorpus } from "../core/memory-import.js"
 import { summarizeMemory } from "../core/memory-summary.js"
-import type { Memory } from "../core/memory-model.js"
+import { MEMORY_KINDS, parseMemoryKind, type Memory, type MemoryKind } from "../core/memory-model.js"
 import { boolFlag, listFlag, parseArgs, readStdin, strFlag } from "./args.js"
 import { printResult, reportNote, reportRefusal, causeOf } from "../logging/output.js"
-import { usageRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
+import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
 import { MEMORY_NOTED, MEMORY_REFUSED } from "../logging/events.js"
 
 export interface MemoryCommandDeps {
@@ -59,10 +59,37 @@ function readBody(flags: Record<string, string | boolean>, bodyArg?: string): st
   return strFlag(flags, "body") ?? ""
 }
 
-/** The summary line of a memory: the id, the date, the title and the tags. */
+const MEMORY_ADD_USAGE =
+  `rattorney memory add --title "<title>" (--body "<md>" | --body-file <path> | --stdin) [--kind ${MEMORY_KINDS.join("|")}] [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]`
+
+const MEMORY_SEARCH_USAGE =
+  `rattorney memory search "<text>" [--kind ${MEMORY_KINDS.join("|")}] [--tags a,b] [--since d] [--until d] [--include-superseded] [--as-json]`
+
+/** Read and validate an optional `--kind` CLI flag, reporting a refusal on blank or unknown values. */
+function readKindFlag(
+  flags: Record<string, string | boolean>,
+  command: string,
+  usage: string,
+): { ok: true; kind?: MemoryKind } | { ok: false } {
+  const present = flags.kind
+  if (present === undefined) return { ok: true }
+  if (typeof present !== "string") {
+    reportRefusal(usageRefusal(command, usage), MEMORY_REFUSED)
+    return { ok: false }
+  }
+  try {
+    return { ok: true, kind: parseMemoryKind(present) }
+  } catch {
+    reportRefusal(unknownValueRefusal("memory kind", present, [...MEMORY_KINDS]), MEMORY_REFUSED)
+    return { ok: false }
+  }
+}
+
+/** The summary line of a memory: the id, the date, the optional kind, the title and the tags. */
 function formatSummary(memory: Memory): string {
+  const kind = memory.kind !== undefined ? ` (${memory.kind})` : ""
   const tags = memory.tags.length ? ` [${memory.tags.join(", ")}]` : ""
-  return `${memory.id}  ${memory.date}  ${memory.title}${tags}`
+  return `${memory.id}  ${memory.date}${kind}  ${memory.title}${tags}`
 }
 
 export async function runMemoryCommand(
@@ -82,14 +109,17 @@ export async function runMemoryCommand(
   if (sub === "add") {
     const body = readBody(flags, extracted.body)
     if (!body.trim()) {
-      reportRefusal(usageRefusal("memory add", "rattorney memory add --title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]"), MEMORY_REFUSED)
+      reportRefusal(usageRefusal("memory add", MEMORY_ADD_USAGE), MEMORY_REFUSED)
       return 2
     }
+    const kindParsed = readKindFlag(flags, "memory add", MEMORY_ADD_USAGE)
+    if (!kindParsed.ok) return 2
     try {
       const memory = await engine.add({
         body,
         ...(strFlag(flags, "title") ? { title: strFlag(flags, "title") } : {}),
         ...(strFlag(flags, "date") ? { date: strFlag(flags, "date") } : {}),
+        ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
         ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
         ...(strFlag(flags, "id") ? { id: strFlag(flags, "id") } : {}),
         ...(listFlag(flags, "supersedes").length
@@ -105,11 +135,16 @@ export async function runMemoryCommand(
   }
 
   if (sub === "list") {
+    const listUsage = `rattorney memory list [--kind ${MEMORY_KINDS.join("|")}] [--tags a,b] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]`
+    const kindParsed = readKindFlag(flags, "memory list", listUsage)
+    if (!kindParsed.ok) return 2
     const docs = await engine.list({
       ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
+      ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
       ...(strFlag(flags, "since") ? { since: strFlag(flags, "since") } : {}),
       ...(strFlag(flags, "until") ? { until: strFlag(flags, "until") } : {}),
       ...(strFlag(flags, "supersedes") ? { supersedes: strFlag(flags, "supersedes") } : {}),
+      ...(boolFlag(flags, "include-superseded") ? { includeSuperseded: true } : {}),
     })
     const limit = Number(strFlag(flags, "limit") ?? "")
     const shown = Number.isFinite(limit) && limit > 0 ? docs.slice(0, limit) : docs
@@ -130,7 +165,7 @@ export async function runMemoryCommand(
     }
     const doc = await engine.get(id)
     if (!doc) {
-      const known = await engine.list()
+      const known = await engine.list({ includeSuperseded: true })
       const nearest = nearestId(id, known.map((entry) => entry.value.id))
       reportRefusal(
         notFoundRefusal(
@@ -158,16 +193,20 @@ export async function runMemoryCommand(
   if (sub === "search") {
     const query = positional.join(" ").trim()
     if (!query) {
-      reportRefusal(usageRefusal("memory search", "rattorney memory search \"<text>\" [--tags a,b] [--since d] [--until d] [--as-json]"), MEMORY_REFUSED)
+      reportRefusal(usageRefusal("memory search", MEMORY_SEARCH_USAGE), MEMORY_REFUSED)
       return 2
     }
+    const kindParsed = readKindFlag(flags, "memory search", MEMORY_SEARCH_USAGE)
+    if (!kindParsed.ok) return 2
     const rawLimit = Number(strFlag(flags, "limit") ?? "")
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
     const result = await engine.searchDetailed({
       query,
       ...(listFlag(flags, "tags").length ? { tags: listFlag(flags, "tags") } : {}),
+      ...(kindParsed.kind !== undefined ? { kind: kindParsed.kind } : {}),
       ...(strFlag(flags, "since") ? { since: strFlag(flags, "since") } : {}),
       ...(strFlag(flags, "until") ? { until: strFlag(flags, "until") } : {}),
+      ...(boolFlag(flags, "include-superseded") ? { includeSuperseded: true } : {}),
       ...(limit !== undefined ? { limit } : {}),
     })
     if (boolFlag(flags, "as-json")) {

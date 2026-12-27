@@ -1,11 +1,11 @@
 import { basename, resolve } from "node:path"
-import { isClaimActive } from "../core/work-model.js"
 import { CLI_REFUSED, WORKTREE_CLEANED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { refusalMessage } from "../logging/refusal-message.js"
 import { primaryCheckoutOf as primaryCheckoutPath } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
+import { buildActiveClaimMatcher } from "../worktree/claimed-worktrees.js"
 import {
   cleanWorktrees,
   DEFAULT_ATTENTION_AGE_MS,
@@ -103,12 +103,12 @@ export async function runWorktreeCleanCommand(
     return 1
   }
   const primary = primaryCheckoutPath(repoRoot) ?? repoRoot
-  const claimed = await claimedWorktreePaths(store)
+  const isClaimed = await buildActiveClaimMatcher(store)
   const activityDir = defaultSessionActivityDir()
   const result = cleanWorktrees({
     repoRoot: primary,
     apply,
-    isClaimed: (path) => claimed.has(resolve(path)),
+    isClaimed,
     untouchedMinAgeMs,
     attentionMinAgeMs,
     sessionIdleMs: (path) => {
@@ -162,17 +162,4 @@ export async function runWorktreeCleanCommand(
       : "There is no linked worktree to inspect.",
   )
   return exitCode
-}
-
-/** The resolved paths of worktrees actively claimed by a task. */
-async function claimedWorktreePaths(store: Store): Promise<Set<string>> {
-  const docs = await store.listTasks({ statuses: ["ongoing", "open", "blocked"] })
-  const paths = new Set<string>()
-  const nowMs = Date.now()
-  for (const doc of docs) {
-    const claim = doc.value.claim
-    if (!isClaimActive(claim, nowMs)) continue
-    if (claim?.worktree) paths.add(resolve(claim.worktree))
-  }
-  return paths
 }

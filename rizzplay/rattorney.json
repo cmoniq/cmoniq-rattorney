@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "0992d73f7feb4fd8b1db05182fd1748e45f696a247c98e4569080cdc76ed03ba",
+  "inputHash": "137ff594c2457ce978dea3cd1c1a2f311727e99d1ee28ca175c07a693fd4cd90",
   "readOnly": true,
   "skills": [
     {
@@ -90,14 +90,33 @@
       "triggers": [
         {
           "tools": [
-            "rattorney"
-          ],
-          "commandMatches": "rattorney task"
+            "mcp__rattorney__list_tasks",
+            "rattorney_list_tasks",
+            "mcp__rattorney__list_ready_tasks",
+            "rattorney_list_ready_tasks",
+            "mcp__rattorney__get_task",
+            "rattorney_get_task",
+            "mcp__rattorney__get_task_history",
+            "rattorney_get_task_history",
+            "mcp__rattorney__create_task",
+            "rattorney_create_task",
+            "mcp__rattorney__claim_task",
+            "rattorney_claim_task",
+            "mcp__rattorney__update_task",
+            "rattorney_update_task",
+            "mcp__rattorney__close_task",
+            "rattorney_close_task",
+            "mcp__rattorney__release_task",
+            "rattorney_release_task"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+task(?=$|[\\s;&|])"
         }
       ],
       "emphasis": [],
       "forms": {
-        "full": "# The tasks\n\n## The commands\n\nA task is a piece of work with a done-when checklist. A claim holds a lease, and the lease fences the\nwrites of another session.\n\n```bash\nrattorney task create --project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \\\n  [--verify \"<check>\" ...] [--body \"<md>\" | --body-file <path> | --stdin]\nrattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now\nrattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--all]   # omits audit-plans unless --chain or --all is passed\nrattorney task show <id> [--md] [--diff --since <time>]\nrattorney task history <id> [--md]\n\nrattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]\nrattorney task renew <id> [--session <id>] [--lease-min <n>]\nrattorney task verify <id> (--index <1-based> | --check \"<exact>\") --status passed|failed|skipped|pending [--comment \"...\"]\nrattorney task note <id> --text \"<md>\" [--kind handoff|problem|info]\nrattorney task update <id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] \\\n  [--project <id>] [--chain <name> | --clear-chain] \\\n  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked]\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\" [--session <id>]   # a landed task whose post-landing step was repaired by hand\nrattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]\nrattorney task release <id> [--session <id>] [--force]\nrattorney task export [--dir <out-dir>] [--status <...>]\n\nrattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]\n```\n\nA task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.\n\nThe commands take the session with `--session`; when omitted, `ide-adapter` resolves it from the\nenvironment (`RATTORNEY_SESSION_ID`, `OPENCODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`,\n`ANTIGRAVITY_CONVERSATION_ID`, `CODEX_THREAD_ID`) or the current `session/<slug>` worktree branch,\nand refuses with an instruction when none matches. Use one session id for the whole conversation.\n\n## The rules\n\n- **The checklist is the definition of done.** A task closed as `completed` may carry no check that is\n  pending or failed; `--force` overrides that only when the developer says so.\n- **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`\n  note.\n- **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does\n  not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a\n  change never overwrites one that nobody looked at.\n- **A landed task stopped at `activate`** - a post-landing step such as the mirror sync or the service\n  refresh failed - closes only after the repair: repair the failed step by hand, check that\n  `wotter status` shows every target current, then run\n  `rattorney task confirm-delivery <id> --reason \"<what was repaired>\"` and `rattorney task close <id>`.\n  `--force` does not close it, and the delivery record is never written by hand.\n- **The status** (`open`, `ongoing`, `blocked`) is set with `task update`; a task is closed only with\n  `task close`, which checks the checklist.\n- **The history** keeps every earlier state; a note changes no state and adds no version.\n- **A note that repeats the last note** of the task - the same kind and the same text - counts on\n  that note instead of joining it: the note carries the count of the writings and the moment of\n  the latest one. Write the handoff once and change it when it changes.\n\n## Requests and the claim\n\nA request that the session records while it holds the claim of a task belongs to that task: the reading\ninherits the task id and its requirements, and the record says that they were inherited. Name\n`\"taskId\": null` in the request to opt out.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "full": "# The tasks\n\n## The commands\n\nA task is a piece of work with a done-when checklist. A claim holds a lease, and the lease fences the\nwrites of another session.\n\n```bash\nrattorney task create --project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by <id1,id2>] \\\n  [--verify \"<check>\" ...] [--body \"<md>\" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']\nrattorney task ready [--project <id>] [--chain <name>]          # what can be worked on now\nrattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--all]   # omits audit-plans unless --chain or --all is passed\nrattorney task show <id> [--md] [--diff --since <time>]\nrattorney task history <id> [--md]\n\nrattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]\nrattorney task renew <id> [--session <id>] [--lease-min <n>]\nrattorney task verify <id> (--index <1-based> | --check \"<exact>\") --status passed|failed|skipped|pending [--comment \"...\"]\nrattorney task note <id> --text \"<md>\" [--kind handoff|problem|info]\nrattorney task update <id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] \\\n  [--project <id>] [--chain <name> | --clear-chain] \\\n  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \\\n  [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]\nrattorney task snooze <id> (--until <YYYY-MM-DD> | --clear)     # snooze or unsnooze a waiting task's wake-up trigger\nrattorney task confirm-delivery <id> --reason \"<what was repaired>\" [--session <id>]   # a landed task whose post-landing step was repaired by hand\nrattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]\nrattorney task release <id> [--session <id>] [--force]\nrattorney task export [--dir <out-dir>] [--status <...>]\n\nrattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]\n```\n\nA task id may be given as its short id (`t-` and six hex characters) wherever a full id is accepted.\n\nThe commands take the session with `--session`; when omitted, `ide-adapter` resolves it from the\nenvironment (`RATTORNEY_SESSION_ID`, `OPENCODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`,\n`ANTIGRAVITY_CONVERSATION_ID`, `CODEX_THREAD_ID`) or the current `session/<slug>` worktree branch,\nand refuses with an instruction when none matches. Use one session id for the whole conversation.\n\n## The rules\n\n- **The checklist is the definition of done.** A task closed as `completed` may carry no check that is\n  pending or failed; `--force` overrides that only when the developer says so.\n- **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`\n  note.\n- **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does\n  not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a\n  change never overwrites one that nobody looked at.\n- **A landed task stopped at `activate`** - a post-landing step such as the mirror sync or the service\n  refresh failed - closes only after the repair: repair the failed step by hand, check that\n  `wotter status` shows every target current, then run\n  `rattorney task confirm-delivery <id> --reason \"<what was repaired>\"` and `rattorney task close <id>`.\n  `--force` does not close it, and the delivery record is never written by hand.\n- **The status** (`backlog`, `open`, `blocked`) is set with `task update`; `ongoing` requires an active\n  claim via `task claim` (creating or updating an unclaimed task to `ongoing` is refused), and a task is\n  closed only with `task close`, which checks the checklist.\n- **Wake-up triggers** (`--wake-after <YYYY-MM-DD>`, `--wake-cue '<json>'`) attach only to `backlog` or\n  `blocked` tasks: use them for deferred intentions instead of storing future reminders inside memories.\n  When both `after` and `cue` are set, both must match (`after` gates `cue`); date-only triggers surface\n  only in sessions matching the task's project. Snooze with `rattorney task snooze <id> --until <YYYY-MM-DD>`,\n  promote with `rattorney task update <id> --status open`, or drop with `rattorney task close <id> --resolution dropped`.\n- **The history** keeps every earlier state; a note changes no state and adds no version.\n- **A note that repeats the last note** of the task - the same kind and the same text - counts on\n  that note instead of joining it: the note carries the count of the writings and the moment of\n  the latest one. Write the handoff once and change it when it changes.\n\n## Requests and the claim\n\nA request that the session records while it holds the claim of a task belongs to that task: the reading\ninherits the task id and its requirements, and the record says that they were inherited. Name\n`\"taskId\": null` in the request to opt out.\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
         "brief": "Claim the task, record every check with evidence, close it when the checklist holds.",
         "nudge": "Claim the task first."
       }
@@ -112,9 +131,18 @@
       "triggers": [
         {
           "tools": [
-            "rattorney"
-          ],
-          "commandMatches": "rattorney incident"
+            "mcp__rattorney__list_incidents",
+            "rattorney_list_incidents",
+            "mcp__rattorney__get_incident",
+            "rattorney_get_incident",
+            "mcp__rattorney__report_incident",
+            "rattorney_report_incident",
+            "mcp__rattorney__update_incident",
+            "rattorney_update_incident"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+incident(?=$|[\\s;&|])"
         }
       ],
       "emphasis": [],
@@ -137,16 +165,19 @@
         },
         {
           "tools": [
-            "rattorney"
-          ],
-          "commandMatches": "rattorney memory (add|import)"
+            "mcp__rattorney__add_memory",
+            "rattorney_add_memory"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+memory[ \\t]+(?:add|import)(?=$|[\\s;&|)])"
         }
       ],
       "emphasis": [],
       "forms": {
-        "full": "# Memorize information\n\n## Keep a memory\n\nA memory is immutable: it keeps a lesson, a decision or a fact for the sessions that come after. Keep a\nfact, not a plan - the next steps belong to a task.\n\n```bash\nrattorney memory add --title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) \\\n  [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]\n```\n\nA memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`.\n\n## Import a corpus\n\n```bash\nrattorney memory import --dir <folder> [--index <index.json>] [--dry-run]   # a Markdown corpus into the store\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
-        "brief": "Keep a durable lesson, decision or fact as an immutable rattorney memory - a fact, never a plan.",
-        "nudge": "Record durable lessons in rattorney memory."
+        "full": "# Memorize information\n\n## Keep a memory\n\nA memory is an immutable record of **retrospective knowledge** for later sessions — never a work plan and never a standing action rule:\n\n- **Kinds (`--kind`):** `decision` (choice + reason), `mechanism` (non-obvious system or platform behaviour), `preference` (working style or standard), `episode` (dated evidence of what happened).\n- **Route elsewhere:** standing *\"whenever X, always/never do Y\"* rules belong in a gate/test, a `rizzstructions` conditional instruction, or `AGENTS.md`; concrete next steps or deferred work belong in a `rattorney` task.\n\n```bash\nrattorney memory add --title \"<title>\" (--body \"<md>\" | --body-file <path> | --stdin) \\\n  [--kind decision|mechanism|preference|episode] [--date YYYY-MM-DD] [--tags a,b] \\\n  [--id <id>] [--supersedes <id1,id2>]\n```\n\nA memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`.\n\n## Import a corpus\n\n```bash\nrattorney memory import --dir <folder> [--index <index.json>] [--dry-run]   # a Markdown corpus into the store\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "brief": "Keep retrospective knowledge (decision, mechanism, preference, episode) as an immutable rattorney memory - never a plan or standing action rule.",
+        "nudge": "Record retrospective knowledge in rattorney memory."
       }
     },
     {
@@ -162,14 +193,21 @@
         },
         {
           "tools": [
-            "rattorney"
-          ],
-          "commandMatches": "rattorney memory (search|list|get|export)"
+            "mcp__rattorney__search_memories",
+            "rattorney_search_memories",
+            "mcp__rattorney__list_memories",
+            "rattorney_list_memories",
+            "mcp__rattorney__get_memory",
+            "rattorney_get_memory"
+          ]
+        },
+        {
+          "commandMatches": "(?:^|[\\s;&|(])rattorney[ \\t]+memory[ \\t]+(?:search|list|get|export)(?=$|[\\s;&|)])"
         }
       ],
       "emphasis": [],
       "forms": {
-        "full": "# Remember information\n\n## Find a memory\n\nLook for what earlier sessions learned **before** you start the work, and read the body of a memory\nbefore you rely on it:\n\n```bash\nrattorney memory search \"<text>\" [--tags a,b] [--since <date>] [--until <date>] [--limit <n>] [--as-json]\nrattorney memory list [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--limit <n>] [--as-json]\nrattorney memory show <id> [--as-json]      # the body, verbatim\n```\n\nA memory reflects what was true when it was written; a memory that another one supersedes is history.\n\n## Export the memories\n\n```bash\nrattorney memory export --out <folder>      # the store as a folder of Markdown\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
+        "full": "# Remember information\n\n## Find a memory\n\nLook for what earlier sessions learned **before** you start the work, and read the body of a memory\nbefore you rely on it:\n\n```bash\nrattorney memory search \"<text>\" [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--include-superseded] [--limit <n>] [--as-json]\nrattorney memory list [--kind decision|mechanism|preference|episode] [--tags a,b] [--since <date>] [--until <date>] [--supersedes <id>] [--include-superseded] [--limit <n>] [--as-json]\nrattorney memory show <id> [--as-json]      # the body, verbatim\n```\n\nSuperseded memories are omitted from `search` and `list` by default; pass `--include-superseded` (or `includeSuperseded: true` in MCP) to inspect replaced history.\n\n## Export the memories\n\n```bash\nrattorney memory export --out <folder>      # the store as a folder of Markdown\n```\n\n## Where the records live\n\nThe records live in the local database of this machine (`store.backend` is `local`). Nothing waits\nfor a network, and nothing is shared with another machine.\n",
         "brief": "Search and read rattorney memories before starting work so past lessons and machine facts are not rediscovered.",
         "nudge": "Search rattorney memories before starting work."
       }
@@ -277,8 +315,8 @@
       },
       "priority": "normal",
       "forms": {
-        "full": "Search the memories before the work starts. When the work teaches a lesson, a decision or a fact that a\nlater session needs, keep it as a memory - a fact, never a plan.",
-        "brief": "Search the memories before the work; keep a lesson as a memory - a fact, never a plan.",
+        "full": "Search the memories before the work starts. Keep retrospective knowledge (`decision`, `mechanism`, `preference`, `episode`) as a memory — put standing action rules in gates, `rizzstructions`, or `AGENTS.md`, and plans in tasks.",
+        "brief": "Search memories before work; keep retrospective knowledge (decision, mechanism, preference, episode) in memory, standing rules in gates/rizzstructions/AGENTS.md, and plans in tasks.",
         "nudge": "Search the memories first."
       },
       "standaloneFallback": {

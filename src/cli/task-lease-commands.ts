@@ -2,8 +2,9 @@ import type { WorkEngine } from "../core/work-engine.js"
 import { summarizeTask } from "../core/work-summary.js"
 import { boolFlag, strFlag } from "./args.js"
 import { printResult, reportRefusal } from "../logging/output.js"
-import { failedRefusal, usageRefusal } from "../logging/refusal-message.js"
+import { failedRefusal, refusalMessage, usageRefusal } from "../logging/refusal-message.js"
 import { TASK_REFUSED } from "../logging/events.js"
+import { inferClaimWorktree } from "../worktree/claimed-worktrees.js"
 
 const CLAIM_USAGE = "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]"
 const RENEW_USAGE = "rattorney task renew <id> [--session <id>] [--lease-min <n>]"
@@ -32,29 +33,52 @@ function readLeaseMinutes(
   return { minutes }
 }
 
+function reportMissingLeaseSession(sub: "claim" | "renew" | "release", id: string, instruction?: string): number {
+  const wayOut =
+    sub === "release"
+      ? `  rattorney task release ${id} --session <session-id>  (or --force)`
+      : `  rattorney task ${sub} ${id} --session <session-id>`
+  reportRefusal(
+    refusalMessage({
+      verdict: `REFUSED: rattorney task ${sub} cannot determine the session id.`,
+      cause: instruction ?? "No --session flag, agent session environment variable, or session/<slug> worktree branch matched.",
+      wayOut,
+    }),
+    TASK_REFUSED,
+  )
+  return 2
+}
+
 /** Handle `claim`, `renew`, and `release` under `rattorney task`; undefined for any other subcommand. */
 export async function runLeaseSubcommand(
   sub: string,
   engine: WorkEngine,
   id: string | undefined,
   flags: Record<string, string | boolean>,
-  session: string,
+  session: string | undefined,
+  sessionInstruction?: string,
 ): Promise<number | undefined> {
   if (sub === "claim") {
     if (!id) {
       reportRefusal(usageRefusal("task claim", CLAIM_USAGE), TASK_REFUSED)
       return 2
     }
+    if (!session) return reportMissingLeaseSession("claim", id, sessionInstruction)
     const lease = readLeaseMinutes(flags)
     if (lease.error) {
       reportRefusal(failedRefusal(`claiming the task ${id}`, lease.error), TASK_REFUSED)
       return 2
     }
+    const explicitWorktree = strFlag(flags, "worktree")
+    const explicitBranch = strFlag(flags, "branch")
+    const inferred = !explicitWorktree || !explicitBranch ? inferClaimWorktree(session) : {}
+    const worktree = explicitWorktree ?? inferred.worktree
+    const branch = explicitBranch ?? inferred.branch
     const res = await engine.claimTask({
       taskId: id,
       sessionId: session,
-      ...(strFlag(flags, "worktree") ? { worktree: strFlag(flags, "worktree") } : {}),
-      ...(strFlag(flags, "branch") ? { branch: strFlag(flags, "branch") } : {}),
+      ...(worktree ? { worktree } : {}),
+      ...(branch ? { branch } : {}),
       ...(lease.minutes !== undefined ? { leaseMs: lease.minutes * 60_000 } : {}),
     })
     if (!res.ok || !res.value) {
@@ -70,6 +94,7 @@ export async function runLeaseSubcommand(
       reportRefusal(usageRefusal("task renew", RENEW_USAGE), TASK_REFUSED)
       return 2
     }
+    if (!session) return reportMissingLeaseSession("renew", id, sessionInstruction)
     const lease = readLeaseMinutes(flags)
     if (lease.error) {
       reportRefusal(failedRefusal(`renewing the lease of the task ${id}`, lease.error), TASK_REFUSED)
@@ -93,10 +118,12 @@ export async function runLeaseSubcommand(
       reportRefusal(usageRefusal("task release", RELEASE_USAGE), TASK_REFUSED)
       return 2
     }
+    const force = boolFlag(flags, "force")
+    if (!session && !force) return reportMissingLeaseSession("release", id, sessionInstruction)
     const res = await engine.releaseTask({
       taskId: id,
-      sessionId: session,
-      force: boolFlag(flags, "force"),
+      sessionId: session ?? "cli",
+      force,
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`releasing the task ${id}`, res.detail ?? "The store did not release the claim."), TASK_REFUSED)

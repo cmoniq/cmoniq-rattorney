@@ -8,11 +8,12 @@
  * `**Tags:**` line, and the first heading. Whatever is missing is taken from the id.
  */
 
-import { memoryDateFromId } from "./memory-model.js"
+import { isMemoryKind, memoryDateFromId, type MemoryKind } from "./memory-model.js"
 
 export interface MemoryMetadata {
   title: string
   date: string
+  kind?: MemoryKind
   tags: string[]
 }
 
@@ -103,10 +104,13 @@ export function parseMemoryMetadata(body: string, id: string): MemoryMetadata {
   const front = parseFrontMatter(body)
   const title = front.title?.[0] ?? titleFromHeading(body) ?? ""
   const date = front.date?.[0] || dateFromLine(body) || memoryDateFromId(id)
+  const rawKind = front.kind?.[0]?.trim().toLowerCase()
+  const kind = rawKind !== undefined && isMemoryKind(rawKind) ? rawKind : undefined
   const tags = front.tags?.length ? front.tags : tagsFromLine(body)
   return {
     title: title || id,
     date: date || "",
+    ...(kind !== undefined ? { kind } : {}),
     tags,
   }
 }

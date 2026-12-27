@@ -8,19 +8,22 @@ license: "Apache-2.0"
 
 ## Keep a memory
 
-A memory is immutable: it keeps a lesson, a decision or a fact for the sessions that come after. Keep a
-fact, not a plan - the next steps belong to a task.
+A memory is an immutable record of **retrospective knowledge** for later sessions — never a work plan and never a standing action rule:
+
+- **Kinds (`--kind`):** `decision` (choice + reason), `mechanism` (non-obvious system or platform behaviour), `preference` (working style or standard), `episode` (dated evidence of what happened).
+- **Route elsewhere:** standing *"whenever X, always/never do Y"* rules belong in a gate/test, a `rizzstructions` conditional instruction, or `AGENTS.md`; concrete next steps or deferred work belong in a `rattorney` task.
 
 ```bash
 rattorney memory add --title "<title>" (--body "<md>" | --body-file <path> | --stdin) \
-  [--date YYYY-MM-DD] [--tags a,b] [--id <id>] [--supersedes <id1,id2>]
+  [--kind decision|mechanism|preference|episode] [--date YYYY-MM-DD] [--tags a,b] \
+  [--id <id>] [--supersedes <id1,id2>]
 ```
 
 A memory that turns out wrong is not edited: write the new one with `--supersedes <old-id>`.
 
 > [!NOTE]
 >
-> **Memorization**: Search the memories before the work; keep a lesson as a memory - a fact, never a plan.
+> **Memorization**: Search memories before work; keep retrospective knowledge (decision, mechanism, preference, episode) in memory, standing rules in gates/rizzstructions/AGENTS.md, and plans in tasks.
 
 ## Import a corpus
 

@@ -19,34 +19,24 @@ for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES]) delete
 // test run reads the configuration of an empty directory, so it never reads the real one and
 // never writes it. A test that needs a configuration of its own names its own directory.
 process.env.RATTORNEY_CONFIG_DIR = mkdtempSync(join(tmpdir(), "rattorney-suite-config-"))
+process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "rattorney-suite-xdg-config-"))
 
 // The state of rattorney - its database, work-focus state, and requirement search proofs - belongs
 // to the person who runs the tests as well: a test run starts with an empty isolated XDG state
 // directory so tests opt into abilities.json explicitly instead of leaking host or global focus
-// state into unrelated hook tests.
+// state into unrelated hook tests. Clear RIZZSTRUCTIONS_STATE_DIR and RIZZSTRUCTIONS_SERVICE_URL
+// as well because contract-publisher and task-focus-publish check RIZZSTRUCTIONS_STATE_DIR before
+// XDG_STATE_HOME and would otherwise publish to the host's live rizzstructions service.
 const suiteStateHome = mkdtempSync(join(tmpdir(), "rattorney-suite-state-"))
 process.env.XDG_STATE_HOME = suiteStateHome
 delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
 
-// The registry of the tools of the machine decides who writes the skills of rattorney, and a
-// change of the configuration reads it. A test run reads a registry of its own, so it never
-// writes a skill into an IDE of the person who runs the tests.
-process.env.CMONIQ_TOOLS_FILE = join(mkdtempSync(join(tmpdir(), "rattorney-suite-tools-")), "cmoniq-tools.json")
-
-// The marking and claim/close of a batch task ask quotapus for served models and limits.
-// The quotapus of the machine belongs to the person who runs the tests: a test run asks an
-// address where nothing listens and clears ambient remote/auth env vars so quotapus does not
-// answer. A test that needs an answer of quotapus passes its own URL, token, or fetch.
-process.env.RATTORNEY_QUOTAPUS_URL = "http://127.0.0.1:9"
-delete process.env.QUOTAPUS_REMOTE_URL
-delete process.env.QUOTAPUS_API_TOKEN
-
-// The store of the machine belongs to the person who runs the tests as well: a workstation that
-// is wired to the board would otherwise run the suite against the records of the board, and a
-// suite that answers from the board proves nothing about the machine it claims to describe.
-// The variables that name the store go away, so the suite reads the embedded SQLite database of
-// the state folder of the run. A test that needs another backend names it for itself.
-for (const name of [
+/** Ambient host service variables cleared before every rattorney test process runs. */
+export const MACHINE_SERVICE_ENV = [
+  "RIZZSTRUCTIONS_STATE_DIR",
+  "RIZZSTRUCTIONS_SERVICE_URL",
+  "QUOTAPUS_REMOTE_URL",
+  "QUOTAPUS_API_TOKEN",
   "RATTORNEY_STORE",
   "RATTORNEY_STORE_BACKEND",
   "RATTORNEY_STORE_TIMEOUT_MS",
@@ -63,6 +53,23 @@ for (const name of [
   "RATTORNEY_SQLITE_PATH",
   "RATTORNEY_OFFLINE_CACHE",
   "RATTORNEY_CACHE_DIR",
-]) {
+] as const
+
+// The registry of the tools of the machine decides who writes the skills of rattorney, and a
+// change of the configuration reads it. A test run reads a registry of its own, so it never
+// writes a skill into an IDE of the person who runs the tests.
+process.env.CMONIQ_TOOLS_FILE = join(mkdtempSync(join(tmpdir(), "rattorney-suite-tools-")), "cmoniq-tools.json")
+
+// The marking and claim/close of a batch task ask quotapus for served models and limits.
+// The quotapus of the machine belongs to the person who runs the tests: a test run asks an
+// address where nothing listens and clears ambient remote/auth env vars so quotapus does not
+// answer. A test that needs an answer of quotapus passes its own URL, token, or fetch.
+process.env.RATTORNEY_QUOTAPUS_URL = "http://127.0.0.1:9"
+
+// The store and sibling services of the machine belong to the person who runs the tests as well:
+// a workstation that is wired to the board or a live rizzstructions/quotapus service would
+// otherwise answer from host state. Clear every ambient service/store variable so the suite
+// reads its own isolated SQLite database and never publishes to host services.
+for (const name of MACHINE_SERVICE_ENV) {
   delete process.env[name]
 }

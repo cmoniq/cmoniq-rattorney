@@ -3,11 +3,13 @@ import type { PageElements } from "./page-elements.js"
 import {
   renderIncidentsView,
   type IncidentFilterMode,
+  type IncidentOverviewItem,
   type IncidentOverviewResponse,
 } from "./render-incidents.js"
 import {
   renderMemoriesView,
   type MemoriesViewState,
+  type MemoryOverviewItem,
   type MemoryOverviewResponse,
 } from "./render-memories.js"
 import type { SiblingCockpits } from "./types.js"
@@ -18,10 +20,15 @@ export interface WorkRecordsController {
   refreshActive(state: FilterState, cockpits: SiblingCockpits, force: boolean): void
 }
 
-/** Lazy fetch + render controller for the read-only Incidents and Memories tabs. */
+/** Lazy fetch + render controller for the read-only Incidents and Memories workspaces. */
 export function createWorkRecordsController(
   dom: PageElements,
-  onSelectTask: (taskId: string) => void,
+  callbacks: {
+    readonly onSelectTask: (taskId: string) => void
+    readonly onSelectIncident: (inc: IncidentOverviewItem, cockpits: SiblingCockpits) => void
+    readonly onSelectMemory: (mem: MemoryOverviewItem, allMemories: readonly MemoryOverviewItem[]) => void
+    readonly onIncidentCounts?: (counts: IncidentOverviewResponse["counts"]) => void
+  },
 ): WorkRecordsController {
   let incidentsData: IncidentOverviewResponse | null = null
   let incidentsLoading = false
@@ -31,7 +38,7 @@ export function createWorkRecordsController(
   let memoriesData: MemoryOverviewResponse | null = null
   let memoriesLoading = false
   let memoriesError: string | null = null
-  const memState: MemoriesViewState = { tag: "", hideSuperseded: true, limit: 25, focusedId: "" }
+  const memState: MemoriesViewState = { tag: "", hideSuperseded: true, limit: 24, focusedId: "" }
 
   let lastState: FilterState | undefined
   let lastCockpits: SiblingCockpits = {}
@@ -52,7 +59,8 @@ export function createWorkRecordsController(
           incidentFilter = mode
           drawIncidents()
         },
-        onSelectTask,
+        onSelectIncident: (inc) => callbacks.onSelectIncident(inc, lastCockpits),
+        onSelectTask: callbacks.onSelectTask,
         onRetry: () => void fetchIncidents(true),
       },
     )
@@ -62,6 +70,10 @@ export function createWorkRecordsController(
     if (!lastState || lastState.view !== "memories") return
     renderMemoriesView(dom.memoriesView, memoriesData, memState, lastState.query, memoriesLoading, memoriesError, {
       onChange: () => drawMemories(),
+      onSelectMemory: (mem, allMemories) => {
+        memState.focusedId = mem.id
+        callbacks.onSelectMemory(mem, allMemories)
+      },
       onRetry: () => void fetchMemories(true),
     })
   }
@@ -77,6 +89,7 @@ export function createWorkRecordsController(
       const payload = (await res.json()) as IncidentOverviewResponse & { detail?: string }
       if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`)
       incidentsData = payload
+      callbacks.onIncidentCounts?.(payload.counts)
     } catch (err) {
       incidentsError = err instanceof Error ? err.message : String(err)
     } finally {

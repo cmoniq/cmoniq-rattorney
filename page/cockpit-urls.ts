@@ -98,3 +98,23 @@ export function makeAbilityChip(cockpits: SiblingCockpits | undefined, ability: 
   }
   return makeMetaChip(ability)
 }
+
+/** Create a session badge that deep-links to Rizzstructions Studio when registered. */
+export function makeSessionBadge(cockpits: SiblingCockpits | undefined, sessionId: string): HTMLElement {
+  const shortId = sessionId.length > 18 ? `${sessionId.slice(0, 16)}…` : sessionId
+  const href = sessionStudioUrl(cockpits, sessionId)
+  if (href) {
+    const a = el("a", "lc-meta-chip lc-mono")
+    a.dataset.tone = "open"
+    a.href = href
+    a.target = "_blank"
+    a.rel = "noopener noreferrer"
+    a.title = `Open session ${sessionId} in Rizzstructions Studio`
+    a.appendChild(el("strong", "", "Session"))
+    a.appendChild(document.createTextNode(shortId))
+    return a
+  }
+  const chip = makeMetaChip(shortId, "open", "Session")
+  chip.title = sessionId
+  return chip
+}

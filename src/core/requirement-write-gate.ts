@@ -159,16 +159,35 @@ export function buildWriteRequirementRefusal(targets: readonly TrackedWriteTarge
   return lines.join("\n")
 }
 
-/** Refusal when a governing requirement's wording changed since its context was recorded. */
+/** Refusal when a governing requirement changed or lacks a recorded text hash. */
 export function buildWriteStaleRefusal(stale: readonly GoverningRequirement[]): string {
   const ids = stale.map((item) => item.id)
+  const hasChanged = stale.some((item) => Boolean(item.textHash))
+  const hasMissing = stale.some((item) => !item.textHash)
+  const header =
+    hasChanged && hasMissing
+      ? "Write refused: governing requirement freshness check failed (changed wording and missing recorded text hash)."
+      : hasMissing
+        ? "Write refused: a governing requirement has no recorded text hash in the requirement context, so freshness cannot be verified."
+        : "Write refused: a governing requirement changed since the requirement context was taken."
+  const bullet = (item: GoverningRequirement): string => {
+    if (!item.textHash) return `- ${item.id} (no text hash recorded)`
+    return hasMissing
+      ? `- ${item.id} (changed; recorded text hash ${item.textHash})`
+      : `- ${item.id} (recorded text hash ${item.textHash})`
+  }
+  const showStep = hasMissing && !hasChanged
+    ? `1. Show the requirement(s) to record their current text hash: ${ids.map((id) => `\`reqcoon show ${id}\``).join(", ")}.`
+    : hasChanged && !hasMissing
+      ? `1. Show the changed requirement(s) again: ${ids.map((id) => `\`reqcoon show ${id}\``).join(", ")}.`
+      : `1. Show the requirement(s) again: ${ids.map((id) => `\`reqcoon show ${id}\``).join(", ")}.`
   return [
-    "Write refused: a governing requirement changed since the requirement context was taken.",
+    header,
     "",
-    ...stale.map((item) => `- ${item.id} (recorded text hash ${item.textHash ?? "unknown"})`),
+    ...stale.map(bullet),
     "",
     "Do this first:",
-    `1. Show the changed requirement(s) again: ${ids.map((id) => `\`reqcoon show ${id}\``).join(", ")}.`,
+    showStep,
     "2. Retry the write once the requirement context is refreshed.",
   ].join("\n")
 }

@@ -1,4 +1,7 @@
 import { el, formatRelativeTime, makeMetaChip, makeStatusTag } from "./element.js"
+import { isTerminalTaskStatus } from "./filters.js"
+import type { TaskLaunchController } from "./ide-launch.js"
+import { renderTaskSelectToggle } from "./launch-controls.js"
 import type { TaskOverviewItem } from "./types.js"
 
 function makeChecksCell(item: TaskOverviewItem): HTMLElement {
@@ -38,6 +41,7 @@ export function renderTaskTable(
   tasks: readonly TaskOverviewItem[],
   selectedTaskId: string,
   onSelectTask: (taskId: string) => void,
+  launcher?: TaskLaunchController,
 ): void {
   tbody.replaceChildren()
   const nowMs = Date.now()
@@ -48,6 +52,11 @@ export function renderTaskTable(
     if (selectedTaskId === item.id || selectedTaskId === item.shortId) {
       tr.setAttribute("aria-current", "true")
     }
+
+    const queueTd = el("td", "task-queue-cell")
+    const toggle = !isTerminalTaskStatus(item.status) ? renderTaskSelectToggle(item, launcher, "table") : undefined
+    queueTd.appendChild(toggle ?? el("span", "lc-small-print", "—"))
+    tr.appendChild(queueTd)
 
     const idTd = el("td")
     const idBtn = el("button", "lc-text-button lc-mono task-id-btn", item.shortId)

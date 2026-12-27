@@ -23,7 +23,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "create",
       "open a task with its checklist",
-      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']",
       [
         ...TASK_GROUP_FLAGS,
         "--project",
@@ -38,6 +38,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--batch-model",
         "--room-estimate",
         "--task-focus",
+        "--wake-after",
+        "--wake-cue",
       ],
     ),
     levelOf(
@@ -118,7 +120,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "update",
       "move a task to another state or update its content",
-      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>']",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]",
       [
         ...TASK_GROUP_FLAGS,
         "--title",
@@ -135,7 +137,16 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--batch-model",
         "--room-estimate",
         "--task-focus",
+        "--wake-after",
+        "--wake-cue",
+        "--clear-wake-up",
       ],
+    ),
+    levelOf(
+      "snooze",
+      "snooze (or unsnooze) a waiting task's wake-up trigger",
+      "<id> (--until <YYYY-MM-DD> | --clear)",
+      [...TASK_GROUP_FLAGS, "--until", "--clear"],
     ),
     levelOf(
       "focus-step",

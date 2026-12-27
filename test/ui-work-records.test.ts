@@ -116,6 +116,7 @@ describe("rattorney UI parked conflict inspector and read-only incidents/memorie
       type: "memory",
       title: "Delta-synced UI cache rule",
       date: "2026-12-26",
+      kind: "mechanism",
       tags: ["rattorney", "ui"],
       body: "Use changesSince or active-status diffs instead of unfiltered listTasks.",
       supersedes: ["mem_2026-12-20_old-rule"],
@@ -145,6 +146,7 @@ describe("rattorney UI parked conflict inspector and read-only incidents/memorie
       assert.equal(memData.counts.active, 1)
       assert.equal(memData.counts.superseded, 1)
       assert.equal(memData.memories[0]?.id, "mem_2026-12-26_new-rule")
+      assert.equal(memData.memories[0]?.kind, "mechanism")
       const oldMem = memData.memories.find((m) => m.id === "mem_2026-12-20_old-rule")
       assert.deepEqual(oldMem?.supersededBy, ["mem_2026-12-26_new-rule"])
 

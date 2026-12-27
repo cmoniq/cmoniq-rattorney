@@ -17,7 +17,7 @@ import {
 } from "@cmoniq/cmoniq-ide-adapter"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
 import { refusalOfRequestIds } from "./current-request.js"
-import { checkFocusWorkAgainstLock } from "../core/task-focus.js"
+import { checkFocusWorkAgainstLock, clearFocusUnloadReason } from "../core/task-focus.js"
 import { textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
@@ -120,6 +120,7 @@ export function runLockedFocusWork(
     setAt: options.now?.() ?? Date.now(),
     toolCalls: 0,
   }
+  clearFocusUnloadReason(options.session, options.env)
   writeFocus(options.session, focus, options.env)
   return {
     ok: true,
