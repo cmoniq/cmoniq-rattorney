@@ -34,10 +34,10 @@ interface ParsedProjectSurface {
   readonly linkedEvidence: ReadonlySet<string>
 }
 
-/** Evidence-only directory prefixes left ungated when a manifest declares no `tracked_impl`. */
+/** Evidence-only directory prefixes left ungated unless explicitly linked as `impl` or under `.specify/`. */
 const EVIDENCE_DIRS = new Set(["test", "tests", "__tests__", "docs", ".reqcoon"])
 
-/** File basenames left ungated when a manifest declares no `tracked_impl`. */
+/** File basenames left ungated unless explicitly linked as `impl` or under `.specify/`. */
 const EVIDENCE_BASENAMES = new Set(["package-lock.json", ".gitignore"])
 
 function normalizePath(value: string): string {
@@ -161,11 +161,12 @@ function isGatedInSurface(surface: ParsedProjectSurface, fileRelToProject: strin
   if (surface.ignoreImpl.some((ignored) => matchesPrefix(fileRelToProject, ignored))) return false
   if (surface.linkedImpl.has(fileRelToProject)) return true
   if (isSpecPath(fileRelToProject)) return true
+  if (surface.linkedEvidence.has(fileRelToProject)) return false
+  if (isEvidencePath(fileRelToProject)) return false
   if (surface.trackedImpl.length > 0) {
     return surface.trackedImpl.some((tracked) => matchesPrefix(fileRelToProject, tracked))
   }
-  if (surface.linkedEvidence.has(fileRelToProject)) return false
-  return !isEvidencePath(fileRelToProject)
+  return true
 }
 
 /** Resolve one repo-relative path to its gated Reqcoon project target, if any. */

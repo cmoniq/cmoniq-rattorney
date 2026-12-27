@@ -72,8 +72,12 @@ export function commitInWorktree(fixture: Fixture, name: string): void {
 
 /** Remove the fixture and the temporary directory it lives in. */
 export function removeFixture(fixture: Fixture): void {
-  execFileSync("chmod", ["-R", "u+w", fixture.root])
-  rmSync(fixture.root, { recursive: true, force: true })
+  try {
+    rmSync(fixture.root, { recursive: true, force: true })
+  } catch {
+    execFileSync("chmod", ["-R", "u+w", fixture.root])
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
 }
 
 /** The options of a landing of the worktree of the fixture. */

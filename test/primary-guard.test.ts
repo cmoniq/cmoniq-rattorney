@@ -233,33 +233,12 @@ interface Fixture {
   readonly remote: string
 }
 
+const PRIMARY_SYNC_TEMPLATE = createWorktreeTemplate("rattorney-primary-sync-", (fixture) =>
+  initStandardWorktreeFixture(fixture, { email: "sync@test", name: "Sync Test" }),
+)
+
 function makeFixture(t: { after: (fn: () => void) => void }): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-primary-sync-")))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "sync@test"])
-  git(["config", "user.name", "Sync Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  git(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
-  git(["push", "-q", "-u", "origin", "main"])
-
-  git(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  writeFileSync(join(worktree, "feature.txt"), "the work\n")
-  git(["add", "-A"], worktree)
-  git(["commit", "-q", "-m", "the work"], worktree)
-  return { root, repo, worktree, remote }
+  return PRIMARY_SYNC_TEMPLATE.clone(t)
 }
 
 function shaOf(cwd: string, ref: string): string {

@@ -74,7 +74,9 @@ export class SqliteStore implements Store {
     this.db = new DatabaseSync(options.path)
     // Several worktrees share one database file, so the writes of one process must not
     // block the reads of another, and a waiting writer waits instead of failing.
+    // `synchronous = NORMAL` is crash-safe in WAL mode (matching `snapshot.ts`).
     this.db.exec("PRAGMA journal_mode = WAL")
+    this.db.exec("PRAGMA synchronous = NORMAL")
     this.db.exec("PRAGMA busy_timeout = 5000")
     createSchema(this.db)
     this.table = new DocumentTable(this.db)

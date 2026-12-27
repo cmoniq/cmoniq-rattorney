@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MemoryStore } from "../src/index.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -135,15 +136,7 @@ function git(cwd: string, args: string[]): string {
 
 /** A scratch repository with one commit on `main` - the commit the gate approves a tree of. */
 function initScratchRepo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-marks-")))
-  git(dir, ["init", "-b", "main"])
-  git(dir, ["config", "user.name", "Test User"])
-  git(dir, ["config", "user.email", "test@localhost"])
-  git(dir, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(dir, ["add", "README.md"])
-  git(dir, ["commit", "-m", "initial"])
-  return dir
+  return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-marks-")))
 }
 
 /** The id of the request that a reading raised. */

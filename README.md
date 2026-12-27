@@ -139,6 +139,10 @@ Add `rattorney mcp` (`io.github.cmoniq/rattorney`) to your MCP client configurat
 }
 ```
 
+[![rattorney MCP server on Glama](https://glama.ai/mcp/servers/cmoniq/cmoniq-rattorney/badges/score.svg)](https://glama.ai/mcp/servers/cmoniq/cmoniq-rattorney)
+
+Browse the `rattorney` listing on [Glama](https://glama.ai/mcp/servers/cmoniq/cmoniq-rattorney) to inspect its quality score and metadata, or test MCP servers with the [Glama MCP Inspector](https://glama.ai/mcp/inspector).
+
 > [!TIP]
 > Ready to connect your coding agent via MCP, toggle individual features, or run multi-session worktrees? See the **[5-Minute Quickstart](docs/quickstart.md)** for a copy-paste agent setup prompt and workflow recipes.
 

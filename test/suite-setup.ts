@@ -15,6 +15,10 @@ import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "@cmoniq/cmoniq-id
 // itself carries none of them.
 for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES]) delete process.env[name]
 
+// Many test files share one Node process under `--test-isolation=none` and register
+// exit cleanup hooks (temp templates, loggers, proxy sockets); lift the default 10-listener cap.
+process.setMaxListeners(0)
+
 // Single per-process temp root cleaned up on exit so test runs never leak orphaned /tmp dirs.
 const suiteRoot = mkdtempSync(join(tmpdir(), "rattorney-suite-"))
 const suiteConfigDir = join(suiteRoot, "config")

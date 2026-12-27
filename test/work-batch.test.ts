@@ -1,13 +1,15 @@
-import test from "node:test"
+import test, { after, before, describe } from "node:test"
 import assert from "node:assert/strict"
 import { handleRattorneyMcpRequest, MemoryStore, readRoomPlan, RequestContractEngine, type ShareLeftReader, summarizeTask, WorkEngine } from "../src/index.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
-import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+import { createScopedBatchFocusCatalog } from "./seed-focus-catalog.js"
 import { SqliteStore } from "../src/store/sqlite/sqlite-store.js"
 
 // --- work-batch.test.ts ---
-{
-seedBatchFocusCatalog()
+describe("work-batch", () => {
+const focusCatalog = createScopedBatchFocusCatalog()
+before(() => focusCatalog.setup())
+after(() => focusCatalog.teardown())
 
 const MODEL = "minimax-m3.1-flash"
 const BATCH_FOCUS = [{ label: "Implement", profile: "batch-implement" }]
@@ -231,11 +233,13 @@ test("the MCP tool marks a task as batch work", async () => {
 	})
 	assert.match(refused, /room estimate/)
 })
-}
+})
 
 // --- work-batch-engine.test.ts ---
-{
-seedBatchFocusCatalog()
+describe("work-batch-engine", () => {
+const focusCatalog = createScopedBatchFocusCatalog()
+before(() => focusCatalog.setup())
+after(() => focusCatalog.teardown())
 
 const MODEL = "minimax-m3.1-flash"
 
@@ -478,4 +482,4 @@ test("TST-RAT-144: CLI task plan --batch writes multiple plans and refuses malfo
 	)
 	assert.equal(dupRes.code, 2)
 })
-}
+})

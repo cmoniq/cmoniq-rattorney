@@ -170,28 +170,15 @@ interface Fixture {
   readonly remote: string
 }
 
-function makeFixture(): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-conflict-")))
-  const env = gitEnvironment()
-  const remote = join(root, "remote.git")
-  execFileSync("git", ["init", "-q", "--bare", remote], { env })
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
-  mkdirSync(repo, { recursive: true })
-  const runGit = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
+const CONFLICT_TEMPLATE = createWorktreeTemplate("rattorney-conflict-", (fixture) =>
+  initStandardWorktreeFixture(fixture, {
+    extraFilesInMain: { "README.md": "line 1\n" },
+    commitWorktree: false,
+  }),
+)
 
-  runGit(["init", "-q", "-b", "main"])
-  runGit(["config", "user.email", "land@test"])
-  runGit(["config", "user.name", "Land Test"])
-  runGit(["config", "core.hooksPath", "/dev/null"])
-  runGit(["remote", "add", "origin", remote])
-  writeFileSync(join(repo, "README.md"), "line 1\n")
-  runGit(["add", "-A"])
-  runGit(["commit", "-q", "-m", "init"])
-  runGit(["push", "-q", "-u", "origin", "main"])
-  runGit(["worktree", "add", "-q", "-b", "feature/x", worktree])
-  return { root, repo, worktree, remote }
+function makeFixture(): Fixture {
+  return CONFLICT_TEMPLATE.clone()
 }
 
 function runGit(cwd: string, args: string[]): string {

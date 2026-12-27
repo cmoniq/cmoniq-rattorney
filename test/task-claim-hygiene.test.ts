@@ -14,6 +14,7 @@ import {
   WorkEngine,
 } from "../src/index.js"
 import { gitEnvironment } from "../src/core/git-environment.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 import { createSessionWorktree } from "../src/worktree/create-session-worktree.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
@@ -42,20 +43,18 @@ function withCleanSessionEnv<T>(fn: () => Promise<T>): Promise<T> {
 function makeDisciplineRepo(t: test.TestContext): { repo: string; git: (args: string[], cwd?: string) => string } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-claim-hygiene-")))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const repo = join(root, "repo")
-  mkdirSync(repo, { recursive: true })
+  const repo = cloneScratchRepo(join(root, "repo"), {
+    userEmail: "hygiene@test",
+    userName: "Hygiene Test",
+    readmeContent: "hello\n",
+    commitMessage: "init",
+    extraFiles: {
+      ".rattorney/worktree.json": JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
+    },
+  })
   const env = gitEnvironment()
   const git = (args: string[], cwd = repo): string =>
     execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "hygiene@test"])
-  git(["config", "user.name", "Hygiene Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  mkdirSync(join(repo, ".rattorney"), { recursive: true })
-  writeFileSync(join(repo, ".rattorney", "worktree.json"), JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }))
-  writeFileSync(join(repo, "README.md"), "hello\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
   return { repo, git }
 }
 

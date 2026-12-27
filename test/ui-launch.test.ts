@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,10 +22,6 @@ function makeTempDir(prefix = "rattorney-launch-"): string {
   tempDirs.push(dir)
   return dir
 }
-
-afterEach(() => {
-  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true })
-})
 
 async function seedLaunchWorkspace() {
   const workspace = makeTempDir("rattorney-ws-")
@@ -116,7 +112,42 @@ async function seedLaunchWorkspace() {
   }
 }
 
+/**
+ * Run an interactive shell wrapper in its own session (`detached: true` -> `setsid`) so
+ * `bash -ic` never inherits a parent controlling `/dev/tty` and stops on `SIGTTIN`.
+ */
+function runDetachedShell(
+  binary: string,
+  args: readonly string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; input: string },
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(binary, [...args], {
+      cwd: options.cwd,
+      env: options.env,
+      detached: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.setEncoding("utf8")
+    child.stderr.setEncoding("utf8")
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk
+    })
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk
+    })
+    child.on("error", rejectRun)
+    child.on("close", (code) => resolveRun({ status: code, stdout, stderr }))
+    child.stdin.end(options.input)
+  })
+}
+
 describe("rattorney UI CSRF-protected IDE session launcher", () => {
+  afterEach(() => {
+    while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  })
   it("resolves working directories in priority order: worktree > config > manifest git root", async () => {
     const { workspace, nestedRepo, worktreeDir, readyTask, claimedTask, nestedTask, selfTask, unknownTask } =
       await seedLaunchWorkspace()
@@ -369,7 +400,7 @@ describe("rattorney UI CSRF-protected IDE session launcher", () => {
     ])
   })
 
-  it("keeps launched terminal windows open after both exit 0 and non-zero exits", () => {
+  it("keeps launched terminal windows open after both exit 0 and non-zero exits", async () => {
     const isolatedHome = makeTempDir("rattorney-launch-home-")
     const bashEnv = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: isolatedHome }
 
@@ -377,21 +408,19 @@ describe("rattorney UI CSRF-protected IDE session launcher", () => {
     assert.equal(okArgs[0], `--working-directory=${isolatedHome}`)
     assert.equal(okArgs[1], "-e")
     assert.equal(okArgs[2], "/bin/bash")
-    const okRun = spawnSync(okArgs[2]!, okArgs.slice(3), {
+    const okRun = await runDetachedShell(okArgs[2]!, okArgs.slice(3), {
       cwd: isolatedHome,
       env: bashEnv,
       input: "\n",
-      encoding: "utf8",
     })
     assert.equal(okRun.status, 0)
     assert.match(okRun.stdout, /\[rattorney\] \/bin\/true exited with status 0\. Press Enter to close\./)
 
     const failArgs = buildTerminalLaunchArgs("ghostty", isolatedHome, "/bin/false", [], "/bin/bash")
-    const failRun = spawnSync(failArgs[2]!, failArgs.slice(3), {
+    const failRun = await runDetachedShell(failArgs[2]!, failArgs.slice(3), {
       cwd: isolatedHome,
       env: bashEnv,
       input: "\n",
-      encoding: "utf8",
     })
     assert.equal(failRun.status, 0)
     assert.match(failRun.stdout, /\[rattorney\] \/bin\/false exited with status 1\. Press Enter to close\./)

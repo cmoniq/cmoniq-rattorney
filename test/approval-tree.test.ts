@@ -15,6 +15,8 @@ import { extractWrittenPaths } from "../src/core/write-detect.js"
 import { gitCommitApprove } from "../src/hooks/git.js"
 import { ConflictError, type Store } from "../src/store/types.js"
 
+import { cloneScratchRepo } from "./git-worktree-template.js"
+
 // --- approval-tree.test.ts ---
 {
 function git(cwd: string, args: string[]): string {
@@ -22,16 +24,7 @@ function git(cwd: string, args: string[]): string {
 }
 
 function initScratchRepo(): string {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-tree-")))
-	git(dir, ["init", "-b", "main"])
-	git(dir, ["config", "user.name", "Test User"])
-	git(dir, ["config", "user.email", "test@localhost"])
-	// The global core.hooksPath would refuse the commits of the scratch repo.
-	git(dir, ["config", "core.hooksPath", "/dev/null"])
-	writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-	git(dir, ["add", "README.md"])
-	git(dir, ["commit", "-m", "initial"])
-	return dir
+	return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-tree-")))
 }
 
 test("a scratch file outside the repository does not break the approval tree", (t) => {
@@ -347,16 +340,7 @@ function git(cwd: string, args: string[]): string {
 
 /** A scratch repository with one commit in it. */
 function initScratchRepo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-ledger-")))
-  git(dir, ["init", "-b", "main"])
-  git(dir, ["config", "user.name", "Test User"])
-  git(dir, ["config", "user.email", "test@localhost"])
-  // The hooks of the machine must not run in the scratch repository.
-  git(dir, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(dir, ["add", "README.md"])
-  git(dir, ["commit", "-m", "initial"])
-  return dir
+  return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-ledger-")))
 }
 
 test("the ledger entry of a commit names the request and the session it was approved under", async (t) => {
@@ -438,16 +422,7 @@ function git(cwd: string, args: string[]): string {
 
 /** A repository of the test itself, with the hooks of the machine out of the way. */
 function initScratchRepo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-parallel-")))
-  git(dir, ["init", "-b", "main"])
-  git(dir, ["config", "user.name", "Test User"])
-  git(dir, ["config", "user.email", "test@localhost"])
-  // The global core.hooksPath would refuse the commits of the scratch repo.
-  git(dir, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(dir, ["add", "README.md"])
-  git(dir, ["commit", "-m", "initial"])
-  return dir
+  return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-parallel-")))
 }
 
 /** The paths of the record of a session, in the order the record holds them. */

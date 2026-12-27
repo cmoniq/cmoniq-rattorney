@@ -481,17 +481,21 @@ interface Route {
 function sandbox(t: TestContext): string {
   const home = mkdtempSync(join(tmpdir(), "rattorney-program-route-"))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  const previous = { ...process.env }
-  Object.assign(process.env, {
+  const overrides = {
     RATTORNEY_CONFIG_DIR: join(home, "config"),
     RATTORNEY_STORE_BACKEND: "local",
     RATTORNEY_SQLITE_PATH: join(home, "store.sqlite"),
     RATTORNEY_READ_BUDGET_DIR: join(home, "read-budget"),
     RATTORNEY_REQUIREMENT_SEARCH_DIR: join(home, "requirement-search"),
     RIZZSTRUCTIONS_STATE_DIR: join(home, "rizzstructions"),
-  })
+  }
+  const previous = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]))
+  Object.assign(process.env, overrides)
   t.after(() => {
-    process.env = previous
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
   })
   return home
 }

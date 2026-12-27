@@ -12,6 +12,7 @@ import { MemoryStore } from "../src/store/memory.js"
 import { cleanWorktrees, DEFAULT_UNTOUCHED_AGE_MS } from "../src/worktree/clean-worktrees.js"
 import { createSessionWorktree } from "../src/worktree/create-session-worktree.js"
 import { defaultSessionActivityDir, noteSessionActivity, readSessionIdleMs } from "../src/worktree/session-activity.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 
 /** Proves that the hourly cleanup spares the worktree of a session that is still running. */
 
@@ -23,17 +24,17 @@ interface Repo {
 function makeRepo(t: test.TestContext): Repo {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-running-session-")))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const repo = join(root, "repo")
-  mkdirSync(join(repo, ".rattorney"), { recursive: true })
+  const repo = cloneScratchRepo(join(root, "repo"), {
+    userEmail: "running@test",
+    userName: "Running Test",
+    readmeContent: "# initial\n",
+    commitMessage: "init",
+    extraFiles: {
+      ".rattorney/worktree.json": JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
+    },
+  })
   const env = gitEnvironment()
   const git = (args: string[], cwd = repo): string => execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "running@test"])
-  git(["config", "user.name", "Running Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(repo, ".rattorney", "worktree.json"), JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }))
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
   return { repo, git }
 }
 

@@ -31,8 +31,6 @@ import { captureStreams } from "./cli-capture.js"
 import { parseMarkedJson } from "./work-cli-helpers.js"
 import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 
-seedBatchFocusCatalog()
-
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = resolve(HERE, "../..")
 const CLI_JS = join(PKG_ROOT, "dist", "src", "cli", "main.js")
@@ -307,6 +305,7 @@ function commitWithDate(demo: string, message: string, dateIso: string, file = "
 }
 
 test("maintenance CLI plans dry-run, respects active claims, creates idempotently, and enforces post-pass commit/cooldown filters", async (t) => {
+  seedBatchFocusCatalog(t)
   const fixture = makeWorkspace(t)
 
   // 1. Dry-run plans without writing; unknown project and invalid flags fail loudly.
@@ -373,6 +372,7 @@ test("maintenance CLI plans dry-run, respects active claims, creates idempotentl
 })
 
 test("maintenance CLI skips projects in a separate nested git repository and runs via built CLI binary", async (t) => {
+  seedBatchFocusCatalog(t)
   const base = mkdtempSync(join(tmpdir(), "rattorney-maintenance-ext-"))
   t.after(() => rmSync(base, { recursive: true, force: true }))
   const workspace = join(base, "workspace")

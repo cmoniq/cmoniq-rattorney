@@ -22,8 +22,6 @@ import { WorkEngine } from "../src/core/work-engine.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 
-seedBatchFocusCatalog()
-
 const TEST_TOKEN = "test-quotapus-bearer-token-0123456789"
 const EXPLICIT_TOKEN = "explicit-token"
 const TEST_MODEL = "minimax-m3.1-flash"
@@ -234,6 +232,7 @@ test("TST-RAT-146 & TST-RAT-158: readQuotapusWeeklyShare and readServedModels ho
 })
 
 test("TST-RAT-146: WorkEngine default shareLeftReader records weekly share and measuredUse against authenticated remote quotapus", async (t) => {
+  seedBatchFocusCatalog(t)
   const fixture = await startAuthenticatedQuotapus({
     token: TEST_TOKEN,
     models: [TEST_MODEL],

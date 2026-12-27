@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { contractEngineFor } from "../src/adapters/requirement-lookup.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 
 // --- work-linking.test.ts ---
 {
@@ -441,16 +442,7 @@ function git(cwd: string, args: string[]): string {
 
 /** A scratch repository with one commit, without any hook of the machine. */
 function initScratchRepo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-link-")))
-  git(dir, ["init", "-b", "main"])
-  git(dir, ["config", "user.name", "Test User"])
-  git(dir, ["config", "user.email", "test@localhost"])
-  // Disable any global core.hooksPath inside the scratch repo so our hook calls are direct.
-  git(dir, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(dir, ["add", "README.md"])
-  git(dir, ["commit", "-m", "initial"])
-  return dir
+  return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-link-")))
 }
 
 test("the post-commit hook links the commit to the task of the request", async (t) => {

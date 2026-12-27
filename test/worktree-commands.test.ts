@@ -13,6 +13,7 @@ import { createWorktree } from "../src/worktree/create-worktree.js"
 import { listWorktrees } from "../src/worktree/list-worktrees.js"
 import { captureStreams } from "./cli-capture.js"
 import { MemoryStore } from "../src/store/memory.js"
+import { cloneScratchRepo, createWorktreeTemplate } from "./git-worktree-template.js"
 
 // --- worktree-commands.test.ts ---
 {
@@ -30,17 +31,22 @@ interface Fixture {
   readonly worktree: string
 }
 
-/** Build a scratch repository with a linked worktree. */
-function makeFixture(isolated = false): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-worktree-")))
-  const repo = join(root, "repo")
-  const worktree = join(root, "wt")
+const WORKTREE_NORMAL_TEMPLATE = createWorktreeTemplate("rattorney-worktree-", (fixture) =>
+  buildWorktreeCommandFixture(fixture.repo, fixture.worktree, false),
+)
+const WORKTREE_ISOLATED_TEMPLATE = createWorktreeTemplate("rattorney-worktree-iso-", (fixture) =>
+  buildWorktreeCommandFixture(fixture.repo, fixture.worktree, true),
+)
+
+function buildWorktreeCommandFixture(repo: string, worktree: string, isolated: boolean): void {
   mkdirSync(repo, { recursive: true })
   const env = gitEnvironment()
   const git = (args: string[], cwd = repo): string =>
     execFileSync("git", args, { cwd, env, encoding: "utf8" })
 
-  git(["init", "-q", "-b", "main"])
+  git(["init", "-q", "--template=", "-b", "main"])
+  mkdirSync(join(repo, ".git", "info"), { recursive: true })
+  writeFileSync(join(repo, ".git", "info", "exclude"), "", "utf8")
   git(["config", "user.email", "worktree@test"])
   git(["config", "user.name", "Worktree Test"])
   git(["config", "core.hooksPath", "/dev/null"])
@@ -66,6 +72,11 @@ function makeFixture(isolated = false): Fixture {
   git(["commit", "-q", "-m", "init"])
 
   git(["worktree", "add", "-q", "-b", isolated ? "feature/isolated" : "feature/x", worktree])
+}
+
+/** Build a scratch repository with a linked worktree. */
+function makeFixture(isolated = false): Fixture {
+  const { root, repo, worktree } = (isolated ? WORKTREE_ISOLATED_TEMPLATE : WORKTREE_NORMAL_TEMPLATE).clone()
   return { root, repo, worktree }
 }
 
@@ -314,17 +325,14 @@ interface ListedWorktree {
 function makeFixture(): Fixture {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-worktree-list-")))
   const env = gitEnvironment()
-  const repo = join(root, "repo")
-  mkdirSync(repo, { recursive: true })
+  const repo = cloneScratchRepo(join(root, "repo"), {
+    userEmail: "worktree@test",
+    userName: "Worktree Test",
+    readmeContent: "base\n",
+    commitMessage: "init",
+  })
   const git = (args: string[], cwd = repo): string =>
     execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "worktree@test"])
-  git(["config", "user.name", "Worktree Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(repo, "README.md"), "base\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
   return { root, repo, git }
 }
 

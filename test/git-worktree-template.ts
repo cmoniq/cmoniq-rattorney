@@ -34,14 +34,18 @@ export function createWorktreeTemplate(
   const tracked: Array<{ root: string; chmodOnCleanup: boolean }> = []
 
   const cleanupDir = (root: string, chmodOnCleanup: boolean): void => {
-    if (chmodOnCleanup) {
-      try {
-        execFileSync("chmod", ["-R", "u+w", root])
-      } catch {
-        // ignore if already removed
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      if (chmodOnCleanup) {
+        try {
+          execFileSync("chmod", ["-R", "u+w", root])
+        } catch {
+          // ignore if already removed
+        }
+        rmSync(root, { recursive: true, force: true })
       }
     }
-    rmSync(root, { recursive: true, force: true })
   }
 
   process.once("exit", () => {
@@ -107,11 +111,13 @@ export function initStandardWorktreeFixture(
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_SYSTEM: "/dev/null",
   }
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", fixture.remote], { env })
+  execFileSync("git", ["init", "-q", "--bare", "--template=", "-b", "main", fixture.remote], { env })
   mkdirSync(fixture.repo, { recursive: true })
   const git = (args: string[], cwd = fixture.repo): string =>
     execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(["init", "-q", "-b", "main"])
+  git(["init", "-q", "--template=", "-b", "main"])
+  mkdirSync(join(fixture.repo, ".git", "info"), { recursive: true })
+  writeFileSync(join(fixture.repo, ".git", "info", "exclude"), "", "utf8")
   git(["config", "user.email", email])
   git(["config", "user.name", name])
   git(["config", "core.hooksPath", "/dev/null"])
@@ -137,4 +143,67 @@ export function initStandardWorktreeFixture(
     git(["add", "-A"], fixture.worktree)
     git(["commit", "-q", "-m", "the work"], fixture.worktree)
   }
+}
+
+/** Configuration for a cached single-commit scratch repository template. */
+export interface ScratchRepoOptions {
+  readonly userName?: string
+  readonly userEmail?: string
+  readonly readmeContent?: string
+  readonly commitMessage?: string
+  readonly extraFiles?: Readonly<Record<string, string>>
+}
+
+const scratchRepoTemplates = new Map<string, string>()
+let scratchExitRegistered = false
+
+function ensureScratchRepoTemplate(options: ScratchRepoOptions): string {
+  const userName = options.userName ?? "Test User"
+  const userEmail = options.userEmail ?? "test@localhost"
+  const readmeContent = options.readmeContent ?? "# initial\n"
+  const commitMessage = options.commitMessage ?? "initial"
+  const extraEntries = Object.entries(options.extraFiles ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  const key = JSON.stringify([userName, userEmail, readmeContent, commitMessage, extraEntries])
+  const existing = scratchRepoTemplates.get(key)
+  if (existing !== undefined && existsSync(existing)) return existing
+
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-scratch-tpl-")))
+  const env = gitEnvironment()
+  execFileSync("git", ["init", "-q", "--template=", "-b", "main", dir], { env })
+  mkdirSync(join(dir, ".git", "info"), { recursive: true })
+  writeFileSync(join(dir, ".git", "info", "exclude"), "", "utf8")
+  execFileSync("git", ["-C", dir, "config", "user.name", userName], { env })
+  execFileSync("git", ["-C", dir, "config", "user.email", userEmail], { env })
+  execFileSync("git", ["-C", dir, "config", "core.hooksPath", "/dev/null"], { env })
+  writeFileSync(join(dir, "README.md"), readmeContent, "utf8")
+  for (const [rel, content] of extraEntries) {
+    const abs = join(dir, rel)
+    mkdirSync(join(abs, ".."), { recursive: true })
+    writeFileSync(abs, content, "utf8")
+  }
+  execFileSync("git", ["-C", dir, "add", "-A"], { env })
+  execFileSync("git", ["-C", dir, "commit", "-q", "-m", commitMessage], { env })
+
+  scratchRepoTemplates.set(key, dir)
+  if (!scratchExitRegistered) {
+    scratchExitRegistered = true
+    process.once("exit", () => {
+      for (const tplDir of scratchRepoTemplates.values()) {
+        rmSync(tplDir, { recursive: true, force: true })
+      }
+      scratchRepoTemplates.clear()
+    })
+  }
+  return dir
+}
+
+/**
+ * Copy a cached single-commit `main` scratch repository into `destDir` with zero `git` forks
+ * per test (hooks disabled via `core.hooksPath=/dev/null`).
+ */
+export function cloneScratchRepo(destDir: string, options: ScratchRepoOptions = {}): string {
+  const tpl = ensureScratchRepoTemplate(options)
+  mkdirSync(destDir, { recursive: true })
+  cpSync(tpl, destDir, { recursive: true })
+  return realpathSync(destDir)
 }

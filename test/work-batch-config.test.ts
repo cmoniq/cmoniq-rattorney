@@ -1,9 +1,9 @@
-import test from "node:test"
+import test, { after, before, describe } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { seedBatchFocusCatalog } from "./seed-focus-catalog.js"
+import { createScopedBatchFocusCatalog, seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 import { checkBatchModel, chooseBatchModel, configPath, loadConfig, MemoryStore, parseBatchConfig, saveConfig, type ServedModelsReading } from "../src/index.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 import { createServer } from "node:http"
@@ -23,7 +23,12 @@ const BATCH_FOCUS_JSON = JSON.stringify([{ label: "Implement", profile: "batch-i
  */
 function writeConfig(t: { after: (fn: () => void) => void }, batch?: Record<string, unknown>): string {
 	const dir = mkdtempSync(join(tmpdir(), "rattorney-batch-config-"))
-	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const previousConfigDir = process.env.RATTORNEY_CONFIG_DIR
+	t.after(() => {
+		if (previousConfigDir === undefined) delete process.env.RATTORNEY_CONFIG_DIR
+		else process.env.RATTORNEY_CONFIG_DIR = previousConfigDir
+		rmSync(dir, { recursive: true, force: true })
+	})
 	process.env.RATTORNEY_CONFIG_DIR = dir
 	const doc: Record<string, unknown> = { store: { backend: "local" } }
 	if (batch !== undefined) doc["batch"] = batch
@@ -86,6 +91,7 @@ test("a rule without a project or without a model is refused at load and names i
 })
 
 test("the command line marks a task with the model of the rule of its project", async (t) => {
+	seedBatchFocusCatalog(t)
 	writeConfig(t, {
 		default_model: DEFAULT_MODEL,
 		model_rules: [{ projects: ["demo"], model: MODEL_OF_THE_RULE }],
@@ -113,6 +119,7 @@ test("the command line marks a task with the model of the rule of its project", 
 })
 
 test("the command line keeps the model that the marking names", async (t) => {
+	seedBatchFocusCatalog(t)
 	writeConfig(t, {
 		default_model: DEFAULT_MODEL,
 		model_rules: [{ projects: ["demo"], model: MODEL_OF_THE_RULE }],
@@ -142,6 +149,7 @@ test("the command line keeps the model that the marking names", async (t) => {
 })
 
 test("the command line refuses a marking without a model when the configuration names no default", async (t) => {
+	seedBatchFocusCatalog(t)
 	writeConfig(t)
 	const store = new MemoryStore()
 
@@ -182,8 +190,27 @@ test("saveConfig keeps the section of the models", (t) => {
 }
 
 // --- work-batch-models.test.ts ---
-{
-seedBatchFocusCatalog()
+describe("work-batch-models", () => {
+const focusCatalog = createScopedBatchFocusCatalog()
+before(() => focusCatalog.setup())
+after(() => focusCatalog.teardown())
+
+function withModelEnv(
+	t: { after: (fn: () => void) => void },
+	toolsFile: string,
+	quotapusUrl: string,
+): void {
+	const prevTools = process.env.CMONIQ_TOOLS_FILE
+	const prevUrl = process.env.RATTORNEY_QUOTAPUS_URL
+	process.env.CMONIQ_TOOLS_FILE = toolsFile
+	process.env.RATTORNEY_QUOTAPUS_URL = quotapusUrl
+	t.after(() => {
+		if (prevTools === undefined) delete process.env.CMONIQ_TOOLS_FILE
+		else process.env.CMONIQ_TOOLS_FILE = prevTools
+		if (prevUrl === undefined) delete process.env.RATTORNEY_QUOTAPUS_URL
+		else process.env.RATTORNEY_QUOTAPUS_URL = prevUrl
+	})
+}
 
 const SERVED = ["MiniMax-M4", "minimax-m3.1-flash"]
 
@@ -246,10 +273,9 @@ const NO_ANSWER: ServedModelsReading = { state: "unknown", reason: "the connecti
 test("the marking asks quotapus which models it serves and takes a served model", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "rattorney-models-"))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
-	process.env.CMONIQ_TOOLS_FILE = writeRegistry(dir, SERVED)
 	const quotapus = await startQuotapus(SERVED)
 	t.after(() => quotapus.stop())
-	process.env.RATTORNEY_QUOTAPUS_URL = quotapus.url
+	withModelEnv(t, writeRegistry(dir, SERVED), quotapus.url)
 	const store = new MemoryStore()
 
 	const created = await runCliCapture(
@@ -276,10 +302,9 @@ test("the marking asks quotapus which models it serves and takes a served model"
 test("a model that quotapus does not serve is refused and the served models are named", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "rattorney-models-"))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
-	process.env.CMONIQ_TOOLS_FILE = writeRegistry(dir, SERVED)
 	const quotapus = await startQuotapus(SERVED)
 	t.after(() => quotapus.stop())
-	process.env.RATTORNEY_QUOTAPUS_URL = quotapus.url
+	withModelEnv(t, writeRegistry(dir, SERVED), quotapus.url)
 	const store = new MemoryStore()
 
 	const refused = await runCliCapture(
@@ -339,8 +364,7 @@ test("a model that neither quotapus nor the registry names is marked with a warn
 test("the command line checks the model against the registry when quotapus does not answer", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "rattorney-models-"))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
-	process.env.CMONIQ_TOOLS_FILE = writeRegistry(dir, SERVED)
-	process.env.RATTORNEY_QUOTAPUS_URL = NO_QUOTAPUS
+	withModelEnv(t, writeRegistry(dir, SERVED), NO_QUOTAPUS)
 	const store = new MemoryStore()
 
 	const refused = await runCliCapture(
@@ -386,8 +410,7 @@ test("the command line checks the model against the registry when quotapus does 
 test("a batch task is marked with any model when neither quotapus nor the registry names one", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "rattorney-models-"))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
-	process.env.CMONIQ_TOOLS_FILE = writeRegistry(dir)
-	process.env.RATTORNEY_QUOTAPUS_URL = NO_QUOTAPUS
+	withModelEnv(t, writeRegistry(dir), NO_QUOTAPUS)
 	const store = new MemoryStore()
 
 	const marked = await runCliCapture(
@@ -410,4 +433,4 @@ test("a batch task is marked with any model when neither quotapus nor the regist
 	assert.equal(marked.code, 0, marked.err)
 	assert.match(marked.err, /could not be checked/)
 })
-}
+})

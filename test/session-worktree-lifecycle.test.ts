@@ -18,6 +18,7 @@ import { readWorktreeSession } from "../src/worktree/worktree-session.js"
 import { captureStreams } from "./cli-capture.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "../src/index.js"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 
 // --- session-worktree-lifecycle.test.ts ---
 {
@@ -31,27 +32,19 @@ import { createSessionContractTool } from "../src/adapters/session-contract-tool
 /** A scratch repository, with or without the marker of the discipline of the worktree. */
 function makeRepo(declares: boolean): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-session-worktree-")))
-  const repo = join(root, "repo")
-  mkdirSync(repo, { recursive: true })
-  const env = gitEnvironment()
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "session@test"])
-  git(["config", "user.name", "Session Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(repo, "README.md"), "the repository\n")
-  if (declares) {
-    mkdirSync(join(repo, ".rattorney"), { recursive: true })
-    writeFileSync(
-      join(repo, ".rattorney", "worktree.json"),
-      JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
-    )
-  }
-  git(["add", "."])
-  git(["commit", "-q", "-m", "init"])
-  return repo
+  return cloneScratchRepo(join(root, "repo"), {
+    userEmail: "session@test",
+    userName: "Session Test",
+    readmeContent: "the repository\n",
+    commitMessage: "init",
+    ...(declares
+      ? {
+          extraFiles: {
+            ".rattorney/worktree.json": JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
+          },
+        }
+      : {}),
+  })
 }
 
 /** The branch a checkout holds. */
@@ -347,27 +340,19 @@ test("read_request still returns its recorded reading when ensureSessionWorktree
 /** A scratch repository, with or without the marker of the discipline of the worktree. */
 function makeRepo(declares: boolean): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-mcp-worktree-")))
-  const repo = join(root, "repo")
-  mkdirSync(repo, { recursive: true })
-  const env = gitEnvironment()
-  const git = (args: string[], cwd = repo): string =>
-    execFileSync("git", args, { cwd, env, encoding: "utf8" })
-
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "session@test"])
-  git(["config", "user.name", "Session Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(repo, "README.md"), "the repository\n")
-  if (declares) {
-    mkdirSync(join(repo, ".rattorney"), { recursive: true })
-    writeFileSync(
-      join(repo, ".rattorney", "worktree.json"),
-      JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
-    )
-  }
-  git(["add", "."])
-  git(["commit", "-q", "-m", "init"])
-  return repo
+  return cloneScratchRepo(join(root, "repo"), {
+    userEmail: "session@test",
+    userName: "Session Test",
+    readmeContent: "the repository\n",
+    commitMessage: "init",
+    ...(declares
+      ? {
+          extraFiles: {
+            ".rattorney/worktree.json": JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
+          },
+        }
+      : {}),
+  })
 }
 
 function makeMcpDeps(repoRoot: string): RattorneyMcpDeps {
@@ -500,20 +485,18 @@ test("create_session_worktree resolves repo from explicit cwd or deps.repoRoot w
 function makeDisciplineRepo(t: test.TestContext): { repo: string; git: (args: string[], cwd?: string) => string } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-session-reclaim-")))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const repo = join(root, "repo")
-  mkdirSync(repo, { recursive: true })
+  const repo = cloneScratchRepo(join(root, "repo"), {
+    userEmail: "reclaim@test",
+    userName: "Reclaim Test",
+    readmeContent: "hello\n",
+    commitMessage: "init",
+    extraFiles: {
+      ".rattorney/worktree.json": JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }),
+    },
+  })
   const env = gitEnvironment()
   const git = (args: string[], cwd = repo): string =>
     execFileSync("git", args, { cwd, env, encoding: "utf8" })
-  git(["init", "-q", "-b", "main"])
-  git(["config", "user.email", "reclaim@test"])
-  git(["config", "user.name", "Reclaim Test"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  mkdirSync(join(repo, ".rattorney"), { recursive: true })
-  writeFileSync(join(repo, ".rattorney", "worktree.json"), JSON.stringify({ copy_dirs: [], link_dirs: [], isolated_branches: [] }))
-  writeFileSync(join(repo, "README.md"), "hello\n")
-  git(["add", "-A"])
-  git(["commit", "-q", "-m", "init"])
   return { repo, git }
 }
 

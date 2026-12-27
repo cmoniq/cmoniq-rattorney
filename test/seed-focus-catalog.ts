@@ -112,3 +112,33 @@ export function seedBatchFocusCatalog(t?: { after(fn: () => void): void }): stri
   )
   return dir
 }
+
+/**
+ * Create a scoped batch focus catalog pair (`setup` / `teardown`) for a `describe` suite block.
+ *
+ * Ensures `CMONIQ_WORK_FOCUS_STATE_DIR` is seeded only while that suite runs and restored cleanly
+ * afterwards so unrelated test files sharing one process (`--test-isolation=none`) never observe
+ * leaked focus state.
+ */
+export function createScopedBatchFocusCatalog(): {
+  readonly setup: () => void
+  readonly teardown: () => void
+} {
+  let previous: string | undefined
+  let activeDir: string | undefined
+  return {
+    setup() {
+      previous = process.env.CMONIQ_WORK_FOCUS_STATE_DIR
+      activeDir = seedBatchFocusCatalog()
+    },
+    teardown() {
+      if (previous === undefined) delete process.env.CMONIQ_WORK_FOCUS_STATE_DIR
+      else process.env.CMONIQ_WORK_FOCUS_STATE_DIR = previous
+      if (activeDir !== undefined) {
+        allocatedFocusDirs.delete(activeDir)
+        rmSync(activeDir, { recursive: true, force: true })
+        activeDir = undefined
+      }
+    },
+  }
+}

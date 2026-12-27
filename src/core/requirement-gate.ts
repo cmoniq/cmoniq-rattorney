@@ -93,18 +93,12 @@ export class RequirementGate {
       return words.length > 0 ? [formatAvoidedWords(words)] : []
     })
 
-    // A search of this session in this turn is the proof that the agent looked at the
-    // requirements; nothing else has to be checked.
-    if (searches.length > 0) {
-      return { ok: true, contexts, warnings, unchecked: [] }
-    }
-
     const stale: Array<{ index: number; changed: ReturnType<typeof changedGoverning> }> = []
     const unchecked: number[] = []
     for (const [position, request] of params.requests.entries()) {
       const context = contexts[position]
-      // A reading without a prior lookup or inherited context is accepted: requirement coverage
-      // is enforced at detected write time for tracked implementation/specification paths.
+      // Fresh "search" contexts and readings without an inherited context skip staleness checks;
+      // stale inherited ("task" or "continued") contexts are checked even if searches ran in this turn.
       if (!context || (context.source !== "task" && context.source !== "continued")) {
         continue
       }

@@ -11,6 +11,7 @@ import {
   MemoryStore,
   RequestContractEngine,
   requirementProjectsFor,
+  resolveTrackedTargets,
   type RequirementContext,
 } from "../src/index.js"
 import { TEST_PROJECTS } from "./projects.js"
@@ -179,4 +180,157 @@ test("TST-RAT-188: missing textHash in reading-time stale refusal states no hash
   assert.match(read.message ?? "", /no text hash recorded/i)
   assert.doesNotMatch(read.message ?? "", /\bchanged\b/i)
   assert.match(read.message ?? "", /reqcoon show SRQ-RAT-187/)
+})
+
+test("TST-RAT-188: the gate refuses a stale inherited task context even when searches ran in the same turn", async () => {
+  const store = new MemoryStore()
+  const work = new FakeWorkEngine()
+  work.tasks.set(
+    "task:t-stale-search",
+    claimedTask("task:t-stale-search", "ses_stale_search", {
+      source: "search",
+      queries: [{ query: "requirement context", matches: 3 }],
+      governing: [{ id: "SRQ-RAT-187", textHash: "aaaa1111" }],
+      concepts: ["pr-ready"],
+    }),
+  )
+  const lookup = new FakeRequirementLookup()
+  lookup.search("ses_stale_search", "unrelated query", 2)
+  lookup.hash("SRQ-RAT-187", "bbbb2222")
+  lookup.hash("SRQ-RAT-188", "cccc3333")
+  const engine = new RequestContractEngine(store, work, TEST_PROJECTS, lookup)
+
+  await engine.recordPrompt({ session: "ses_stale_search", prompt: "Continue the task and handle a fresh item." })
+  const read = await engine.recordReading({
+    session: "ses_stale_search",
+    requests: [
+      {
+        "requested-action": "handle a fresh item",
+        "expected-result": "the fresh item is done",
+        taskId: null,
+        requirements: ["SRQ-RAT-188"],
+      },
+      {
+        "requested-action": "continue the task",
+        "expected-result": "the task is done",
+      },
+    ],
+  })
+
+  assert.equal(read.ok, false, "a stale inherited task context is refused even when searches ran")
+  assert.match(read.message ?? "", /Request #2/)
+  assert.match(read.message ?? "", /SRQ-RAT-187/)
+  assert.match(read.message ?? "", /reqcoon show SRQ-RAT-187/)
+  assert.match(read.message ?? "", /stale/)
+})
+
+test("TST-RAT-188: the gate refuses a stale inherited continued context even when searches ran in the same turn", async () => {
+  const store = new MemoryStore()
+  const lookup = new FakeRequirementLookup()
+  lookup.search("ses_stale_cont", "requirement context", 3)
+  lookup.hash("SRQ-RAT-187", "aaaa1111")
+  const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS, lookup)
+
+  await engine.recordPrompt({ session: "ses_stale_cont", prompt: "Start the work." })
+  const first = await engine.recordReading({
+    session: "ses_stale_cont",
+    requests: [
+      {
+        "requested-action": "start the work",
+        "expected-result": "the work is started",
+        requirements: ["SRQ-RAT-187"],
+      },
+    ],
+  })
+  assert.equal(first.ok, true)
+  const firstId = first.record?.requests[0].id ?? ""
+
+  // Requirement wording changes and a new search runs in the next turn, but the continued
+  // request does not re-cite the changed requirement.
+  lookup.hash("SRQ-RAT-187", "bbbb2222")
+  lookup.search("ses_stale_cont", "unrelated lookup", 1)
+
+  await engine.recordPrompt({ session: "ses_stale_cont", prompt: "Continue the work." })
+  const second = await engine.recordReading({
+    session: "ses_stale_cont",
+    requests: [
+      {
+        "requested-action": "continue the work",
+        "expected-result": "the work is finished",
+        continues: firstId,
+      },
+    ],
+  })
+
+  assert.equal(second.ok, false, "a stale inherited continued context is refused even when searches ran")
+  assert.match(second.message ?? "", /SRQ-RAT-187/)
+  assert.match(second.message ?? "", /reqcoon show SRQ-RAT-187/)
+  assert.match(second.message ?? "", /stale/)
+
+  // Re-citing the requirement after a search creates a fresh "search" context and passes.
+  const refreshed = await engine.recordReading({
+    session: "ses_stale_cont",
+    requests: [
+      {
+        "requested-action": "continue the work",
+        "expected-result": "the work is finished",
+        continues: firstId,
+        requirements: ["SRQ-RAT-187"],
+      },
+    ],
+  })
+  assert.equal(refreshed.ok, true, "re-citing with a search in the same turn refreshes the context")
+  assert.equal(refreshed.record?.requests[0].reading?.requirementContext?.source, "search")
+  assert.deepEqual(refreshed.record?.requests[0].reading?.requirementContext?.governing, [
+    { id: "SRQ-RAT-187", textHash: "bbbb2222" },
+  ])
+})
+
+test("TST-RAT-188: linkedEvidence and test/Markdown evidence files beneath tracked_impl stay ungated", (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-surface-evidence-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const root = join(tmp, "repo")
+  mkdirSync(join(root, ".reqcoon", "projects"), { recursive: true })
+  writeFileSync(
+    join(root, ".reqcoon", "projects", "rattorney.json"),
+    JSON.stringify({
+      system: { id: "rattorney", prefix: "RAT", root: "../.." },
+      coverage: { tracked_impl: ["src"] },
+      links: [
+        {
+          srq: "SRQ-RAT-188",
+          impl: ["src/core/requirement-gate.ts", "src/core/prompt-template.md"],
+          tests: ["src/fixtures/gate-helper.ts"],
+          docs: ["src/notes/architecture.txt"],
+        },
+      ],
+    }) + "\n",
+  )
+
+  const targets = resolveTrackedTargets(root, [
+    "src/core/requirement-gate.ts",
+    "src/core/other.ts",
+    "src/core/prompt-template.md",
+    ".specify/system-requirements/rattorney.md",
+    "src/fixtures/gate-helper.ts",
+    "src/notes/architecture.txt",
+    "src/core/requirement-gate.test.ts",
+    "src/core/requirement-gate.spec.ts",
+    "src/core/test_gate.py",
+    "src/README.md",
+    "src/guide.mdx",
+    "src/__tests__/helper.ts",
+    "src/docs/notes.txt",
+    "scripts/outside.ts",
+  ])
+
+  assert.deepEqual(
+    targets.map((item) => ({ project: item.projectId, rel: item.fileRelToProject, srqs: item.linkedSrqs })),
+    [
+      { project: "rattorney", rel: "src/core/requirement-gate.ts", srqs: ["SRQ-RAT-188"] },
+      { project: "rattorney", rel: "src/core/other.ts", srqs: [] },
+      { project: "rattorney", rel: "src/core/prompt-template.md", srqs: ["SRQ-RAT-188"] },
+      { project: "rattorney", rel: ".specify/system-requirements/rattorney.md", srqs: [] },
+    ],
+  )
 })

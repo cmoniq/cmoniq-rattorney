@@ -59,7 +59,9 @@
   "scripts": {
     "build": "if [ -f ../lib/build_atomic.mjs ]; then node ../lib/build_atomic.mjs; else tsc && chmod +x dist/src/cli/main.js; fi && node scripts/build_page.mjs && if [ -f ../lib/publish_build.mjs ]; then node ../lib/publish_build.mjs .; fi",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.page.json",
-    "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs --import ./dist/test/suite-setup.js dist/test/*.test.js; else node --test --test-concurrency=4 --import ./dist/test/suite-setup.js dist/test/*.test.js; fi",
+    "test": "npm run build && node ./scripts/run_test_suite.mjs --import ./dist/test/suite-setup.js",
+    "test:in-process": "npm run build && node ./scripts/run_test_suite.mjs --in-process-only --import ./dist/test/suite-setup.js",
+    "test:isolated": "npm run build && node ./scripts/run_test_suite.mjs --isolated-only --import ./dist/test/suite-setup.js",
     "test:file": "sh -c 'if [ -f ../lib/run_targeted_tests.mjs ]; then exec node ../lib/run_targeted_tests.mjs \"$@\"; else exec node --test \"$@\"; fi' --",
     "test:unit": "npm run build && node --test --import ./dist/test/suite-setup.js dist/test/core.test.js dist/test/charter.test.js"
   },

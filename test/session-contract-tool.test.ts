@@ -578,17 +578,21 @@ test("the hooks the registry names cover the gate, the refusals, the publication
   const stateDir = join(tmp, "rizzstructions")
   mkdirSync(stateDir, { recursive: true })
   writeFileSync(join(stateDir, "service.json"), JSON.stringify({ url: `http://127.0.0.1:${port}` }), "utf8")
-  const previousEnv = { ...process.env }
-  Object.assign(process.env, {
+  const envOverrides = {
     RATTORNEY_CONFIG_DIR: join(tmp, "config"),
     RATTORNEY_STORE_BACKEND: "local",
     RATTORNEY_SQLITE_PATH: join(tmp, "store.sqlite"),
     RATTORNEY_READ_BUDGET_DIR: join(tmp, "read-budget"),
     RATTORNEY_REQUIREMENT_SEARCH_DIR: join(tmp, "requirement-search"),
     RIZZSTRUCTIONS_STATE_DIR: stateDir,
-  })
+  }
+  const previousEnv = Object.fromEntries(Object.keys(envOverrides).map((key) => [key, process.env[key]]))
+  Object.assign(process.env, envOverrides)
   t.after(() => {
-    process.env = previousEnv
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
   })
 
   const contractHook = createDefaultSessionContractTool()

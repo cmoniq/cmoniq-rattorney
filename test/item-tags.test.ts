@@ -108,11 +108,11 @@ describe("SRQ-RAT-198: optional item tags across tasks, incidents, memories, liv
     const taskId = t0.value.id
     const afterCreate = t0.value.updatedAt
 
-    // Incremental add + remove in one write.
+    // Incremental add + remove in one write (pin a strictly later timestamp so warm sub-ms runs stay deterministic).
     const t1 = await work.updateTask(
       taskId,
       { addTags: ["release-2", "area:ui"], removeTags: ["missing-tag"] },
-      { sessionId: "ses_edit" },
+      { sessionId: "ses_edit", now: new Date(Date.parse(afterCreate) + 1000) },
     )
     assert.ok(t1.ok && t1.value)
     assert.deepEqual(t1.value.tags, ["area:ui", "release-2"])

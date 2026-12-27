@@ -18,6 +18,7 @@ import {
   type MessageRecord,
   type RattorneyHttpServer,
 } from "../src/index.js"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 export const SERVICE_TOKEN = "test-service-token"
 export const SESSION = "ses_remote_test"
 /**
@@ -48,16 +49,7 @@ export function toolText(res: JsonRpcResponse): string {
 }
 /** A scratch git repository with one commit - the ground the commit gate works on. */
 export function initScratchRepo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-remote-")))
-  const git = (args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
-  git(["init", "-b", "main"])
-  git(["config", "user.name", "Test User"])
-  git(["config", "user.email", "test@localhost"])
-  git(["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(["add", "README.md"])
-  git(["commit", "-m", "initial"])
-  return dir
+  return cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-remote-")))
 }
 /** Wait until the service prints the address it listens on, and return that address. */
 export async function waitForListeningUrl(child: ChildProcess): Promise<string> {

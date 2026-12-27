@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { connect, createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cloneScratchRepo } from "./git-worktree-template.js"
 import {
   CachedRemoteStore,
   MemoryStore,
@@ -51,16 +52,8 @@ export function git(cwd: string, args: string[]): string {
 
 /** A scratch git repository with one commit - the ground the commit gate works on. */
 export function scratchRepo(t: { after: (fn: () => void) => void }): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-offline-repo-")))
+  const dir = cloneScratchRepo(mkdtempSync(join(tmpdir(), "rattorney-offline-repo-")))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  git(dir, ["init", "-b", "main"])
-  git(dir, ["config", "user.name", "Test User"])
-  git(dir, ["config", "user.email", "test@localhost"])
-  // The hooks of the gate are called directly - the global hooks path would run them twice.
-  git(dir, ["config", "core.hooksPath", "/dev/null"])
-  writeFileSync(join(dir, "README.md"), "# initial\n", "utf8")
-  git(dir, ["add", "README.md"])
-  git(dir, ["commit", "-m", "initial"])
   return dir
 }
 
