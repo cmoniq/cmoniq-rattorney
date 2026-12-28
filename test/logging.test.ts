@@ -14,7 +14,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -266,6 +266,67 @@ test("a tool call of the MCP server writes one outcome line with the records it 
     assert.match(line, /exit_code=0/)
     assert.match(line, /duration_ms=\d+/)
   } finally {
+    capture.restore()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("worktree clean --fail-on-attention exits 1 as answered (not refused) while invalid flags stay refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-wt-outcome-"))
+  const repo = join(dir, "repo")
+  const logDir = join(dir, "logs")
+  const capture = captureStreams()
+  const before = process.cwd()
+  try {
+    mkdirSync(repo, { recursive: true })
+    const git = (args: string[], cwd = repo): void => {
+      const res = spawnSync("git", args, { cwd, encoding: "utf8" })
+      assert.equal(res.status, 0, res.stderr)
+    }
+    git(["init", "-q", "-b", "main"])
+    git(["config", "user.email", "test@localhost"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "hello\n")
+    git(["add", "README.md"])
+    git(["commit", "-q", "-m", "init"])
+    const dirtyWt = join(repo, ".worktrees", "dirty-probe")
+    mkdirSync(join(repo, ".worktrees"), { recursive: true })
+    git(["worktree", "add", "-q", "-b", "session/dirty-probe", dirtyWt])
+    writeFileSync(join(dirtyWt, "draft.txt"), "unsaved\n")
+
+    process.chdir(repo)
+    setLogger(createRattorneyLogger({ dir: logDir, env: {} }))
+    const probeCode = await runCli(
+      ["worktree", "clean", "--attention-age", "0", "--fail-on-attention", "--json"],
+      new MemoryStore(),
+    )
+    assert.equal(probeCode, 1)
+    closeLogger()
+
+    const probeLines = callLines(logDir)
+    assert.equal(probeLines.length, 1)
+    assert.match(probeLines[0] ?? "", /\| INFO\s+\|/)
+    assert.match(probeLines[0] ?? "", /event=rattorney\.call\.answered/)
+    assert.match(probeLines[0] ?? "", /command="worktree clean"/)
+    assert.match(probeLines[0] ?? "", /exit_code=1/)
+    assert.ok(
+      !archiveLines(logDir).some((line) => line.includes("| ERROR")),
+      `worktree clean --fail-on-attention must not emit ERROR lines:\n${archiveLines(logDir).join("\n")}`,
+    )
+
+    const badLogDir = join(dir, "logs-bad")
+    setLogger(createRattorneyLogger({ dir: badLogDir, env: {} }))
+    const badCode = await runCli(["worktree", "clean", "--attention-age", "bad"], new MemoryStore())
+    assert.equal(badCode, 2)
+    closeLogger()
+
+    const badLines = callLines(badLogDir)
+    assert.equal(badLines.length, 1)
+    assert.match(badLines[0] ?? "", /\| ERROR\s+\|/)
+    assert.match(badLines[0] ?? "", /event=rattorney\.call\.refused/)
+    assert.match(badLines[0] ?? "", /exit_code=2/)
+  } finally {
+    process.chdir(before)
     capture.restore()
     rmSync(dir, { recursive: true, force: true })
   }

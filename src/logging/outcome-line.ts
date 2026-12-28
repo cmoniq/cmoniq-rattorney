@@ -20,12 +20,17 @@ export type CallLine = OutcomeLine<CallField>
 /** The interface a call came through. */
 export type CallInterface = "cli" | "mcp"
 
-/** A call that runs now: its line and the ids of the records it wrote. */
+/** A call that runs now: its line, the ids of the records it wrote, and whether it answered. */
 export interface RunningCall {
   /** The line the call writes when it ends. */
   readonly line: CallLine
   /** The ids of the records the call wrote. */
   readonly records: string[]
+  /**
+   * True when the command completed and answered legitimately even with a non-zero status
+   * exit code (for example `worktree clean --fail-on-attention`).
+   */
+  answered: boolean
 }
 
 /**
@@ -47,10 +52,23 @@ export function openCallLine(command: string, iface: CallInterface): RunningCall
   const call: RunningCall = {
     line: getLogger().outcomeLine("call", CALL_FIELDS),
     records: [],
+    answered: false,
   }
   call.line.set({ command, interface: iface, records: [], exit_code: null })
   running.push(call)
   return call
+}
+
+/**
+ * Marks the call that runs now as answered even when its exit code is non-zero.
+ *
+ * Used by status/check commands (such as `worktree clean --fail-on-attention`) whose
+ * non-zero exit signals a reported finding rather than a refused invocation.
+ */
+export function markCallAnswered(): void {
+  const call = running.at(-1)
+  if (!call) return
+  call.answered = true
 }
 
 /**
@@ -76,7 +94,7 @@ export function reportWrittenRecord(id: string): void {
  */
 export function endCallLine(call: RunningCall, exitCode: number): void {
   call.line.set({ exit_code: exitCode, records: [...call.records] })
-  const answered = exitCode === 0
+  const answered = exitCode === 0 || call.answered
   call.line.end(answered ? "answered" : "refused", answered ? undefined : { level: "ERROR" })
   finishCall(call)
 }

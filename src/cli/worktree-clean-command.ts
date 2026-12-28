@@ -1,6 +1,7 @@
 import { basename, resolve } from "node:path"
 import { CLI_REFUSED, WORKTREE_CLEANED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
+import { markCallAnswered } from "../logging/outcome-line.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { refusalMessage } from "../logging/refusal-message.js"
 import { primaryCheckoutOf as primaryCheckoutPath } from "../primary/primary-checkout.js"
@@ -132,6 +133,9 @@ export async function runWorktreeCleanCommand(
     removedPaths,
     keptEntries,
   })
+  // The inspection completed and answered; `--fail-on-attention` uses exit code 1 as a
+  // health-probe signal, not a CLI refusal.
+  markCallAnswered()
   const exitCode = failOnAttention && result.needsAttention.length > 0 ? 1 : 0
   if (json) {
     const attentionMeta =
