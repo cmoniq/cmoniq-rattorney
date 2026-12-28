@@ -363,7 +363,8 @@ export async function runTaskSubcommand(
       reportRefusal(failedRefusal(`closing the task ${id}`, res.detail ?? "The store did not close the task."), TASK_REFUSED)
       if (res.blocking && res.blocking.length > 0) {
         reportRefusal(
-          `REFUSED: the task ${id} cannot be closed - checks are open.\n` + `Open checks: ${res.blocking.map((item) => `#${item.index} ${item.check} (${item.status})`).join(", ")}.`, TASK_REFUSED)
+          `REFUSED: the task ${id} cannot be closed - checks are open.\n` + `Open checks: ${res.blocking.map((item) => `#${item.index} ${item.check} (${item.status})`).join(", ")}.\n` +
+          `Record each check that you ran: rattorney task verify ${id} --index <n> --status passed`, TASK_REFUSED)
       }
       return 1
     }

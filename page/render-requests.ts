@@ -1,5 +1,5 @@
 import { makeSessionBadge } from "./cockpit-urls.js"
-import { el, formatRelativeTime, makeEmptyIcon, makeMetaChip } from "./element.js"
+import { el, formatRelativeTime, makeEmptyIcon, makeLoadingState, makeMetaChip } from "./element.js"
 import {
   renderLiveRequestTicket,
   type LiveRequestFilterMode,
@@ -119,9 +119,7 @@ export function renderLiveRequestsView(
   }
 
   if (!data || loading) {
-    const card = el("section", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print", "Connecting to live request stream…"))
-    container.appendChild(card)
+    container.appendChild(makeLoadingState("Loading live requests…"))
     return
   }
 

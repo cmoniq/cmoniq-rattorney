@@ -31,8 +31,10 @@ export interface QualityBucketSummary {
   }
   readonly defectRates: {
     readonly factsAppealLead: number
+    readonly factsChoiceExpanded: number
     readonly highFactsActionOverlap: number
     readonly highSelfDisclosureOverlap: number
+    readonly selfDisclosureDesire: number
     readonly highActionExpectedOverlap: number
     readonly invalidMood: number
     readonly missedToneCue: number
@@ -89,6 +91,7 @@ function summarizeBucket(entries: readonly ReadingQualityEntry[]): QualityBucket
   const ambFilled = entries.reduce((sum, e) => sum + e.filled.ambiguityCount, 0)
 
   const factsAppealLead = entries.filter((e) => e.issues.factsAppealLead).length
+  const factsChoiceExpanded = entries.filter((e) => e.issues.factsChoiceExpanded).length
   const highFactsActionOverlap = entries.filter(
     (e) =>
       e.issues.factsVsActionContainment >= QUALITY_THRESHOLDS.factsActionContainment ||
@@ -99,6 +102,7 @@ function summarizeBucket(entries: readonly ReadingQualityEntry[]): QualityBucket
       e.issues.selfDisclosureVsFactsContainment >= QUALITY_THRESHOLDS.selfDisclosureContainment ||
       e.issues.selfDisclosureVsActionContainment >= QUALITY_THRESHOLDS.selfDisclosureContainment,
   ).length
+  const selfDisclosureDesire = entries.filter((e) => e.issues.selfDisclosureDesire).length
   const highActionExpectedOverlap = entries.filter(
     (e) => e.issues.actionVsExpectedJaccard >= QUALITY_THRESHOLDS.actionExpectedJaccard,
   ).length
@@ -137,8 +141,10 @@ function summarizeBucket(entries: readonly ReadingQualityEntry[]): QualityBucket
     },
     defectRates: {
       factsAppealLead: pct(factsAppealLead, messages),
+      factsChoiceExpanded: pct(factsChoiceExpanded, messages),
       highFactsActionOverlap: pct(highFactsActionOverlap, messages),
       highSelfDisclosureOverlap: pct(highSelfDisclosureOverlap, messages),
+      selfDisclosureDesire: pct(selfDisclosureDesire, messages),
       highActionExpectedOverlap: pct(highActionExpectedOverlap, messages),
       invalidMood: pct(invalidMood, messages),
       missedToneCue: pct(missedToneCue, messages),
@@ -232,7 +238,7 @@ export function formatQualityReportText(report: QualityReport, comparison?: Qual
   lines.push(`=== Four-Ears Quality Report (${report.totalMessages} messages, ${report.totalRequests} requests) ===`)
   lines.push(`Uniqueness score: ${o.avgUniqueness}/100`)
   lines.push(
-    `Anti-duplication defects: appeal-in-facts=${o.defectRates.factsAppealLead}%  facts~action=${o.defectRates.highFactsActionOverlap}%  sd-overlap=${o.defectRates.highSelfDisclosureOverlap}%  action~expected=${o.defectRates.highActionExpectedOverlap}%  invalid-mood=${o.defectRates.invalidMood}%  missed-tone=${o.defectRates.missedToneCue}%  program-leak=${o.defectRates.programLeak}%`,
+    `Anti-duplication defects: appeal-in-facts=${o.defectRates.factsAppealLead}%  choice-facts=${o.defectRates.factsChoiceExpanded}%  facts~action=${o.defectRates.highFactsActionOverlap}%  sd-overlap=${o.defectRates.highSelfDisclosureOverlap}%  sd-desire=${o.defectRates.selfDisclosureDesire}%  action~expected=${o.defectRates.highActionExpectedOverlap}%  invalid-mood=${o.defectRates.invalidMood}%  missed-tone=${o.defectRates.missedToneCue}%  program-leak=${o.defectRates.programLeak}%`,
   )
   lines.push(
     `Fill rates: facts=${o.fillRates.facts}%  self-disclosure=${o.fillRates.selfDisclosure}%  mood=${o.fillRates.mood}%  higher-goal=${o.fillRates.higherGoal}%  ambiguity=${o.fillRates.ambiguity}%`,

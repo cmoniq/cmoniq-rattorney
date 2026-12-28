@@ -85,6 +85,7 @@ export function createLiveRequestsController(
   const fetchSnapshot = async (force = false): Promise<void> => {
     if (loading && !force) return
     loading = true
+    if (force) data = null
     if (!data) draw()
     try {
       const res = await fetch("/api/requests", { cache: "no-store" })

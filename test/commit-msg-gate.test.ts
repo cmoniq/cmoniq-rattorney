@@ -71,6 +71,18 @@ function addReqcoonWorkspace(repo: string): void {
   )
 }
 
+test("a missing message file is refused with the file that git passes", (t) => {
+  const { env } = setupEnv(t)
+  const repo = initScratchRepo()
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  addReqcoonWorkspace(repo)
+  saveConfig({ ...loadConfig(env), features: { commitGate: true, commitFormat: true } }, env)
+  git(repo, ["config", "--local", "rattorney.commitFormat", "true"])
+  const outcome = runCommitMsgHook(repo, { messageFile: "nowhere.txt", env })
+  assert.notEqual(outcome.exitCode, 0)
+  assert.match(JSON.stringify(outcome), /message file not found: .*COMMIT_EDITMSG/)
+})
+
 test("TST-RAT-149: off by default, inhibited when commitGate=false, and skips unconfigured repos", (t) => {
   const { env } = setupEnv(t)
   const repo = initScratchRepo()

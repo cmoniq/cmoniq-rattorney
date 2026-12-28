@@ -1,3 +1,4 @@
+import { EMBED_PANE_VALUE, NARROW_CARDS_BREAKPOINT_PX, syncOpenFullLink } from "./embed-and-deep-link.js"
 import type {
   AnalyticsWindow,
   BatchFilterMode,
@@ -58,6 +59,10 @@ export interface FilterState {
   closedStatusFilter: TaskStatus | ""
   filtersExpanded: boolean
   selectedTaskId: string
+  selectedIncidentId: string
+  selectedSessionId: string
+  embedPane: boolean
+  themeHint: string
   visibleLimit: number
 }
 
@@ -82,10 +87,19 @@ const VALID_STATUSES = new Set<TaskStatus>([
 ])
 
 /** Parse initial filter state from the current browser query string (defaults to active-only + tickets). */
-export function readFilterStateFromUrl(search: string): FilterState {
+export function readFilterStateFromUrl(
+  search: string,
+  options?: { readonly viewportWidth?: number },
+): FilterState {
   const params = new URLSearchParams(search)
   const rawView = params.get("view") as ViewMode | null
-  const view: ViewMode = rawView && VALID_VIEWS.has(rawView) ? rawView : "tickets"
+  let view: ViewMode = rawView && VALID_VIEWS.has(rawView) ? rawView : "tickets"
+  const viewportWidth = options?.viewportWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1280)
+  if (viewportWidth > 0 && viewportWidth < NARROW_CARDS_BREAKPOINT_PX && (view === "table" || view === "board")) {
+    view = "tickets"
+  }
+  const rawTheme = params.get("theme")?.trim() ?? ""
+  const themeHint = rawTheme === "dark" || rawTheme === "light" ? rawTheme : ""
   const rawSort = params.get("sort") as SortMode | null
   const sort: SortMode = rawSort && VALID_SORTS.has(rawSort) ? rawSort : "status"
   const rawGroup = (params.get("group") ?? "") as GroupByMode
@@ -161,6 +175,10 @@ export function readFilterStateFromUrl(search: string): FilterState {
     closedStatusFilter: "",
     filtersExpanded: hasAdvancedUrlFilter,
     selectedTaskId: params.get("task")?.trim() ?? "",
+    selectedIncidentId: params.get("incident")?.trim() ?? "",
+    selectedSessionId: params.get("session")?.trim() ?? "",
+    embedPane: params.get("embed") === EMBED_PANE_VALUE,
+    themeHint,
     visibleLimit: DEFAULT_VISIBLE_LIMIT,
   }
 }
@@ -189,9 +207,14 @@ export function writeFilterStateToUrl(state: FilterState): void {
   if (state.analyticsDays !== "14") params.set("days", state.analyticsDays)
   if (state.chainFilter !== "active") params.set("chainFilter", state.chainFilter)
   if (state.selectedTaskId) params.set("task", state.selectedTaskId)
+  if (state.selectedIncidentId) params.set("incident", state.selectedIncidentId)
+  if (state.selectedSessionId) params.set("session", state.selectedSessionId)
+  if (state.embedPane) params.set("embed", EMBED_PANE_VALUE)
+  if (state.themeHint) params.set("theme", state.themeHint)
   const qs = params.toString()
   const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname
   window.history.replaceState(null, "", nextUrl)
+  syncOpenFullLink()
 }
 
 /** Count how many filters differ from the clean active-only default (badge on Filters button). */

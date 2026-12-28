@@ -16,9 +16,12 @@ import {
   type WorkFocus,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
-import { refusalOfRequestIds } from "./current-request.js"
+import { resolveOpenRequestIds } from "./current-request.js"
 import { checkFocusWorkAgainstLock, clearFocusUnloadReason } from "../core/task-focus.js"
 import { readActiveSessionTargets } from "./session-focus-gate.js"
+import { FOCUS_REFUSED } from "../logging/events.js"
+import { getLogger } from "../logging/logger.js"
+import { reportRepairedRequestId } from "../logging/repaired-request-id.js"
 import { textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
@@ -165,6 +168,12 @@ export function runLockedFocusWork(
   }
 }
 
+/** Log a refused `focus_work` call and answer it with a text that names the refusal first. */
+function refuseFocusWork(session: string, kind: string, text: string): JsonRpcResponse["result"] {
+  getLogger().warn(FOCUS_REFUSED, { session_id: session, kind })
+  return textResult(text.startsWith("REFUSED:") ? text : `REFUSED: the focus did not change. ${text}`)
+}
+
 /**
  * Name the abilities the work of the session needs.
  *
@@ -181,21 +190,23 @@ export async function runFocusWorkTool(
   const explicitRequests = Array.isArray(args.requests)
     ? args.requests.filter((r): r is string => typeof r === "string" && r.trim() !== "")
     : []
+  let focusArgs = args
   let openRequestIds: readonly string[] = []
   try {
     if (explicitRequests.length > 0) {
-      const refusal = refusalOfRequestIds(explicitRequests, await deps.engine.viewSession(session))
-      if (refusal) return textResult(refusal)
+      const named = resolveOpenRequestIds(explicitRequests, await deps.engine.viewSession(session))
+      if (named.refusal !== undefined) return refuseFocusWork(session, "unknown-request", named.refusal)
+      explicitRequests.forEach((given, index) => reportRepairedRequestId(session, FOCUS_WORK_TOOL_NAME, given, named.ids[index]!))
+      focusArgs = { ...args, requests: named.ids }
     } else {
       openRequestIds = openInProgressRequestIds(await deps.engine.governingRecord(session))
     }
   } catch {
     // Store unreachable: record the focus as the call names it rather than failing focus_work.
   }
-  const outcome = runLockedFocusWork(args, { session, env }, openRequestIds)
-  if (outcome.ok) {
-    // The focus travels with the contract: the host that delivers the rizz reads it there.
-    await publishContractState(session, deps)
-  }
+  const outcome = runLockedFocusWork(focusArgs, { session, env }, openRequestIds)
+  if (!outcome.ok) return refuseFocusWork(session, "invalid-focus", outcome.text)
+  // The focus travels with the contract: the host that delivers the rizz reads it there.
+  await publishContractState(session, deps)
   return textResult(outcome.text)
 }

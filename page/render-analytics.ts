@@ -4,6 +4,7 @@ import {
   formatDurationHours,
   formatRelativeTime,
   formatTimestamp,
+  makeLoadingState,
   makeMetaChip,
   makeStatusTag,
   toneForStatus,
@@ -305,14 +306,10 @@ export function renderAnalyticsView(
     return
   }
 
-  if (loading && !data) {
-    const card = el("section", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print", "Computing status-change analysis from task history…"))
-    container.appendChild(card)
+  if (loading || !data) {
+    container.appendChild(makeLoadingState("Computing status-change analysis from task history…"))
     return
   }
-
-  if (!data) return
 
   const nowMs = Date.now()
   const kpis = el("div", "analytics-kpis")

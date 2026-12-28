@@ -4,6 +4,7 @@ import { join } from "node:path"
 import {
   readAbilityCatalogWithProfiles,
   readFocus,
+  readSessionTargets,
   resolveFocusInput,
   writeFocus,
   type FocusInputResolution,
@@ -82,18 +83,23 @@ export async function evaluateSessionFocusWriteGate(
  * repeating `target:<id>` keeps the session's active project handbook instead of dropping it.
  */
 export function readActiveSessionTargets(sessionId: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const active = new Set<string>(readSessionTargets(sessionId, env))
   const base = env.XDG_STATE_HOME?.trim() || join(env.HOME?.trim() || homedir(), ".local", "state")
   try {
     const raw = readFileSync(join(base, "opencode", "harness", `${sessionId}.json`), "utf8")
     const parsed = JSON.parse(raw) as { target?: { handbooks?: unknown } }
     const handbooks = parsed.target?.handbooks
-    if (!Array.isArray(handbooks)) return []
-    return handbooks
-      .filter((id): id is string => typeof id === "string" && id.trim().length > 0 && id.trim() !== "general")
-      .map((id) => `target:${id.trim()}`)
+    if (Array.isArray(handbooks)) {
+      for (const id of handbooks) {
+        if (typeof id === "string" && id.trim().length > 0 && id.trim() !== "general") {
+          active.add(`target:${id.trim()}`)
+        }
+      }
+    }
   } catch {
-    return []
+    // Ignore absent or unreadable legacy OpenCode status file.
   }
+  return [...active]
 }
 
 /** Validated pending focus ready to persist once `recordReading` succeeds. */

@@ -1,4 +1,4 @@
-import { el, formatPercent, makeMetaChip } from "./element.js"
+import { el, formatPercent, makeLoadingState, makeMetaChip } from "./element.js"
 import type { LaunchComposerState, TaskLaunchController } from "./ide-launch.js"
 import { collectQueuedLaunchWarnings } from "./launch-prompt.js"
 import type {
@@ -190,10 +190,8 @@ export function renderQuotapusSection(
   }
 
   const q = state.options?.quotapus
-  if (!q) {
-    const card = el("div", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print composer-empty-note", "Loading IDE model catalogs and quotapus recommendations…"))
-    section.appendChild(card)
+  if (state.optionsLoading || !q) {
+    section.appendChild(makeLoadingState("Loading IDE model catalogs and quotapus recommendations…", true))
     return section
   }
 

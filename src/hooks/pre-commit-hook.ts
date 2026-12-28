@@ -155,6 +155,9 @@ export async function runPreCommitHook(
             "",
             ...hard.map((c) => `  ${c.path} - open request ${c.request} of session ${c.session}`),
             "",
+            "Take these files out of this commit and leave them to that session:",
+            `  git restore --staged -- ${hard.map((c) => JSON.stringify(c.path)).join(" ")}`,
+            "",
           ].join("\n"),
         }
       }

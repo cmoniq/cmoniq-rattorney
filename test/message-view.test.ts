@@ -86,8 +86,8 @@ test("the reading option adds message reading and requests on both CLI and tool"
   const { cli, tool, engine } = await setup()
   await engine.recordReading({
     session: SESSION,
-    facts: "User wants the tests fixed too.",
-    "self-disclosure": "User wants thorough coverage.",
+    facts: "Two unit tests fail on main.",
+    "self-disclosure": "The developer values thorough test coverage.",
     requests: [
       {
         title: "Fix tests",
@@ -105,8 +105,8 @@ test("the reading option adds message reading and requests on both CLI and tool"
   const msg = cliOut.messages[0]
   assert.deepEqual(Object.keys(msg).sort(), ["id", "message", "requests", "state", "text"])
   assert.equal(msg.state, "working")
-  assert.equal(msg.message.facts, "User wants the tests fixed too.")
-  assert.equal(msg.message["self-disclosure"], "User wants thorough coverage.")
+  assert.equal(msg.message.facts, "Two unit tests fail on main.")
+  assert.equal(msg.message["self-disclosure"], "The developer values thorough test coverage.")
   assert.equal(msg.requests.length, 1)
   assert.equal(msg.requests[0].reading["higher-goal"], "keep CI green")
 })

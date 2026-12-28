@@ -1,6 +1,7 @@
 import {
   MOOD_SENTIMENT_DESIRE_RE,
   MOOD_SENTIMENT_FILLER_RE,
+  SELF_DISCLOSURE_DESIRE_RE,
   SELF_DISCLOSURE_FILLER_RE,
 } from "./input-patterns.js"
 import type { MessageRecord } from "./model.js"
@@ -21,25 +22,40 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
   "wants", "wanted", "requests", "requested", "gives", "gave", "please",
 ])
 
-/** Leading appeal summary in `facts` (a strong sign the appeal ear was copied into `facts`). */
-const APPEAL_IN_FACTS_RE =
-  /^(simon|the user|user|the developer|developer)\s+(asks?|asked|wants?|wanted|requests?|requested|gives?|gave|specifies?|specified|proposes?|needs?|would like)\b/i
+/** Leading or mid-sentence appeal summary in `facts` (a strong sign the appeal ear leaked into `facts`). */
+const APPEAL_VERB_PART =
+  "(?:asks?|asked|is\\s+asking|wants?|wanted|requests?|requested|is\\s+requesting|gives?|gave|specifies?|specified|proposes?|is\\s+proposing|needs?|would\\s+like|instructed|directed)"
+const SPEAKER_SUBJECT_PART = "(?:simon|the\\s+user|user|the\\s+developer|developer)"
+const APPEAL_IN_FACTS_RE = new RegExp(
+  `(?:^|[.;:!?]\\s+|\\band\\s+)${SPEAKER_SUBJECT_PART}\\s+${APPEAL_VERB_PART}\\b|(?:^|[.;:!?]\\s+)${SPEAKER_SUBJECT_PART}\\b[^.!?]*\\band\\s+${APPEAL_VERB_PART}\\b`,
+  "i",
+)
 
-/** Prompt markers indicating non-neutral emotional tone or evaluative stance. */
+/** Option-choice framing in `facts` (safe when brief, defect when expanding the option checklist from `requested-action`). */
+const CHOICE_IN_FACTS_RE =
+  /(?:^|[.;:!?]\s+|\band\s+)(?:simon|the user|user|the developer|developer)\s+(?:chose|selected|picked|opted\s+for|confirmed|approved)\b|^option\s+[a-z0-9-]+\s+(?:is|was)\s+(?:chosen|selected|approved)\b/i
+
+/** Prompt markers indicating clear non-neutral emotional tone or strong evaluative stance. */
 const TONE_CUE_RE =
-  /(!{2,}|fabolous|fabulous|phenomenal|awesome|great|love|hate|annoy|frustrat|still not good|broken|drastically|sake of it|not just any way|disappoint|terrible|horrible|ugh|wtf|i liked|i like)/i
+  /!{2,}|\?{2,}|\b(?:fabolous|fabulous|phenomenal|awesome|love|hate|annoy\w*|frustrat\w*|still not good|drastically|sake of it|not just any way|disappoint\w*|terrible|horrible|ugh|wtf)\b/i
 
 /** Prompt markers indicating explicit speaker values, principles, or personal boundaries. */
 const DISCLOSURE_CUE_RE =
-  /\b(i will not|i don'?t want|i do not want|i care about|i prefer|i hate|i love|for the sake of it|not just any way|basically i think|basically i thinc|to me|my principle|i want .* cleanly)\b/i
+  /\b(?:i will not|i don'?t want|i do not want|i care about|i prefer|i hate|i love|for the sake of it|not just any way|basically i think|basically i thinc|(?:important|matters|essential|critical) to me|my principle|i want .* cleanly)\b/i
+
+const FENCED_CODE_BLOCK_RE = /```[\s\S]*?```/g
+const PASTED_CONTENT_BLOCK_RE = /<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content>/gi
 
 const TASKYBARA_SESSION_PREFIX = "ses_taskybara-"
 const CLAUDE_TASK_NOTIFICATION_OPEN = "<task-notification>"
+const CROSS_SESSION_MESSAGE_OPEN = "<cross-session-message"
+const CROSS_SESSION_IDLE_NOTICE_OPEN = "[Cross-session idle notice]"
 
 /** Overlap thresholds calibrated against real Rattorney readings. */
 export const QUALITY_THRESHOLDS = {
   factsActionContainment: 0.55,
   factsActionJaccard: 0.4,
+  factsChoiceContainment: 0.35,
   selfDisclosureContainment: 0.55,
   actionExpectedJaccard: 0.55,
   higherGoalJaccard: 0.45,
@@ -48,6 +64,7 @@ export const QUALITY_THRESHOLDS = {
 
 export interface DeterministicIssues {
   readonly factsAppealLead: boolean
+  readonly factsChoiceExpanded: boolean
   readonly factsVsActionContainment: number
   readonly factsVsActionJaccard: number
   readonly selfDisclosureVsFactsContainment: number
@@ -56,6 +73,7 @@ export interface DeterministicIssues {
   readonly higherGoalMaxJaccard: number
   readonly invalidMoodSentiments: readonly string[]
   readonly selfDisclosureFiller: boolean
+  readonly selfDisclosureDesire: boolean
   readonly missedToneCue: boolean
   readonly missedDisclosureCue: boolean
   readonly overThreeSentences: readonly string[]
@@ -135,12 +153,24 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-/** Detect Taskybara or Claude Code automated prompts that slipped in without `origin: "program"`. */
+/** Strip fenced code blocks and pasted-content blocks before scanning for user tone/disclosure cues. */
+function stripQuotedPromptRegions(prompt: string): string {
+  return prompt.replace(FENCED_CODE_BLOCK_RE, " ").replace(PASTED_CONTENT_BLOCK_RE, " ")
+}
+
+/** Detect automated prompts (Taskybara, task notifications, cross-session notices) missing `origin: "program"`. */
 function isProgramLeak(record: MessageRecord): boolean {
   if (record.origin === "program") return false
   if (record.session.startsWith(TASKYBARA_SESSION_PREFIX)) return true
   const trimmed = record.prompt.trimStart()
-  return trimmed.startsWith(CLAUDE_TASK_NOTIFICATION_OPEN) && (trimmed.includes("<task-id>") || trimmed.includes("</task-notification>"))
+  if (
+    trimmed.startsWith(CLAUDE_TASK_NOTIFICATION_OPEN) &&
+    (trimmed.includes("<task-id>") || trimmed.includes("</task-notification>"))
+  ) {
+    return true
+  }
+  if (trimmed.startsWith(CROSS_SESSION_MESSAGE_OPEN) && trimmed.includes("from=")) return true
+  return trimmed.startsWith(CROSS_SESSION_IDLE_NOTICE_OPEN)
 }
 
 /** Run deterministic anti-duplication, hygiene, and cue-recall checks on one recorded reading. */
@@ -155,6 +185,10 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
   const factsAppealLead = facts.length > 0 && APPEAL_IN_FACTS_RE.test(facts)
   const factsVsActionContainment = round2(facts && allActions ? tokenContainment(facts, allActions) : 0)
   const factsVsActionJaccard = round2(facts && allActions ? tokenJaccard(facts, allActions) : 0)
+  const factsChoiceExpanded =
+    facts.length > 0 &&
+    CHOICE_IN_FACTS_RE.test(facts) &&
+    factsVsActionContainment >= QUALITY_THRESHOLDS.factsChoiceContainment
   const selfDisclosureVsFactsContainment = round2(sd && facts ? tokenContainment(sd, facts) : 0)
   const selfDisclosureVsActionContainment = round2(sd && allActions ? tokenContainment(sd, allActions) : 0)
 
@@ -191,10 +225,12 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
     }
   }
   const selfDisclosureFiller = sd.length > 0 && SELF_DISCLOSURE_FILLER_RE.test(sd)
+  const selfDisclosureDesire = sd.length > 0 && !selfDisclosureFiller && SELF_DISCLOSURE_DESIRE_RE.test(sd)
   const programLeak = isProgramLeak(record)
   const isHumanCandidate = record.origin !== "program" && !programLeak
-  const missedToneCue = isHumanCandidate && moods.length === 0 && TONE_CUE_RE.test(record.prompt)
-  const missedDisclosureCue = isHumanCandidate && sd.length === 0 && DISCLOSURE_CUE_RE.test(record.prompt)
+  const cuePrompt = isHumanCandidate ? stripQuotedPromptRegions(record.prompt) : ""
+  const missedToneCue = isHumanCandidate && moods.length === 0 && TONE_CUE_RE.test(cuePrompt)
+  const missedDisclosureCue = isHumanCandidate && sd.length === 0 && DISCLOSURE_CUE_RE.test(cuePrompt)
 
   const flags: string[] = []
   let penalty = 0
@@ -202,12 +238,16 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
     flags.push("appeal-in-facts")
     penalty += 25
   }
-  if (
+  const highFactsActionOverlap =
     factsVsActionContainment >= QUALITY_THRESHOLDS.factsActionContainment ||
     factsVsActionJaccard >= QUALITY_THRESHOLDS.factsActionJaccard
-  ) {
+  if (highFactsActionOverlap) {
     flags.push(`facts-duplicates-action(${factsVsActionContainment})`)
     penalty += 30
+  }
+  if (factsChoiceExpanded) {
+    flags.push(`choice-expanded-facts(${factsVsActionContainment})`)
+    if (!highFactsActionOverlap) penalty += 20
   }
   if (selfDisclosureVsFactsContainment >= QUALITY_THRESHOLDS.selfDisclosureContainment) {
     flags.push(`sd-duplicates-facts(${selfDisclosureVsFactsContainment})`)
@@ -231,6 +271,10 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
   }
   if (selfDisclosureFiller) {
     flags.push("sd-filler")
+    penalty += 15
+  }
+  if (selfDisclosureDesire) {
+    flags.push("sd-desire-lead")
     penalty += 15
   }
   if (overThreeSentences.length > 0) {
@@ -269,6 +313,7 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
     },
     issues: {
       factsAppealLead,
+      factsChoiceExpanded,
       factsVsActionContainment,
       factsVsActionJaccard,
       selfDisclosureVsFactsContainment,
@@ -277,6 +322,7 @@ export function evaluateReadingDeterministic(record: MessageRecord): ReadingQual
       higherGoalMaxJaccard,
       invalidMoodSentiments,
       selfDisclosureFiller,
+      selfDisclosureDesire,
       missedToneCue,
       missedDisclosureCue,
       overThreeSentences,

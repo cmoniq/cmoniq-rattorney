@@ -1,4 +1,4 @@
-import { el, makeEmptyIcon } from "./element.js"
+import { el, makeEmptyIcon, makeLoadingState } from "./element.js"
 import { setAllProjectsCollapsed } from "./project-groups.js"
 import {
   renderMemoryTicket,
@@ -68,9 +68,7 @@ export function renderMemoriesView(
     return
   }
   if (!data || loading) {
-    const card = el("section", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print", "Loading memories…"))
-    container.appendChild(card)
+    container.appendChild(makeLoadingState("Loading memories…"))
     return
   }
 

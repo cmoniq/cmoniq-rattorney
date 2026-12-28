@@ -46,6 +46,7 @@ export function createAnalyticsController(
     const qs = analyticsQueryString(state)
     if (!force && qs === lastAnalyticsQuery && lastAnalytics && !error) return
     lastAnalyticsQuery = qs
+    lastAnalytics = null
     loading = true
     error = null
     if (state.view === "changes") render(state, cockpits)

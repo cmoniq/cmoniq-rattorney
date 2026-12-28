@@ -3,7 +3,9 @@ import { byId } from "./element.js"
 const STORED_THEME_KEY = "rattorney:theme"
 type Theme = "dark" | "light"
 
-function readStoredTheme(): Theme {
+function readInitialTheme(): Theme {
+  const urlTheme = new URLSearchParams(window.location.search).get("theme")
+  if (urlTheme === "light" || urlTheme === "dark") return urlTheme
   try {
     const stored = localStorage.getItem(STORED_THEME_KEY)
     if (stored === "light" || stored === "dark") return stored
@@ -16,7 +18,7 @@ function readStoredTheme(): Theme {
 /** Initialize the Ligne Claire Dark/Light cardstock theme toggle with full light parity. */
 export function startTheme(): void {
   const toggle = byId("theme-btn")
-  let current: Theme = readStoredTheme()
+  let current: Theme = readInitialTheme()
 
   const apply = (): void => {
     document.documentElement.dataset.theme = current

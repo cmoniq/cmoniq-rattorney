@@ -8,12 +8,12 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES } from "@cmoniq/cmoniq-ide-adapter"
+import { AGENT_MARK_VARIABLES, AGENT_SESSION_VARIABLES, EXPLICIT_IDE_VARIABLES } from "@cmoniq/cmoniq-ide-adapter"
 
 // The commit gate reads "agent or owner" from these variables. A test run inherits them from the
 // session that starts it, so a test that needs an agent session passes its own env - and the run
 // itself carries none of them.
-for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES]) delete process.env[name]
+for (const name of [...AGENT_SESSION_VARIABLES, ...AGENT_MARK_VARIABLES, ...EXPLICIT_IDE_VARIABLES]) delete process.env[name]
 
 // Many test files share one Node process under `--test-isolation=none` and register
 // exit cleanup hooks (temp templates, loggers, proxy sockets); lift the default 10-listener cap.

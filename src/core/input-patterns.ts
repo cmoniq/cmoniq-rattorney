@@ -138,9 +138,13 @@ export const MOOD_SENTIMENT_DESIRE_RE =
 export const SELF_DISCLOSURE_FILLER_RE =
   /^(none|n\/a|nothing|nothing revealed|not applicable|no self-disclosure)\.?$/i
 
-/** Leading speaker-appeal wrapper stripped when detecting verbatim cross-ear copy-paste. */
+/** Desire or task-restatement leads that belong in `requests[]`, never in `self-disclosure`. */
+export const SELF_DISCLOSURE_DESIRE_RE =
+  /^(?:(?:(?:the\s+)?(?:user|developer)|simon)\s+)?(?:wants?|needs?|asks?|is\s+asking|requests?|is\s+requesting|would\s+like)\b/i
+
+/** Leading speaker-appeal or option-choice wrapper stripped when detecting verbatim cross-ear copy-paste. */
 const SPEAKER_APPEAL_PREFIX_RE =
-  /^(simon|the user|user|the developer|developer)\s+(asks?|asked|wants?|wanted|requests?|requested|needs?)\s+(?:(?:me|us)\s+)?(?:(?:to|for)\s+)?/i
+  /^(?:simon|the user|user|the developer|developer)\s+(?:(?:asks?|asked|wants?|wanted|requests?|requested|needs?)\s+(?:(?:me|us)\s+)?(?:(?:to|for)\s+)?|(?:chose|selected|picked|confirmed|approved)\s+(?:option\s+)?[a-z0-9.#-]+\s*(?::|to)\s+)/i
 
 /** The rule of `mood[].target` (SRQ-RAT-143). */
 export const MOOD_TARGET_RULE: InputRule = {
@@ -160,6 +164,13 @@ export const MOOD_SENTIMENT_RULE: InputRule = {
 export const SELF_DISCLOSURE_FILLER_RULE: InputRule = {
   field: "self-disclosure",
   rule: 'must reveal something concrete about the speaker — omit instead of writing filler ("None.", "N/A", "Nothing revealed")',
+  example: "The developer prioritizes strict isolation around parallel live sessions.",
+}
+
+/** The rule against task-desire leads in `self-disclosure` (SRQ-RAT-143). */
+export const SELF_DISCLOSURE_DESIRE_RULE: InputRule = {
+  field: "self-disclosure",
+  rule: 'must capture speaker values, priorities, or mental model — never task-desire leads ("User wants ...", "Wants to ...", "Needs ..."); put requested work in requests[] or omit self-disclosure',
   example: "The developer prioritizes strict isolation around parallel live sessions.",
 }
 
@@ -186,6 +197,7 @@ export const INPUT_RULES: readonly InputRule[] = [
   MOOD_TARGET_RULE,
   MOOD_SENTIMENT_RULE,
   SELF_DISCLOSURE_FILLER_RULE,
+  SELF_DISCLOSURE_DESIRE_RULE,
   CROSS_EAR_DUPLICATION_RULE,
 ]
 
@@ -287,12 +299,19 @@ export function checkRequirementId(value: string, prefixes: readonly string[]): 
   )
 }
 
-/** Check `self-disclosure` for empty-meaning filler strings. */
+/** Check `self-disclosure` for empty-meaning filler strings or task-desire leads. */
 export function checkSelfDisclosureValue(value: string): InputViolation | undefined {
   const trimmed = trimAround(value)
   if (trimmed.length === 0) return undefined
   if (SELF_DISCLOSURE_FILLER_RE.test(trimmed)) {
     return violationOf(SELF_DISCLOSURE_FILLER_RULE, trimmed, "omit self-disclosure when nothing personal is revealed")
+  }
+  if (SELF_DISCLOSURE_DESIRE_RE.test(trimmed)) {
+    return violationOf(
+      SELF_DISCLOSURE_DESIRE_RULE,
+      trimmed,
+      'describe speaker values or priorities instead of "wants/needs/asks ...", or omit self-disclosure',
+    )
   }
   return undefined
 }

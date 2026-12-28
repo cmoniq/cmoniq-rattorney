@@ -2,6 +2,7 @@ import { readAbilityCatalogWithProfiles, readFocus, writeFocus } from "@cmoniq/c
 import type { RequestContractEngine } from "../core/engine.js"
 import { openInProgressRequestIds } from "../core/focus-gate.js"
 import { isRequestInProgress, type MessageRecord } from "../core/model.js"
+import { normalizeRequestId } from "../core/target-record.js"
 import { readTaskFocusLock } from "../core/task-focus.js"
 
 /**
@@ -36,16 +37,28 @@ export function currentRequestIds(
   return current.length < open.length ? current.map(({ id }) => id) : []
 }
 
-/** The refusal of ids that are no open request of the session; `undefined` when every id is one. */
-export function refusalOfRequestIds(ids: readonly string[], records: readonly MessageRecord[]): string | undefined {
+/** The open requests that a call names, or the refusal when one of the ids names none. */
+export type NamedRequests =
+  | { readonly ids: readonly string[]; readonly refusal?: undefined }
+  | { readonly ids?: undefined; readonly refusal: string }
+
+/**
+ * Resolve the ids of a call to open requests of the session.
+ *
+ * An id with ISO punctuation in its time part (`11:22:51.300Z`) is read in its hyphenated form, and
+ * it counts only when that form is an open request of this session.
+ */
+export function resolveOpenRequestIds(given: readonly string[], records: readonly MessageRecord[]): NamedRequests {
   const open = openRequestsOf(records)
-  const unknown = ids.filter((id) => !open.some((request) => request.id === id))
-  if (unknown.length === 0) return undefined
-  return [
+  const isOpen = (id: string): boolean => open.some((request) => request.id === id)
+  const unknown = given.filter((id) => !isOpen(normalizeRequestId(id)))
+  if (unknown.length === 0) return { ids: given.map(normalizeRequestId) }
+  const refusal = [
     "REFUSED: the focus did not change.",
     `No open request of this session has the id ${unknown.map((id) => `"${id}"`).join(", ")}.`,
     open.length > 0 ? `The open requests: ${listRequests(open)}.` : "The session has no open request: call focus_work without `requests`.",
   ].join(" ")
+  return { refusal }
 }
 
 /** The question for the current request, while several requests are open and the focus singles none out. */

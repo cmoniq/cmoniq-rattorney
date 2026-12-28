@@ -6,6 +6,13 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+html {
+  scrollbar-gutter: stable;
+}
+@media print {
+  html { scrollbar-gutter: auto; }
+}
+
 html, body {
   margin: 0;
   font-family: var(--font-sans);
@@ -887,6 +894,8 @@ summary:focus-visible,
    lc-info-dialog / lc-toast
    -------------------------------------------------------------------------- */
 .lc-top-bar {
+  container-type: inline-size;
+  container-name: topbar;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -895,6 +904,69 @@ summary:focus-visible,
   border-bottom: 2px solid var(--ink-contour);
   background: var(--surface-panel);
   box-shadow: var(--shadow-bar);
+}
+.lc-top-bar > :last-child:nth-child(2) {
+  grid-column: 3;
+  justify-self: end;
+}
+
+@container topbar (max-width: 720px) {
+  .lc-top-bar > .lc-top-bar-secondary,
+  .lc-top-bar .lc-bar-sub,
+  .lc-top-bar .lc-bar-path {
+    display: none;
+  }
+  .lc-top-bar > :first-child {
+    grid-column: 1 / 3;
+    min-width: 0;
+  }
+  .lc-top-bar > :last-child {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .lc-top-bar :is(.lc-button, .lc-docs-link, .lc-seg-btn) {
+    font-size: var(--text-xs);
+    padding: 3px 9px;
+  }
+}
+
+@container topbar (max-width: 520px) {
+  .lc-top-bar .lc-top-bar-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Opt-in IDE browser side-pane mode (?embed=pane -> <html data-embed="pane">) */
+[data-embed="pane"] .lc-top-bar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 4px var(--space-3);
+  gap: var(--space-2);
+  min-block-size: 42px;
+}
+[data-embed="pane"] .lc-top-bar > .lc-top-bar-secondary {
+  display: none;
+}
+[data-embed="pane"] .lc-top-bar > :first-child {
+  grid-column: 1;
+  min-width: 0;
+}
+[data-embed="pane"] .lc-top-bar > :last-child {
+  grid-column: 2;
+  justify-self: end;
+}
+[data-embed="pane"] .lc-pane-hide {
+  display: none !important;
+}
+.lc-pane-only {
+  display: none;
+}
+[data-embed="pane"] .lc-pane-only {
+  display: inline-flex;
 }
 
 .lc-camera-hud {
@@ -1655,13 +1727,34 @@ summary:focus-visible,
 }
 
 @media (max-width: 880px) {
-  .lc-top-bar { grid-template-columns: 1fr; row-gap: var(--space-2); }
+  .lc-top-bar.is-stackable { grid-template-columns: 1fr; row-gap: var(--space-2); }
+  .lc-drawer-panel { max-inline-size: calc(100vw - 16px); }
+}
+
+@media (max-width: 720px) {
+  .lc-top-bar:not(.is-stackable) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding: 5px var(--space-3);
+    min-block-size: 44px;
+  }
+  .lc-top-bar:not(.is-stackable) > :first-child { grid-column: 1; }
+  .lc-top-bar:not(.is-stackable) > :last-child { grid-column: 2; justify-self: end; }
+}
+
+@media (max-width: 520px) {
+  .lc-top-bar:not(.is-stackable) {
+    gap: var(--space-1);
+    padding: 4px var(--space-2);
+  }
+}
+
+@media (pointer: coarse) {
   .lc-button, .lc-chip, .lc-docs-link, .lc-domain-chip,
   .lc-seg-btn, .lc-win-tab, .lc-drawer-tab, .lc-crumb, .lc-step-btn {
     min-height: 44px;
     min-width: 44px;
   }
-  .lc-drawer-panel { max-inline-size: calc(100vw - 16px); }
 }
 
 @media (max-width: 640px) {

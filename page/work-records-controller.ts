@@ -109,6 +109,7 @@ export function createWorkRecordsController(
     if (incidentsLoading) return
     if (!force && incidentsData && !incidentsError) return
     incidentsLoading = true
+    if (force) incidentsData = null
     incidentsError = null
     drawIncidents()
     try {
@@ -129,6 +130,7 @@ export function createWorkRecordsController(
     if (memoriesLoading) return
     if (!force && memoriesData && !memoriesError) return
     memoriesLoading = true
+    if (force) memoriesData = null
     memoriesError = null
     drawMemories()
     try {

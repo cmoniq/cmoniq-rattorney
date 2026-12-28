@@ -1,4 +1,4 @@
-import { el } from "./element.js"
+import { el, makeLoadingState } from "./element.js"
 import type { FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import type { PageElements } from "./page-elements.js"
@@ -7,7 +7,10 @@ import type { TaskDetailResponse } from "./types.js"
 
 export interface DetailDrawerController {
   readonly open: (taskId: string, captureTrigger?: boolean) => Promise<void>
-  readonly openCustom: (render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void) => void
+  readonly openCustom: (
+    render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void,
+    options?: { readonly preserve?: "incident" | "session" },
+  ) => void
   readonly close: () => void
   readonly isOpen: () => boolean
   readonly rerender: () => void
@@ -43,6 +46,8 @@ export function createDetailDrawerController(
 
   const close = (): void => {
     state.selectedTaskId = ""
+    state.selectedIncidentId = ""
+    state.selectedSessionId = ""
     lastPayload = null
     dom.detailDrawer.dataset.open = "false"
     dom.detailDrawer.setAttribute("aria-hidden", "true")
@@ -62,13 +67,16 @@ export function createDetailDrawerController(
       lastTriggerEl = document.activeElement
     }
     state.selectedTaskId = taskId
+    state.selectedIncidentId = ""
+    state.selectedSessionId = ""
     dom.detailBackdrop.hidden = false
     dom.detailDrawer.dataset.open = "true"
     dom.detailDrawer.setAttribute("aria-hidden", "false")
     document.body.classList.add("has-detail-drawer")
     dom.drawerHeadBadges.replaceChildren()
     dom.drawerTitle.textContent = "Loading task…"
-    dom.drawerBody.replaceChildren(el("p", "lc-small-print", `Fetching ${taskId}…`))
+    dom.drawerBody.setAttribute("aria-busy", "true")
+    dom.drawerBody.replaceChildren(makeLoadingState(`Loading task ${taskId}…`))
     onStateChange()
 
     const seq = ++detailRequestSeq
@@ -76,6 +84,7 @@ export function createDetailDrawerController(
       const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, { cache: "no-store" })
       if (seq !== detailRequestSeq) return
       const payload = (await res.json()) as TaskDetailResponse & { detail?: string }
+      dom.drawerBody.removeAttribute("aria-busy")
       if (!res.ok) {
         dom.drawerTitle.textContent = "Task unavailable"
         dom.drawerBody.replaceChildren(el("p", "lc-small-print", payload.detail || `HTTP ${res.status}`))
@@ -86,12 +95,16 @@ export function createDetailDrawerController(
       rerender()
     } catch (err) {
       if (seq !== detailRequestSeq) return
+      dom.drawerBody.removeAttribute("aria-busy")
       dom.drawerTitle.textContent = "Failed to load task"
       dom.drawerBody.replaceChildren(el("p", "lc-small-print", err instanceof Error ? err.message : String(err)))
     }
   }
 
-  const openCustom = (render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void): void => {
+  const openCustom = (
+    render: (headBadges: HTMLElement, titleEl: HTMLElement, bodyEl: HTMLElement) => void,
+    options?: { readonly preserve?: "incident" | "session" },
+  ): void => {
     if (
       document.activeElement instanceof HTMLElement &&
       !dom.detailDrawer.contains(document.activeElement)
@@ -100,6 +113,8 @@ export function createDetailDrawerController(
     }
     detailRequestSeq += 1
     state.selectedTaskId = ""
+    if (options?.preserve !== "incident") state.selectedIncidentId = ""
+    if (options?.preserve !== "session") state.selectedSessionId = ""
     lastPayload = null
     dom.detailBackdrop.hidden = false
     dom.detailDrawer.dataset.open = "true"

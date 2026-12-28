@@ -81,29 +81,29 @@
   --scrollbar-radius: 6px;
 }
 
-/* Layer 2: Dark default — Dyed Charcoal Cotton Stock */
+/* Layer 2: Dark default — Deep Obsidian Drafting Stock */
 :root,
 [data-theme="dark"] {
-  --surface-base: #1C1A18;
-  --surface-sunken: #151311;
-  --surface-reading: #131210;
-  --surface-panel: #24211D;
-  --surface-raised: #2B2823;
-  --surface-node-translucent: rgba(43, 40, 35, 0.97);
-  --surface-window: #2D2A24;
-  --surface-ohp-glass: rgba(45, 42, 36, 0.95);
-  --surface-hover: #34302A;
-  --stub-bg: #221F1B;
-  --shadow-window: #0B0A09;
+  --surface-base: #0B0A09;
+  --surface-sunken: #080706;
+  --surface-reading: #151311;
+  --surface-panel: #1D1B17;
+  --surface-raised: #27241F;
+  --surface-node-translucent: rgba(39, 36, 31, 0.97);
+  --surface-window: #292620;
+  --surface-ohp-glass: rgba(41, 38, 32, 0.95);
+  --surface-hover: #302C26;
+  --stub-bg: #191714;
+  --shadow-window: #020202;
   --scrim-drawer: rgba(11, 10, 9, 0.62);
 
-  --ink-contour: #0B0A09;
-  --ink-shadow: #0B0A09;
-  --card-rim: #181613;
-  --btn-skirt: #0B0A09;
+  --ink-contour: #020202;
+  --ink-shadow: #020202;
+  --card-rim: #0D0C0A;
+  --btn-skirt: #020202;
   --paper-catchlight: rgba(244, 238, 225, 0.10);
   --halftone-dot: rgba(244, 238, 225, 0.12);
-  --grid-line: rgba(244, 238, 225, 0.048);
+  --grid-line: rgba(244, 238, 225, 0.038);
 
   --text-primary: #FAF5EA;
   --text-secondary: #E5DED0;
@@ -119,14 +119,14 @@
   --selection-bg: #6AA9DC;
   --selection-text: #10161C;
 
-  --border-subtle: #3B362F;
+  --border-subtle: #35302A;
   --border-strong: #544E44;
   --border-control: #787164;
   --border-reading: #4E483F;
   --border-reading-strong: #8C8375;
   --focus-ring-color: #6AA9DC;
 
-  --scrollbar-track: #151311;
+  --scrollbar-track: #080706;
   --scrollbar-thumb: #544E44;
   --scrollbar-thumb-hover: #787164;
   --scrollbar-thumb-active: #6AA9DC;
@@ -184,17 +184,17 @@
   --ext-rizz-ink: #F7DC79;
 }
 
-/* Layer 2: Light parity — Warm Uncoated Comic Cream Stock */
+/* Layer 2: Light parity — Warm Soft Linen Drafting Stock */
 [data-theme="light"] {
-  --surface-base: #F4EEE1;
-  --surface-sunken: #E9E1CF;
+  --surface-base: #ECE4D3;
+  --surface-sunken: #E2D8C3;
   --surface-reading: #FFFEFA;
-  --surface-panel: #ECE4D2;
+  --surface-panel: #F4EDE0;
   --surface-raised: #FFFDF6;
   --surface-node-translucent: rgba(255, 253, 246, 0.98);
   --surface-window: #FFFDF7;
   --surface-ohp-glass: rgba(255, 253, 246, 0.95);
-  --surface-hover: #F5EFE0;
+  --surface-hover: #F7F1E4;
   --stub-bg: #F3ECDC;
   --shadow-window: rgba(38, 33, 26, 0.20);
   --scrim-drawer: rgba(26, 24, 22, 0.40);
@@ -205,7 +205,7 @@
   --btn-skirt: rgba(35, 32, 27, 0.34);
   --paper-catchlight: rgba(255, 255, 255, 0.78);
   --halftone-dot: rgba(35, 32, 27, 0.13);
-  --grid-line: rgba(35, 32, 27, 0.055);
+  --grid-line: rgba(35, 32, 27, 0.056);
 
   --text-primary: #141210;
   --text-secondary: #2E2A24;
@@ -228,7 +228,7 @@
   --border-reading-strong: #4A443B;
   --focus-ring-color: #1F5B94;
 
-  --scrollbar-track: #E9E1CF;
+  --scrollbar-track: #E2D8C3;
   --scrollbar-thumb: #AFA593;
   --scrollbar-thumb-hover: #70695C;
   --scrollbar-thumb-active: #1F5B94;

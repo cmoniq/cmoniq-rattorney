@@ -34,7 +34,7 @@
 
 <!-- generated: public-kit.readme-glance -->
 - **Why** — Intent before the first edit · Memory within and across sessions · Evidence before closing · Isolated worktrees and verified commits → [more](#why-rattorney)
-- **Better with** — <img src="./assets/companions/squirrelevant.svg" alt="" width="20" height="20" align="absmiddle" /> squirrelevant · <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" /> reqcoon → [gains](#better-with-cmoniq)
+- **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" /> reqcoon → [gains](#better-with-cmoniq)
 - **Start** — `npm install -g @cmoniq/cmoniq-rattorney` then `rattorney init --yes` → [Get Started](#get-started)
 - **Surface** — `rattorney mcp` · `rattorney <command>` · `rattorney hook install` → [Interface Surface](#interface-surface)
 <!-- /generated -->
@@ -67,26 +67,12 @@ WITH rattorney — every turn follows an explicit, verifiable contract:
 <!-- generated: public-kit.readme-companions -->
 ## Better with Cmoniq
 
-rattorney runs on its own. Each tool below adds a gain when it runs next to it.
+rattorney works alone. Each tool below adds a gain when used together with rattorney.
 
 <details>
-<summary><img src="./assets/companions/squirrelevant.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ squirrelevant</strong> — Re-read task snapshots drop out: only the latest view of each task stays in context.</summary>
+<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Every step of a task comes with matching rules. When a step is done, the rules for the next step take over.</summary>
 
-Every rattorney task command (create, show, edit, update) prints the task as a marked section. When squirrelevant runs alongside rattorney, superseded reads of the same task are cut from long sessions while staying recallable by ID.
-
-```bash
-npm install -g @cmoniq/cmoniq-squirrelevant
-squirrelevant init --yes
-```
-
-→ [github.com/cmoniq/cmoniq-squirrelevant](https://github.com/cmoniq/cmoniq-squirrelevant)
-
-</details>
-
-<details>
-<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Task focus steps automatically lock and unload active agent abilities in your IDE.</summary>
-
-When a session claims a task carrying a multi-step focus, rattorney publishes the active step to rizzstructions, locks its required abilities as a lower bound, and transitions cleanly to the next step as each step concludes or skips.
+rattorney tells rizzstructions which step of a task is open. rizzstructions shows the rules for the open step and switches when the step is done.
 
 ```bash
 npm install -g @cmoniq/cmoniq-rizzstructions
@@ -98,9 +84,9 @@ rizzstructions init --ide auto
 </details>
 
 <details>
-<summary><img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ reqcoon</strong> — Tracked writes bind to live workspace requirements — missing project lookups or stale requirement text are caught before code changes land.</summary>
+<summary><img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ reqcoon</strong> — Your agent has to know the current requirements of a project before changing the project's code.</summary>
 
-In workspaces with reqcoon projects, rattorney accepts readings freely (refusing only stale inherited contexts) and enforces requirement coverage at detected write time on tracked implementation and specification paths per project, naming manifest-linked SRQ ids and exact reqcoon commands on refusal.
+Before your agent changes a project's code, rattorney checks that your agent has read the current requirements in reqcoon. If not, rattorney stops the change and names the command to run.
 
 ```bash
 npm install -g @cmoniq/cmoniq-reqcoon
@@ -109,6 +95,15 @@ npm install -g @cmoniq/cmoniq-reqcoon
 → [github.com/cmoniq/cmoniq-reqcoon](https://github.com/cmoniq/cmoniq-reqcoon)
 
 </details>
+
+**Shared with other Cmoniq tools:**
+
+- **A guide for your agent** (rizzstructions): Your agent gets the guide to the tool when the work calls for the tool. You install no extra skill.
+- **Details of a run** (tracehound): Hunt down the details of a run of the tool: logged steps, warnings and refusals, in order.
+- **Tools that mark their text in the chat** (squirrelevant): squirrelevant can cut what the work no longer needs: older copies of a task or an instruction, instructions that no longer apply, and the steps of a finished request.
+- **Tools that show their requirements** (reqflect): See the requirements behind a rattorney command or a reqcoon page, and give feedback on the spot.
+- **Setup and updates** (wotter): wotter installs, updates and checks the tool for you, and shows you every step first.
+- **Tools with an MCP server** (wotter, rizzstructions): Your agent hears when a running MCP server is older than the installed version.
 
 <sub>All Cmoniq tools: <a href="https://cmoniq.eu">cmoniq.eu</a></sub>
 <!-- /generated -->

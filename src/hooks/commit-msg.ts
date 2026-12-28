@@ -134,7 +134,7 @@ export function runCommitMsgHook(cwd: string, options: CommitMsgHookOptions): Ho
     if (!body) {
       return {
         exitCode: 2,
-        stderr: `REFUSED by rattorney commit-msg gate: commit ${options.commitSha} was not found in ${repoRoot}.\n`,
+        stderr: `REFUSED by rattorney commit-msg gate: commit ${options.commitSha} was not found in ${repoRoot}.\nName a commit that "git log" shows in that repository.\n`,
       }
     }
     subject = body.split(/\r?\n/, 1)[0].trimEnd()
@@ -143,7 +143,7 @@ export function runCommitMsgHook(cwd: string, options: CommitMsgHookOptions): Ho
     if (!existsSync(file)) {
       return {
         exitCode: 2,
-        stderr: `REFUSED by rattorney commit-msg gate: message file not found: ${file}\n`,
+        stderr: `REFUSED by rattorney commit-msg gate: message file not found: ${file}\nPass the path of the file that holds the commit message; git passes .git/COMMIT_EDITMSG.\n`,
       }
     }
     subject = readFileSync(file, "utf8").split(/\r?\n/, 1)[0].trimEnd()

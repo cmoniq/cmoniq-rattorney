@@ -330,6 +330,6 @@ export function checkFocusWorkAgainstLock(
     `REFUSED: focus_work cannot drop mandatory abilities of active focus step #${lock.stepIndex} ` +
     `(${lock.stepLabel}) on task ${lock.taskId}. ` +
     `Omitted mandatory abilities: ${omitted.join(", ")}. ` +
-    `Required abilities: ${lock.requiredAbilities.join(", ")}.`
+    `Pass every required ability of the step: abilities: ${JSON.stringify(lock.requiredAbilities)}.`
   )
 }

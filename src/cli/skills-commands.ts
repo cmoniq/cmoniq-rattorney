@@ -82,7 +82,7 @@ function runSync(flags: Record<string, string | boolean>, json: boolean, env: No
 function runCheck(flags: Record<string, string | boolean>, json: boolean, env: NodeJS.ProcessEnv): number {
   recordRattorneyDeck(env)
   const choice = parseIdeChoice(strFlag(flags, "ide"))
-  if ("error" in choice) return refuse("REFUSED: the IDE selection was rejected.", choice.error)
+  if ("error" in choice) return refuse("REFUSED: the IDE selection was rejected.", choice.error, `  rattorney skills check --ide auto|none|${AGENTIC_IDES.join("|")}`)
   try {
     const report = checkRattorneySkills({ env, ...choice })
     if (json) {

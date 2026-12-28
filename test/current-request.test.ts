@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -16,6 +16,7 @@ import {
   WorkEngine,
   type RattorneyMcpDeps,
 } from "../src/index.js"
+import { closeLogger, createRattorneyLogger, setLogger } from "../src/logging/logger.js"
 import { captureStreams } from "./cli-capture.js"
 import { publishCatalog } from "./seed-focus-catalog.js"
 
@@ -229,4 +230,83 @@ test("tools/list omits profile from focus_work and read_request.focus schemas wh
   const fullTools = (fullRes!.result as { tools: ListedTool[] }).tools
   assert.ok(fullTools.find((item) => item.name === "focus_work")?.inputSchema?.properties?.profile)
   assert.ok(fullTools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus?.properties?.profile)
+})
+
+/** The id with ISO punctuation in its time part, the way agents tend to write a timestamp. */
+const withIsoPunctuation = (id: string): string => id.replace(/T(\d{2})-(\d{2})-(\d{2})-/, "T$1:$2:$3.")
+
+test("focus_work reads an id with ISO punctuation, stores the real id, and logs the repair", async (t) => {
+  const session = startSession(t)
+  const { ids } = await session.raise(["First", "Second"], { abilities: [ABILITY] })
+  const given = withIsoPunctuation(ids[1]!)
+  assert.notEqual(given, ids[1])
+
+  setLogger(createRattorneyLogger({ dir: session.dir, env: {} }))
+  t.after(() => closeLogger())
+  assert.match(await session.call("focus_work", { requests: [given] }), /domain:general-development/)
+  assert.deepEqual(readFocus(SESSION, session.env)?.requests, [ids[1]])
+  await session.call("focus_work", { requests: [ids[0]] })
+  await session.validate(withIsoPunctuation(ids[0]!))
+  closeLogger()
+
+  const repairs = readdirSync(session.dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".log") && !name.endsWith("_csummary.log"))
+    .flatMap((name) => readFileSync(join(session.dir, name), "utf8").split("\n"))
+    .filter((line) => line.includes("rattorney.request_id.repaired"))
+  assert.equal(repairs.length, 2, "one line for each repaired id, none for an exact one")
+  assert.ok(repairs[0]!.includes("focus_work") && repairs[0]!.includes(given) && repairs[0]!.includes(ids[1]!), repairs[0])
+  assert.ok(repairs[1]!.includes("validate_request"), repairs[1])
+})
+
+test("a repaired id is refused when it names no open request of the session", async (t) => {
+  const session = startSession(t)
+  const { ids } = await session.raise(["First", "Second"], { abilities: [ABILITY] })
+  const before = readFocus(SESSION, session.env)
+  await session.validate(ids[0]!)
+  const focusAfterValidation = readFocus(SESSION, session.env)
+  assert.ok(before)
+
+  const otherTime = withIsoPunctuation(ids[1]!).replace(/^\d{4}/, "2001")
+  const otherNumber = withIsoPunctuation(ids[1]!).replace(/_r\d+$/, "_r9")
+  const closed = withIsoPunctuation(ids[0]!)
+  for (const wrong of [otherTime, otherNumber, closed]) {
+    assert.match(await session.call("focus_work", { requests: [wrong] }), /^REFUSED: /, wrong)
+  }
+  assert.deepEqual(readFocus(SESSION, session.env), focusAfterValidation)
+})
+
+test("entries of one batch that name the same request are one validation with all the evidence", async (t) => {
+  const session = startSession(t)
+  const { ids } = await session.raise(["First", "Second"], { none: true })
+  const answer = await session.call("validate_request", {
+    validations: [
+      { request: ids[0], verdict: "completed", evidence: "unit tests pass" },
+      { request: ids[1], verdict: "completed", evidence: "docs built" },
+      { request: withIsoPunctuation(ids[0]!), verdict: "completed", evidence: "lint is clean" },
+    ],
+  })
+  assert.equal(answer.match(/Validation recorded on/g)?.length, 2, answer)
+  const [first, second] = (await session.engine.governingRecord(SESSION))!.requests
+  assert.equal(first!.validation?.evidence, "unit tests pass\nlint is clean")
+  assert.equal(second!.validation?.evidence, "docs built")
+})
+
+test("a batch that disagrees about one request is refused whole", async (t) => {
+  const session = startSession(t)
+  const { ids } = await session.raise(["First", "Second"], { none: true })
+  const answer = await session.call("validate_request", {
+    validations: [
+      { request: ids[1], verdict: "completed", evidence: "docs built" },
+      { request: ids[0], verdict: "completed", evidence: "unit tests pass" },
+      { request: ids[0], verdict: "judgement-needed", evidence: "the look is a matter of taste" },
+    ],
+  })
+  assert.match(answer, /^Validation rejected: .*Pass one entry for the request/)
+  assert.ok((await session.engine.governingRecord(SESSION))!.requests.every(({ validation }) => !validation))
+})
+
+test("an unknown request id is refused with the tool that lists the ids", async (t) => {
+  const session = startSession(t)
+  await session.raise(["First"], { none: true })
+  assert.match(await session.call("close_requests", { requestIds: ["r9"], kind: "accepted" }), /list_open_requests/)
 })

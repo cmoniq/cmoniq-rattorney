@@ -4,7 +4,7 @@
 # Usage:
 #   install_systemd_unit.sh [--host <h>] [--port <p>] [--unit <name>]
 #                            [--entry <path>] [--node <path>]
-#                            [--no-start] [--print-unit] [--help]
+#                            [--no-start] [--print-unit] [--remove] [--help]
 set -euo pipefail
 
 readonly DEFAULT_UNIT_NAME="rattorney-ui"
@@ -12,9 +12,10 @@ readonly DEFAULT_HOST="127.0.0.1"
 readonly DEFAULT_PORT="4175"
 readonly RESTART_DELAY_SECONDS="5"
 readonly DEFAULT_QUOTAPUS_REMOTE_ENV="%h/.config/quotapus/remote.env"
-readonly KNOWN_ARGS="--host <h>, --port <p>, --unit <name>, --entry <path>, --node <path>, --no-start, --print-unit, --help"
+readonly KNOWN_ARGS="--host <h>, --port <p>, --unit <name>, --entry <path>, --node <path>, --no-start, --print-unit, --remove, --help"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${script_dir}/../../lib/service_unit_owner.sh"
 tool_root="$(cd "${script_dir}/.." && pwd)"
 
 host="${DEFAULT_HOST}"
@@ -24,12 +25,13 @@ entry_path="${tool_root}/dist/src/cli/main.js"
 node_path="$(command -v node || true)"
 start_it="yes"
 print_it="no"
+remove_it="no"
 
 usage() {
 	printf 'Usage:\n'
 	printf '  install_systemd_unit.sh [--host <h>] [--port <p>] [--unit <name>]\n'
 	printf '                           [--entry <path>] [--node <path>]\n'
-	printf '                           [--no-start] [--print-unit] [--help]\n'
+	printf '                           [--no-start] [--print-unit] [--remove] [--help]\n'
 }
 
 refuse_unknown_argument() {
@@ -56,6 +58,7 @@ while [[ $# -gt 0 ]]; do
 	--node) [[ $# -ge 2 ]] || refuse_missing_value "$1"; node_path="$2"; shift 2 ;;
 	--no-start) start_it="no"; shift ;;
 	--print-unit) print_it="yes"; shift ;;
+	--remove) remove_it="yes"; shift ;;
 	--help) usage; exit 0 ;;
 	*) refuse_unknown_argument "$1" ;;
 	esac
@@ -99,6 +102,11 @@ case ":${base_service_path}:" in
 *) service_path="${node_dir}:${base_service_path}" ;;
 esac
 
+if [[ "${remove_it}" == "yes" ]]; then
+	remove_service_unit "${node_path}" rattorney "${unit_name}"
+	exit 0
+fi
+
 unit_text="$(
 	printf '[Unit]\n'
 	printf 'Description=rattorney-ui - Read-only Task Overview web UI\n'
@@ -141,6 +149,7 @@ if [[ -f "${cockpit_links_entry}" ]]; then
 fi
 
 systemctl --user daemon-reload
+record_unit_as_owner "${node_path}" rattorney "${unit_name}"
 
 if [[ "${start_it}" == "yes" ]]; then
 	systemctl --user enable --now "${unit_name}.service"

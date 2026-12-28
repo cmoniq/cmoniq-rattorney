@@ -61,6 +61,18 @@ export function makeMetaChip(text: string, tone?: string, label?: string): HTMLS
   return chip
 }
 
+/** Create a canonical `.lc-loading` replacement indicator clearing stale content during async loads. */
+export function makeLoadingState(label: string, inline = false): HTMLDivElement {
+  const wrap = el("div", inline ? "lc-loading is-inline" : "lc-loading")
+  wrap.setAttribute("role", "status")
+  wrap.setAttribute("aria-live", "polite")
+  const icon = el("span", "lc-loading-icon")
+  icon.setAttribute("aria-hidden", "true")
+  wrap.appendChild(icon)
+  wrap.appendChild(el("span", "lc-loading-label", label))
+  return wrap
+}
+
 /** Create a canonical quiet `.lc-empty-icon` circle badge for `.lc-empty-state` panels. */
 export function makeEmptyIcon(): HTMLSpanElement {
   const wrap = el("span", "lc-empty-icon")

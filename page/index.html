@@ -43,11 +43,11 @@
           <nav class="lc-row-list" id="cockpit-links" aria-label="Live Cmoniq cockpits"></nav>
         </div>
       </div>
-      <button class="lc-button lc-button-small launch-topbar-btn" id="launch-dock-btn" type="button" aria-expanded="false" aria-controls="launch-composer">
+      <button class="lc-button lc-button-small launch-topbar-btn lc-pane-hide" id="launch-dock-btn" type="button" aria-expanded="false" aria-controls="launch-composer">
         <span>Launch</span>
         <span class="lc-count" id="launch-dock-count" data-tone="accent" hidden>0</span>
       </button>
-      <div class="sync-anchor">
+      <div class="sync-anchor lc-pane-hide">
         <button class="lc-button lc-button-small lc-menu-button sync-menu-btn" id="sync-menu-btn" type="button" aria-expanded="false" aria-controls="sync-popover">
           <span class="lc-dot" id="sync-btn-dot" aria-hidden="true"></span>
           <span id="sync-btn-label">Sync</span>
@@ -65,6 +65,7 @@
           <button class="lc-button lc-button-small" id="refresh-btn" type="button">Refresh now</button>
         </div>
       </div>
+      <a class="lc-button lc-button-small lc-pane-only" id="open-full-link" href="/" target="_blank" rel="noopener noreferrer">Open full</a>
       <button class="lc-theme-toggle" id="theme-btn" type="button" role="switch" aria-checked="true" aria-label="Dark mode">
         <svg class="lc-theme-ico lc-ico-sun" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
           <circle cx="9" cy="9" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -109,20 +110,20 @@
 
     <section class="lc-panel" id="backend-panel" aria-label="Storage backend topology" hidden></section>
 
-    <section class="lc-summary-strip" id="summary" aria-label="Task summary" hidden></section>
+    <section class="lc-summary-strip" id="summary" aria-label="Task summary"></section>
 
     <section class="lc-panel" id="filter-panel" aria-label="Workspace filters">
       <div class="lc-panel-body filter-body">
         <div class="filter-top-row">
-          <div class="workspace-subnav" id="workspace-subnav" hidden>
+          <div class="workspace-subnav" id="workspace-subnav">
             <div class="lc-segmented" id="subnav-switcher" role="group" aria-label="Sub-view">
               <button class="lc-seg-btn" type="button" data-subview="tickets" data-group="tasks" aria-pressed="true">Cards</button>
               <button class="lc-seg-btn" type="button" data-subview="board" data-group="tasks" aria-pressed="false">Board</button>
               <button class="lc-seg-btn" type="button" data-subview="table" data-group="tasks" aria-pressed="false">Table</button>
-              <button class="lc-seg-btn" type="button" data-subview="chains" data-group="delivery" aria-pressed="false">Chains</button>
-              <button class="lc-seg-btn" type="button" data-subview="planned" data-group="delivery" aria-pressed="false">Planned</button>
-              <button class="lc-seg-btn" type="button" data-subview="closed" data-group="delivery" aria-pressed="false">Closed</button>
-              <button class="lc-seg-btn" type="button" data-subview="changes" data-group="delivery" aria-pressed="false">Analytics</button>
+              <button class="lc-seg-btn" type="button" data-subview="chains" data-group="delivery" aria-pressed="false" hidden>Chains</button>
+              <button class="lc-seg-btn" type="button" data-subview="planned" data-group="delivery" aria-pressed="false" hidden>Planned</button>
+              <button class="lc-seg-btn" type="button" data-subview="closed" data-group="delivery" aria-pressed="false" hidden>Closed</button>
+              <button class="lc-seg-btn" type="button" data-subview="changes" data-group="delivery" aria-pressed="false" hidden>Analytics</button>
             </div>
           </div>
           <div class="lc-field filter-search">
@@ -195,8 +196,9 @@
       </div>
     </section>
 
-    <section id="loading-state" class="lc-card is-compact" role="status">
-      <p class="lc-small-print">Loading task overview from rattorney store…</p>
+    <section id="loading-state" class="lc-loading" role="status" aria-live="polite">
+      <span class="lc-loading-icon" aria-hidden="true"></span>
+      <span class="lc-loading-label">Loading task overview from rattorney store…</span>
     </section>
 
     <section id="empty-state" class="lc-empty-state" hidden>

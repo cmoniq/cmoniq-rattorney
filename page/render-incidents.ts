@@ -1,4 +1,4 @@
-import { el, makeEmptyIcon } from "./element.js"
+import { el, makeEmptyIcon, makeLoadingState } from "./element.js"
 import {
   groupIncidentsByProject,
   setAllProjectsCollapsed,
@@ -98,9 +98,7 @@ export function renderIncidentsView(
     return
   }
   if (!data || loading) {
-    const card = el("section", "lc-card is-compact")
-    card.appendChild(el("p", "lc-small-print", "Loading incidents…"))
-    container.appendChild(card)
+    container.appendChild(makeLoadingState("Loading incidents…"))
     return
   }
 

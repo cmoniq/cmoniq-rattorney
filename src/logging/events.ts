@@ -23,6 +23,8 @@ export const MEMORY_NOTED = "rattorney.memory.noted"
 export const REQUEST_REFUSED = "rattorney.request.refused"
 /** A write was refused because the session focus was missing or stale (SRQ-RAT-175). */
 export const FOCUS_REFUSED = "rattorney.focus.refused"
+/** A request id was accepted after its ISO punctuation was turned into hyphens. */
+export const REQUEST_ID_REPAIRED = "rattorney.request_id.repaired"
 /** The requirement context of a reading could not be checked - reqcoon did not answer. */
 export const REQUIREMENT_CONTEXT_UNCHECKED = "rattorney.requirement.context.unchecked"
 export const INPUT_REFUSED = "rattorney.input.refused"

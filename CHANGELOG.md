@@ -4,6 +4,23 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.14.0 - 2026-12-28
+
+### Added
+
+- MCP results carry a link (`uiLink`) into the web page when something needs your judgement. The page opens the item named in its address and has a compact view for IDE panes (`?embed=pane`).
+
+### Changed
+
+- The web page clears old content as soon as it loads something new, and the layout no longer jumps.
+- The quality check of recorded requests finds more cases in which the facts only repeat what was asked, and refuses a self-disclosure that only states a wish.
+- Request ids with the punctuation of an ISO date are accepted when they match an open request of the session. Entries of one validation batch that name the same request are joined.
+
+### Fixed
+
+- The project handbooks of a session are found in every IDE, not only in OpenCode.
+- `rattorney worktree clean --fail-on-attention` with exit code 1 is logged as an answer and no longer as a refusal.
+
 ## 0.13.0 - 2026-12-28
 
 ### Added

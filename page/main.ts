@@ -1,6 +1,7 @@
 import { createAnalyticsController } from "./analytics-controller.js"
 import { mountDefaultCockpitSwitcher } from "./cockpit-switcher.js"
 import { createDetailDrawerController } from "./drawer-controller.js"
+import { applyEmbedPaneMode, loadIncidentIntoDrawer, syncOpenFullLink } from "./embed-and-deep-link.js"
 import { DEFAULT_VISIBLE_LIMIT, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
 import { createTaskLaunchController } from "./ide-launch.js"
 import {
@@ -27,8 +28,11 @@ const AUTO_REFRESH_MS = 15_000
 
 function boot(): void {
   startTheme()
+  applyEmbedPaneMode()
+  syncOpenFullLink()
   const dom = bindPageElements()
   const state = readFilterStateFromUrl(window.location.search)
+  let bootDeepLinkOpened = false
 
   let lastOverview: TaskOverviewResponse | null = null
   let autoRefreshEnabled = true
@@ -39,26 +43,14 @@ function boot(): void {
     state.view === "planned" || state.view === "closed" || state.view === "changes" ? state.view : "chains"
 
   const launcher = createTaskLaunchController(dom.toastEl)
-  const drawer = createDetailDrawerController(
-    dom,
-    state,
-    () => {
-      writeFilterStateToUrl(state)
-      renderOverview()
-    },
-    launcher,
-  )
+  const drawer = createDetailDrawerController(dom, state, () => { writeFilterStateToUrl(state); renderOverview() }, launcher)
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id))
   const quotapusSlider = createQuotapusSliderController(dom, launcher)
   const cockpitSwitcher = mountDefaultCockpitSwitcher()
 
   const updateMetaBar = (): void => {
     if (!lastOverview) return
-    const ts = new Date(lastOverview.generatedAt).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
+    const ts = new Date(lastOverview.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
     dom.metaEl.textContent = `${autoRefreshEnabled ? "Live" : "Paused"} · ${ts}`
   }
 
@@ -66,6 +58,7 @@ function boot(): void {
     void resumeSessionInIdeClient(sessionId, ide, (msg, tone) => launcher.showToast(msg, tone))
   }
   const openSession = (sessionId: string, cockpits: NonNullable<TaskOverviewResponse["cockpits"]>, highlightId?: string): void => {
+    state.selectedSessionId = sessionId
     void loadSessionIntoDrawer(drawer, sessionId, cockpits, (id) => void drawer.open(id, false), highlightId, resumeSession)
   }
 
@@ -85,7 +78,6 @@ function boot(): void {
       updateMetaBar()
     },
   })
-
   const openMemoryInDrawer = (
     mem: Parameters<typeof renderMemoryDrawer>[3],
     allMemories: Parameters<typeof renderMemoryDrawer>[4],
@@ -94,13 +86,13 @@ function boot(): void {
       renderMemoryDrawer(badges, titleEl, bodyEl, mem, allMemories, (nextMem) => openMemoryInDrawer(nextMem, allMemories))
     })
   }
-
   const workRecords = createWorkRecordsController(dom, {
     onSelectTask: (id) => void drawer.open(id),
     onSelectIncident: (inc, cockpits) => {
+      state.selectedIncidentId = inc.id
       drawer.openCustom((badges, titleEl, bodyEl) => {
         renderIncidentDrawer(badges, titleEl, bodyEl, inc, cockpits, (taskId) => void drawer.open(taskId, false))
-      })
+      }, { preserve: "incident" })
     },
     onSelectMemory: (mem, allMemories) => openMemoryInDrawer(mem, allMemories),
     onStateChange: () => {
@@ -115,25 +107,13 @@ function boot(): void {
   })
 
   mountLaunchComposer(
-    {
-      topbarBtn: dom.launchDockBtn,
-      topbarCount: dom.launchDockCount,
-      dockBar: dom.launchDockBar,
-      backdrop: dom.launchBackdrop,
-      sheet: dom.launchSheet,
-    },
+    { topbarBtn: dom.launchDockBtn, topbarCount: dom.launchDockCount, dockBar: dom.launchDockBar, backdrop: dom.launchBackdrop, sheet: dom.launchSheet },
     launcher,
-    () => {
-      launcher.closeComposer()
-      quotapusSlider.open()
-    },
+    () => { launcher.closeComposer(); quotapusSlider.open() },
   )
   let lastLaunchQueueKey = ""
   launcher.subscribe(() => {
-    const key = launcher
-      .getState()
-      .selectedTasks.map((t) => t.id)
-      .join(",")
+    const key = launcher.getState().selectedTasks.map((t) => t.id).join(",")
     if (key === lastLaunchQueueKey) return
     lastLaunchQueueKey = key
     renderOverview()
@@ -265,15 +245,23 @@ function boot(): void {
     })
   }
 
+  let overviewSeq = 0
   const fetchOverview = async (forceRefresh = false): Promise<void> => {
+    const seq = ++overviewSeq
     dom.refreshBtn.disabled = true
+    if (forceRefresh || !lastOverview) {
+      dom.errorBox.hidden = true
+      if (state.view !== "requests") { hideAllViews(); dom.loadingState.hidden = false }
+    }
     try {
       const params = new URLSearchParams()
       if (state.includeAuditPlans) params.set("includeAuditPlans", "1")
       if (forceRefresh) params.set("refresh", "1")
       const qs = params.toString()
       const res = await fetch(qs ? `/api/tasks?${qs}` : "/api/tasks", { cache: "no-store" })
+      if (seq !== overviewSeq) return
       const payload = (await res.json()) as TaskOverviewResponse & { detail?: string; recovery?: string }
+      if (seq !== overviewSeq) return
       if (!res.ok) {
         throw new Error([payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — "))
       }
@@ -288,10 +276,14 @@ function boot(): void {
       if (state.view === "incidents" || state.view === "memories") {
         workRecords.refreshActive(state, payload.cockpits ?? {}, forceRefresh)
       }
-      if (state.selectedTaskId && !drawer.isOpen()) {
-        void drawer.open(state.selectedTaskId, false)
+      if (!bootDeepLinkOpened && !drawer.isOpen()) {
+        bootDeepLinkOpened = true
+        if (state.selectedTaskId) void drawer.open(state.selectedTaskId, false)
+        else if (state.selectedIncidentId) void loadIncidentIntoDrawer(drawer, state.selectedIncidentId, payload.cockpits ?? {}, (id) => void drawer.open(id, false))
+        else if (state.selectedSessionId) openSession(state.selectedSessionId, payload.cockpits ?? {})
       }
     } catch (err) {
+      if (seq !== overviewSeq) return
       dom.loadingState.hidden = true
       dom.errorBox.hidden = false
       const message = err instanceof Error ? err.message : String(err)
@@ -299,7 +291,7 @@ function boot(): void {
       dom.metaEl.textContent = `Refresh failed: ${message}`
       void backendStatus.refresh()
     } finally {
-      dom.refreshBtn.disabled = false
+      if (seq === overviewSeq) dom.refreshBtn.disabled = false
     }
   }
 

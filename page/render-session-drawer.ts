@@ -1,6 +1,6 @@
 import { makeRequirementBadge, makeSessionBadge } from "./cockpit-urls.js"
 import type { DetailDrawerController } from "./drawer-controller.js"
-import { el, formatRelativeTime, formatTimestamp, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
+import { el, formatRelativeTime, formatTimestamp, makeLoadingState, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
 import type { LiveRequestPhase } from "./render-request-ticket.js"
 import type { RequirementRefs, SiblingCockpits } from "./types.js"
 
@@ -256,8 +256,9 @@ export async function loadSessionIntoDrawer(
   drawer.openCustom((badges, titleEl, bodyEl) => {
     badges.replaceChildren()
     titleEl.textContent = `Loading session ${sessionId}…`
-    bodyEl.replaceChildren(el("p", "lc-small-print", "Fetching full session timeline from rattorney store…"))
-  })
+    bodyEl.setAttribute("aria-busy", "true")
+    bodyEl.replaceChildren(makeLoadingState("Loading full session timeline…"))
+  }, { preserve: "session" })
   try {
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { cache: "no-store" })
     if (seq !== sessionLoadSeq || !drawer.isOpen()) return
@@ -265,12 +266,14 @@ export async function loadSessionIntoDrawer(
     if (!res.ok) {
       drawer.openCustom((badges, titleEl, bodyEl) => {
         badges.replaceChildren()
+        bodyEl.removeAttribute("aria-busy")
         titleEl.textContent = "Session unavailable"
         bodyEl.replaceChildren(el("p", "lc-small-print", payload.detail || `HTTP ${res.status}`))
-      })
+      }, { preserve: "session" })
       return
     }
     drawer.openCustom((badges, titleEl, bodyEl) => {
+      bodyEl.removeAttribute("aria-busy")
       renderSessionTimelineDrawer(
         badges,
         titleEl,
@@ -281,14 +284,14 @@ export async function loadSessionIntoDrawer(
         onSelectTask,
         onResumeSession,
       )
-    })
+    }, { preserve: "session" })
   } catch (err) {
     if (seq !== sessionLoadSeq || !drawer.isOpen()) return
     drawer.openCustom((badges, titleEl, bodyEl) => {
       badges.replaceChildren()
       titleEl.textContent = "Failed to load session"
       bodyEl.replaceChildren(el("p", "lc-small-print", err instanceof Error ? err.message : String(err)))
-    })
+    }, { preserve: "session" })
   }
 }
 

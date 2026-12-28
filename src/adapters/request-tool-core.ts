@@ -13,9 +13,13 @@ import { createSessionWorktree } from "../worktree/create-session-worktree.js"
 import * as plans from "../core/context-plans.js"
 import { renderMarkedOutput } from "../core/context-marks.js"
 import { coerceJsonArray } from "./json-array.js"
+import { joinBatchByRequest, readBatchEntry, type BatchValidation } from "./validation-batch.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { describeArgumentShape, describeReadingParts } from "./opencode-format.js"
+import { FOCUS_REFUSED } from "../logging/events.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
+import { getLogger } from "../logging/logger.js"
+import { reportRepairedRequestId } from "../logging/repaired-request-id.js"
 import { validateAndApproveRequest, type ValidationTreeCache } from "../hooks/validate-and-approve.js"
 import type { AnyValidationVerdict, MessageRecord } from "../core/model.js"
 import { normalizeRequestId, resolveRequestRecord, resolveSingleUnvalidatedRequestId } from "../core/target-record.js"
@@ -25,6 +29,7 @@ import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
 import { carryFocusToReading } from "./carry-focus.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "./current-request.js"
+import { buildRattorneyClarifyUiLink } from "./tool-ui-link.js"
 import {
   commitReadingFocus,
   readingFocusReminderIfNeeded,
@@ -59,19 +64,11 @@ export interface RequestToolHost {
   /** The root of the checkout of the session, resolved per call (optional). */
   readonly resolveRepoRoot?: (session: string) => Promise<string | undefined>
   /** Publish the contract state after the call changed something. */
-  readonly publish?: (
-    session: string,
-    latest?: MessageRecord,
-    settled?: ContractStateSettledItem[],
-  ) => Promise<void>
+  readonly publish?: (session: string, latest?: MessageRecord, settled?: ContractStateSettledItem[]) => Promise<void>
   /** Open the record of the session when it is missing; the host names the way out when it cannot. */
   readonly recoverRecord?: (session: string) => Promise<{ ok: true } | { ok: false; message: string }>
   /** Conclude a request that belongs to another session, in the checkout that owns it. */
-  readonly closeRequest?: (
-    requestId: string,
-    kind: "accepted" | "superseded",
-    reason?: string,
-  ) => Promise<{ closed: string[]; missing: string[] }>
+  readonly closeRequest?: (requestId: string, kind: "accepted" | "superseded", reason?: string) => Promise<{ closed: string[]; missing: string[] }>
   /** Ensure the worktree of the session exists and return the note naming it (optional). */
   readonly ensureSessionWorktree?: (session: string) => string | undefined
   /** The features of the charter. */
@@ -157,7 +154,10 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
 
   const { focus: focusArg, ...readingArgs } = args
   const focusCheck = validateReadingFocus(session, focusArg, host.env)
-  if (!focusCheck.ok) return focusCheck.message
+  if (!focusCheck.ok) {
+    getLogger().warn(FOCUS_REFUSED, { session_id: session, kind: "invalid-reading-focus" })
+    return focusCheck.message
+  }
 
   const mood = coerceJsonArray(readingArgs.mood) ?? readingArgs.mood
   const coercedRequests = coerceJsonArray<ReadingRequestInput>(readingArgs.requests)
@@ -200,16 +200,16 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
 }
 
 /** Keep the same acknowledgement on both tool interfaces, including every request state. */
-function toolAcknowledgement(message: string, record?: MessageRecord): string {
-  return record ? `${message}\n${JSON.stringify(acknowledgeMessage(record))}` : message
+function toolAcknowledgement(message: string, record?: MessageRecord, extra?: Record<string, unknown>): string {
+  if (!record) return message
+  const ack = extra ? { ...acknowledgeMessage(record), ...extra } : acknowledgeMessage(record)
+  return `${message}\n${JSON.stringify(ack)}`
 }
 
 /** Tool 2: record the questions that wait for the answer of Simon. */
 async function clarifyRequest(args: Record<string, unknown>, host: RequestToolHost): Promise<string> {
   const session = host.session
-  const questions = coerceJsonArray<string>(args.questions)?.filter(
-    (question): question is string => typeof question === "string",
-  )
+  const questions = coerceJsonArray<string>(args.questions)?.filter((q): q is string => typeof q === "string")
   const res = await host.engine.recordQuestion({
     session,
     requestId: typeof args.request === "string" ? args.request : undefined,
@@ -218,7 +218,8 @@ async function clarifyRequest(args: Record<string, unknown>, host: RequestToolHo
   })
   if (res.record) await host.publish?.(session, res.record)
   host.log?.(`rattorney: clarify session_id=${session} ok=${res.ok}`)
-  return renderMarkedOutput(plans.questionPlan(res), toolAcknowledgement(res.message, res.record))
+  const uiLink = res.ok ? buildRattorneyClarifyUiLink(session, host.env) : undefined
+  return renderMarkedOutput(plans.questionPlan(res), toolAcknowledgement(res.message, res.record, uiLink ? { uiLink } : undefined))
 }
 
 /** Tool 3: record validation of one request or a batch (`validations[]`) against expected results. */
@@ -237,25 +238,26 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     const validatedIds: string[] = []
     const treeCache: ValidationTreeCache = new Map()
     let lastRecord: MessageRecord | undefined
+    const onlyOpenId = batch.length === 1 ? resolveSingleUnvalidatedRequestId(await host.engine.currentRecord(session)) : undefined
+    const entries: BatchValidation[] = []
     for (const item of batch) {
-      const verdict = typeof item?.verdict === "string" ? (item.verdict as AnyValidationVerdict) : undefined
-      let requestId = typeof item?.request === "string" && item.request.trim() ? item.request.trim() : undefined
-      if (!requestId && verdict && batch.length === 1) {
-        requestId = resolveSingleUnvalidatedRequestId(await host.engine.currentRecord(session))
-      }
-      if (!requestId || !verdict) {
-        lines.push('Validation rejected: each entry in "validations" requires non-empty "request" and "verdict".')
-        continue
-      }
-      const resolved = await resolveRequestRecord(host.store, requestId)
+      const entry = readBatchEntry(item, onlyOpenId)
+      if (entry) entries.push(entry)
+      else lines.push('Validation rejected: each entry in "validations" requires non-empty "request" and "verdict".')
+    }
+    const joined = joinBatchByRequest(entries)
+    if ("refusal" in joined) return joined.refusal
+    for (const { given, verdict, expectedResult, evidence } of joined) {
+      const resolved = await resolveRequestRecord(host.store, given)
+      if (resolved) reportRepairedRequestId(session, "validate_request", given, resolved.requestId)
       const current = resolved?.record ?? (await host.engine.currentRecord(session))
       const repoRoot = resolvedRoot || current?.repo || undefined
       const res = await validateAndApproveRequest(host.engine, host.store, {
         session,
-        requestId: resolved?.requestId ?? requestId,
+        requestId: resolved?.requestId ?? given,
         verdict,
-        expectedResult: typeof item["expected-result"] === "string" ? item["expected-result"] : undefined,
-        evidence: typeof item.evidence === "string" ? item.evidence : undefined,
+        expectedResult,
+        evidence,
         repoRoot,
         treeCache,
       })
@@ -276,6 +278,7 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
   }
   const requestId = typeof args.request === "string" ? args.request : undefined
   const resolved = requestId ? await resolveRequestRecord(host.store, requestId) : undefined
+  if (resolved && requestId) reportRepairedRequestId(session, "validate_request", requestId, resolved.requestId)
   const current = resolved?.record ?? (await host.engine.currentRecord(session))
   const repoRoot = resolvedRoot || current?.repo || undefined
   const res = await validateAndApproveRequest(host.engine, host.store, {
@@ -352,7 +355,7 @@ async function closeRequests(args: Record<string, unknown>, host: RequestToolHos
   }
   await host.publish?.(host.session)
   const parts = [`${closed.length} request(s) concluded.`]
-  if (missing.length > 0) parts.push(`Unknown request ids: ${missing.join(", ")}.`)
+  if (missing.length > 0) parts.push(`Unknown request ids: ${missing.join(", ")}. Take the ids from list_open_requests.`)
   return renderMarkedOutput(plans.decisionPlan(closed), parts.join(" "))
 }
 

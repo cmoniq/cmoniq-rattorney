@@ -28,7 +28,7 @@ test("full happy path: prompt -> reading -> work -> validation with evidence -> 
   const read = await engine.recordReading({
     session: "ses_1",
     facts: "Service lacks /health.",
-    "self-disclosure": "Simon wants a quick readiness check.",
+    "self-disclosure": "The developer prioritizes lightweight readiness checks.",
     mood: [{ target: "service", sentiment: "pragmatic" }],
     requests: [
       {

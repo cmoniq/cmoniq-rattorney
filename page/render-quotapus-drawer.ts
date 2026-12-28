@@ -3,6 +3,7 @@ import {
   formatPercent,
   formatRelativeTime,
   formatTimestamp,
+  makeLoadingState,
   makeMetaChip,
   makeTelemetryTag,
 } from "./element.js"
@@ -88,7 +89,7 @@ function renderQuotapusBody(
 
   if (!data || loading) {
     dom.quotapusHeadBadges.appendChild(makeTelemetryTag("reading", "st-unimplemented"))
-    dom.quotapusBody.appendChild(el("p", "lc-small-print", "Reading live 5-hour and weekly room from quotapus…"))
+    dom.quotapusBody.appendChild(makeLoadingState("Reading live 5-hour and weekly room…"))
     return
   }
 
@@ -215,6 +216,7 @@ export function createQuotapusSliderController(
   const refresh = async (force = false): Promise<void> => {
     if (loading && !force) return
     loading = true
+    if (force) data = null
     dom.quotapusRefreshBtn.disabled = true
     if (!data) draw()
     try {

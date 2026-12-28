@@ -213,6 +213,7 @@ test("SRQ-RAT-181/182: MCP tools enforce taskFocus, focus_work lock, focusStep, 
   await call("claim_task", { id: created.id })
   const refusedDrop = await call("focus_work", { abilities: ["reminder:simplicity-first"] })
   assert.match(refusedDrop, /REFUSED: focus_work cannot drop mandatory abilities/i)
+  assert.match(refusedDrop, /Pass every required ability of the step: abilities: \["/)
 
   const allowedAdd = await call("focus_work", {
     abilities: ["skill:explore-and-archive", "reminder:simplicity-first"],

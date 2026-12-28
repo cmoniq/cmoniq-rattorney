@@ -82,7 +82,7 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
     },
     continues: {
       type: "string",
-      description: "Earlier request id (open or completed) continued by this entry.",
+      description: 'Prior request id continued here (set on bare replies like "1A").',
     },
     ...(features?.tasks !== false
       ? {
@@ -173,11 +173,11 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           },
           facts: {
             type: "string",
-            description: "Optional objective state/constraints (1 sentence; never restate requested actions).",
+            description: "Optional objective state/constraints (never restate requests or option checklists).",
           },
           "self-disclosure": {
             type: "string",
-            description: 'Optional (human prompts only; refused on origin "program"): speaker values/priorities, never "User wants X".',
+            description: 'Optional (human only; refused on "program"): speaker values/priorities, never filler or "wants ...".',
           },
           mood: {
             type: "array",

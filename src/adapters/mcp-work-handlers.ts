@@ -9,6 +9,7 @@ import { coerceJsonArray } from "./json-array.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
 import { MEMORY_TOOL_HANDLERS } from "./mcp-memory-handlers.js"
 import { withBatchWarning } from "./context-output.js"
+import { buildRattorneyIncidentUiLink, buildRattorneyTaskUiLink } from "./tool-ui-link.js"
 import { jsonResult, markedJsonResult, textResult } from "./mcp-results.js"
 import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
 import { resolveSession } from "./mcp-session.js"
@@ -148,7 +149,9 @@ async function runCreateTask(
   if (!res.ok || !res.value) {
     return textResult(withBatchWarning(warning, res.detail ?? "The task could not be created."))
   }
-  return markedJsonResult(plans.taskPlan(res.value), summarizeTask(res.value), warning)
+  const summary = summarizeTask(res.value)
+  const uiLink = buildRattorneyTaskUiLink(summary, deps.env)
+  return markedJsonResult(plans.taskPlan(res.value), uiLink ? { ...summary, uiLink } : summary, warning)
 }
 
 async function runClaimTask(
@@ -271,7 +274,9 @@ async function runReportIncident(
   })
   if (res.violations?.length) reportInputRefusals(res.violations)
   if (!res.ok || !res.value) return textResult(res.detail ?? "The incident could not be opened.")
-  return jsonResult(summarizeIncident(res.value))
+  const summary = summarizeIncident(res.value)
+  const uiLink = buildRattorneyIncidentUiLink(summary, deps.env)
+  return jsonResult(uiLink ? { ...summary, uiLink } : summary)
 }
 
 async function runUpdateIncident(
