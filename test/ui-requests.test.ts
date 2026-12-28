@@ -348,4 +348,106 @@ describe("rattorney UI live requests visualization API and SSE stream", () => {
       await server.close()
     }
   })
+
+  it("renders Live Requests with one unified phase filter strip and no duplicate session/resume buttons on child cards (t-73035c)", async () => {
+    interface FakeNode {
+      tagName: string
+      className: string
+      textContent: string
+      dataset: Record<string, string>
+      attributes: Record<string, string>
+      style: Record<string, string>
+      children: FakeNode[]
+      childElementCount: number
+      appendChild(child: FakeNode): FakeNode
+      replaceChildren(...nodes: FakeNode[]): void
+      setAttribute(name: string, value: string): void
+      addEventListener(): void
+    }
+    const makeEl = (tagName: string): FakeNode => {
+      const node: FakeNode = {
+        tagName: tagName.toUpperCase(),
+        className: "",
+        textContent: "",
+        dataset: {},
+        attributes: {},
+        style: {},
+        children: [],
+        get childElementCount() {
+          return this.children.filter((c) => c.tagName !== "#TEXT").length
+        },
+        appendChild(child: FakeNode) {
+          this.children.push(child)
+          return child
+        },
+        replaceChildren(...nodes: FakeNode[]) {
+          this.children = [...nodes]
+        },
+        setAttribute(name: string, value: string) {
+          this.attributes[name] = value
+        },
+        addEventListener() {},
+      }
+      return node
+    }
+    const prevDoc = (globalThis as { document?: unknown }).document
+    ;(globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => makeEl(tag),
+      createTextNode: (text: string) => Object.assign(makeEl("#TEXT"), { textContent: text }),
+    }
+    const flatten = (root: FakeNode): FakeNode[] => [root, ...root.children.flatMap(flatten)]
+    const fullText = (node: FakeNode): string =>
+      node.textContent + node.children.map(fullText).join("")
+
+    try {
+      const mod = (await import(new URL("../page/render-requests.js", import.meta.url).href)) as {
+        renderLiveRequestsView: (...args: unknown[]) => void
+      }
+      const data = buildLiveRequestsOverview(
+        [
+          makeMessage({
+            id: "msg:2026-12-26T18-00-00-000Z:ses-dup",
+            session: "ses-dup",
+            stamp: "2026-12-26T18-00-00-000Z",
+            ide: "opencode",
+            branch: "session/dup",
+            requests: [
+              { id: "2026-12-26T18-00-00-000Z_r1", state: REQUEST_OPEN, reading: { title: "First live item" } },
+              { id: "2026-12-26T18-00-00-000Z_r2", state: REQUEST_OPEN, reading: { title: "Second live item" } },
+            ],
+          }),
+        ],
+        Date.parse("2026-12-26T18:06:00.000Z"),
+      )
+
+      const container = makeEl("section")
+      mod.renderLiveRequestsView(container, data, "all", "", "", "live", {}, false, null, {
+        onFilterChange: () => {},
+        onSessionChange: () => {},
+        onSelectRequest: () => {},
+        onLoadSession: () => {},
+        onResumeSession: () => {},
+        onSelectTask: () => {},
+        onRetry: () => {},
+      })
+
+      const allNodes = flatten(container)
+      const loadSessionBtns = allNodes.filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Load session")
+      const resumeBtns = allNodes.filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Resume in opencode")
+      assert.equal(loadSessionBtns.length, 1, "Load session should appear once in session header, not repeated per card")
+      assert.equal(resumeBtns.length, 1, "Resume in <ide> should appear once in session header, not repeated per card")
+
+      // Unified single phase filter strip (no bulky lc-kpi tiles and no second row of phase choice-pills)
+      const kpis = allNodes.filter((n) => /\blc-kpi\b/.test(n.className))
+      const summaryStrips = allNodes.filter((n) => /\blc-summary-strip\b/.test(n.className))
+      const phaseChoicePills = allNodes.filter(
+        (n) => /\blc-choice-pill\b/.test(n.className) && /All active|Needs Simon|Working|Reading/.test(fullText(n)),
+      )
+      assert.equal(kpis.length, 0, "Live Requests should use compact lc-summary-strip instead of lc-kpi cards")
+      assert.equal(summaryStrips.length, 1, "Live Requests should render one unified lc-summary-strip phase filter")
+      assert.equal(phaseChoicePills.length, 0, "Live Requests must not stack a second row of phase filter pills")
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDoc
+    }
+  })
 })

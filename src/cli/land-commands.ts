@@ -287,8 +287,9 @@ async function problemsOfTheLedgerCheck(
   try {
     if (await gitIsCommitApproved(store, repoRoot, sha)) return []
     if (await gitIsTreeApproved(store, repoRoot, sha)) return []
-  } catch {
-    // Store unreachable or unreadable.
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    return [`the local commit ledger could not be read: ${detail}`]
   }
   return ["the local commit ledger holds no approval for it"]
 }

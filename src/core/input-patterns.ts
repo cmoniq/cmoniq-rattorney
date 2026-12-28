@@ -160,7 +160,7 @@ export const MOOD_SENTIMENT_RULE: InputRule = {
 export const SELF_DISCLOSURE_FILLER_RULE: InputRule = {
   field: "self-disclosure",
   rule: 'must reveal something concrete about the speaker — omit instead of writing filler ("None.", "N/A", "Nothing revealed")',
-  example: "Simon prioritizes strict isolation around parallel live sessions.",
+  example: "The developer prioritizes strict isolation around parallel live sessions.",
 }
 
 /** The rule against copying the same normalized text across distinct four-ears fields (SRQ-RAT-143). */

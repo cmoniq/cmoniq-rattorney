@@ -169,6 +169,7 @@ export function renderLiveRequestTicket(
     readonly onLoadSession: (sessionId: string, highlightRequestId?: string) => void
     readonly onResumeSession?: (sessionId: string, ide?: string) => void
     readonly onSelectTask: (taskId: string) => void
+    readonly showSessionActions?: boolean
   },
 ): HTMLElement {
   const classes = [
@@ -212,23 +213,25 @@ export function renderLiveRequestTicket(
   body.appendChild(renderMiniLifecycleTrack(req.phase))
 
   const chips = el("div", "chip-row")
-  const sessionBtn = el("button", "lc-button lc-button-small", "Load session")
-  sessionBtn.type = "button"
-  sessionBtn.setAttribute("aria-label", `Load full session ${req.session}`)
-  sessionBtn.addEventListener("click", (event) => {
-    event.stopPropagation()
-    callbacks.onLoadSession(req.session, req.id)
-  })
-  chips.appendChild(sessionBtn)
-  if (callbacks.onResumeSession && req.ide) {
-    const resumeBtn = el("button", "lc-button lc-button-small", `Resume in ${req.ide}`)
-    resumeBtn.type = "button"
-    resumeBtn.setAttribute("aria-label", `Resume session ${req.session} in ${req.ide}`)
-    resumeBtn.addEventListener("click", (event) => {
+  if (callbacks.showSessionActions !== false) {
+    const sessionBtn = el("button", "lc-button lc-button-small", "Load session")
+    sessionBtn.type = "button"
+    sessionBtn.setAttribute("aria-label", `Load full session ${req.session}`)
+    sessionBtn.addEventListener("click", (event) => {
       event.stopPropagation()
-      callbacks.onResumeSession?.(req.session, req.ide)
+      callbacks.onLoadSession(req.session, req.id)
     })
-    chips.appendChild(resumeBtn)
+    chips.appendChild(sessionBtn)
+    if (callbacks.onResumeSession && req.ide) {
+      const resumeBtn = el("button", "lc-button lc-button-small", `Resume in ${req.ide}`)
+      resumeBtn.type = "button"
+      resumeBtn.setAttribute("aria-label", `Resume session ${req.session} in ${req.ide}`)
+      resumeBtn.addEventListener("click", (event) => {
+        event.stopPropagation()
+        callbacks.onResumeSession?.(req.session, req.ide)
+      })
+      chips.appendChild(resumeBtn)
+    }
   }
   if (req.taskId && req.taskShortId) {
     const taskBtn = el("button", "lc-button lc-button-small", `Task ${req.taskShortId}`)

@@ -25,6 +25,15 @@ export function wayOutOfDirtyWorktree(): string {
   ].join("\n")
 }
 
+/** The way out of a landing blocked by a stale git index.lock in the worktree git-dir. */
+export function wayOutOfIndexLock(lockPath: string): string {
+  return [
+    "The way out: verify no git process is still active in this worktree, remove the stale lock, and land again:",
+    `  rm -f ${lockPath}`,
+    "  rattorney land",
+  ].join("\n")
+}
+
 /** The way out of a landing whose branch carries merge commits. */
 export function wayOutOfMergeCommits(upstream: string): string {
   return [

@@ -4,6 +4,38 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.13.0 - 2026-12-28
+
+### Added
+
+- Add optional item tags across tasks, incidents, and memories with `AND` filtering, inherited live-request tags, and `Flat` / `Project` / `Tag` grouping views in `rattorney ui`.
+- Add opt-in group-by-project views across `Tasks`, `Closed`, and `Incidents` in `rattorney ui`.
+- Add a live `Cockpits` switcher, `Ctrl+K` command palette, running-UI reuse, and a read-only `quotapus` capacity drawer (`/api/quotapus`) in `rattorney ui`.
+- Suggest a handover note and fresh session after landing a branch.
+
+### Changed
+
+- Streamline the sticky top bar in `rattorney ui` to at most four controls and deduplicate chrome between `Tasks` and `Live`.
+- Keep launched terminal windows open on exit and add standalone working-directory resolution plus macOS and Windows terminal adapters.
+- Narrow the worktree guidance trigger to `git worktree add`, move the primary-checkout realign hint onto the checkout guard, and add `followUpCheck` metadata to worktree and landing guard instructions.
+- Require `@cmoniq/cmoniq-config` `^0.8.0`, `@cmoniq/cmoniq-ide-adapter` `^0.14.0`, and `@cmoniq/cmoniq-rizzler` `^0.5.0`.
+
+### Fixed
+
+- Fix narrow-viewport (`375px`) card collapse, drawer close pinning, `quotapus` drawer overlap, and empty-state code formatting in `rattorney ui`.
+- Allow own-worktree `index.lock` recovery and avoid unnecessary index locks during `rattorney land` and status probes.
+- Parse HTTPS remote slugs and fail closed on landing, primary-store, and Git errors.
+- Read `created.data.rev` in `CouchDBStore.putMemory()`.
+- Check stale inherited requirement contexts against searches and keep evidence paths under `tracked_impl` ungated.
+- Omit empty `profile` properties and profile hints from `focus_work`, `read_request.focus`, and focus refusals when no focus profiles are defined.
+- Make the unfocused reading reminder actionable, suppress contradictory current-request prompts, exempt scratch `/tmp` shell writes from the focus gate, and preserve active target handbooks across focus changes.
+- Preserve open earlier requests on chat-only readings.
+- Replace hardcoded placeholder names in public CLI output and refusal messages.
+
+### Documentation
+
+- Document item tags and `Flat` / `Project` / `Tag` grouping, opt-in group-by-project views, the `quotapus` capacity drawer, keep-open terminal launcher and cross-platform adapters, primary-checkout guard reset hints, post-landing handover guidance, handbook preservation, profile-less MCP schemas, `/tmp` focus-gate exemptions, and clean CouchDB setup examples.
+
 ## 0.12.0 - 2026-12-26
 
 ### Added

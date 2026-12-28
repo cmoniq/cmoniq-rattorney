@@ -246,17 +246,29 @@ export function createBackendStatusController(
   let panelOpen = false
   let checking = false
 
+  const setPopoverOpen = (open: boolean): void => {
+    dom.syncPopover.hidden = !open
+    dom.syncMenuBtn.setAttribute("aria-expanded", String(open))
+  }
+
   const syncButton = (): void => {
     dom.backendBtn.setAttribute("aria-expanded", String(panelOpen))
     dom.backendPanel.hidden = !panelOpen
     if (!latest) {
       dom.backendBtnLabel.textContent = "Backend…"
       dom.backendBtnDot.removeAttribute("data-tone")
+      dom.syncBtnLabel.textContent = "Sync"
+      dom.syncBtnDot.removeAttribute("data-tone")
       return
     }
+    const tone = toneForOverall(latest.state)
     dom.backendBtnLabel.textContent = latest.badgeLabel
-    dom.backendBtnDot.dataset.tone = toneForOverall(latest.state)
+    dom.backendBtnDot.dataset.tone = tone
     dom.backendBtn.title = `${latest.headline} — ${latest.summary} (Click to inspect)`
+    dom.syncBtnDot.dataset.tone = tone
+    dom.syncBtnLabel.textContent =
+      latest.state === "offline" ? "Offline" : latest.state === "healthy" ? "Sync" : "Sync!"
+    dom.syncMenuBtn.title = `${latest.badgeLabel} — ${latest.headline}`
   }
 
   const renderPanel = (): void => {
@@ -361,7 +373,24 @@ export function createBackendStatusController(
     }
   }
 
-  dom.backendBtn.addEventListener("click", () => setOpen(!panelOpen))
+  dom.syncMenuBtn.addEventListener("click", (evt) => {
+    evt.stopPropagation()
+    setPopoverOpen(dom.syncPopover.hidden)
+  })
+  dom.backendBtn.addEventListener("click", () => {
+    setPopoverOpen(false)
+    setOpen(!panelOpen)
+  })
+  document.addEventListener("click", (evt) => {
+    if (!dom.syncPopover.hidden && !dom.syncPopover.contains(evt.target as Node)) setPopoverOpen(false)
+  })
+  window.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !dom.syncPopover.hidden) {
+      evt.preventDefault()
+      setPopoverOpen(false)
+      dom.syncMenuBtn.focus()
+    }
+  })
 
   return { update, refresh, setOpen, isOpen: () => panelOpen }
 }

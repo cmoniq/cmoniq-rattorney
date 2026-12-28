@@ -299,13 +299,41 @@ test("the update moves the configurations to the current format and leaves the d
   const machine = newMachine()
   try {
     await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
+    const expectedSkills = skillFilesOf(machine)
+    assert.ok(expectedSkills.length > 0, "init installed no rattorney skills to verify update against")
+    const originalSkills = new Map(
+      expectedSkills.map((skill) => [skill, readFileSync(join(machine.skillsDir, skill, "SKILL.md"), "utf8")]),
+    )
+    const entryBefore = readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"]
+    assert.ok(entryBefore?.inputsHash, "init did not record inputsHash before update")
+
+    // Remove one delivered skill and modify another (when multiple exist) so update must
+    // reinstall rattorney skills through rizzler rather than succeeding on stale disk state.
+    rmSync(join(machine.skillsDir, expectedSkills[0]!, "SKILL.md"))
+    if (expectedSkills.length > 1) {
+      writeFileSync(join(machine.skillsDir, expectedSkills[1]!, "SKILL.md"), "drifted skill content\n", "utf8")
+    }
+
     const code = await withMachine(machine, async () => await runCli(["update", "--json"]))
     assert.equal(code, 0)
     assert.ok(existsSync(configPath(machine.env)), "the configuration of the user went away")
     const entry = readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"]
     assert.ok(entry, "rattorney is not in the registry of the tools of the machine")
-    assert.ok(entry.inputsHash, "the delivery through rizzler did not write the hash of the inputs")
+    assert.equal(entry.inputsHash, entryBefore.inputsHash, "the delivery through rizzler changed the hash of the inputs")
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true)
+
+    assert.deepEqual(skillFilesOf(machine), expectedSkills, "update did not restore the missing rattorney skill through rizzler")
+    for (const [skill, expectedContent] of originalSkills) {
+      assert.equal(
+        readFileSync(join(machine.skillsDir, skill, "SKILL.md"), "utf8"),
+        expectedContent,
+        `update did not restore rattorney skill ${skill} through rizzler`,
+      )
+    }
+
+    const doctor = await doctorOf(machine)
+    assert.equal(doctor.code, 0, "the doctor of rattorney failed after update")
+    assert.equal(doctor.payload.ok, true, "the doctor payload was not ok after update")
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }

@@ -120,7 +120,7 @@ export function findUpstreamFileDrift(options: {
       : [
           ...new Set([
             ...nonEmptyLines(git(options.repoRoot, ["diff", "--name-only", `${mergeBase}..HEAD`])),
-            ...nonEmptyLines(git(options.repoRoot, ["diff", "--name-only", "HEAD"])),
+            ...nonEmptyLines(git(options.repoRoot, ["--no-optional-locks", "diff", "--name-only", "HEAD"])),
           ]),
         ]
     const overlappingPaths = candidates.filter((path) => upstreamChanged.has(path))

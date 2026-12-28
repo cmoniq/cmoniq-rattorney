@@ -43,13 +43,26 @@ export interface PipelineWaitSetup {
  */
 export function repositoryOfRemoteUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "")
-  const cut = trimmed.lastIndexOf("/")
-  if (cut < 0) return ""
-  const name = trimmed.slice(cut + 1).replace(/\.git$/, "")
-  const owner = trimmed.slice(0, cut).split("/").filter((part) => part !== "")[0] ?? ""
-  const ownerName = owner.includes(":") ? owner.slice(owner.indexOf(":") + 1) : owner
-  if (ownerName === "" || name === "") return ""
-  return `${ownerName}/${name}`
+  if (trimmed === "") return ""
+
+  let pathPart = trimmed
+  if (trimmed.includes("://")) {
+    try {
+      pathPart = new URL(trimmed).pathname
+    } catch {
+      return ""
+    }
+  } else {
+    const scp = /^[^/]+:([^/].*)$/.exec(trimmed)
+    if (scp) pathPart = scp[1] ?? ""
+  }
+
+  const segments = pathPart.split("/").filter((part) => part !== "")
+  if (segments.length < 2) return ""
+  const name = (segments[segments.length - 1] ?? "").replace(/\.git$/, "")
+  const owner = segments[segments.length - 2] ?? ""
+  if (owner === "" || name === "") return ""
+  return `${owner}/${name}`
 }
 
 /** The repository of the remote of the landing; empty when the remote names none. */

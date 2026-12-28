@@ -44,7 +44,7 @@ export function uncommittedFiles(checkoutPath: string): UncommittedFile[] {
 /** The status of a checkout, with the NUL separator; the empty text when git cannot answer. */
 function statusOf(checkoutPath: string): string {
   try {
-    return gitInCheckout(checkoutPath, ["status", "--porcelain", "--untracked-files=all", "-z"])
+    return gitInCheckout(checkoutPath, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "-z"])
   } catch {
     return ""
   }

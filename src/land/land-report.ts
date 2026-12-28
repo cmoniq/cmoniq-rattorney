@@ -67,7 +67,7 @@ function uncommittedEntries(repoRoot: string): string[] {
   const primary = primaryCheckoutOf(repoRoot)
   if (primary === undefined) return []
   try {
-    return git(primary, ["status", "--porcelain", "--untracked-files=normal"])
+    return git(primary, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"])
       .split("\n")
       .map((line) => line.trimEnd())
       .filter((line) => line !== "")

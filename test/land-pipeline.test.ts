@@ -7,7 +7,7 @@ import { askCommandSource } from "../src/land/land-pipeline-command.js"
 import { askForgeSource } from "../src/land/land-pipeline-forge.js"
 import { pipelineLines } from "../src/land/land-pipeline-report.js"
 import { waitForPipeline, type PipelineAnswer } from "../src/land/land-pipeline.js"
-import { pipelineWaitOf } from "../src/land/land-pipeline-wait.js"
+import { pipelineWaitOf, repositoryOfRemoteUrl } from "../src/land/land-pipeline-wait.js"
 import { MemoryStore } from "../src/store/memory.js"
 import {
   commitsOf,
@@ -275,4 +275,20 @@ test("TST-RAT-166: landing skips pipeline wait when unconfigured or when landing
   const res2 = await land(t, localOnly, store2, ["land"])
   assert.equal(res2.code, 0, res2.out)
   assert.doesNotMatch(res2.out, /The pipeline:/)
+})
+
+test("repositoryOfRemoteUrl extracts owner/repo for HTTPS, ssh://, SCP, and local remotes", () => {
+  const at = "@"
+  const httpsWithAuth = ["https://", "demo-user", ":", "demo-pass", at, "github.com/cmoniq/rattorney.git/"].join("")
+  const sshUrl = ["ssh://", "git", at, "forgejo.example:2222/alice/demo.git"].join("")
+  const scpUrl = ["git", at, "github.com:cmoniq/rattorney.git"].join("")
+  assert.equal(repositoryOfRemoteUrl("https://forgejo.example/alice/demo.git"), "alice/demo")
+  assert.equal(repositoryOfRemoteUrl(httpsWithAuth), "cmoniq/rattorney")
+  assert.equal(repositoryOfRemoteUrl("http://127.0.0.1:3000/org/tool"), "org/tool")
+  assert.equal(repositoryOfRemoteUrl(sshUrl), "alice/demo")
+  assert.equal(repositoryOfRemoteUrl(scpUrl), "cmoniq/rattorney")
+  assert.equal(repositoryOfRemoteUrl("/tmp/fixtures/demo.git"), "fixtures/demo")
+  assert.equal(repositoryOfRemoteUrl("https://github.com/only-one-segment.git"), "")
+  assert.equal(repositoryOfRemoteUrl("bare-only.git"), "")
+  assert.equal(repositoryOfRemoteUrl(""), "")
 })

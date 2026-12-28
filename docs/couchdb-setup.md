@@ -65,10 +65,9 @@ Workstations with a VPN peer use `remote_url = "http://<board-vpn-address>:8787"
 instance (or a temporary SSH tunnel) uses
 `http://127.0.0.1:8787`.
 
-The client carries **no database credential** - it never speaks to the database. The token
-is a credential of the service: it lives in the secrets store
-(`02_configs/secrets/board/configs/rattorney-stack/.env`) and in the board's
-`/etc/opencode-web.env`, never in a repository.
+The client carries **no database credential** - it never speaks to the database. The API
+token is a credential of the service: keep it in your host secret store or service
+environment file outside git, never in a repository.
 
 Environment variable overrides (useful for CI or isolated tests):
 

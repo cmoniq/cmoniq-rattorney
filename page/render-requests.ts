@@ -1,5 +1,5 @@
 import { makeSessionBadge } from "./cockpit-urls.js"
-import { el, formatRelativeTime, makeMetaChip } from "./element.js"
+import { el, formatRelativeTime, makeEmptyIcon, makeMetaChip } from "./element.js"
 import {
   renderLiveRequestTicket,
   type LiveRequestFilterMode,
@@ -128,11 +128,8 @@ export function renderLiveRequestsView(
   const nowMs = Date.now()
   const streamMeta = streamStatusLabel(streamStatus)
 
-  const pipelinePanel = el("section", "lc-panel live-pipeline-panel")
-  const pipeHead = el("div", "lc-panel-head")
+  const headerRow = el("div", "live-header-row")
   const headLeft = el("div", "chip-row")
-  headLeft.appendChild(el("h2", "", "Live Request Pipeline"))
-  headLeft.appendChild(el("span", "lc-count", String(data.counts.total)))
   const statusChip = el("span", "lc-meta-chip live-stream-chip")
   statusChip.dataset.tone = streamMeta.tone
   const dot = el("span", `lc-dot${streamStatus === "live" ? " is-live-pulse" : ""}`)
@@ -140,61 +137,55 @@ export function renderLiveRequestsView(
   statusChip.appendChild(dot)
   statusChip.appendChild(document.createTextNode(streamMeta.text))
   headLeft.appendChild(statusChip)
-  pipeHead.appendChild(headLeft)
+  headerRow.appendChild(headLeft)
 
-  const headRight = el(
-    "span",
-    "lc-small-print",
-    `${data.counts.sessions} active session${data.counts.sessions === 1 ? "" : "s"} · ${data.counts.needsAttention} needing attention · ${new Date(data.generatedAt).toLocaleTimeString()}`,
+  headerRow.appendChild(
+    el(
+      "span",
+      "lc-small-print",
+      `${data.counts.sessions} active session${data.counts.sessions === 1 ? "" : "s"} · ${data.counts.needsAttention} needing attention · ${new Date(data.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+    ),
   )
-  pipeHead.appendChild(headRight)
-  pipelinePanel.appendChild(pipeHead)
+  container.appendChild(headerRow)
 
-  const pipeBody = el("div", "lc-panel-body live-pipeline-body")
-  const stageStrip = el("div", "live-pipeline-grid")
-  const totalForBar = Math.max(1, data.counts.total)
-  for (const stage of PIPELINE_STAGES) {
-    const count = data.counts.byPhase[stage.phase]
-    const active = filterMode === stage.phase
-    const btn = el("button", "lc-kpi kpi-btn live-stage-card")
+  const phaseStrip = el("div", "lc-summary-strip")
+  phaseStrip.setAttribute("role", "group")
+  phaseStrip.setAttribute("aria-label", "Filter live requests by phase")
+  const phaseItems: readonly {
+    readonly mode: LiveRequestFilterMode
+    readonly label: string
+    readonly count: number
+    readonly tone?: string
+  }[] = [
+    { mode: "all", label: "All active", count: data.counts.total },
+    {
+      mode: "attention",
+      label: "Needs Simon",
+      count: data.counts.needsAttention,
+      ...(data.counts.needsAttention > 0 ? { tone: "bad" } : {}),
+    },
+    ...PIPELINE_STAGES.map((stage) => ({
+      mode: stage.phase,
+      label: stage.label,
+      count: data.counts.byPhase[stage.phase],
+      ...(data.counts.byPhase[stage.phase] > 0 ? { tone: stage.tone } : {}),
+    })),
+  ]
+  for (const item of phaseItems) {
+    const active = filterMode === item.mode
+    const btn = el("button", "lc-summary-item")
     btn.type = "button"
     btn.setAttribute("aria-pressed", String(active))
-    if (count > 0) btn.dataset.tone = stage.tone
-    btn.appendChild(el("span", "lc-kpi-lbl", stage.label))
-    btn.appendChild(el("span", "lc-kpi-val", String(count)))
-    btn.appendChild(el("span", "lc-small-print", stage.hint))
-    const bar = el("div", "lc-progress")
-    if (count > 0) bar.dataset.tone = stage.tone
-    const fill = el("span")
-    fill.style.inlineSize = `${count > 0 ? Math.max(10, Math.round((count / totalForBar) * 100)) : 0}%`
-    bar.appendChild(fill)
-    btn.appendChild(bar)
-    btn.addEventListener("click", () => callbacks.onFilterChange(active ? "all" : stage.phase))
-    stageStrip.appendChild(btn)
+    if (item.tone) btn.dataset.tone = item.tone
+    btn.appendChild(el("span", "lc-summary-value", String(item.count)))
+    btn.appendChild(el("span", "lc-summary-label", item.label))
+    btn.addEventListener("click", () => callbacks.onFilterChange(active && item.mode !== "all" ? "all" : item.mode))
+    phaseStrip.appendChild(btn)
   }
-  pipeBody.appendChild(stageStrip)
-  pipelinePanel.appendChild(pipeBody)
-  container.appendChild(pipelinePanel)
-
-  const toolbar = el("div", "analytics-toolbar")
-  const pills = el("div", "chip-row")
-  const quickChoices: readonly (readonly [LiveRequestFilterMode, string, number])[] = [
-    ["all", "All active", data.counts.total],
-    ["attention", "Needs Simon", data.counts.needsAttention],
-    ["working", "Working", data.counts.byPhase.working],
-    ["reading", "Reading", data.counts.byPhase.reading],
-  ]
-  for (const [mode, label, count] of quickChoices) {
-    const btn = el("button", "lc-choice-pill")
-    btn.type = "button"
-    btn.setAttribute("aria-pressed", String(filterMode === mode))
-    btn.appendChild(document.createTextNode(`${label} `))
-    btn.appendChild(el("span", "lc-mono", String(count)))
-    btn.addEventListener("click", () => callbacks.onFilterChange(mode))
-    pills.appendChild(btn)
-  }
+  container.appendChild(phaseStrip)
 
   if (data.sessions.length > 1) {
+    const pills = el("div", "chip-row")
     const allSesBtn = el("button", "lc-choice-pill", "All sessions")
     allSesBtn.type = "button"
     allSesBtn.setAttribute("aria-pressed", String(!selectedSession))
@@ -212,10 +203,8 @@ export function renderLiveRequestsView(
       btn.addEventListener("click", () => callbacks.onSessionChange(selectedSession === ses.session ? "" : ses.session))
       pills.appendChild(btn)
     }
+    container.appendChild(pills)
   }
-  toolbar.appendChild(pills)
-  toolbar.appendChild(el("span", "lc-small-print", "Select any request ticket to inspect full contract reading, questions, and touched files."))
-  container.appendChild(toolbar)
 
   const matchingSessions = data.sessions
     .filter((ses) => !selectedSession || ses.session === selectedSession)
@@ -226,7 +215,8 @@ export function renderLiveRequestsView(
     .filter((ses) => ses.requests.length > 0)
 
   if (matchingSessions.length === 0) {
-    const empty = el("section", "lc-card lc-empty-state")
+    const empty = el("section", "lc-empty-state")
+    empty.appendChild(makeEmptyIcon())
     if (data.counts.total === 0) {
       empty.appendChild(el("h2", "", "No active requests in flight"))
       empty.appendChild(
@@ -294,6 +284,7 @@ export function renderLiveRequestsView(
           onLoadSession: callbacks.onLoadSession,
           ...(callbacks.onResumeSession ? { onResumeSession: callbacks.onResumeSession } : {}),
           onSelectTask: callbacks.onSelectTask,
+          showSessionActions: false,
         }),
       )
     }

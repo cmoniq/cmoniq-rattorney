@@ -111,7 +111,7 @@ export function makeSessionBadge(cockpits: SiblingCockpits | undefined, sessionI
     a.rel = "noopener noreferrer"
     a.title = `Open session ${sessionId} in Rizzstructions Studio`
     a.appendChild(el("strong", "", "Session"))
-    a.appendChild(document.createTextNode(shortId))
+    a.appendChild(el("span", "", shortId))
     return a
   }
   const chip = makeMetaChip(shortId, "open", "Session")

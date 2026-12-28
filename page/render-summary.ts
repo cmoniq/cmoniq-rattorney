@@ -118,7 +118,7 @@ export function renderSummaryStrip(
       },
     },
     {
-      label: "Ready now",
+      label: "Ready",
       value: counts.ready,
       tone: "good",
       active: state.readyOnly && (state.view === "tickets" || state.view === "board" || state.view === "table"),
@@ -161,13 +161,18 @@ export function renderSummaryStrip(
   ]
 
   container.replaceChildren()
+  if (counts.total === 0) {
+    container.hidden = true
+    return
+  }
+  container.hidden = false
   for (const tile of tiles) {
-    const btn = el("button", "lc-kpi kpi-btn")
+    const btn = el("button", "lc-summary-item")
     btn.type = "button"
     btn.setAttribute("aria-pressed", String(tile.active))
     if (tile.tone) btn.dataset.tone = tile.tone
-    btn.appendChild(el("span", "lc-kpi-lbl", tile.label))
-    btn.appendChild(el("span", "lc-kpi-val", String(tile.value)))
+    btn.appendChild(el("span", "lc-summary-value", String(tile.value)))
+    btn.appendChild(el("span", "lc-summary-label", tile.label))
     btn.addEventListener("click", tile.onClick)
     container.appendChild(btn)
   }

@@ -47,6 +47,7 @@ export function createDetailDrawerController(
     dom.detailDrawer.dataset.open = "false"
     dom.detailDrawer.setAttribute("aria-hidden", "true")
     dom.detailBackdrop.hidden = true
+    document.body.classList.remove("has-detail-drawer")
     onStateChange()
     if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus()
     lastTriggerEl = null
@@ -64,6 +65,7 @@ export function createDetailDrawerController(
     dom.detailBackdrop.hidden = false
     dom.detailDrawer.dataset.open = "true"
     dom.detailDrawer.setAttribute("aria-hidden", "false")
+    document.body.classList.add("has-detail-drawer")
     dom.drawerHeadBadges.replaceChildren()
     dom.drawerTitle.textContent = "Loading task…"
     dom.drawerBody.replaceChildren(el("p", "lc-small-print", `Fetching ${taskId}…`))
@@ -102,6 +104,7 @@ export function createDetailDrawerController(
     dom.detailBackdrop.hidden = false
     dom.detailDrawer.dataset.open = "true"
     dom.detailDrawer.setAttribute("aria-hidden", "false")
+    document.body.classList.add("has-detail-drawer")
     render(dom.drawerHeadBadges, dom.drawerTitle, dom.drawerBody)
     onStateChange()
   }

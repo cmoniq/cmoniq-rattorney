@@ -152,7 +152,11 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
 }
 
 /** Render the live quotapus quota, burn-pace, and subscription recommendation strip. */
-export function renderQuotapusSection(state: LaunchComposerState, controller: TaskLaunchController): HTMLElement {
+export function renderQuotapusSection(
+  state: LaunchComposerState,
+  controller: TaskLaunchController,
+  onOpenQuotapus?: () => void,
+): HTMLElement {
   const section = el("section", "composer-section")
   const head = el("div", "drawer-section-head")
   const titleRow = el("div", "chip-row")
@@ -162,11 +166,19 @@ export function renderQuotapusSection(state: LaunchComposerState, controller: Ta
   else if (state.options?.quotapus.state === "offline") titleRow.appendChild(makeMetaChip("Offline", "warn"))
   head.appendChild(titleRow)
 
+  const actionsRow = el("div", "chip-row")
+  if (onOpenQuotapus) {
+    const advisorBtn = el("button", "lc-text-button", "Full advisor")
+    advisorBtn.type = "button"
+    advisorBtn.addEventListener("click", onOpenQuotapus)
+    actionsRow.appendChild(advisorBtn)
+  }
   const refreshBtn = el("button", "lc-text-button", "Refresh quota")
   refreshBtn.type = "button"
   refreshBtn.disabled = state.optionsLoading
   refreshBtn.addEventListener("click", () => void controller.refreshOptions(true))
-  head.appendChild(refreshBtn)
+  actionsRow.appendChild(refreshBtn)
+  head.appendChild(actionsRow)
   section.appendChild(head)
 
   if (state.optionsError) {

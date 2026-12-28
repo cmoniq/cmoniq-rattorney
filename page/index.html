@@ -15,26 +15,15 @@
 <body class="lc-drafting-grid">
   <header class="lc-top-bar topbar">
     <div class="bar-left">
-      <img class="bar-mark" src="icon.svg" alt="" width="32" height="32">
       <div class="bar-identity">
-        <h1 class="lc-bar-name">rattorney</h1>
-        <span class="lc-bar-path" id="meta" aria-live="polite">Loading workspace…</span>
-      </div>
-    </div>
-
-    <div class="bar-center">
-      <div class="lc-segmented view-switcher" id="workspace-switcher" role="group" aria-label="Workspace">
-        <button class="lc-seg-btn nav-workspace-btn" type="button" data-workspace="requests" aria-pressed="false">
-          <span>Live</span>
-          <span class="lc-count" id="live-nav-count" data-tone="accent" hidden>0</span>
-        </button>
-        <button class="lc-seg-btn nav-workspace-btn" type="button" data-workspace="tasks" aria-pressed="true">Tasks</button>
-        <button class="lc-seg-btn nav-workspace-btn" type="button" data-workspace="delivery" aria-pressed="false">Delivery</button>
-        <button class="lc-seg-btn nav-workspace-btn" type="button" data-workspace="incidents" aria-pressed="false">
-          <span>Incidents</span>
-          <span class="lc-count" id="incidents-nav-count" data-tone="bad" hidden>0</span>
-        </button>
-        <button class="lc-seg-btn nav-workspace-btn" type="button" data-workspace="memories" aria-pressed="false">Memories</button>
+        <h1 class="lc-bar-name">
+          <span class="lc-brand-lockup">
+            <img class="lc-brand-lockup-img is-dark" src="lockup-dark.svg" alt="rattorney" height="32">
+            <img class="lc-brand-lockup-img is-light" src="lockup-light.svg" alt="rattorney" height="32">
+          </span>
+          <span class="sr-only">rattorney</span>
+        </h1>
+        <span class="lc-bar-path" id="meta" aria-live="polite">Loading…</span>
       </div>
     </div>
 
@@ -58,15 +47,24 @@
         <span>Launch</span>
         <span class="lc-count" id="launch-dock-count" data-tone="accent" hidden>0</span>
       </button>
-      <button class="lc-button lc-button-small backend-btn" id="backend-btn" type="button" aria-expanded="false" aria-controls="backend-panel">
-        <span class="lc-dot" id="backend-btn-dot" aria-hidden="true"></span>
-        <span id="backend-btn-label">Backend…</span>
-      </button>
-      <button class="lc-chip" id="auto-refresh-btn" type="button" role="switch" aria-checked="true" aria-label="Live auto-refresh">
-        <span class="lc-chip-track" aria-hidden="true"><span class="lc-chip-thumb"></span></span>
-        <span>Live</span>
-      </button>
-      <button class="lc-button lc-button-small" id="refresh-btn" type="button">Refresh</button>
+      <div class="sync-anchor">
+        <button class="lc-button lc-button-small lc-menu-button sync-menu-btn" id="sync-menu-btn" type="button" aria-expanded="false" aria-controls="sync-popover">
+          <span class="lc-dot" id="sync-btn-dot" aria-hidden="true"></span>
+          <span id="sync-btn-label">Sync</span>
+        </button>
+        <div class="lc-popover sync-popover" id="sync-popover" hidden>
+          <p class="lc-group-label">Sync &amp; storage</p>
+          <button class="lc-button lc-button-small backend-btn" id="backend-btn" type="button" aria-expanded="false" aria-controls="backend-panel">
+            <span class="lc-dot" id="backend-btn-dot" aria-hidden="true"></span>
+            <span id="backend-btn-label">Backend…</span>
+          </button>
+          <button class="lc-chip" id="auto-refresh-btn" type="button" role="switch" aria-checked="true" aria-label="Live auto-refresh">
+            <span class="lc-chip-track" aria-hidden="true"><span class="lc-chip-thumb"></span></span>
+            <span>Live auto-refresh</span>
+          </button>
+          <button class="lc-button lc-button-small" id="refresh-btn" type="button">Refresh now</button>
+        </div>
+      </div>
       <button class="lc-theme-toggle" id="theme-btn" type="button" role="switch" aria-checked="true" aria-label="Dark mode">
         <svg class="lc-theme-ico lc-ico-sun" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
           <circle cx="9" cy="9" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -79,6 +77,20 @@
       </button>
     </div>
   </header>
+
+  <nav class="lc-window-tabs workspace-tabs" id="workspace-switcher" role="tablist" aria-label="Workspace">
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="tasks" aria-selected="true">Tasks</button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="requests" aria-selected="false">
+      <span>Live</span>
+      <span class="lc-count" id="live-nav-count" data-tone="accent" hidden>0</span>
+    </button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="delivery" aria-selected="false">Delivery</button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="incidents" aria-selected="false">
+      <span>Incidents</span>
+      <span class="lc-count" id="incidents-nav-count" data-tone="bad" hidden>0</span>
+    </button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="memories" aria-selected="false">Memories</button>
+  </nav>
 
   <main class="shell">
     <section class="lc-explain-box bad" id="error-box" role="alert" hidden>
@@ -97,55 +109,53 @@
 
     <section class="lc-panel" id="backend-panel" aria-label="Storage backend topology" hidden></section>
 
-    <section class="workspace-subnav" id="workspace-subnav" aria-label="Workspace view" hidden>
-      <div class="lc-segmented" id="subnav-switcher" role="group" aria-label="Sub-view">
-        <button class="lc-seg-btn" type="button" data-subview="tickets" data-group="tasks" aria-pressed="true">Cards</button>
-        <button class="lc-seg-btn" type="button" data-subview="board" data-group="tasks" aria-pressed="false">Board</button>
-        <button class="lc-seg-btn" type="button" data-subview="table" data-group="tasks" aria-pressed="false">Table</button>
-        <button class="lc-seg-btn" type="button" data-subview="chains" data-group="delivery" aria-pressed="false">Chains</button>
-        <button class="lc-seg-btn" type="button" data-subview="planned" data-group="delivery" aria-pressed="false">Planned</button>
-        <button class="lc-seg-btn" type="button" data-subview="closed" data-group="delivery" aria-pressed="false">Closed</button>
-        <button class="lc-seg-btn" type="button" data-subview="changes" data-group="delivery" aria-pressed="false">Analytics</button>
-      </div>
-      <span class="lc-small-print" id="workspace-subnav-hint"></span>
-    </section>
-
-    <section class="kpi-strip" id="summary" aria-label="Task summary"></section>
+    <section class="lc-summary-strip" id="summary" aria-label="Task summary" hidden></section>
 
     <section class="lc-panel" id="filter-panel" aria-label="Workspace filters">
       <div class="lc-panel-body filter-body">
         <div class="filter-top-row">
+          <div class="workspace-subnav" id="workspace-subnav" hidden>
+            <div class="lc-segmented" id="subnav-switcher" role="group" aria-label="Sub-view">
+              <button class="lc-seg-btn" type="button" data-subview="tickets" data-group="tasks" aria-pressed="true">Cards</button>
+              <button class="lc-seg-btn" type="button" data-subview="board" data-group="tasks" aria-pressed="false">Board</button>
+              <button class="lc-seg-btn" type="button" data-subview="table" data-group="tasks" aria-pressed="false">Table</button>
+              <button class="lc-seg-btn" type="button" data-subview="chains" data-group="delivery" aria-pressed="false">Chains</button>
+              <button class="lc-seg-btn" type="button" data-subview="planned" data-group="delivery" aria-pressed="false">Planned</button>
+              <button class="lc-seg-btn" type="button" data-subview="closed" data-group="delivery" aria-pressed="false">Closed</button>
+              <button class="lc-seg-btn" type="button" data-subview="changes" data-group="delivery" aria-pressed="false">Analytics</button>
+            </div>
+          </div>
           <div class="lc-field filter-search">
-            <label class="lc-field-label" for="search-input">Search</label>
+            <label class="sr-only" for="search-input">Search</label>
             <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, tag, model, branch" autocomplete="off">
           </div>
-          <div class="lc-field filter-project-inline" id="project-field">
-            <label class="lc-field-label" for="project-select">Project</label>
-            <select class="lc-input" id="project-select">
+          <div class="lc-field filter-project-inline filter-secondary" id="project-field">
+            <label class="sr-only" for="project-select">Project</label>
+            <select class="lc-input" id="project-select" aria-label="Project">
               <option value="">All projects</option>
             </select>
           </div>
-          <div class="filter-actions" id="filter-actions">
-            <div class="lc-segmented group-switcher" id="group-switcher" role="group" aria-label="Group by">
-              <button class="lc-seg-btn" type="button" data-group-by="" aria-pressed="true">Flat</button>
-              <button class="lc-seg-btn" type="button" data-group-by="project" aria-pressed="false">Project</button>
-              <button class="lc-seg-btn" type="button" data-group-by="tag" aria-pressed="false">Tag</button>
-            </div>
-            <button class="lc-button lc-menu-button" id="filters-toggle-btn" type="button" aria-expanded="false" aria-controls="filter-drawer-body">
-              <span>Filters</span>
-              <span class="lc-count" id="filter-active-count" data-tone="accent" hidden>0</span>
-            </button>
-            <button class="lc-text-button" id="clear-filters-btn" type="button" hidden>Clear filters</button>
+          <div class="lc-segmented group-switcher filter-secondary" id="group-switcher" role="group" aria-label="Group by">
+            <button class="lc-seg-btn" type="button" data-group-by="" aria-pressed="true">Flat</button>
+            <button class="lc-seg-btn" type="button" data-group-by="project" aria-pressed="false">Project</button>
+            <button class="lc-seg-btn" type="button" data-group-by="tag" aria-pressed="false">Tag</button>
           </div>
-          <div class="lc-field filter-sort" id="sort-field">
-            <label class="lc-field-label" for="sort-select">Sort</label>
-            <select class="lc-input" id="sort-select">
+          <div class="lc-field filter-sort filter-secondary" id="sort-field">
+            <label class="sr-only" for="sort-select">Sort</label>
+            <select class="lc-input" id="sort-select" aria-label="Sort tasks">
               <option value="status">Priority &amp; status</option>
               <option value="updated">Recently updated</option>
               <option value="created">Newest created</option>
               <option value="project">Project A–Z</option>
               <option value="title">Title A–Z</option>
             </select>
+          </div>
+          <div class="filter-actions" id="filter-actions">
+            <button class="lc-button lc-menu-button" id="filters-toggle-btn" type="button" aria-expanded="false" aria-controls="filter-drawer-body">
+              <span>Filters</span>
+              <span class="lc-count" id="filter-active-count" data-tone="accent" hidden>0</span>
+            </button>
+            <button class="lc-text-button" id="clear-filters-btn" type="button" hidden>Clear filters</button>
           </div>
         </div>
 
@@ -189,7 +199,13 @@
       <p class="lc-small-print">Loading task overview from rattorney store…</p>
     </section>
 
-    <section id="empty-state" class="lc-card lc-empty-state" hidden>
+    <section id="empty-state" class="lc-empty-state" hidden>
+      <span class="lc-empty-icon" aria-hidden="true">
+        <svg class="lc-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10" cy="10" r="7.5"/>
+          <path d="M7 10.2l2 2 4-4.4"/>
+        </svg>
+      </span>
       <h2 id="empty-title">No tasks match these filters</h2>
       <p class="lc-small-print" id="empty-detail">Clear filters or turn off Active only to inspect resolved and closed tasks.</p>
       <div class="chip-row">
@@ -200,19 +216,13 @@
 
     <section id="requests-view" class="view-stack" aria-label="Live requests" hidden></section>
 
-    <section id="tickets-view" class="lc-panel" aria-label="Task tickets" hidden>
-      <div class="lc-panel-head">
-        <div class="chip-row">
-          <h2>Tasks</h2>
-          <span class="lc-count" id="tickets-count">0</span>
-          <div class="chip-row" id="tickets-group-actions" hidden></div>
-        </div>
+    <section id="tickets-view" class="view-stack" aria-label="Task tickets" hidden>
+      <div class="tickets-toolbar" id="tickets-toolbar" hidden>
+        <div class="chip-row" id="tickets-group-actions" hidden></div>
         <span class="lc-small-print" id="tickets-scope-note"></span>
       </div>
-      <div class="lc-panel-body">
-        <div class="ticket-grid" id="tickets-grid"></div>
-        <div class="pagination-bar" id="tickets-pager" hidden></div>
-      </div>
+      <div class="ticket-grid" id="tickets-grid"></div>
+      <div class="pagination-bar" id="tickets-pager" hidden></div>
     </section>
 
     <section id="chains-view" class="view-stack" aria-label="Task chains" hidden></section>
@@ -247,7 +257,7 @@
         </div>
         <span class="lc-small-print" id="table-scope-note"></span>
       </div>
-      <div class="table-scroll">
+      <div class="lc-table-wrap table-scroll">
         <table class="lc-table">
           <thead>
             <tr>
@@ -332,7 +342,7 @@
             <div class="chip-row" id="quotapus-head-badges"></div>
           </div>
         </div>
-        <div class="chip-row">
+        <div class="chip-row drawer-head-actions">
           <button class="lc-button lc-button-small" id="quotapus-refresh-btn" type="button">Refresh</button>
           <button class="lc-icon-button is-quiet" id="quotapus-close-btn" type="button" aria-label="Close quotapus panel">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -360,7 +370,7 @@
 
   <dialog class="lc-dialog" id="cockpits-palette" aria-labelledby="cockpits-palette-title">
     <div class="lc-info-dialog-head">
-      <h2 class="lc-bar-name" id="cockpits-palette-title">Jump to cockpit</h2>
+      <h2 class="lc-info-dialog-title" id="cockpits-palette-title">Jump to cockpit</h2>
       <button class="lc-button lc-button-small" id="cockpits-palette-close" type="button">Close</button>
     </div>
     <div class="lc-dialog-body">

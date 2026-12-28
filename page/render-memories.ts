@@ -1,4 +1,4 @@
-import { el } from "./element.js"
+import { el, makeEmptyIcon } from "./element.js"
 import { setAllProjectsCollapsed } from "./project-groups.js"
 import {
   renderMemoryTicket,
@@ -139,7 +139,8 @@ export function renderMemoriesView(
 
   const matching = data.memories.filter((m) => matchesMemoryScope(m, memState.tag, query, memState.hideSuperseded))
   if (matching.length === 0) {
-    const empty = el("section", "lc-card lc-empty-state")
+    const empty = el("section", "lc-empty-state")
+    empty.appendChild(makeEmptyIcon())
     empty.appendChild(el("h2", "", "No memories match this filter"))
     empty.appendChild(el("p", "lc-small-print", "Clear search or tag filters, or include superseded memories."))
     container.appendChild(empty)

@@ -38,7 +38,7 @@ export function verifiedRevision(task: Task, explicit?: string): string | undefi
   const cwd = taskRepo(task)
   if (d && !d.landedSha) {
     if (cwd !== d.worktree || git(cwd, "branch", "--show-current") !== d.branch ||
-        git(cwd, "status", "--porcelain") !== "") return
+        git(cwd, "--no-optional-locks", "status", "--porcelain") !== "") return
     const head = git(cwd, "rev-parse", "HEAD")
     return !explicit || explicit === head ? head : undefined
   }

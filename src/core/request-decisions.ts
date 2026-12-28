@@ -120,7 +120,7 @@ export function carriedRefusal(record: MessageRecord, records: readonly MessageR
   if (undecided.length === 0) return undefined
   return (
     `Validation refused: the governing message carries judgement-needed request(s) without a decision: ${undecided.join(", ")}. ` +
-    `Record the decision on each first, as the message of Simon gives it - and ask Simon with a blocking question where it does not: ` +
+    `Record the decision on each first, as the developer's message gives it - and ask the developer with a blocking question where it does not: ` +
     `rattorney request close --kind accepted|superseded --ids ${undecided.join(",")} (SRQ-RAT-126).`
   )
 }

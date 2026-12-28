@@ -1,4 +1,4 @@
-import { el } from "./element.js"
+import { el, makeEmptyIcon } from "./element.js"
 import {
   groupIncidentsByProject,
   setAllProjectsCollapsed,
@@ -176,7 +176,8 @@ export function renderIncidentsView(
   }
 
   if (visible.length === 0) {
-    const empty = el("section", "lc-card lc-empty-state")
+    const empty = el("section", "lc-empty-state")
+    empty.appendChild(makeEmptyIcon())
     empty.appendChild(el("h2", "", "No incidents match this filter"))
     empty.appendChild(el("p", "lc-small-print", "Switch to All or clear search/project/tag filters to inspect historical incidents."))
     container.appendChild(empty)

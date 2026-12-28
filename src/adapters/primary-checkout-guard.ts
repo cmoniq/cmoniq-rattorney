@@ -10,10 +10,12 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import {
   checkoutGuardVerdict,
   findPrimaryCheckoutWrite,
+  isInsideDir,
   type CheckoutGuardMode,
   type CheckoutGuardVerdict,
 } from "../core/checkout-guard.js"
 import type { WorktreeFacts } from "../core/main-guard.js"
+import { canonical } from "../hooks/git-commands.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import { declaresWorktreeDiscipline, sessionBranch } from "../worktree/create-session-worktree.js"
 import { listWorktrees } from "../worktree/list-worktrees.js"
@@ -69,6 +71,47 @@ function findSessionWorktree(primaryRoot: string, sessionId: string, facts: Work
   return undefined
 }
 
+/**
+ * Exact `index.lock` path(s) inside the current session's own linked worktree git-dir
+ * (`<primaryRoot>/.git/worktrees/<own-worktree>/index.lock`), never the primary checkout's
+ * `.git/index.lock` and never another session's worktree git-dir (SRQ-RAT-075).
+ */
+function ownWorktreeIndexLockPaths(ctx: PrimaryCheckoutGuardContext, primaryRoot: string): string[] {
+  let ownGitDir: string | undefined
+  if (ctx.facts && !ctx.facts.isPrimaryCheckout) {
+    const owner = readWorktreeSession(ctx.facts.repoRoot)
+    if (owner === "" || owner === ctx.sessionId || ctx.facts.branch === sessionBranch(ctx.sessionId)) {
+      ownGitDir = ctx.facts.gitDir
+    }
+  }
+  if (!ownGitDir) {
+    const sessionWt = findSessionWorktree(primaryRoot, ctx.sessionId, undefined)
+    const wtFacts = sessionWt ? ctx.resolveFacts(sessionWt) : undefined
+    if (wtFacts && !wtFacts.isPrimaryCheckout) ownGitDir = wtFacts.gitDir
+  }
+  if (!ownGitDir) return []
+
+  const absGitDir = resolve(ownGitDir)
+  const canonicalGitDir = canonical(absGitDir)
+  const worktreesAdminDirs = [
+    resolve(primaryRoot, ".git", "worktrees"),
+    resolve(canonical(primaryRoot), ".git", "worktrees"),
+  ]
+  const insideWorktreesAdmin = worktreesAdminDirs.some(
+    (adminDir) =>
+      (isInsideDir(absGitDir, adminDir) && absGitDir !== adminDir) ||
+      (isInsideDir(canonicalGitDir, adminDir) && canonicalGitDir !== adminDir),
+  )
+  if (!insideWorktreesAdmin) return []
+
+  const paths = new Set<string>([
+    join(absGitDir, "index.lock"),
+    join(canonicalGitDir, "index.lock"),
+    join(primaryRoot, ".git", "worktrees", basename(canonicalGitDir), "index.lock"),
+  ])
+  return [...paths]
+}
+
 function nearestExistingDir(targetPath: string): string | undefined {
   let current = dirname(resolve(targetPath))
   while (true) {
@@ -99,12 +142,14 @@ function evaluateForPrimaryRoot(
   const worktreeDeclared = declaresWorktreeDiscipline(primaryRoot)
   const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
   const ownWorktreeRoot = ctx.facts && !ctx.facts.isPrimaryCheckout ? resolve(ctx.facts.repoRoot) : undefined
+  const exemptPaths = ownWorktreeIndexLockPaths(ctx, primaryRoot)
   const write = findPrimaryCheckoutWrite({
     tool: ctx.tool,
     input: ctx.input,
     cwd: ctx.dir,
     primaryRoot,
     linkDirs,
+    exemptPaths,
     safeCommands,
     rawWrittenPaths: ctx.rawWrittenPaths,
     isNestedGitRepo: (absPath, root) => {

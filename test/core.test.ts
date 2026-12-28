@@ -94,6 +94,56 @@ test("read-only shortcut preserves message fields, skips validation, and closes 
   assert.equal(rep?.state, STATE_REPORTED)
 })
 
+test("TST-RAT-028: recording a request on a message holding a chat note replaces the chat note (SRQ-RAT-026)", async () => {
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  await engine.recordPrompt({ session: "ses_chat_replace", prompt: "Inspect X, and fix it if broken." })
+
+  const chatRead = await engine.recordReading({
+    session: "ses_chat_replace",
+    facts: "User wants X inspected first.",
+    chat: "no task - read-only",
+  })
+  assert.equal(chatRead.ok, true)
+  assert.equal(chatRead.record?.message?.chat, "no task - read-only")
+  assert.equal(chatRead.record?.requests.length, 0)
+
+  // A second chat-only reading on the same message is refused.
+  const duplicateChat = await engine.recordReading({
+    session: "ses_chat_replace",
+    chat: "still read-only",
+  })
+  assert.equal(duplicateChat.ok, false)
+
+  // Recording a request replaces the chat note while keeping the message reading and enabling work.
+  const promoted = await engine.recordReading({
+    session: "ses_chat_replace",
+    requests: [
+      {
+        "requested-action": "Fix the bug in X",
+        "expected-result": "X unit test passes",
+      },
+    ],
+  })
+  assert.equal(promoted.ok, true)
+  assert.equal(promoted.record?.message?.chat, undefined, "chat note must be removed once replaced by a request")
+  assert.equal(promoted.record?.message?.facts, "User wants X inspected first.")
+  assert.equal(promoted.record?.requests.length, 1)
+  assert.equal(promoted.record?.state, STATE_WORKING)
+
+  const persisted = await store.getMessage(promoted.record!.id)
+  assert.equal(persisted?.value.message?.chat, undefined)
+  assert.equal(persisted?.value.requests.length, 1)
+
+  // Once replaced by a request, a further reading on the same message is refused.
+  const thirdRead = await engine.recordReading({
+    session: "ses_chat_replace",
+    requests: [{ "requested-action": "extra", "expected-result": "extra" }],
+  })
+  assert.equal(thirdRead.ok, false)
+})
+
 test("blocking ambiguity enforces blocked -> question -> next-message decision flow", async () => {
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store)

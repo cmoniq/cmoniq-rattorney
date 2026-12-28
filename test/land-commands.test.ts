@@ -137,6 +137,27 @@ test("dry run (API and CLI) reports work and changes nothing", async (t) => {
   assert.equal(existsSync(join(fixture.repo, ".git/worktrees/wt")), true)
 })
 
+test("land surfaces ledger store errors instead of misreporting them as unapproved commits", async (t) => {
+  const fixture = makeWayOutFixture()
+  t.after(() => removeFixture(fixture))
+  const env = fixtureEnv()
+  execFileSync("git", ["config", "rattorney.commitGate", "true"], { cwd: fixture.repo, env })
+  execFileSync("git", ["config", "rattorney.commitFormat", "false"], { cwd: fixture.repo, env })
+  commitInWorktree(fixture, "feature.txt")
+
+  const failingStore = new MemoryStore()
+  failingStore.isCommitApproved = async () => {
+    throw new Error("sqlite disk I/O failure")
+  }
+  const res = await landCli(fixture, ["land", "--dry-run", "--json"], failingStore)
+  assert.equal(res.code, 1)
+  const payload = JSON.parse(res.stdout) as { ok: boolean; problems: string[] }
+  assert.equal(payload.ok, false)
+  const joined = payload.problems.join("\n")
+  assert.match(joined, /could not be read.*sqlite disk I\/O failure/i)
+  assert.doesNotMatch(joined, /holds no approval for it/)
+})
+
 test("dry run on a dirty branch reports problems, names the resolving command, and exits with refusal code (text and --json)", async (t) => {
   const fixture = makeWayOutFixture()
   t.after(() => removeFixture(fixture))

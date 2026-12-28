@@ -341,4 +341,172 @@ describe("rattorney read-only task overview UI", () => {
       assert.equal(rawColourPattern.test(text), false, `raw colour literal found in ${file}`)
     }
   })
+
+  it("renders a lean sticky top bar (<= 4 right controls), non-sticky workspace tabs, and deduplicated Tasks chrome (t-73035c)", async () => {
+    const store = new MemoryStore()
+    await store.init()
+    const server = await startRattorneyUiServer({ store, host: "127.0.0.1", port: 0 })
+    try {
+      const html = await (await fetch(server.url)).text()
+      const headerMatch = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)
+      assert.ok(headerMatch, "expected a <header> top bar")
+      const headerHtml = headerMatch[1]!
+
+      // Workspace tabs live OUTSIDE the sticky top bar in a non-sticky lc-window-tabs nav with Tasks selected first.
+      assert.equal(headerHtml.includes('id="workspace-switcher"'), false, "workspace tabs must not sit inside sticky header")
+      const navMatch = html.match(/<nav\b[^>]*id="workspace-switcher"[^>]*>([\s\S]*?)<\/nav>/)
+      assert.ok(navMatch, "expected non-sticky <nav id=\"workspace-switcher\"> below header")
+      assert.match(navMatch[0], /class="[^"]*\blc-window-tabs\b/)
+      const wsButtons = [...navMatch[1]!.matchAll(/<button\b([^>]*)>/g)].map((m) => m[1]!)
+      assert.equal(wsButtons.length, 5, "expected 5 workspace tabs")
+      assert.match(wsButtons[0]!, /data-workspace="tasks"/, "Tasks must be first default workspace tab")
+      assert.match(wsButtons[0]!, /aria-selected="true"/, "Tasks tab must default to aria-selected=true")
+      for (const attrs of wsButtons) {
+        assert.match(attrs, /\blc-win-tab\b/, "workspace tabs must use canonical lc-win-tab")
+      }
+
+      // Top bar right zone holds <= 4 top-level triggers (Cockpits, Launch, Sync/Backend popover, Theme toggle).
+      const barRightMatch = headerHtml.match(/<div class="bar-right">([\s\S]*)$/)
+      assert.ok(barRightMatch, "expected .bar-right in top bar")
+      const barRight = barRightMatch[1]!
+      assert.match(barRight, /id="sync-menu-btn"/, "expected unified Sync/Backend popover trigger")
+      assert.match(barRight, /id="sync-popover"/, "expected Sync/Backend popover container")
+      // Strip popover contents before counting top-level bar-right triggers
+      const withoutPopovers = barRight.replace(/<div class="lc-popover\b[\s\S]*?<\/div>\s*<\/div>/g, "</div>")
+      const topRightButtons = [...withoutPopovers.matchAll(/<button\b[^>]*>/g)]
+      assert.ok(topRightButtons.length <= 4, `expected <= 4 top-bar right controls, got ${topRightButtons.length}`)
+
+      // Backend status, live auto-refresh, and Refresh live inside #sync-popover.
+      const syncPopoverMatch = barRight.match(/<div class="lc-popover[^"]*" id="sync-popover"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/)
+      assert.ok(syncPopoverMatch, "expected #sync-popover markup")
+      assert.match(syncPopoverMatch[1]!, /id="backend-btn"/)
+      assert.match(syncPopoverMatch[1]!, /id="auto-refresh-btn"/)
+      assert.match(syncPopoverMatch[1]!, /id="refresh-btn"/)
+
+      // Deduplicated Tasks chrome: summary uses lc-summary-strip, and #tickets-view omits duplicate <h2>Tasks</h2> panel header.
+      assert.match(html, /<section\b[^>]*id="summary"[^>]*class="[^"]*\blc-summary-strip\b|<section\b[^>]*class="[^"]*\blc-summary-strip\b[^"]*"[^>]*id="summary"/)
+      const ticketsSectionMatch = html.match(/<section\b[^>]*id="tickets-view"[^>]*>([\s\S]*?)<\/section>/)
+      assert.ok(ticketsSectionMatch, "expected #tickets-view section")
+      assert.equal(/<h2>\s*Tasks\s*<\/h2>/.test(ticketsSectionMatch[1]!), false, "must not repeat Tasks heading header above ticket grid")
+    } finally {
+      await server.close()
+    }
+  })
+
+  it("hides Quotapus on open drawers/mobile, folds raw ID/worktree into lc-disclosure, collapses 375px cards, and uses <code> in empty state (t-a13232)", async () => {
+    const css = readFileSync(join(PACKAGE_ROOT, "page", "page.css"), "utf8")
+    assert.match(css, /body\.has-detail-drawer[\s\S]*#quotapus-drawer[\s\S]*display:\s*none/, "Quotapus drawer must hide when detail drawer is open")
+    assert.match(css, /body\.has-launch-composer[\s\S]*#quotapus-drawer[\s\S]*display:\s*none/, "Quotapus drawer must hide when launch composer is open")
+    assert.match(css, /@media\s*\(max-width:\s*880px\)[\s\S]*#quotapus-btn[\s\S]*display:\s*none/, "Quotapus edge pull-tab must hide below 880px")
+    assert.match(css, /\.drawer-head\s*\{[^}]*flex-wrap:\s*nowrap/, "Drawer head must keep close button pinned top-right without wrapping")
+    assert.match(css, /@media\s*\(max-width:\s*640px\)[\s\S]*\.lc-card-ticket\s*\{[^}]*flex-direction:\s*column/, "375px task cards must collapse to single column")
+
+    interface StubNode {
+      tagName: string
+      className: string
+      textContent: string
+      hidden: boolean
+      open?: boolean
+      dataset: Record<string, string>
+      attributes: Record<string, string>
+      style: Record<string, string>
+      children: StubNode[]
+      childElementCount: number
+      appendChild(child: StubNode): StubNode
+      replaceChildren(...nodes: StubNode[]): void
+      setAttribute(name: string, value: string): void
+      addEventListener(): void
+    }
+    const makeEl = (tagName: string): StubNode => ({
+      tagName: tagName.toUpperCase(),
+      className: "",
+      textContent: "",
+      hidden: false,
+      dataset: {},
+      attributes: {},
+      style: {},
+      children: [],
+      get childElementCount() {
+        return this.children.filter((c) => c.tagName !== "#TEXT").length
+      },
+      appendChild(child: StubNode) {
+        this.children.push(child)
+        return child
+      },
+      replaceChildren(...nodes: StubNode[]) {
+        this.children = [...nodes]
+      },
+      setAttribute(name: string, value: string) {
+        this.attributes[name] = value
+      },
+      addEventListener() {},
+    })
+    const flatten = (root: StubNode): StubNode[] => [root, ...root.children.flatMap(flatten)]
+    const prevDoc = (globalThis as { document?: unknown }).document
+    ;(globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => makeEl(tag),
+      createTextNode: (text: string) => Object.assign(makeEl("#TEXT"), { textContent: text }),
+    }
+
+    try {
+      const { renderTaskDetailDrawer } = (await import(
+        new URL("../page/render-drawer.js", import.meta.url).href
+      )) as {
+        renderTaskDetailDrawer: (...args: unknown[]) => void
+      }
+      const { renderEmptyOverviewState } = (await import(
+        new URL("../page/filter-bindings.js", import.meta.url).href
+      )) as {
+        renderEmptyOverviewState: (...args: unknown[]) => void
+      }
+
+      const badges = makeEl("div")
+      const titleEl = makeEl("h2")
+      const bodyEl = makeEl("div")
+      const { store, nowMs, claimedTask } = await seedSampleTasks()
+      const allTasks = (await store.listTasks()).map((d) => d.value)
+      const latestClaimed = allTasks.find((t) => t.id === claimedTask.id)!
+      const detail = buildTaskDetail(latestClaimed, allTasks, nowMs)
+      renderTaskDetailDrawer(badges, titleEl, bodyEl, detail.task, () => {}, {})
+
+      const disclosures = flatten(bodyEl).filter((n) => n.tagName === "DETAILS" && /\blc-disclosure\b/.test(n.className))
+      assert.ok(disclosures.length >= 1, "expected collapsed lc-disclosure for technical metadata")
+      assert.equal(disclosures[0]!.open, undefined, "technical details disclosure must be collapsed by default")
+      const disclosureText = flatten(disclosures[0]!).map((n) => n.textContent).join(" ")
+      assert.ok(disclosureText.includes(detail.task.id), "Full ID must live inside collapsed lc-disclosure")
+      assert.ok(disclosureText.includes("/tmp/wt-demo"), "Worktree path must live inside collapsed lc-disclosure")
+
+      // Top-level Overview <dl> outside <details> must not expose raw Full ID or Worktree path directly.
+      const topLevelDts: string[] = []
+      const walkWithoutDetails = (node: StubNode): void => {
+        if (node.tagName === "DETAILS") return
+        if (node.tagName === "DT") topLevelDts.push(node.textContent)
+        for (const c of node.children) walkWithoutDetails(c)
+      }
+      walkWithoutDetails(bodyEl)
+      assert.equal(topLevelDts.includes("Full ID"), false, "Full ID must be folded out of Tier-2 Overview")
+      assert.equal(topLevelDts.includes("Worktree"), false, "Worktree path must be folded out of Tier-2 Overview/Claim")
+
+      // Empty state renders <code>rattorney task create</code> without literal backticks.
+      const emptyDom = {
+        emptyState: makeEl("section"),
+        emptyTitle: makeEl("h2"),
+        emptyDetail: makeEl("p"),
+        emptyResetBtn: makeEl("button"),
+        emptyShowAllBtn: makeEl("button"),
+      }
+      renderEmptyOverviewState(
+        emptyDom,
+        { activeOnly: true, statuses: new Set() },
+        { total: 0, auditPlansHidden: 0, terminal: 0 },
+      )
+      const emptyCodes = flatten(emptyDom.emptyDetail).filter((n) => n.tagName === "CODE")
+      assert.equal(emptyCodes.length, 1, "expected a <code> element in empty state")
+      assert.equal(emptyCodes[0]!.textContent, "rattorney task create")
+      const emptyFullText = flatten(emptyDom.emptyDetail).map((n) => n.textContent).join("")
+      assert.equal(emptyFullText.includes("`"), false, "empty state must not render literal markdown backticks")
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDoc
+    }
+  })
 })

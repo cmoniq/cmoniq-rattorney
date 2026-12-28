@@ -52,9 +52,37 @@ export function truncateText(text: string, maxChars = 110): string {
 export function makeMetaChip(text: string, tone?: string, label?: string): HTMLSpanElement {
   const chip = el("span", "lc-meta-chip")
   if (tone) chip.dataset.tone = tone
-  if (label) chip.appendChild(el("strong", "", label))
-  chip.appendChild(document.createTextNode(text))
+  if (label) {
+    chip.appendChild(el("strong", "", label))
+    chip.appendChild(el("span", "", text))
+  } else {
+    chip.appendChild(document.createTextNode(text))
+  }
   return chip
+}
+
+/** Create a canonical quiet `.lc-empty-icon` circle badge for `.lc-empty-state` panels. */
+export function makeEmptyIcon(): HTMLSpanElement {
+  const wrap = el("span", "lc-empty-icon")
+  wrap.setAttribute("aria-hidden", "true")
+  const ns = "http://www.w3.org/2000/svg"
+  const svg = document.createElementNS(ns, "svg")
+  svg.setAttribute("class", "lc-icon")
+  svg.setAttribute("viewBox", "0 0 20 20")
+  svg.setAttribute("fill", "none")
+  svg.setAttribute("stroke", "currentColor")
+  svg.setAttribute("stroke-width", "1.75")
+  svg.setAttribute("stroke-linecap", "round")
+  svg.setAttribute("stroke-linejoin", "round")
+  const circle = document.createElementNS(ns, "circle")
+  circle.setAttribute("cx", "10")
+  circle.setAttribute("cy", "10")
+  circle.setAttribute("r", "7.5")
+  const path = document.createElementNS(ns, "path")
+  path.setAttribute("d", "M7 10.2l2 2 4-4.4")
+  svg.append(circle, path)
+  wrap.appendChild(svg)
+  return wrap
 }
 
 export function telemetryClassForStatus(status: TaskStatus): string {

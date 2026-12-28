@@ -46,12 +46,15 @@ export interface GuardedFastForwardResult {
  */
 export function guardedFastForward(options: GuardedFastForwardOptions): GuardedFastForwardResult {
   const recorded = uncommittedFiles(options.checkoutPath)
-  const overlapping = overlappingFiles(options, recorded)
-  if (overlapping.length > 0) {
+  const overlap = overlappingFiles(options, recorded)
+  if (!overlap.ok) {
+    return { ok: false, problems: [overlap.problem], overlapping: [], changed: [] }
+  }
+  if (overlap.files.length > 0) {
     return {
       ok: false,
-      problems: [refusalOfOverlap(options, overlapping)],
-      overlapping,
+      problems: [refusalOfOverlap(options, overlap.files)],
+      overlapping: overlap.files,
       changed: [],
     }
   }
@@ -81,15 +84,19 @@ export function guardedFastForward(options: GuardedFastForwardOptions): GuardedF
 function overlappingFiles(
   options: GuardedFastForwardOptions,
   recorded: readonly UncommittedFile[],
-): string[] {
+): { readonly ok: true; readonly files: string[] } | { readonly ok: false; readonly problem: string } {
   let from = ""
   try {
     from = git(options.repoRoot, ["rev-parse", options.base]).trim()
-  } catch {
-    return []
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    return {
+      ok: false,
+      problem: `the base branch ${options.base} of the checkout ${options.checkoutPath} could not be resolved before checking uncommitted overlap: ${detail}`,
+    }
   }
   const written = new Set(changedPaths(options.repoRoot, from, options.tip))
-  return recorded.filter((file) => written.has(file.path)).map((file) => file.path)
+  return { ok: true, files: recorded.filter((file) => written.has(file.path)).map((file) => file.path) }
 }
 
 /** The refusal of a move that would overwrite the uncommitted work of the checkout. */
@@ -107,7 +114,7 @@ function refusalOfOverlap(options: GuardedFastForwardOptions, overlapping: reado
     `       git -C ${options.checkoutPath} commit -m "<what the change is>"\n` +
     "     The landing rebases onto that commit; when the owner and the branch changed the same lines, " +
     "the rebase stops with the conflict that the owner settles.\n" +
-    "  2. Simon decides: the landing waits until the file is settled, or the branch is landed by hand. " +
+    "  2. The developer decides: the landing waits until the file is settled, or the branch is landed by hand. " +
     "The tip of the branch is kept in the backup ref the landing set before it stopped:\n" +
     "       git rev-parse refs/land-backup/<branch>"
   )

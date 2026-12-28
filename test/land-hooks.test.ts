@@ -298,6 +298,42 @@ test("after_unlocked commands run with the landing environment after lock releas
   assert.equal(values[2], "true")
   assert.match(values.slice(3).join("\n"), /feature\.txt/)
 })
+
+test("land preflight refuses a stale worktree index.lock with recovery way out and land hooks run with GIT_OPTIONAL_LOCKS=0", async () => {
+  const fixture = makeFixture()
+  const wtGitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+    cwd: fixture.worktree,
+    encoding: "utf8",
+  }).trim()
+  const lockPath = join(wtGitDir, "index.lock")
+
+  // 1. Pre-existing 0-byte worktree index.lock causes land preflight to refuse cleanly naming the lock path.
+  writeFileSync(lockPath, "")
+  const blocked = await land(fixture)
+  assert.equal(blocked.ok, false)
+  assert.ok(
+    blocked.problems.some((line) => line.includes(lockPath) && line.includes("rm -f")),
+    `expected preflight refusal naming ${lockPath} and rm -f way out, got: ${blocked.problems.join("\n")}`,
+  )
+  rmSync(lockPath, { force: true })
+
+  // 2. After clearing the lock, land hooks receive GIT_OPTIONAL_LOCKS=0 across before, after, and after_unlocked.
+  const seenFile = join(fixture.root, "optional-locks.log")
+  const record = (phase: string) =>
+    `node -e 'require("node:fs").appendFileSync(${JSON.stringify(seenFile)}, "${phase}=" + (process.env.GIT_OPTIONAL_LOCKS ?? "") + "\\n")'`
+  const ok = await land(fixture, {
+    hooks: {
+      before: [record("before")],
+      after: [record("after")],
+      afterUnlocked: [record("after_unlocked")],
+      source: ".rattorney/land.json",
+    },
+  })
+  assert.equal(ok.ok, true, ok.problems.join("\n"))
+  const recorded = readFileSync(seenFile, "utf8").trim().split("\n")
+  assert.deepEqual(recorded, ["before=0", "after=0", "after_unlocked=0"])
+  assert.equal(existsSync(lockPath), false, "worktree index.lock must not remain after landing")
+})
 }
 
 // --- land-parallel.test.ts ---

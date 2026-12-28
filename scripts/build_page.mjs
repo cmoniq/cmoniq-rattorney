@@ -58,6 +58,16 @@ if (existsSync(boxedIcon)) {
   files.set("icon.svg", readFileSync(fallbackIcon))
 }
 
+for (const theme of ["dark", "light"]) {
+  const canonicalLockup = join(DESIGN, "img", "brand-marks", "lockups", theme, "rattorney.svg")
+  const fallbackLockup = join(STYLESHEETS, `lockup-${theme}.svg`)
+  if (existsSync(canonicalLockup)) {
+    files.set(`lockup-${theme}.svg`, readFileSync(canonicalLockup))
+  } else if (existsSync(fallbackLockup)) {
+    files.set(`lockup-${theme}.svg`, readFileSync(fallbackLockup))
+  }
+}
+
 const boxedQuotapusIcon = join(DESIGN, "img", "brand-marks", "boxed", "quotapus.svg")
 const fallbackQuotapusIcon = join(PACKAGE, "..", "quotapus", "assets", "icon.svg")
 if (existsSync(boxedQuotapusIcon)) {

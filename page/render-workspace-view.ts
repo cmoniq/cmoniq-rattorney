@@ -71,7 +71,6 @@ export function renderTaskWorkspaceView(
 
   const matching = filterAndSortTasks(overview.tasks, state)
   const baseScopeText = formatTaskScopeNote(state, overview.counts.auditPlansHidden)
-  dom.ticketsCount.textContent = String(matching.length)
   dom.ticketsScopeNote.textContent = baseScopeText
   dom.tableCount.textContent = String(matching.length)
   dom.tableScopeNote.textContent = baseScopeText
@@ -149,5 +148,7 @@ export function renderTaskWorkspaceView(
         result.groupCount,
       )
     }
+    const isFiltered = matching.length !== overview.counts.active || !state.activeOnly
+    dom.ticketsToolbar.hidden = dom.ticketsGroupActions.hidden && !isFiltered
   }
 }

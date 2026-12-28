@@ -46,7 +46,6 @@ function renderTaskRefList(
 function renderOverviewSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement {
   const { section } = makeSection("Overview")
   const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Full ID", task.id, true)
   const reqcoonProjHref = projectReqcoonUrl(cockpits, task.project)
   const studioTargetHref = targetStudioUrl(cockpits, task.project)
   if (reqcoonProjHref || studioTargetHref) {
@@ -83,9 +82,20 @@ function renderOverviewSection(task: TaskDetail, cockpits: SiblingCockpits): HTM
   addFact(dl, "Created", formatTimestamp(task.createdAt), true)
   addFact(dl, "Updated", formatTimestamp(task.updatedAt), true)
   if (task.closedAt) addFact(dl, "Closed", formatTimestamp(task.closedAt), true)
-  if (task.branch) addFact(dl, "Branch", task.branch, true)
-  if (task.worktree) addFact(dl, "Worktree", task.worktree, true)
   section.appendChild(dl)
+
+  const branch = task.branch ?? task.claim?.branch ?? task.delivery?.branch
+  const worktree = task.worktree ?? task.claim?.worktree ?? task.delivery?.worktree
+  const tech = el("details", "lc-disclosure")
+  tech.appendChild(el("summary", "", "Technical details"))
+  const techBody = el("div", "lc-disclosure-body")
+  const techDl = el("dl", "lc-fact-list")
+  addFact(techDl, "Full ID", task.id, true)
+  if (branch) addFact(techDl, "Branch", branch, true)
+  if (worktree) addFact(techDl, "Worktree", worktree, true)
+  techBody.appendChild(techDl)
+  tech.appendChild(techBody)
+  section.appendChild(tech)
   return section
 }
 
@@ -103,8 +113,6 @@ function renderClaimSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLEl
   addFact(dl, "Attempt", String(task.claim.attempt), true)
   addFact(dl, "Claimed", formatTimestamp(task.claim.claimedAt), true)
   addFact(dl, "Lease ends", formatTimestamp(task.claim.leaseExpiresAt), true)
-  if (task.claim.branch) addFact(dl, "Branch", task.claim.branch, true)
-  if (task.claim.worktree) addFact(dl, "Worktree", task.claim.worktree, true)
   card.appendChild(dl)
   section.appendChild(card)
   return section
@@ -149,8 +157,6 @@ function renderDeliverySection(task: TaskDetail): HTMLElement | undefined {
   const dl = el("dl", "lc-fact-list")
   addFact(dl, "Next step", task.delivery.next, true)
   if (task.delivery.host) addFact(dl, "Host", task.delivery.host, true)
-  addFact(dl, "Branch", task.delivery.branch, true)
-  addFact(dl, "Worktree", task.delivery.worktree, true)
   if (task.delivery.headSha) addFact(dl, "Head SHA", task.delivery.headSha, true)
   if (task.delivery.landedSha) addFact(dl, "Landed SHA", task.delivery.landedSha, true)
   if (task.delivery.retryRefresh) addFact(dl, "Refresh retry", "Waiting for Wotter refresh")

@@ -21,7 +21,7 @@ schema mismatch stays a schema mismatch, and everything that cannot be reached i
 # The service needs an API token — without one no call could be answered.
 export RATTORNEY_API_TOKEN="$(openssl rand -hex 32)"
 
-# The store behind the service: CouchDB by default, the memory store for a local run.
+# The store behind the service: local SQLite by default, CouchDB when configured, or memory for a local run.
 rattorney serve --host 127.0.0.1 --port 8787
 ```
 
@@ -174,7 +174,7 @@ export RATTORNEY_API_TOKEN=<the token of the service>
 
 | Variable | Meaning |
 | :--- | :--- |
-| `RATTORNEY_STORE_BACKEND` | `couchdb` (default) or `remote`. An unknown name is refused — a typo must never fall back to the database backend and write the records of the board into a database of the workstation. |
+| `RATTORNEY_STORE_BACKEND` | `local` (default, embedded SQLite), `couchdb`, or `remote` (split workstation storage: local SQLite holds request contracts, approvals, and the commit ledger while shared work items sync with the remote service). An unknown name is refused — a typo must never fall back to another backend and write records into the wrong store. |
 | `RATTORNEY_REMOTE_URL` | The address of the service. |
 | `RATTORNEY_API_TOKEN` | The bearer token of the service. |
 

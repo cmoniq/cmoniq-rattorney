@@ -255,7 +255,11 @@ function renderOptionsForm(state: LaunchComposerState, controller: TaskLaunchCon
 }
 
 /** Bind and keep the persistent Launch Dock, top-bar trigger, and slide-up Launch Composer sheet synchronized. */
-export function mountLaunchComposer(elements: LaunchComposerElements, controller: TaskLaunchController): () => void {
+export function mountLaunchComposer(
+  elements: LaunchComposerElements,
+  controller: TaskLaunchController,
+  onOpenQuotapus?: () => void,
+): () => void {
   const render = (): void => {
     const state = controller.getState()
     const count = state.selectedTasks.length
@@ -273,6 +277,7 @@ export function mountLaunchComposer(elements: LaunchComposerElements, controller
     elements.backdrop.hidden = !open
     elements.sheet.dataset.open = String(open)
     elements.sheet.setAttribute("aria-hidden", String(!open))
+    document.body.classList.toggle("has-launch-composer", open)
     if (!open) return
 
     const activeEl = document.activeElement
@@ -303,7 +308,7 @@ export function mountLaunchComposer(elements: LaunchComposerElements, controller
 
     const body = el("div", "composer-body")
     body.appendChild(renderSelectedTasksSection(state, controller))
-    body.appendChild(renderQuotapusSection(state, controller))
+    body.appendChild(renderQuotapusSection(state, controller, onOpenQuotapus))
     body.appendChild(renderOptionsForm(state, controller))
     panel.appendChild(body)
 

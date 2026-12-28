@@ -3,6 +3,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConflictError, CouchDBStore, handleRattorneyMcpRequest, importMemoryCorpus, type JsonRpcResponse, makeMemoryId, memoryDateFromId, MemoryEngine, MemoryStore, parseMemoryMetadata, type RattorneyMcpDeps, RequestContractEngine, WorkEngine } from "../src/index.js"
@@ -105,6 +107,43 @@ test("the filters and the search narrow the corpus", async () => {
   const found = await engine.search({ query: "couchdb" })
   assert.equal(found.length, 1)
   assert.equal(found[0].value.title, "The CouchDB is shared")
+})
+
+test("CouchDBStore.putMemory returns the revision from a CouchDB { ok, id, rev } PUT response", async (t) => {
+  const server = createServer((req, res) => {
+    if (req.method === "GET") {
+      res.writeHead(404, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: "not_found", reason: "missing" }))
+      return
+    }
+    if (req.method === "PUT") {
+      res.writeHead(201, { "content-type": "application/json" })
+      res.end(JSON.stringify({ ok: true, id: "mem_2026-12-27_rev-check", rev: "1-abc123def456" }))
+      return
+    }
+    res.writeHead(405)
+    res.end()
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()))
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+  const port = (server.address() as AddressInfo).port
+  const store = new CouchDBStore({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 })
+  const stored = await store.putMemory({
+    id: "mem_2026-12-27_rev-check",
+    schemaVersion: 1,
+    type: "memory",
+    kind: "decision",
+    title: "Rev check",
+    date: "2026-12-27",
+    tags: ["store"],
+    supersedes: [],
+    body: "# Rev check\n",
+    createdAt: "2026-12-27T00:00:00.000Z",
+  })
+  assert.equal(stored.rev, "1-abc123def456")
 })
 
 test("the CouchDB store holds a memory the same way, and every store reaches it", async (t) => {

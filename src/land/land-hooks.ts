@@ -33,7 +33,11 @@ function runHook(command: string, options: LandHookOptions): LandHookRun {
   const result = spawnSync("/bin/sh", ["-c", command], {
     cwd: options.cwd,
     encoding: "utf8",
-    env: { ...process.env, ...options.env } as NodeJS.ProcessEnv,
+    env: {
+      ...process.env,
+      GIT_OPTIONAL_LOCKS: process.env.GIT_OPTIONAL_LOCKS ?? "0",
+      ...options.env,
+    } as NodeJS.ProcessEnv,
     maxBuffer: 8 * 1024 * 1024,
   })
   const code = result.status ?? 1
@@ -65,7 +69,11 @@ function runHookAsync(command: string, options: LandHookOptions): Promise<LandHo
   return new Promise((resolve) => {
     const child = spawn("/bin/sh", ["-c", command], {
       cwd: options.cwd,
-      env: { ...process.env, ...options.env } as NodeJS.ProcessEnv,
+      env: {
+        ...process.env,
+        GIT_OPTIONAL_LOCKS: process.env.GIT_OPTIONAL_LOCKS ?? "0",
+        ...options.env,
+      } as NodeJS.ProcessEnv,
       stdio: ["ignore", "pipe", "pipe"],
     })
     const stderrChunks: string[] = []

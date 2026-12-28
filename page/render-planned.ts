@@ -1,4 +1,4 @@
-import { el, formatWindowRange } from "./element.js"
+import { el, formatWindowRange, makeEmptyIcon } from "./element.js"
 import { isTerminalTaskStatus } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket, type TicketExtraPill } from "./render-ticket.js"
@@ -137,7 +137,8 @@ export function renderPlannedView(
 
   const totalPlanned = scheduledWindows.length + nextWeek.length + unplannedBatch.length + backlogAndWaiting.length
   if (totalPlanned === 0) {
-    const empty = el("section", "lc-card lc-empty-state")
+    const empty = el("section", "lc-empty-state")
+    empty.appendChild(makeEmptyIcon())
     empty.appendChild(el("h2", "", "No planned or queued tasks"))
     empty.appendChild(
       el(

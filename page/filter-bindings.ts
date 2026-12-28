@@ -1,3 +1,4 @@
+import { el } from "./element.js"
 import { countActiveFilters, type FilterState } from "./filters.js"
 import type { PageElements } from "./page-elements.js"
 import type { AnalyticsWindow, GroupByMode, SortMode, TaskOverviewCounts, UpdatedWindow } from "./types.js"
@@ -65,10 +66,15 @@ export function renderEmptyOverviewState(dom: PageElements, state: FilterState, 
   dom.emptyState.hidden = false
   if (counts.total === 0) {
     dom.emptyTitle.textContent = "No tasks stored yet"
-    dom.emptyDetail.textContent =
-      counts.auditPlansHidden > 0
-        ? `${counts.auditPlansHidden} audit-plans task(s) are hidden by default. Enable "Include audit-plans" to inspect them.`
-        : "Create a task with `rattorney task create` to see it here."
+    if (counts.auditPlansHidden > 0) {
+      dom.emptyDetail.textContent = `${counts.auditPlansHidden} audit-plans task(s) are hidden by default. Enable "Include audit-plans" to inspect them.`
+    } else {
+      dom.emptyDetail.replaceChildren(
+        document.createTextNode("Create a task with "),
+        el("code", "", "rattorney task create"),
+        document.createTextNode(" to see it here."),
+      )
+    }
     dom.emptyResetBtn.hidden = true
     dom.emptyShowAllBtn.hidden = true
     return

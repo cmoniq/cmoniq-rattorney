@@ -518,4 +518,58 @@ test("the MCP server refuses a lease length that is not a positive number of min
 	) as { claim: { leaseExpiresAt: string } }
 	assert.ok(claimed.claim.leaseExpiresAt, "the claim of a positive length carries a lease")
 })
+
+test("TST-RAT-082: CLI and MCP incident list filter strictly by each incident status (SRQ-RAT-081)", async () => {
+	const store = new MemoryStore()
+	const deps: RattorneyMcpDeps = {
+		engine: new RequestContractEngine(store),
+		store,
+		work: new WorkEngine(store),
+		defaultSession: "ses_inc_status",
+		warn: () => {},
+	}
+
+	const statuses = ["open", "investigating", "mitigated", "resolved"] as const
+	const idsByStatus = new Map<string, string>()
+
+	for (const status of statuses) {
+		const opened = await runCliCapture(
+			["incident", "open", "--project", "demo", "--title", `Status check ${status}`, "--severity", "medium"],
+			store,
+		)
+		assert.equal(opened.code, 0, opened.err)
+		const id = (parseMarkedJson(opened.out) as { id: string }).id
+		if (status !== "open") {
+			const updated = await runCliCapture(["incident", "update", id, "--status", status], store)
+			assert.equal(updated.code, 0, updated.err)
+		}
+		idsByStatus.set(status, id)
+	}
+
+	for (const status of statuses) {
+		const cliListed = await runCliCapture(["incident", "list", "--status", status], store)
+		assert.equal(cliListed.code, 0, cliListed.err)
+		const cliRows = parseMarkedJson(cliListed.out) as Array<{ id: string; status: string }>
+		assert.deepEqual(
+			cliRows.map((row) => row.id),
+			[idsByStatus.get(status)],
+			`CLI --status ${status} must return only the ${status} incident`,
+		)
+		assert.equal(cliRows[0]?.status, status)
+
+		const res = (await handleRattorneyMcpRequest(
+			{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_incidents", arguments: { status } } },
+			deps,
+		)) as JsonRpcResponse
+		assert.equal(res.error, undefined)
+		const mcpRaw = ((res.result as { content?: Array<{ type: string; text?: string }> }).content?.[0]?.text) ?? ""
+		const mcpRows = parseMarkedJson(mcpRaw) as Array<{ id: string; status: string }>
+		assert.deepEqual(
+			mcpRows.map((row) => row.id),
+			[idsByStatus.get(status)],
+			`MCP list_incidents({ status: "${status}" }) must return only the ${status} incident`,
+		)
+		assert.equal(mcpRows[0]?.status, status)
+	}
+})
 }

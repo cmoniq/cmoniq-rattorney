@@ -152,8 +152,26 @@ test("the refusal names the two ways out and no bypass", (t) => {
 
   const refusal = result.problems.join("\n")
   assert.match(refusal, /Two ways out/)
-  assert.match(refusal, /Simon decides/)
+  assert.match(refusal, /The developer decides/)
+  assert.doesNotMatch(refusal, /\bSimon\b/)
   assert.ok(!refusal.includes("--no-verify"))
+})
+
+test("guardedFastForward fails closed when the base branch cannot be resolved before overlap checking", (t) => {
+  const fixture = makeFixture(t)
+  writeFileSync(join(fixture.repo, "README.md"), "the uncommitted work\n")
+  const tip = shaOf(fixture.worktree, "HEAD")
+
+  const result = guardedFastForward({
+    repoRoot: fixture.repo,
+    checkoutPath: fixture.repo,
+    base: "refs/heads/does-not-exist",
+    tip,
+  })
+
+  assert.equal(result.ok, false)
+  assert.match(result.problems.join("\n"), /could not be resolved before checking uncommitted overlap/)
+  assert.equal(contentOf(join(fixture.repo, "README.md")), "the uncommitted work\n")
 })
 
 test("the landing refuses to move the base branch of a dirty primary checkout", async (t) => {

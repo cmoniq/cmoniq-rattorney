@@ -16,7 +16,7 @@ import { gitInCheckout } from "../hooks/git-commands.js"
  */
 export function isWorktreeDirty(worktreePath: string): boolean {
   try {
-    return gitInCheckout(worktreePath, ["status", "--porcelain"]).trim() !== ""
+    return gitInCheckout(worktreePath, ["--no-optional-locks", "status", "--porcelain"]).trim() !== ""
   } catch {
     return false
   }
@@ -29,7 +29,7 @@ export function isWorktreeDirty(worktreePath: string): boolean {
 export function newestDirtyActivityMs(worktreePath: string): number | undefined {
   let raw = ""
   try {
-    raw = gitInCheckout(worktreePath, ["status", "--porcelain", "-z"])
+    raw = gitInCheckout(worktreePath, ["--no-optional-locks", "status", "--porcelain", "-z"])
   } catch {
     return undefined
   }

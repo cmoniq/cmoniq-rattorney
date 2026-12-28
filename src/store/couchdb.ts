@@ -335,7 +335,7 @@ export class CouchDBStore extends CouchLedger implements Store {
     }
     return {
       value: memory,
-      rev: typeof created.data?._rev === "string" ? created.data._rev : undefined,
+      rev: typeof created.data?.rev === "string" ? created.data.rev : undefined,
     }
   }
 

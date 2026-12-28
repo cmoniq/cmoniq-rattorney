@@ -67,7 +67,7 @@ export function toolChangesSomething(tool: string, input: Record<string, unknown
 }
 
 export const COMMANDS_WITH_ALL_PATHS = new Set([
-  "touch", "mkdir", "rmdir", "rm", "truncate", "tee", "shred", "chmod", "chown", "mv",
+  "touch", "mkdir", "rmdir", "rm", "unlink", "truncate", "tee", "shred", "chmod", "chown", "mv",
 ])
 /** The commands whose first operand is a mode or an owner, not a path. */
 export const COMMANDS_WITH_LEADING_MODE = new Set(["chmod", "chown"])

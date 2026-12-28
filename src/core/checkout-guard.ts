@@ -156,6 +156,18 @@ export function isInsideAnyDir(targetPath: string, root: string, dirs: readonly 
   })
 }
 
+/** Whether `targetPath` matches any exact path in `paths` (resolved relative to `root`). */
+export function isExactAnyPath(targetPath: string, root: string, paths: readonly string[]): boolean {
+  if (paths.length === 0) return false
+  const absRoot = resolve(normalizeWindowsPath(root))
+  const absTarget = resolveNormalizedPath(absRoot, targetPath)
+  return paths.some((entry) => {
+    const trimmed = entry.trim()
+    if (!trimmed) return false
+    return absTarget === resolveNormalizedPath(absRoot, trimmed)
+  })
+}
+
 /** Inputs for checking whether a detected write targets a repository's primary checkout. */
 export interface PrimaryCheckoutTargetInput {
   readonly tool: string
@@ -163,6 +175,8 @@ export interface PrimaryCheckoutTargetInput {
   readonly cwd: string
   readonly primaryRoot: string
   readonly linkDirs: readonly string[]
+  /** Exact file paths exempt from primary-checkout refusal (e.g. own worktree `index.lock`). */
+  readonly exemptPaths?: readonly string[]
   readonly safeCommands?: readonly string[]
   readonly rawWrittenPaths: readonly string[]
   /** Optional predicate returning true when `absPath` belongs to an independent git repo nested below `primaryRoot`. */
@@ -173,11 +187,13 @@ function hitsPrimary(
   absPath: string,
   primaryRoot: string,
   linkDirs: readonly string[],
+  exemptPaths: readonly string[],
   isNestedGitRepo?: (absPath: string, primaryRoot: string) => boolean,
 ): boolean {
   return (
     isInsideDir(absPath, primaryRoot) &&
     !isInsideAnyDir(absPath, primaryRoot, linkDirs) &&
+    !isExactAnyPath(absPath, primaryRoot, exemptPaths) &&
     !(isNestedGitRepo?.(absPath, primaryRoot) ?? false)
   )
 }
@@ -191,16 +207,16 @@ export interface PrimaryCheckoutWrite {
 }
 
 /**
- * The first write that targets `primaryRoot` outside any exempt `linkDirs` or `safeCommands`.
+ * The first write that targets `primaryRoot` outside any exempt `linkDirs`, `exemptPaths`, or `safeCommands`.
  *
  * A file tool is judged by the paths it names (including cross-checkout absolute paths), a shell
  * command by the places its parts write to.
  */
 export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): PrimaryCheckoutWrite | undefined {
-  const { tool, input, cwd, primaryRoot, linkDirs, rawWrittenPaths, isNestedGitRepo } = params
+  const { tool, input, cwd, primaryRoot, linkDirs, exemptPaths = [], rawWrittenPaths, isNestedGitRepo } = params
   const normalizedCwd = normalizeWindowsPath(cwd)
   const normalizedPrimary = normalizeWindowsPath(primaryRoot)
-  const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, isNestedGitRepo)
+  const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, exemptPaths, isNestedGitRepo)
   if (isShellTool(tool)) {
     const effect = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).find((candidate) => {
       const path = candidate.path ?? normalizedCwd

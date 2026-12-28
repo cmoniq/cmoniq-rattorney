@@ -598,4 +598,51 @@ test("the command line refuses an --expect without a change of the predecessors"
 	assert.equal(nameless.code, 2)
 	assert.match(nameless.err, /--expect/)
 })
+
+test("TST-RAT-082: engine filters incidents by status and keeps linked repair tasks (SRQ-RAT-081)", async () => {
+	const store = new MemoryStore()
+	const engine = new WorkEngine(store)
+
+	const task = await engine.createTask({ title: "Repair outage", project: "demo" })
+	assert.equal(task.ok, true)
+	const taskId = task.value!.id
+
+	const statuses = ["open", "investigating", "mitigated", "resolved"] as const
+	const byStatus = new Map<string, string>()
+	for (const status of statuses) {
+		const created = await engine.createIncident({
+			title: `Incident in ${status} state`,
+			project: "demo",
+			status,
+			...(status === "investigating" ? { remediationTaskIds: [taskId] } : {}),
+		})
+		assert.equal(created.ok, true)
+		byStatus.set(status, created.value!.id)
+	}
+	const otherProject = await engine.createIncident({
+		title: "Other project open incident",
+		project: "other",
+		status: "open",
+	})
+	assert.equal(otherProject.ok, true)
+
+	for (const status of statuses) {
+		const demoFiltered = await engine.listIncidents({ project: "demo", status })
+		assert.deepEqual(
+			demoFiltered.map((inc) => inc.id),
+			[byStatus.get(status)],
+			`expected only the ${status} demo incident`,
+		)
+		assert.ok(demoFiltered.every((inc) => inc.status === status))
+	}
+
+	const allOpen = await engine.listIncidents({ status: "open" })
+	assert.deepEqual(
+		allOpen.map((inc) => inc.id).sort(),
+		[byStatus.get("open")!, otherProject.value!.id].sort(),
+	)
+
+	const linked = await engine.getIncident(byStatus.get("investigating")!)
+	assert.deepEqual(linked?.remediationTaskIds, [taskId])
+})
 }

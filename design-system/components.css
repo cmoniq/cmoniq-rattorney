@@ -57,40 +57,79 @@
    1  Cards and containers
    -------------------------------------------------------------------------- */
 
-/* lc-card: a sheet of cardstock that holds one subject */
+/* lc-card: Option B Perforated Action Card — crisp reading plate + Ben-Day halftone footer stub */
 .lc-card {
-  padding: var(--space-4);
+  --card-py: var(--space-4);
+  --card-px: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--card-py) var(--card-px);
   border: 2px solid var(--ink-contour);
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
+  background: var(--surface-reading);
+  color: var(--text-reading);
   box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
-.lc-card.is-compact { padding: var(--space-3); }
-.lc-card.is-roomy { padding: var(--space-5); border-radius: var(--radius-lg); background: var(--surface-panel); }
-.lc-card.is-roomy > :is(h2, h3, h4) { margin: 0; font-size: var(--text-xl); }
-.lc-card.is-dimmed { opacity: 0.6; }
-.lc-card[data-tone] {
-  border-inline-start: 6px solid var(--tone-border);
-  background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-raised);
+.lc-card > * { margin: 0; }
+.lc-card.is-compact {
+  --card-py: 10px;
+  --card-px: var(--space-3);
+  border-width: 1.5px;
+  border-color: var(--border-reading-strong);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-sm);
 }
+.lc-card.is-compact:not(:has(> :is(.lc-card-head, .lc-card-foot, p, ul, ol, dl, div, section))) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lc-card.is-roomy {
+  --card-py: var(--space-5);
+  --card-px: var(--space-5);
+  border-radius: var(--radius-lg);
+}
+.lc-card.is-roomy > :is(h2, h3, h4) {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-reading);
+}
+.lc-card.is-dimmed { opacity: 0.56; box-shadow: none; }
+.lc-card[data-tone] { border-color: var(--tone-border); }
 .lc-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  margin-block-end: var(--space-3);
 }
-.lc-card-head > :is(h2, h3, h4) { margin: 0; font-size: var(--text-lg); line-height: 1.3; }
+.lc-card-head > :is(h2, h3, h4) {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-reading);
+}
 .lc-card-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-block-start: var(--space-3);
-  padding-block-start: var(--space-3);
-  border-block-start: 1.5px solid var(--border-subtle);
+  margin: calc(var(--card-py) - var(--space-2)) calc(-1 * var(--card-px)) calc(-1 * var(--card-py));
+  padding: var(--space-2) var(--card-px);
+  border-block-start: 1.5px dashed var(--border-reading-strong);
+  background:
+    radial-gradient(circle, var(--halftone-dot) 1px, transparent 1.25px) 0 0 / 8px 8px,
+    var(--surface-panel);
 }
+.lc-card[data-tone] > .lc-card-foot { border-block-start-color: var(--tone-border); }
 
 /* lc-panel: a titled group of rows, with its title on a strip of its own */
 .lc-panel {
@@ -269,7 +308,7 @@
 
 /* lc-section-head: the title of a group on the page, with the number of its entries */
 .lc-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.lc-section-head > :is(h2, h3, h4) { margin: 0; font-size: var(--text-lg); line-height: 1.3; }
+.lc-section-head > :is(h2, h3, h4) { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
 
 /* lc-count: how many there are, next to a title or in a button */
 .lc-count {
@@ -301,14 +340,40 @@
   padding: var(--space-7) var(--space-4);
 }
 .lc-sheet > * { margin: 0; }
-.lc-sheet > h2 { font-size: var(--text-3xl); line-height: 1.2; }
+.lc-sheet-mark { display: block; flex: 0 0 auto; inline-size: 64px; block-size: 64px; }
+.lc-sheet > h2 { font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1.15; }
 /* The title takes the focus when the screen opens, so that it is read out. It is no control. */
 .lc-sheet > h2:focus-visible { outline: none; }
-.lc-lead { font-size: var(--text-lg); color: var(--text-secondary); }
+.lc-lead { font-size: var(--text-lg); color: var(--text-reading); }
 
 /* lc-empty-state: nothing is here yet, and what to do about it */
-.lc-empty-state { display: grid; gap: var(--space-3); max-inline-size: 520px; margin: var(--space-6) auto; }
+.lc-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  max-inline-size: 480px;
+  margin: var(--space-5) auto;
+  padding: var(--space-6) var(--space-5);
+  border: 1.5px dashed var(--border-reading-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-reading);
+  text-align: center;
+}
 .lc-empty-state > * { margin: 0; }
+.lc-empty-state > :is(h2, h3, h4) { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; color: var(--text-reading); }
+.lc-empty-state > p { max-inline-size: 42ch; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.55; }
+.lc-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 1.5px solid var(--border-reading-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-reading);
+  color: var(--text-reading-label);
+}
+.lc-empty-icon .lc-icon { inline-size: 20px; block-size: 20px; }
 
 /* lc-dialog: a native dialog. Its head is the lc-info-dialog-head of core.css. */
 .lc-dialog {
@@ -344,12 +409,30 @@
   background: var(--surface-panel);
 }
 
-/* lc-bar-name: the name of the tool in the bar at the top, and what it has open */
-.lc-bar-name { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; }
+/* lc-bar-name: full theme-reactive tool lockup (with optional sub-app qualifier) or plain name fallback */
+.lc-bar-name { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; line-height: 1.1; }
+.lc-bar-sub {
+  padding: 2px 7px;
+  border: 1px solid var(--border-reading-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-panel);
+  color: var(--text-reading-label);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+.lc-brand-lockup { display: inline-flex; align-items: center; }
+.lc-brand-lockup-img { display: block; block-size: 32px; inline-size: auto; }
+.lc-brand-lockup-img.is-light { display: none; }
+[data-theme="light"] .lc-brand-lockup-img.is-dark { display: none; }
+[data-theme="light"] .lc-brand-lockup-img.is-light { display: block; }
 .lc-bar-path {
   min-inline-size: 0;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   text-overflow: ellipsis;
@@ -357,55 +440,106 @@
 }
 
 /* lc-sign-in: the one card in front of a tool that asks who is there */
-.lc-sign-in { display: grid; gap: var(--space-3); inline-size: min(440px, 100%); margin-inline: auto; }
+.lc-sign-in { display: grid; gap: var(--space-3); inline-size: min(440px, 100%); margin-inline: auto; background: var(--surface-panel); }
 .lc-sign-in > * { margin: 0; }
+.lc-sign-in-brand { display: flex; align-items: center; gap: var(--space-3); }
+.lc-sign-in-icon { display: block; flex: 0 0 auto; inline-size: 36px; block-size: 36px; }
+.lc-sign-in .lc-brand-lockup-img { block-size: 42px; }
 
 /* --------------------------------------------------------------------------
    2  Decisions and actions
    -------------------------------------------------------------------------- */
 
-/* lc-decision-card: something waits for a click of the person */
+/* lc-decision-card: Option C Split Approval Slip — perforated reading context left, Ben-Day action stub right */
 .lc-decision-card {
-  --decision-surface: linear-gradient(var(--status-stale-bg), var(--status-stale-bg)), var(--surface-base);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-4);
-  border: 2px solid var(--status-stale-border);
+  border: 2px solid var(--ink-contour);
   border-radius: var(--radius-md);
-  background: var(--decision-surface);
+  background: var(--surface-reading);
+  color: var(--text-reading);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 .lc-decision-card > * { margin: 0; }
-.lc-decision-card > h3 { font-size: var(--text-md); }
-.lc-decision-card > p { overflow-wrap: anywhere; }
-/* The answers stay in sight while a long question scrolls behind them. */
-.lc-decision-answers {
-  position: sticky;
-  inset-block-end: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.lc-decision-card:has(> .lc-decision-answers) {
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 210px);
+  gap: 0;
+  padding: 0;
+}
+.lc-decision-main {
+  display: grid;
+  align-content: start;
   gap: var(--space-2);
-  padding-block: var(--space-2);
-  background: var(--decision-surface);
+  padding: var(--space-4);
+  color: var(--text-reading);
+}
+.lc-decision-main > * { margin: 0; }
+.lc-decision-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-reading-label);
+}
+.lc-decision-card h3 { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; line-height: 1.25; color: var(--text-reading); }
+.lc-decision-card p { overflow-wrap: anywhere; }
+/* Perforated Ben-Day action stub: sits in the right column on desktop and stacks below on narrow screens. */
+.lc-decision-answers {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-inline-start: 1.5px dashed var(--border-reading-strong);
+  background:
+    radial-gradient(circle, var(--halftone-dot) 1px, transparent 1.25px) 0 0 / 8px 8px,
+    var(--surface-panel);
+}
+.lc-decision-answers > .lc-button { width: 100%; justify-content: center; }
+@media (max-width: 600px) {
+  .lc-decision-card:has(> .lc-decision-answers) { grid-template-columns: minmax(0, 1fr); }
+  .lc-decision-answers {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    border-inline-start: 0;
+    border-block-start: 1.5px dashed var(--border-reading-strong);
+  }
+  .lc-decision-answers > .lc-button { width: auto; }
 }
 
-/* lc-countdown: the time until something happens by itself */
+/* lc-countdown: Option B Inline Depleting Timer Bar — tabular readout above slim depleting bar */
 .lc-countdown {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border: 2px solid var(--ink-contour);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  color: var(--status-stale);
-  box-shadow: var(--shadow-tight);
+  display: inline-grid;
+  gap: 5px;
+  min-inline-size: min(196px, 100%);
+  padding: 7px 11px;
+  border: 1px solid var(--border-reading-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-reading);
+  color: var(--text-reading);
   font-family: var(--font-mono);
   font-size: var(--text-lg);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
 }
-.lc-countdown[data-tone] { color: var(--tone); }
+.lc-countdown-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.lc-countdown-time { font-family: var(--font-mono); font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--text-reading); }
+.lc-countdown-label { font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-reading-label); }
+.lc-countdown-track { block-size: 5px; background: var(--surface-panel); border: 1px solid var(--border-reading); overflow: hidden; }
+.lc-countdown-fill { display: block; block-size: 100%; background: var(--accent-primary); }
+.lc-countdown[data-tone] {
+  border-color: var(--tone-border);
+  background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-reading);
+  color: var(--tone);
+}
+.lc-countdown[data-tone] .lc-countdown-time { color: var(--tone); }
+.lc-countdown[data-tone] .lc-countdown-fill { background: var(--tone-border); }
 
 /* lc-option-card: one of several proposals, with its own button to take it */
 .lc-option-card {
@@ -447,20 +581,47 @@
 }
 .lc-verdict-button:hover:not(:disabled) { border-color: var(--ink-contour); background: var(--surface-hover); color: var(--text-primary); }
 .lc-verdict-button:active:not(:disabled) { background: var(--surface-panel); }
-.lc-verdict-button[aria-pressed="true"] { border-color: var(--ink-contour); box-shadow: var(--shadow-pressed); }
-.lc-verdict-button[aria-pressed="true"][data-verdict="yes"] { background: var(--btn-fulfilled-bg); color: var(--btn-fulfilled-text); }
-.lc-verdict-button[aria-pressed="true"][data-verdict="no"] { background: var(--btn-violated-bg); color: var(--btn-violated-text); }
+.lc-verdict-button[aria-pressed="true"] { border-color: var(--ink-contour); box-shadow: var(--shadow-pressed); font-weight: 750; }
+.lc-verdict-button[aria-pressed="true"][data-verdict="yes"] { border-color: var(--status-aligned-border); background: linear-gradient(var(--status-aligned-bg), var(--status-aligned-bg)), var(--surface-reading); color: var(--status-aligned); }
+.lc-verdict-button[aria-pressed="true"][data-verdict="no"] { border-color: var(--status-drifted-border); background: linear-gradient(var(--status-drifted-bg), var(--status-drifted-bg)), var(--surface-reading); color: var(--status-drifted); }
 .lc-verdict-button:disabled { opacity: 0.52; cursor: not-allowed; }
 
 /* lc-comparison: how it reads now and how it would read, side by side where there is room */
-.lc-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--space-2); }
-.lc-comparison-text { max-block-size: 220px; overflow: auto; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.lc-comparison > .is-proposed { border-color: var(--accent-border); background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface-raised); }
+.lc-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
+.lc-comparison > .lc-cell {
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-reading);
+  border-block-start: 2px solid var(--border-reading-strong);
+  border-radius: 0;
+  background: var(--surface-reading);
+  color: var(--text-secondary);
+}
+.lc-comparison > .lc-cell.is-proposed {
+  border-color: var(--accent-border);
+  border-block-start: 3px solid var(--accent-primary);
+  background: var(--surface-reading);
+  color: var(--text-reading);
+}
+.lc-comparison > .lc-cell.is-proposed > .lc-group-label { color: var(--accent-primary); }
+.lc-comparison-text { max-block-size: 220px; overflow: auto; font-size: var(--text-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* lc-verdict-cell: who judged what, and why. The tone colours the verdict and never the reason. */
-.lc-verdict-cell { display: grid; align-content: start; gap: var(--space-1); padding: var(--space-3); border: 1.5px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-sunken); }
+/* lc-verdict-cell: compact role-and-verdict strip with optional short evidence when non-redundant */
+.lc-verdict-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px var(--space-3);
+  padding: 8px var(--space-3);
+  border: 1px solid var(--border-reading);
+  border-radius: var(--radius-xs);
+  background: var(--surface-reading);
+  color: var(--text-reading);
+}
 .lc-verdict-cell > * { margin: 0; }
-.lc-verdict-line { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-sm); font-weight: 750; }
+.lc-verdict-cell > .lc-small-print { flex: 1 0 100%; }
+.lc-verdict-line { display: inline-flex; align-items: center; gap: 6px; color: var(--text-reading-label); font-size: var(--text-sm); font-weight: 750; }
 .lc-verdict-cell[data-tone] > .lc-verdict-line { color: var(--tone); }
 
 /* lc-button-small: an lc-button inside a row, a card or a head */
@@ -531,8 +692,8 @@
 .lc-field > select.lc-input { cursor: pointer; }
 .lc-field > .lc-input:disabled { opacity: 0.6; cursor: not-allowed; }
 .lc-field > .lc-input[aria-invalid="true"] { border-color: var(--status-drifted-border); }
-.lc-field-label { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
-.lc-field-hint { font-size: var(--text-sm); color: var(--text-muted); }
+.lc-field-label { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-reading-label); }
+.lc-field-hint { font-size: var(--text-sm); color: var(--text-secondary); }
 .lc-field-problem { font-size: var(--text-sm); font-weight: 650; color: var(--status-drifted); }
 
 /* lc-check-row: a sentence to agree to. The whole row can be clicked. */
@@ -599,12 +760,16 @@
    -------------------------------------------------------------------------- */
 
 /* lc-fact-list: a dl of names and values */
-.lc-fact-list { display: grid; grid-template-columns: fit-content(150px) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
-.lc-fact-list > dt { padding-block-start: 3px; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
-.lc-fact-list > dd { margin: 0; overflow-wrap: anywhere; }
+.lc-fact-list { display: grid; grid-template-columns: fit-content(150px) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; color: var(--text-reading); }
+.lc-fact-list > dt { padding-block-start: 3px; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-reading-label); }
+.lc-fact-list > dd { margin: 0; color: var(--text-reading); overflow-wrap: anywhere; }
 
-/* lc-row: one entry of a list. As a link or a button it can be pressed. */
-.lc-row-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+/* lc-row: flat hairline-separated list entry with subtle active rail */
+.lc-row-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--border-reading); background: var(--surface-reading); }
+.lc-row-list > li,
+.lc-row-list > .lc-row { border-block-end: 1px solid var(--border-reading); }
+.lc-row-list > li:last-child,
+.lc-row-list > .lc-row:last-child { border-block-end: 0; }
 .lc-row {
   display: flex;
   flex-wrap: wrap;
@@ -612,11 +777,11 @@
   justify-content: space-between;
   gap: var(--space-1) var(--space-3);
   inline-size: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 2px solid var(--ink-contour);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-  color: var(--text-primary);
+  padding: 10px var(--space-3);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-reading);
   font: inherit;
   font-size: var(--text-sm);
   text-align: start;
@@ -624,74 +789,171 @@
 }
 /* The name takes the room it needs, and what stands behind it moves to the next line. It never covers the name. */
 .lc-row-main { flex: 1 1 14ch; min-inline-size: 0; }
-.lc-row-name { display: block; font-weight: 700; overflow-wrap: anywhere; }
-.lc-row-detail { display: block; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.lc-row-value { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--text-lg); font-weight: 700; line-height: 1.2; }
-:is(a, button).lc-row { box-shadow: var(--shadow-button); cursor: pointer; transition: background var(--duration-fast) ease, transform var(--duration-fast) ease, box-shadow var(--duration-fast) ease; }
-:is(a, button).lc-row:hover:not(:disabled) { background: var(--surface-hover); transform: translateY(-1px); box-shadow: var(--shadow-button-hover); }
-:is(a, button).lc-row:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
-:is(a, button).lc-row:disabled { opacity: 0.52; box-shadow: none; cursor: not-allowed; }
-.lc-row:is([aria-current="true"], [aria-pressed="true"]) { background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface-raised); box-shadow: inset 4px 0 0 var(--accent-primary); }
+.lc-row-name { display: block; font-weight: 650; color: var(--text-reading); overflow-wrap: anywhere; }
+.lc-row-detail { display: block; color: var(--text-reading-label); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.lc-row-value { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; line-height: 1.2; color: var(--text-reading); }
+:is(a, button).lc-row { cursor: pointer; transition: background var(--duration-fast) ease; }
+:is(a, button).lc-row:hover:not(:disabled) { background: var(--surface-hover); }
+:is(a, button).lc-row:active:not(:disabled) { background: var(--surface-panel); }
+:is(a, button).lc-row:disabled { opacity: 0.52; cursor: not-allowed; }
+.lc-row:is([aria-current="true"], [aria-pressed="true"]) { background: var(--surface-panel); }
+.lc-row:is([aria-current="true"], [aria-pressed="true"]) .lc-row-name { display: inline-flex; align-items: center; gap: 7px; font-weight: 800; color: var(--text-reading); }
+.lc-row:is([aria-current="true"], [aria-pressed="true"]) .lc-row-name::before { content: ""; flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent-border); }
 
-/* lc-meta-chip: one small fact, with or without its name */
+/* lc-meta-chip: inverted Option A Two-Tone Split Spec Plate — raised left key block, sunken right value slot */
 .lc-meta-chip {
   display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 5px;
+  flex-wrap: nowrap;
+  align-items: stretch;
   min-inline-size: 0;
   max-inline-size: 100%;
-  padding: 2px 7px;
-  border: 1.5px solid var(--border-strong);
+  padding: 3px 9px;
+  border: 1.5px solid var(--ink-contour);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
-  color: var(--text-secondary);
+  color: var(--text-reading);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
-.lc-meta-chip > strong { flex: 0 0 auto; white-space: nowrap; color: var(--text-muted); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
-.lc-meta-chip[data-tone] { border-color: var(--tone-border); color: var(--tone); }
+.lc-meta-chip:has(> strong:first-child) { padding: 0 9px 0 0; gap: 0 9px; align-items: center; }
+.lc-meta-chip:has(> strong + span) { padding: 0; gap: 0; align-items: stretch; }
+.lc-meta-chip > strong {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-inline-end: 1.5px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text-reading);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.lc-meta-chip > strong + span {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: 3px 9px;
+  overflow-wrap: anywhere;
+}
+.lc-meta-chip[hidden] { display: none; }
+.lc-meta-chip[data-tone] {
+  border-color: var(--tone-border);
+  background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-sunken);
+  color: var(--tone);
+}
+.lc-meta-chip[data-tone] > strong {
+  border-inline-end-color: var(--tone-border);
+  background: var(--surface-raised);
+  color: var(--tone);
+}
 
-/* lc-table-wrap: keyboard-focusable horizontal scroll frame with pure-CSS edge scroll cues (zero JS) */
+/* lc-table-wrap: Option A Ruled Blueprint Ledger — open bookend rules, darker reading stock, cerulean scroll cues */
 .lc-table-wrap {
+  --tbl-surface: color-mix(in srgb, var(--surface-sunken) 88%, var(--ink-contour));
   overflow-x: auto;
   max-inline-size: 100%;
-  border: 1.5px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-inline: 0;
+  border-block: 2px solid var(--border-reading-strong);
+  border-radius: 0;
   background:
-    linear-gradient(to right, var(--surface-raised) 30%, transparent),
-    linear-gradient(to right, transparent, var(--surface-raised) 70%) 100% 0,
-    radial-gradient(farthest-side at 0 50%, var(--ink-shadow), transparent),
-    radial-gradient(farthest-side at 100% 50%, var(--ink-shadow), transparent) 100% 0;
+    linear-gradient(to right, var(--tbl-surface) 20%, transparent),
+    linear-gradient(to right, transparent, var(--tbl-surface) 80%) 100% 0,
+    linear-gradient(to right, var(--accent-wash), transparent),
+    linear-gradient(to left, var(--accent-wash), transparent) 100% 0;
   background-repeat: no-repeat;
-  background-size: 28px 100%, 28px 100%, 10px 100%, 10px 100%;
+  background-size: 24px 100%, 24px 100%, 14px 100%, 14px 100%;
   background-attachment: local, local, scroll, scroll;
-  background-color: var(--surface-raised);
+  background-color: var(--tbl-surface);
 }
-.lc-table-wrap > :is(.lc-table, .lc-heatmap) { margin: 0; }
+.lc-table-wrap > :is(.lc-table, .lc-heatmap) { margin: 0; border: 0; background: transparent; }
+.lc-table-wrap > .lc-table thead th {
+  padding: 9px 11px;
+  background: var(--surface-panel);
+  border-block-end: 2px solid var(--border-reading-strong);
+  color: var(--text-reading);
+}
+.lc-table-wrap > .lc-table tbody td { padding: 9px 11px; }
+.lc-table-wrap > .lc-table tbody tr:nth-child(even) td { background: var(--surface-base); }
+.lc-table-wrap > .lc-table tbody tr:hover td { background: var(--surface-hover); }
 .lc-table-wrap > .lc-table:not(.is-stackable) :is(th, td) { white-space: nowrap; overflow-wrap: normal; }
 .lc-table-wrap > .lc-table:not(.is-stackable) .lc-tally { flex-wrap: nowrap; }
 
-/* lc-item-chip: a thing that was added, and the small action on it */
+/* lc-item-chip: architectural removable attachment plate and compact two-tone removable tag */
 .lc-item-chip {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   max-inline-size: 100%;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  padding: 5px 6px 5px var(--space-3);
+  border: 1.5px solid var(--ink-contour);
+  border-radius: var(--radius-sm);
+  background: var(--surface-reading);
+  color: var(--text-reading);
+  box-shadow: var(--shadow-sm);
 }
-.lc-item-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-item-chip-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Only the name gives way. What stands behind it keeps its width. */
 .lc-item-chip > :not(.lc-item-chip-name) { flex: 0 0 auto; }
-.lc-item-chip.is-compact { gap: 6px; padding: 2px 9px; border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: var(--text-xs); }
-.lc-item-chip.is-compact:has(> .lc-text-button) { padding-inline-end: 3px; }
-.lc-item-chip.is-compact > .lc-text-button { min-inline-size: var(--control-min-size); }
-.lc-item-chip[data-tone] { border-color: var(--tone-border); color: var(--tone); }
+.lc-item-chip > .lc-small-print { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-reading-label); }
+.lc-item-chip > .lc-button { min-block-size: 28px; padding: 3px 10px; border-radius: var(--radius-sm); font-size: var(--text-xs); }
+.lc-item-chip.is-compact {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.lc-item-chip.is-compact:has(> .lc-text-button) { padding: 0 0 0 9px; gap: 9px; align-items: center; }
+.lc-item-chip.is-compact > .lc-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-inline-size: 28px;
+  min-block-size: 26px;
+  padding: 3px 8px;
+  border-inline-start: 1.5px solid var(--border-strong);
+  border-radius: 0;
+  background: var(--surface-raised);
+  color: var(--text-reading);
+  font-size: var(--text-xs);
+  line-height: 1;
+  text-decoration: none;
+}
+.lc-item-chip.is-compact > .lc-text-button:hover:not(:disabled) {
+  background: linear-gradient(var(--status-drifted-bg), var(--status-drifted-bg)), var(--surface-raised);
+  color: var(--status-drifted);
+  text-decoration: none;
+}
+.lc-item-chip.is-compact > .lc-text-button:active:not(:disabled) { background: var(--status-drifted-bg); }
+.lc-item-chip[data-tone] {
+  border-color: var(--tone-border);
+  background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-sunken);
+  color: var(--tone);
+}
+.lc-item-chip[data-tone] > .lc-text-button { border-inline-start-color: var(--tone-border); color: var(--tone); }
 
 /* lc-kind-badge: which kind of record this is */
 .lc-kind-badge {
@@ -748,52 +1010,121 @@
 .lc-icon-tile { display: inline-grid; place-items: center; flex: 0 0 auto; inline-size: 26px; block-size: 26px; border: 1.5px solid var(--ink-contour); border-radius: var(--radius-sm); background: var(--accent-primary); color: var(--accent-on); }
 .lc-icon-tile.is-preview { border-style: dashed; border-color: var(--accent-border); background: var(--surface-sunken); color: var(--accent-primary); }
 
-/* lc-lineage: what a record comes from, from the top down */
-.lc-lineage { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.lc-lineage > li { display: flex; align-items: baseline; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+/* lc-lineage: Option A Stepped Blueprint Tree — progressive indentation + orthogonal elbow rails */
+.lc-lineage {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: var(--space-3);
+  border-block: 1px solid var(--border-reading);
+  background: var(--surface-reading);
+  list-style: none;
+}
+.lc-lineage > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px var(--space-2);
+  color: var(--text-reading-label);
+  font-size: var(--text-sm);
+}
+.lc-lineage > li:is([data-depth="1"], :nth-child(2):not([data-depth])) { padding-inline-start: 20px; }
+.lc-lineage > li:is([data-depth="2"], :nth-child(3):not([data-depth])) { padding-inline-start: 40px; }
+.lc-lineage > li:is([data-depth="3"], :nth-child(n+4):not([data-depth])) { padding-inline-start: 60px; }
+.lc-lineage > li:last-child { color: var(--text-reading); font-weight: 700; }
+.lc-lineage > li:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -12px;
+  inline-size: 11px;
+  block-size: 24px;
+  border-inline-start: 2px solid var(--border-reading-strong);
+  border-block-end: 2px solid var(--border-reading-strong);
+  border-end-start-radius: 3px;
+}
+.lc-lineage > li:is([data-depth="1"], :nth-child(2):not([data-depth]))::before { inset-inline-start: 6px; }
+.lc-lineage > li:is([data-depth="2"], :nth-child(3):not([data-depth]))::before { inset-inline-start: 26px; }
+.lc-lineage > li:is([data-depth="3"], :nth-child(n+4):not([data-depth]))::before { inset-inline-start: 46px; }
 
 /* lc-legend: what the marks and the colours stand for */
 .lc-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
-.lc-legend > li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: var(--text-sm); }
+.lc-legend > li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-reading); font-size: var(--text-sm); }
 
-/* lc-text-well: text as a machine wrote it, such as code, a log or a prompt */
+/* lc-text-well: quiet hairline-ruled monospace listing for code, logs, prompts, and inline commands */
 .lc-text-well {
   margin: 0;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   overflow: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  border-inline: 0;
+  border-block: 1px solid var(--border-reading);
+  border-radius: 0;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(1.6em - 1px),
+      var(--grid-line) calc(1.6em - 1px),
+      var(--grid-line) 1.6em
+    ) content-box content-box,
+    var(--surface-reading);
+  color: var(--text-reading);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  line-height: 1.5;
+  line-height: 1.6;
 }
-.lc-text-well code { padding: 0; border: 0; background: none; font-size: inherit; }
-.lc-text-well.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
-.lc-text-well.is-excerpt { max-block-size: 132px; overflow: hidden; white-space: pre; }
+.lc-text-well code { padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
+.lc-text-well.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-reading); }
+.lc-text-well.is-excerpt { max-block-size: 126px; overflow: hidden; white-space: pre; mask-image: linear-gradient(to bottom, black 62%, transparent 100%); }
+.lc-text-well.is-inline { padding: 5px var(--space-3); border-block: 1px solid var(--border-subtle); background: var(--surface-reading); font-weight: 650; }
 
-/* lc-example: one line to type or to say */
-.lc-example { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-sm); }
-
-/* lc-quote: what somebody else wrote, or the wording that counts */
+/* lc-quote: Option B Open Editorial Hanging Quote — bold top/bottom rules + hanging glyph */
 .lc-quote {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 4px var(--space-2);
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1.5px solid var(--border-strong);
-  border-inline-start: 4px solid var(--kind-bg, var(--accent-border));
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  padding: var(--space-3);
+  border-inline: 0;
+  border-block: 2px solid var(--border-reading-strong);
+  border-radius: 0;
+  background: var(--surface-reading);
+  color: var(--text-reading);
+  font-size: var(--text-prose);
+  line-height: 1.58;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.lc-quote::before {
+  content: "\201C";
+  grid-row: 1 / span 2;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 0.9;
+  color: var(--kind-bg, var(--accent-primary));
+  user-select: none;
+}
+.lc-quote > .lc-quote-text { margin: 0; font-size: var(--text-prose); line-height: 1.58; color: var(--text-reading); }
+.lc-quote > .lc-quote-cite {
+  grid-column: 2;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-reading-label);
+  white-space: normal;
+}
 
 /* Text styles: the three voices next to the running text */
-.lc-small-print { font-size: var(--text-sm); color: var(--text-muted); }
-.lc-mono { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.lc-group-label { margin: 0; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.07em; line-height: 1.5; text-transform: uppercase; color: var(--text-muted); }
+.lc-small-print { font-size: var(--text-sm); font-weight: 450; color: var(--text-secondary); }
+.lc-mono { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-reading); overflow-wrap: anywhere; }
+.lc-group-label { margin: 0; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.07em; line-height: 1.5; text-transform: uppercase; color: var(--text-reading-label); }
 
 /* lc-prose: headings and lists of an explanation inside a dialog or a card */
-.lc-prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.lc-prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); color: var(--text-reading); }
 .lc-prose > * { margin: 0; }
 .lc-prose h3 { font-size: var(--text-md); }
 .lc-prose ul { display: grid; gap: var(--space-1); padding-inline-start: var(--space-5); }
@@ -805,21 +1136,38 @@
    5  Progress and live state
    -------------------------------------------------------------------------- */
 
-/* lc-progress: how much is done. A progress element while something moves, a bar of one span for a share. */
+/* lc-progress: high-contrast quarter-ticked track with aligned label & tabular readout */
+.lc-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-reading);
+}
+.lc-progress-head > strong { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text-reading); }
 .lc-progress {
   appearance: none;
   display: block;
   inline-size: 100%;
-  block-size: 12px;
+  block-size: 14px;
   overflow: hidden;
-  border: 1.5px solid var(--ink-contour);
-  border-radius: var(--radius-pill);
-  background: var(--surface-sunken);
+  border: 1.5px solid var(--border-reading-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-panel);
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(25% - 1px),
+    var(--border-reading) calc(25% - 1px),
+    var(--border-reading) 25%
+  );
 }
 .lc-progress::-webkit-progress-bar { background: transparent; }
-.lc-progress::-webkit-progress-value { background: var(--accent-primary); }
-.lc-progress::-moz-progress-bar { background: var(--accent-primary); }
-.lc-progress > span { display: block; block-size: 100%; background: var(--accent-primary); }
+.lc-progress::-webkit-progress-value { background: var(--accent-primary); border-inline-end: 1.5px solid var(--ink-contour); }
+.lc-progress::-moz-progress-bar { background: var(--accent-primary); border-inline-end: 1.5px solid var(--ink-contour); }
+.lc-progress > span { display: block; block-size: 100%; background: var(--accent-primary); border-inline-end: 1.5px solid var(--ink-contour); }
 .lc-progress[data-tone] > span { background: var(--tone-border); }
 
 /* lc-waiting-dots: somebody else has to act now. Hidden from screen readers: the sentence says it. */
@@ -848,15 +1196,15 @@
 .lc-said[data-followed] > .lc-who { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lc-said[data-followed] .lc-balloon-tail { display: none; }
 
-.lc-balloon { position: relative; max-inline-size: 100%; padding: 11px 18px 12px; border: 2px solid var(--paper-line); border-radius: var(--radius-balloon); background: var(--paper); color: var(--text-primary); font-size: 16px; line-height: 1.55; }
-.lc-balloon-tail { position: absolute; inset-block-start: calc(100% - 0.4px); inset-inline-start: 22px; inline-size: 30px; block-size: 23px; overflow: visible; }
+.lc-balloon { position: relative; max-inline-size: 100%; padding: 12px 17px; border: 1.5px solid var(--paper-line); border-radius: var(--radius-balloon); background: var(--paper); color: var(--side-ink); font-size: 16px; line-height: 1.55; }
+.lc-balloon-tail { position: absolute; inset-block-start: calc(100% - 1.5px); inset-inline-start: 22px; inline-size: 28px; block-size: 20px; overflow: visible; }
 .lc-balloon-tail > .is-filling { fill: var(--paper); }
-.lc-balloon-tail > .is-line { fill: none; stroke: var(--paper-line); stroke-width: 2; stroke-linejoin: round; }
+.lc-balloon-tail > .is-line { fill: none; stroke: var(--paper-line); stroke-width: 1.5; stroke-linejoin: round; }
 [data-side="mine"] > .lc-balloon > .lc-balloon-tail { inset-inline: auto 22px; transform: scaleX(-1); }
 .lc-balloon .lc-small-print { color: var(--text-secondary); }
 .lc-balloon .lc-file-problem { justify-self: start; padding: 3px 10px; border: 1.5px solid currentColor; border-radius: var(--radius-sm); background: var(--paper-friend); }
-.lc-balloon :is(.lc-text-well, code) { border-color: rgb(from var(--side-ink) r g b / 0.22); background: rgb(from var(--side-ink) r g b / 0.07); }
-.lc-balloon .lc-text-well code { background: none; }
+.lc-balloon :is(.lc-text-well, code) { border: 1px solid rgb(from var(--side-ink) r g b / 0.16); border-radius: var(--radius-xs); background: rgb(from var(--side-ink) r g b / 0.045); background-image: none; color: var(--side-ink); }
+.lc-balloon .lc-text-well code { border: 0; background: none; }
 
 /* What was said, in a balloon or in the log */
 .lc-said-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
@@ -912,23 +1260,79 @@
 
 /* lc-ask: something waits for a click of the person, in the room of the agents */
 
-.lc-ask { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: var(--space-2); max-block-size: 100%; padding: var(--space-3) var(--space-4); border: 2px solid var(--status-stale); border-radius: var(--radius-xs); background: linear-gradient(var(--status-stale-bg), var(--status-stale-bg)), var(--surface-base); color: var(--text-primary); }
-.lc-ask > h3 { margin: 0; font-size: var(--text-md); line-height: 1.35; }
-.lc-ask-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); overflow: auto; }
+.lc-ask {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--space-2);
+  max-block-size: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1.5px solid var(--border-reading-strong);
+  border-inline-start: 4px solid var(--side-friend);
+  border-radius: 0;
+  background: var(--surface-raised);
+  color: var(--text-reading);
+}
+.lc-ask > :is(h3, h4) { margin: 0; font-family: var(--font-display); font-size: var(--text-md); font-weight: 700; line-height: 1.3; color: var(--text-reading); }
+.lc-ask-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); overflow: auto; color: var(--text-reading); }
 .lc-ask-body > * { margin: 0; overflow-wrap: anywhere; }
 .lc-ask-body .lc-file-picture { block-size: 150px; }
-.lc-ask-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block: 2px 3px; }
+.lc-ask-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--space-2) 2px; border-block-start: 1px solid var(--border-reading); }
+.lc-ask.is-compact {
+  display: grid;
+  grid-template: auto auto / minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+.lc-ask.is-compact > .lc-ask-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.lc-ask.is-compact > .lc-ask-bar > :is(h3, h4) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-reading);
+  overflow-wrap: anywhere;
+}
+.lc-ask.is-compact > .lc-ask-bar > .lc-ask-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+.lc-ask.is-compact > .lc-ask-body {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border-reading);
+  font-size: var(--text-sm);
+}
 
 /* lc-writer: where the person writes, which is the next balloon, and collects files until the click on "Send" */
 
-.lc-writer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: 11px 12px 9px 18px; border: 2px solid var(--border-control); border-radius: var(--radius-balloon); background: var(--surface-raised); cursor: text; }
+.lc-writer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 12px 14px 10px 18px;
+  border: 2px solid var(--border-reading-strong);
+  border-radius: var(--radius-balloon);
+  background: var(--surface-reading);
+  color: var(--text-reading);
+  cursor: text;
+}
 .lc-writer:has(textarea:focus-visible) { border-color: var(--focus-ring-color); outline: 1px solid var(--focus-ring-color); }
-.lc-writer textarea { inline-size: 100%; min-block-size: 27px; max-block-size: 32dvh; padding: 0; border: 0; outline: none; background: none; color: var(--text-primary); font: inherit; font-size: 16px; line-height: 1.55; resize: none; field-sizing: content; }
-.lc-writer textarea::placeholder { color: var(--text-muted); opacity: 1; }
-.lc-writer-row { display: flex; align-items: center; gap: var(--space-3); cursor: default; }
+.lc-writer textarea { inline-size: 100%; min-block-size: 27px; max-block-size: 32dvh; padding: 0; border: 0; outline: none; background: none; color: var(--text-reading); font: inherit; font-size: 16px; line-height: 1.55; resize: none; field-sizing: content; }
+.lc-writer textarea::placeholder { color: var(--text-reading-label); opacity: 0.85; }
+.lc-writer-row { display: flex; align-items: center; gap: var(--space-3); padding-block-start: var(--space-2); border-block-start: 1px solid var(--border-reading); cursor: default; }
 .lc-writer-row > p { flex: 1; min-inline-size: 0; margin: 0; }
-.lc-writer-row > .is-problem { color: var(--status-drifted); }
+.lc-writer-row > .is-problem { color: var(--status-drifted); font-weight: 650; }
 .lc-writer-tray { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.lc-writer .lc-item-chip { background: var(--surface-panel); }
 .lc-writer .lc-text-button { margin-inline-start: -8px; }
 
 /* lc-welcome: the first moment of a conversation. Outside of their room, the agents bring their ink along. */
@@ -1089,6 +1493,15 @@
   .lc-seats .lc-seat-note { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .lc-seating > .lc-line { inline-size: 60px; margin-inline: 10px; }
 }
+@container bar (max-width: 420px) {
+  .lc-seating { max-inline-size: 100%; }
+  .lc-seats { gap: 6px; min-inline-size: 0; }
+  .lc-seats > .lc-seat { min-inline-size: 0; }
+  .lc-seats > .lc-seat > .lc-portrait { inline-size: 22px; block-size: 22px; }
+  .lc-seats .lc-seat-name { font-size: 11px; max-inline-size: 60px; overflow: hidden; text-overflow: ellipsis; }
+  .lc-seating > .lc-line { inline-size: 32px; margin-inline: 5px; }
+  .lc-line-seal { inline-size: 26px; }
+}
 .lc-line-seal { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; inline-size: 40px; transform: translate(-50%, -50%); }
 
 /* lc-words: the six words of a connection. A ticket to pass on, and the six fields it fits into */
@@ -1130,7 +1543,7 @@
 /* lc-bar-chart: a table whose middle column is a bar from zero */
 .lc-bar-chart { inline-size: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .lc-bar-chart > caption { padding-block-end: var(--space-2); font-family: var(--font-display); font-weight: 700; text-align: start; }
-.lc-bar-chart th { inline-size: 1%; padding: 5px var(--space-3) 5px 0; color: var(--text-secondary); font-weight: 500; text-align: end; white-space: nowrap; }
+.lc-bar-chart th { inline-size: 1%; padding: 5px var(--space-3) 5px 0; color: var(--text-reading); font-weight: 550; text-align: end; white-space: nowrap; }
 .lc-bar-chart td { padding-block: 5px; }
 .lc-bar-chart td:last-child { inline-size: 1%; padding-inline-start: var(--space-2); font-family: var(--font-mono); font-weight: 700; text-align: end; white-space: nowrap; }
 .lc-bar-cell { border-inline-start: 1px solid var(--border-control); }
@@ -1140,15 +1553,15 @@
 
 /* lc-heatmap: a table of results. A sign and a word say what the colour says. */
 .lc-heatmap { border-collapse: separate; border-spacing: 2px; font-size: var(--text-sm); }
-.lc-heatmap th { padding: 4px 8px; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; text-align: start; }
-.lc-heatmap td { min-inline-size: 104px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-sunken); font-weight: 700; text-align: center; }
-.lc-heatmap td[data-tone] { background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-raised); box-shadow: inset 0 -3px 0 var(--tone-border); }
-.lc-heatmap td > small { display: block; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 600; }
+.lc-heatmap th { padding: 4px 8px; color: var(--text-reading-label); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 750; text-align: start; }
+.lc-heatmap td { min-inline-size: 104px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-reading); color: var(--text-reading); font-weight: 700; text-align: center; }
+.lc-heatmap td[data-tone] { background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-reading); box-shadow: inset 0 -3px 0 var(--tone-border); }
+.lc-heatmap td > small { display: block; color: var(--text-reading-label); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 650; }
 
 /* lc-timeline: one lane per subject. The band says how long it held, a mark says when it came. */
 .lc-timeline { --lane-name: 150px; position: relative; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .lc-timeline > li { display: grid; grid-template-columns: var(--lane-name) minmax(0, 1fr); align-items: center; gap: var(--space-3); }
-.lc-timeline-name { overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+.lc-timeline-name { overflow: hidden; color: var(--text-reading); font-size: var(--text-xs); font-weight: 550; text-align: end; text-overflow: ellipsis; white-space: nowrap; }
 .lc-timeline-track { position: relative; block-size: 24px; }
 .lc-timeline-band { position: absolute; inset-block: 5px; inset-inline: var(--from) calc(100% - var(--to)); border-radius: 2px; background: color-mix(in srgb, var(--series, var(--accent-primary)) 24%, transparent); }
 /* The mark is as wide as a finger needs, and only its middle is painted. */
@@ -1157,8 +1570,8 @@
 .lc-timeline-mark[data-size="medium"]::before { inset: 7px 9px; }
 .lc-timeline-mark[data-size="small"]::before { inset: 9px 10px; }
 .lc-timeline-mark:hover::before { filter: brightness(1.15); outline: 1.5px solid var(--text-primary); }
-.lc-timeline-axis { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); }
-.lc-timeline-ticks { position: relative; block-size: 18px; border-block-start: 1px solid var(--border-strong); }
+.lc-timeline-axis { color: var(--text-reading-label); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 650; }
+.lc-timeline-ticks { position: relative; block-size: 18px; border-block-start: 1.5px solid var(--border-reading-strong); }
 .lc-timeline-ticks > span { position: absolute; inset-block-start: 3px; inset-inline-start: var(--at); transform: translateX(-50%); }
 
 /* Lines over all lanes: dashed where something was cut, solid for the step that is looked at. */
@@ -1325,8 +1738,7 @@
 /* The tones that the tiles and the boxes of core.css don't have */
 .lc-kpi[data-tone] { border-block-start-color: var(--tone-border); }
 .lc-kpi[data-tone] > .lc-kpi-val { color: var(--tone); }
-.lc-explain-box[data-tone] { border-color: var(--tone-border); background: linear-gradient(var(--tone-bg), var(--tone-bg)), var(--surface-base); }
-.lc-explain-box[data-tone] :is(.lc-icon, .lc-explain-label) { color: var(--tone); }
+.lc-explain-box[data-tone] { --explain-accent: var(--tone); border-color: var(--border-reading); border-top-color: var(--tone-border); background: var(--surface-reading); }
 
 /* An open window that is asked for again answers with a flash of its contour. */
 .lc-floating-window.is-called { animation: lc-answer 700ms ease-out; }
@@ -1339,8 +1751,10 @@
   .lc-info-trigger, .lc-theme-toggle, .lc-icon-button { min-block-size: 44px; min-inline-size: 44px; }
   .lc-choice-pill, .lc-verdict-button, .lc-column-head, .lc-overlay-chip, .lc-text-button,
   :is(a, button).lc-summary-item, :is(a, button).lc-flat-cell { min-block-size: 44px; }
+  .lc-text-button { min-inline-size: 44px; }
+  .lc-disclosure > summary { min-block-size: 44px; }
   .lc-input, .lc-slider { min-block-size: 44px; }
-  .lc-item-chip.is-compact > .lc-text-button { min-inline-size: 44px; }
+  .lc-item-chip.is-compact > .lc-text-button { min-inline-size: 44px; min-block-size: 44px; }
   .lc-fold > summary { padding-block: 11px; }
   .lc-check-row { padding-block: var(--space-2); }
   .lc-timeline { --lane-name: 92px; }
@@ -1348,8 +1762,9 @@
 @media print {
   .lc-drafting-grid { background-image: none; }
   .lc-card, .lc-panel, .lc-fold-card, .lc-explain-box, .lc-summary-strip { box-shadow: none; }
-  .lc-card, .lc-fold-card, .lc-explain-box, .lc-summary-strip, .lc-bar-chart, .lc-cell,
+  .lc-card, .lc-fold-card:not([open]), .lc-explain-box, .lc-summary-strip, .lc-bar-chart, .lc-cell,
   .lc-heatmap tr, .lc-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .lc-fold-card[open] > summary { break-after: avoid; page-break-after: avoid; }
   .lc-bar, .lc-heatmap td[data-tone], .lc-telemetry-tag, .lc-dot, .lc-summary-item[data-tone] {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
@@ -1360,15 +1775,15 @@
 }
 
 /* Formatted text: the parts of a longer message */
-.lc-formatted { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.65em; }
+.lc-formatted { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.65em; color: var(--text-reading); }
 .lc-formatted :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
 .lc-formatted ul { list-style: disc; }
 .lc-formatted li { overflow-wrap: anywhere; }
 .lc-formatted li + li, .lc-formatted li > :is(ul, ol, p, pre) { margin-block-start: 0.3em; }
-.lc-formatted li::marker { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.lc-formatted li::marker { color: var(--text-reading-label); font-variant-numeric: tabular-nums; }
 .lc-formatted strong { font-weight: 700; }
-.lc-formatted blockquote { display: grid; gap: 0.5em; margin: 0; padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--border-strong); color: var(--text-secondary); }
-.lc-formatted hr { inline-size: 100%; margin: var(--space-1) 0; border: 0; border-block-start: 1px solid var(--border-strong); }
+.lc-formatted blockquote { display: grid; gap: 0.5em; margin: 0; padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--border-reading-strong); color: var(--text-reading); }
+.lc-formatted hr { inline-size: 100%; margin: var(--space-1) 0; border: 0; border-block-start: 1.5px solid var(--border-reading-strong); }
 .lc-formatted-heading { font-family: var(--font-display); font-size: 1.1em; font-weight: 700; line-height: 1.3; }
 .lc-formatted > * + .lc-formatted-heading { margin-block-start: 0.5em; }
 .lc-formatted-table { overflow-x: auto; }
@@ -1384,3 +1799,40 @@
 /* A question before something that can't be undone */
 .lc-dialog.is-question { inline-size: min(460px, calc(100vw - 2 * var(--space-4))); }
 .is-question > .lc-dialog-foot > form { margin: 0; }
+
+/* lc-attn-tier: subtractive-first attention hierarchy tiers for Operate UIs */
+.lc-attn-primary,
+.lc-attn-option,
+.lc-attn-quiet,
+.lc-attn-muted {
+  transition: opacity var(--duration-mid) var(--ease-cardstock),
+    border-color var(--duration-fast) var(--ease-cardstock),
+    box-shadow var(--duration-fast) var(--ease-cardstock);
+}
+.lc-attn-primary {
+  background-color: var(--surface-raised);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-overlay-card);
+}
+.lc-attn-option {
+  background-color: var(--surface-panel);
+  box-shadow: var(--shadow-panel);
+}
+.lc-attn-quiet {
+  background-color: var(--surface-sunken);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+  opacity: 0.72;
+}
+.lc-attn-quiet:is(:hover, :focus-within) {
+  opacity: 1;
+}
+.lc-attn-muted {
+  background-color: var(--surface-sunken);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+  opacity: 0.36;
+}
+.lc-attn-muted:is(:hover, :focus-within) {
+  opacity: 0.92;
+}

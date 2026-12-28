@@ -1,6 +1,14 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { gitDir } from "../hooks/git-checkout.js"
 import { git } from "../hooks/git-commands.js"
 import { checkWorktreeRootStore } from "../worktree/root-store.js"
-import { wayOutInWorktreeOfBranch, wayOutOfDirtyWorktree, wayOutOfMergeCommits } from "./land-way-out.js"
+import {
+  wayOutInWorktreeOfBranch,
+  wayOutOfDirtyWorktree,
+  wayOutOfIndexLock,
+  wayOutOfMergeCommits,
+} from "./land-way-out.js"
 
 /**
  * The checks that run before a branch is landed.
@@ -60,7 +68,15 @@ export function checkLandPreflight(options: LandPreflightOptions): LandPreflight
       `the branch ${options.branch} is the base branch; there is nothing to land\n${wayOutInWorktreeOfBranch()}`,
     )
   }
-  const changes = git(options.repoRoot, ["status", "--porcelain"]).trim()
+  try {
+    const lockPath = join(gitDir(options.repoRoot), "index.lock")
+    if (existsSync(lockPath)) {
+      problems.push(`a git index lock exists in this worktree: ${lockPath}\n${wayOutOfIndexLock(lockPath)}`)
+    }
+  } catch {
+    // Non-git fixture or unreadable gitDir is handled by subsequent git checks.
+  }
+  const changes = git(options.repoRoot, ["--no-optional-locks", "status", "--porcelain"]).trim()
   if (changes !== "") {
     problems.push(`the working tree carries a change:\n${changes}\n${wayOutOfDirtyWorktree()}`)
   }

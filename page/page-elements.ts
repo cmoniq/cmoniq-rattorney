@@ -27,14 +27,6 @@ export function workspaceForView(view: ViewMode): WorkspaceId {
   }
 }
 
-const WORKSPACE_HINTS: Readonly<Record<WorkspaceId, string>> = {
-  requests: "Live radar of active agent sessions, in-flight requests, and items awaiting your input.",
-  tasks: "Triage ready, ongoing, and blocked work — queue tasks directly into the Launch Composer.",
-  delivery: "Track dependency chains, scheduled batch windows, completed deliveries, and flow analytics.",
-  incidents: "Triage operational incidents, root causes, and linked remediation tasks.",
-  memories: "Browse durable rules, architectural decisions, and superseded knowledge lineage.",
-}
-
 const SEARCH_PLACEHOLDERS: Readonly<Record<WorkspaceId, string>> = {
   requests: "Filter live requests by session, title, tag, branch, IDE, or task (t-…)",
   tasks: "Title, short ID (t-…), project, chain, tag, model, branch",
@@ -49,7 +41,6 @@ export interface PageElements {
   readonly workspaceButtons: readonly HTMLButtonElement[]
   readonly subnavEl: HTMLElement
   readonly subnavButtons: readonly HTMLButtonElement[]
-  readonly subnavHint: HTMLElement
   readonly liveNavCount: HTMLElement
   readonly incidentsNavCount: HTMLElement
   readonly launchDockBtn: HTMLButtonElement
@@ -68,6 +59,10 @@ export interface PageElements {
   readonly quotapusBody: HTMLElement
   readonly quotapusRefreshBtn: HTMLButtonElement
   readonly quotapusCloseBtn: HTMLButtonElement
+  readonly syncMenuBtn: HTMLButtonElement
+  readonly syncBtnDot: HTMLElement
+  readonly syncBtnLabel: HTMLElement
+  readonly syncPopover: HTMLElement
   readonly backendBtn: HTMLButtonElement
   readonly backendBtnDot: HTMLElement
   readonly backendBtnLabel: HTMLElement
@@ -108,7 +103,7 @@ export interface PageElements {
   readonly emptyShowAllBtn: HTMLButtonElement
   readonly requestsView: HTMLElement
   readonly ticketsView: HTMLElement
-  readonly ticketsCount: HTMLElement
+  readonly ticketsToolbar: HTMLElement
   readonly ticketsScopeNote: HTMLElement
   readonly ticketsGroupActions: HTMLElement
   readonly ticketsGrid: HTMLElement
@@ -147,7 +142,6 @@ export function bindPageElements(): PageElements {
     workspaceButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#workspace-switcher [data-workspace]")),
     subnavEl: byId("workspace-subnav"),
     subnavButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#subnav-switcher [data-subview]")),
-    subnavHint: byId("workspace-subnav-hint"),
     liveNavCount: byId("live-nav-count"),
     incidentsNavCount: byId("incidents-nav-count"),
     launchDockBtn: byId<HTMLButtonElement>("launch-dock-btn"),
@@ -166,6 +160,10 @@ export function bindPageElements(): PageElements {
     quotapusBody: byId("quotapus-drawer-body"),
     quotapusRefreshBtn: byId<HTMLButtonElement>("quotapus-refresh-btn"),
     quotapusCloseBtn: byId<HTMLButtonElement>("quotapus-close-btn"),
+    syncMenuBtn: byId<HTMLButtonElement>("sync-menu-btn"),
+    syncBtnDot: byId("sync-btn-dot"),
+    syncBtnLabel: byId("sync-btn-label"),
+    syncPopover: byId("sync-popover"),
     backendBtn: byId<HTMLButtonElement>("backend-btn"),
     backendBtnDot: byId("backend-btn-dot"),
     backendBtnLabel: byId("backend-btn-label"),
@@ -206,7 +204,7 @@ export function bindPageElements(): PageElements {
     emptyShowAllBtn: byId<HTMLButtonElement>("empty-show-all-btn"),
     requestsView: byId("requests-view"),
     ticketsView: byId("tickets-view"),
-    ticketsCount: byId("tickets-count"),
+    ticketsToolbar: byId("tickets-toolbar"),
     ticketsScopeNote: byId("tickets-scope-note"),
     ticketsGroupActions: byId("tickets-group-actions"),
     ticketsGrid: byId("tickets-grid"),
@@ -281,23 +279,22 @@ export function syncControlInputs(dom: PageElements, state: FilterState): void {
   dom.updatedSelect.value = state.updatedWindow
   dom.sortSelect.value = state.sort
 
-  // Top-level UC workspace buttons
+  // Top-level UC workspace tabs
   for (const btn of dom.workspaceButtons) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.workspace === workspace))
+    btn.setAttribute("aria-selected", String(btn.dataset.workspace === workspace))
   }
 
-  // Sub-navigation bar (shown for Tasks and Delivery workspaces)
+  // Sub-navigation toggles (shown inline for Tasks and Delivery workspaces)
   const hasSubnav = workspace === "tasks" || workspace === "delivery"
   dom.subnavEl.hidden = !hasSubnav
-  dom.subnavHint.textContent = WORKSPACE_HINTS[workspace]
   for (const btn of dom.subnavButtons) {
     const belongs = btn.dataset.group === workspace
     btn.hidden = !belongs
     btn.setAttribute("aria-pressed", String(belongs && btn.dataset.subview === state.view))
   }
 
-  // Task KPI strip only appears on Task & Delivery workspaces (no duplicate KPI strips on Live/Incidents/Memories)
-  dom.summaryEl.hidden = !isTaskWorkspace
+  // Task summary strip only appears on Task & Delivery workspaces (hidden when empty in renderSummaryStrip)
+  if (!isTaskWorkspace) dom.summaryEl.hidden = true
 
   // Context-aware filter controls
   dom.projectField.hidden = workspace === "requests" || workspace === "memories"
@@ -325,8 +322,10 @@ export function syncControlInputs(dom: PageElements, state: FilterState): void {
   )
   dom.clearFiltersBtn.hidden = isTaskWorkspace ? activeCount === 0 : !hasLocalFilter
 
-  dom.filtersToggleBtn.setAttribute("aria-expanded", String(isTaskWorkspace && state.filtersExpanded))
-  dom.filterDrawerBody.hidden = !isTaskWorkspace || !state.filtersExpanded
+  const expanded = isTaskWorkspace && state.filtersExpanded
+  dom.filtersToggleBtn.setAttribute("aria-expanded", String(expanded))
+  dom.filterDrawerBody.hidden = !expanded
+  dom.filterPanel.dataset.expanded = String(!isTaskWorkspace || state.filtersExpanded)
   dom.chainField.hidden = !isTaskWorkspace
   dom.tagField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.modelField.hidden = !isTaskWorkspace || state.view === "changes"

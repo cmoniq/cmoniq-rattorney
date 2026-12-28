@@ -54,17 +54,12 @@ function boot(): void {
 
   const updateMetaBar = (): void => {
     if (!lastOverview) return
-    const ts = new Date(lastOverview.generatedAt).toLocaleTimeString()
-    const liveCounts = liveRequests.getCounts()
-    const parts: string[] = []
-    if (liveCounts && liveCounts.total > 0) {
-      parts.push(`${liveCounts.total} live req`)
-    }
-    parts.push(`${lastOverview.counts.active} active`)
-    parts.push(`${lastOverview.counts.ready} ready`)
-    parts.push(`${lastOverview.counts.terminal} closed`)
-    parts.push(ts)
-    dom.metaEl.textContent = parts.join(" · ")
+    const ts = new Date(lastOverview.generatedAt).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+    dom.metaEl.textContent = `${autoRefreshEnabled ? "Live" : "Paused"} · ${ts}`
   }
 
   const resumeSession = (sessionId: string, ide?: string): void => {
@@ -128,6 +123,10 @@ function boot(): void {
       sheet: dom.launchSheet,
     },
     launcher,
+    () => {
+      launcher.closeComposer()
+      quotapusSlider.open()
+    },
   )
   let lastLaunchQueueKey = ""
   launcher.subscribe(() => {
@@ -329,6 +328,7 @@ function boot(): void {
     autoRefreshEnabled = !autoRefreshEnabled
     dom.autoRefreshBtn.setAttribute("aria-checked", String(autoRefreshEnabled))
     liveRequests.setLiveEnabled(autoRefreshEnabled)
+    updateMetaBar()
   })
   dom.filtersToggleBtn.addEventListener("click", () => {
     state.filtersExpanded = !state.filtersExpanded

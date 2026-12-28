@@ -1,5 +1,5 @@
 import { buildChainGroups, computeDependencyStages, matchesChainFilter, type ChainGroup } from "./chain-graph.js"
-import { el, makeMetaChip } from "./element.js"
+import { el, makeEmptyIcon, makeMetaChip } from "./element.js"
 import { isTerminalTaskStatus, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderSpecialChainCard } from "./render-special-chains.js"
@@ -259,7 +259,8 @@ export function renderChainsView(
 
   const matching = allGroups.filter((g) => matchesChainFilter(g, state.chainFilter))
   if (matching.length === 0) {
-    const empty = el("section", "lc-card lc-empty-state")
+    const empty = el("section", "lc-empty-state")
+    empty.appendChild(makeEmptyIcon())
     empty.appendChild(el("h2", "", "No task chains match this view"))
     empty.appendChild(
       el(
