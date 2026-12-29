@@ -5,7 +5,7 @@
  * so the switcher automatically expands when sibling UIs start and shrinks to hidden when none
  * are running. Links navigate in the same tab (2B); Ctrl/middle-click opens a new tab natively.
  */
-import { propagateEmbedPane } from "./cockpit-urls.js"
+import { propagateCockpitParams } from "./cockpit-urls.js"
 import { byId, el } from "./element.js"
 import type { AvailableCockpit } from "./types.js"
 
@@ -33,7 +33,7 @@ function formatHost(rawUrl: string): string {
 function safeHref(rawUrl: string): string | undefined {
   const trimmed = rawUrl.trim().replace(/\/+$/, "")
   if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return undefined
-  return propagateEmbedPane(`${trimmed}/`)
+  return propagateCockpitParams(`${trimmed}/`)
 }
 
 const SIBLING_BRAND_SLUGS = [
@@ -67,6 +67,7 @@ function buildCockpitRow(item: AvailableCockpit, active: boolean): HTMLAnchorEle
   const label = item.label || item.tool
   const link = el("a", "lc-row")
   link.href = href
+  link.dataset.cockpitLink = "1"
   if (active) link.setAttribute("aria-current", "true")
 
   const main = el("span", "lc-row-main")

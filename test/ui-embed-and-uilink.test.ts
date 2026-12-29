@@ -207,6 +207,7 @@ describe("rattorney UI ?embed=pane, deep-link boot & narrow Cards preference (T4
         embedded?: boolean,
       ) => string | undefined
       propagateEmbedPane: (href: string, embedded?: boolean) => string
+      propagateCockpitParams: (href: string, embedded?: boolean, theme?: "dark" | "light") => string
     }
 
     const narrowTable = filtersMod.readFilterStateFromUrl(
@@ -240,6 +241,14 @@ describe("rattorney UI ?embed=pane, deep-link boot & narrow Cards preference (T4
     assert.equal(
       cockpitUrlsMod.sessionStudioUrl({ rizzstructions: "http://127.0.0.1:4174" }, "ses-1", false),
       "http://127.0.0.1:4174/#session=ses-1",
+    )
+    assert.equal(
+      cockpitUrlsMod.propagateCockpitParams("http://127.0.0.1:4173/#node=SRQ-1", true, "light"),
+      "http://127.0.0.1:4173/?embed=pane&theme=light#node=SRQ-1",
+    )
+    assert.equal(
+      cockpitUrlsMod.propagateCockpitParams("http://127.0.0.1:4173/", false, "dark"),
+      "http://127.0.0.1:4173/?theme=dark",
     )
 
     // Verify served HTML carries .lc-pane-hide and .lc-pane-only Open full action

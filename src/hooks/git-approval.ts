@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
+import { REDACTED } from "@cmoniq/cmoniq-logging"
 import { isRequestInProgress, RECORD_SCHEMA_VERSION } from "../core/model.js"
 import type { ApprovalSource, ApprovalToken, Store } from "../store/types.js"
 import { git } from "./git-commands.js"
 import { gitPushRemotes } from "./git-context.js"
 import { gitCommonDir, gitDir } from "./git-checkout.js"
+import { redactUnifiedDiff } from "./redact-diff.js"
 
 /**
  * The approval of a commit: the tree it records, the token that binds it and the ledger that
@@ -145,26 +147,39 @@ export function gitBuildApprovedTree(cwd: string, paths: string[]): string {
   }
 }
 
+/** Section header emitted by `gitCommitShow()` whenever secret-shaped spans were masked. */
+const MASKED_SECRETS_WARNING_HEADER = "=== WARNING: secret-shaped values masked ==="
+
 export function gitCommitShow(cwd: string, paths: string[], opts?: { requestId?: string }): string {
   const lines: string[] = ["=== the repository ===", gitPushRemotes(cwd), ""]
   if (opts?.requestId) {
     lines.push("=== the request ===", `  ${opts.requestId}`, "")
   }
+  let rawDiff: string
   if (paths.length === 0) {
     lines.push("=== the staged paths ===")
     lines.push(git(cwd, ["diff", "--cached", "--stat"]).trimEnd())
-    lines.push("", "=== the diff to read ===")
-    lines.push(git(cwd, ["diff", "--cached"]).trimEnd())
+    rawDiff = git(cwd, ["diff", "--cached"]).trimEnd()
   } else {
     lines.push("=== the paths ===")
     for (const p of paths) lines.push(`  ${p}`)
-    lines.push("", "=== the diff to read ===")
     try {
-      lines.push(git(cwd, ["diff", "HEAD", "--", ...paths]).trimEnd())
+      rawDiff = git(cwd, ["diff", "HEAD", "--", ...paths]).trimEnd()
     } catch {
-      lines.push(git(cwd, ["diff", "--cached", "--", ...paths]).trimEnd())
+      rawDiff = git(cwd, ["diff", "--cached", "--", ...paths]).trimEnd()
     }
   }
+  const { diff, maskedCount } = redactUnifiedDiff(rawDiff)
+  if (maskedCount > 0) {
+    const unit = maskedCount === 1 ? "value" : "values"
+    lines.push(
+      "",
+      MASKED_SECRETS_WARNING_HEADER,
+      `  ${maskedCount} secret-shaped ${unit} masked as ${REDACTED} in the diff below (display-only; working tree, Git index, and commit tree hash are unchanged).`,
+      "  Inspect the underlying files before approving this commit so a real credential is not committed.",
+    )
+  }
+  lines.push("", "=== the diff to read ===", diff)
   return lines.join("\n")
 }
 

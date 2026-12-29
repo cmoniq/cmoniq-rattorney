@@ -22,6 +22,10 @@ git commit -m "<message>" -- <paths...>
 A request that is already validated covers a further commit of the same work with
 `rattorney commit approve --request "<request-id>" -- <paths...>`.
 
+`rattorney commit show` masks secret-shaped values as `[REDACTED]` for display only (files and the
+Git tree stay unchanged) and prints a warning when masking occurred — inspect the underlying files
+before approving.
+
 ## The rules of a commit
 
 **Always pass the paths.** The approval covers the paths it names, not the whole index - that keeps the

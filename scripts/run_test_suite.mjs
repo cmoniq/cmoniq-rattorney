@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 /**
  * Two-tier test suite runner for `@cmoniq/cmoniq-rattorney`.
- *
- * Splits compiled `dist/test/*.test.js` files into:
- * 1. In-process tier (`--test-isolation=none --test-concurrency=1`): runs all hermetic unit,
- *    store, hook, worktree, landing, UI, and in-process CLI test files in one shared Node
- *    process, eliminating ~90 redundant V8/ESM process boots and cutting peak RSS (~4x lower
- *    memory than 4 concurrent Node workers).
- * 2. Process-isolated tier (`--test-isolation=process`): runs only the small explicit set of
- *    suites that assert clean process boot env, spawn long-lived daemon/reload/signal child
- *    processes, replace the global logger for real archive checks, or run full Docker E2E.
- *
- * Delegates each tier to `../lib/run_tests.mjs` inside the `simon-workbench` monorepo
- * (preserving workstation `flock` slots, timeouts, `SIMON_TEST_CONCURRENCY`, and remote
- * test-pool offloading), and falls back directly to `node --test` in standalone checkouts.
+ * Splits `dist/test/*.test.js` into an in-process tier and a minimal process-isolated tier,
+ * delegating to `../lib/run_tests.mjs` inside the monorepo or `node --test` standalone.
  */
 
 import { spawnSync } from "node:child_process"
@@ -48,6 +37,24 @@ export const PROCESS_ISOLATED_TESTS = new Set([
 ])
 
 const FALLBACK_ISOLATED_CONCURRENCY = 4
+
+/**
+ * Node 24 accepts `--test-isolation=<mode>`, while Node 22 only exposes
+ * `--experimental-test-isolation=<mode>` (and rejects `--test-isolation` with exit 9).
+ */
+let cachedIsolationFlag
+function resolveTestIsolationFlag() {
+  if (cachedIsolationFlag !== undefined) return cachedIsolationFlag
+  for (const candidate of ["--test-isolation", "--experimental-test-isolation"]) {
+    const probe = spawnSync(process.execPath, [`${candidate}=none`, "-e", ""], { stdio: "ignore" })
+    if (!probe.error && probe.status === 0) {
+      cachedIsolationFlag = candidate
+      return cachedIsolationFlag
+    }
+  }
+  cachedIsolationFlag = null
+  return cachedIsolationFlag
+}
 
 function parseArgs(argv) {
   const importFlags = []
@@ -148,10 +155,21 @@ function main() {
     return 0
   }
 
+  const isolationFlag = resolveTestIsolationFlag()
+  if (isolationFlag === null) {
+    const files =
+      mode === "in-process"
+        ? inProcess
+        : mode === "isolated"
+          ? isolated
+          : [...inProcess, ...isolated]
+    return runTier("process-fallback", [], importFlags, files)
+  }
+
   if (mode === "all" || mode === "in-process") {
     const code = runTier(
       "in-process",
-      ["--test-isolation=none", "--test-concurrency=1"],
+      [`${isolationFlag}=none`, "--test-concurrency=1"],
       importFlags,
       inProcess,
     )
@@ -161,7 +179,7 @@ function main() {
   if (mode === "all" || mode === "isolated") {
     const code = runTier(
       "isolated",
-      ["--test-isolation=process"],
+      [`${isolationFlag}=process`],
       importFlags,
       isolated,
     )

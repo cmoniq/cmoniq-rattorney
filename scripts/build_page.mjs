@@ -79,8 +79,11 @@ for (const theme of ["dark", "light"]) {
   }
   for (const slug of SIBLING_BRAND_SLUGS) {
     const siblingLockup = join(DESIGN, "img", "brand-marks", "lockups", theme, `${slug}.svg`)
+    const fallbackSiblingLockup = join(STYLESHEETS, "brands", `lockup-${slug}-${theme}.svg`)
     if (existsSync(siblingLockup)) {
       files.set(`brand-lockup-${slug}-${theme}.svg`, readFileSync(siblingLockup))
+    } else if (existsSync(fallbackSiblingLockup)) {
+      files.set(`brand-lockup-${slug}-${theme}.svg`, readFileSync(fallbackSiblingLockup))
     }
   }
 }

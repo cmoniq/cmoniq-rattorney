@@ -1,4 +1,5 @@
 import { el, makeMetaChip } from "./element.js"
+import { readActiveTheme, type Theme } from "./theme.js"
 import type { SiblingCockpits } from "./types.js"
 
 const EMBED_PANE_VALUE = "pane"
@@ -22,6 +23,23 @@ export function propagateEmbedPane(href: string, embedded: boolean = isEmbeddedP
   try {
     const parsed = new URL(href)
     if (!parsed.searchParams.has("embed")) parsed.searchParams.set("embed", EMBED_PANE_VALUE)
+    return parsed.toString()
+  } catch {
+    return href
+  }
+}
+
+/** Propagate `?embed=pane` and the active Light/Dark `?theme=` onto sibling cockpit HTTP(S) URLs. */
+export function propagateCockpitParams(
+  href: string,
+  embedded: boolean = isEmbeddedPane(),
+  theme: Theme = readActiveTheme(),
+): string {
+  try {
+    const parsed = new URL(href)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return href
+    if (embedded && !parsed.searchParams.has("embed")) parsed.searchParams.set("embed", EMBED_PANE_VALUE)
+    parsed.searchParams.set("theme", theme)
     return parsed.toString()
   } catch {
     return href
@@ -98,10 +116,11 @@ export function projectReqcoonUrl(
   return propagateEmbedPane(`${base}/#project=${encodeURIComponent(projectId)}`, embedded)
 }
 
-/** Create a canonical sibling link (`lc-docs-link`) respecting `?embed=pane` in-place navigation. */
+/** Create a canonical sibling link (`lc-docs-link`) respecting `?embed=pane` in-place navigation and active theme. */
 export function makeCockpitLink(href: string, label: string, title?: string, embedded: boolean = isEmbeddedPane()): HTMLAnchorElement {
   const a = el("a", "lc-docs-link", label)
-  a.href = propagateEmbedPane(href, embedded)
+  a.href = propagateCockpitParams(href, embedded)
+  a.dataset.cockpitLink = "1"
   applyCockpitLinkTarget(a, embedded)
   if (title) a.title = title
   return a
@@ -123,7 +142,8 @@ export function makeRequirementBadge(
   }
   const a = el("a", "lc-kind-badge is-quiet", id)
   a.dataset.kind = kind
-  a.href = href
+  a.href = propagateCockpitParams(href, embedded)
+  a.dataset.cockpitLink = "1"
   applyCockpitLinkTarget(a, embedded)
   a.title = `Open ${id} (${project}) in Reqcoon Cockpit`
   return a
@@ -137,7 +157,8 @@ export function makeAbilityChip(cockpits: SiblingCockpits | undefined, ability: 
     const href = domainStudioUrl(cockpits, domainId, embedded)
     if (href) {
       const a = el("a", "lc-meta-chip", ability)
-      a.href = href
+      a.href = propagateCockpitParams(href, embedded)
+      a.dataset.cockpitLink = "1"
       applyCockpitLinkTarget(a, embedded)
       a.title = `Open craft domain ${domainId} in Rizzstructions Studio`
       return a
@@ -154,7 +175,8 @@ export function makeSessionBadge(cockpits: SiblingCockpits | undefined, sessionI
   if (href) {
     const a = el("a", "lc-meta-chip lc-mono")
     a.dataset.tone = "open"
-    a.href = href
+    a.href = propagateCockpitParams(href, embedded)
+    a.dataset.cockpitLink = "1"
     applyCockpitLinkTarget(a, embedded)
     a.title = `Open session ${sessionId} in Rizzstructions Studio`
     a.appendChild(el("strong", "", "Session"))

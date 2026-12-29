@@ -224,6 +224,7 @@ The four lifecycle commands install rattorney, bring it up to date, check it, an
 
 `rattorney hook install --local` installs `pre-commit`, `pre-merge-commit`, `post-commit`, `pre-push`, and (when `--commit-msg` or `commitFormat` is enabled) `commit-msg`:
 
+- **Display-only secret masking:** `rattorney commit show` masks secret-shaped values in rendered diffs as `[REDACTED]` (via the shared redaction rules of `@cmoniq/cmoniq-logging`) and prints a `=== WARNING: secret-shaped values masked ===` section whenever masking occurred so reviewers inspect the underlying files before approving. Masking is strictly display-only and never modifies working tree files, the Git index, or the unmasked tree hash bound by `rattorney commit approve`.
 - **Tree-bound approvals:** `rattorney commit approve` binds an approval token to the exact staged git tree SHA inside the worktree's gitdir. Modifying a staged file invalidates the token until re-approved.
 - **Repository ledger:** `post-commit` and `rattorney commit attest` record each approved commit SHA and tree SHA in the ledger; `pre-push` and `rattorney land` verify that every commit being pushed or landed is present in the ledger.
 - **Fail semantics:** Commit, merge, and push gates fail closed when the store is unreachable (owner manual commits can still proceed with a warning); live cross-session scope warnings fail open.

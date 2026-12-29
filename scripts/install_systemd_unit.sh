@@ -15,7 +15,7 @@ readonly DEFAULT_QUOTAPUS_REMOTE_ENV="%h/.config/quotapus/remote.env"
 readonly KNOWN_ARGS="--host <h>, --port <p>, --unit <name>, --entry <path>, --node <path>, --no-start, --print-unit, --remove, --help"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${script_dir}/../../lib/service_unit_owner.sh"
+source "${script_dir}/service_unit_owner.sh"
 tool_root="$(cd "${script_dir}/.." && pwd)"
 
 host="${DEFAULT_HOST}"

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 149 40" width="149" height="40" role="img" aria-label="Rattorney">
+  <!-- Transparent E2-style Ligne Claire lockup (dark, Space Grotesk 700 Bold) -->
+  <g transform="translate(2 3)">
+    <rect x="2" y="2.5" width="32" height="32" rx="7" fill="#0B0A09" />
+    <rect x="0" y="0" width="32" height="32" rx="7" fill="#ECE3D0" stroke="#2A221B" stroke-width="1.6" />
+    <rect x="1.8" y="1.8" width="28.4" height="28.4" rx="5.5" fill="none" stroke="#FAF5E8" stroke-width="0.9" />
+    <g transform="translate(2.5 2.5) scale(0.84)">
+      <polygon fill="#8F887E" stroke="#2A221B" stroke-width="2" stroke-linejoin="round" points="2.6,11.5 3.0,5.4 7.8,2.6 13.5,3.8 14.5,10 8.5,14" />
+      <polygon fill="#8F887E" stroke="#2A221B" stroke-width="2" stroke-linejoin="round" points="29.4,11.5 29.0,5.4 24.2,2.6 18.5,3.8 17.5,10 23.5,14" />
+      <polygon fill="#E29B91" points="4.8,10.5 5.2,6.4 8.2,4.6 11.6,5.8 11.6,9.5 8.2,11.6" />
+      <polygon fill="#E29B91" points="27.2,10.5 26.8,6.4 23.8,4.6 20.4,5.8 20.4,9.5 23.8,11.6" />
+      <polygon fill="#262422" stroke="#2A221B" stroke-width="1.8" stroke-linejoin="round" points="8.5,23 16,25 23.5,23 22,29.0 16,29.5 10,29.0" />
+      <polygon fill="#6AA9DC" stroke="#2A221B" stroke-width="1.3" stroke-linejoin="round" points="14.2,25.2 17.8,25.2 17.2,28.8 16,29.5 14.8,28.8" />
+      <polygon fill="#D8D2C7" stroke="#2A221B" stroke-width="2" stroke-linejoin="round" points="6.5,12.5 11,9 21,9 25.5,12.5 23.5,20 16,26.5 8.5,20" />
+      <polygon fill="#B8B0A4" stroke="#2A221B" stroke-width="1.2" stroke-linejoin="round" points="11.5,9.5 16,12.5 20.5,9.5" />
+      <circle fill="#1F1D1A" cx="11.5" cy="15.5" r="1.8" />
+      <circle fill="#F4F0E8" cx="10.9" cy="14.9" r="0.65" />
+      <circle fill="#BFE4F2" fill-opacity="0.35" stroke="#E6B84C" stroke-width="1.6" cx="20.2" cy="15.5" r="3.2" />
+      <circle fill="#1F1D1A" cx="20.2" cy="15.5" r="1.7" />
+      <circle fill="#F4F0E8" cx="19.6" cy="14.9" r="0.65" />
+      <path fill="none" stroke="#E6B84C" stroke-width="1.2" stroke-linecap="round" d="M 23.1 17.2 Q 24.5 21 21.8 25.2" />
+      <line stroke="#2A221B" stroke-width="1.3" stroke-linecap="round" x1="5" y1="19.2" x2="9.2" y2="19.8" />
+      <line stroke="#2A221B" stroke-width="1.3" stroke-linecap="round" x1="6" y1="22" x2="9.8" y2="21.6" />
+      <line stroke="#2A221B" stroke-width="1.3" stroke-linecap="round" x1="27" y1="19.2" x2="22.8" y2="19.8" />
+      <line stroke="#2A221B" stroke-width="1.3" stroke-linecap="round" x1="26" y1="22" x2="22.2" y2="21.6" />
+      <polygon fill="#E29B91" stroke="#2A221B" stroke-width="1.4" stroke-linejoin="round" points="13.8,22.2 18.2,22.2 16,25.6" />
+    </g>
+  </g>
+  <!-- The wordmark of Rattorney, built from wordmarks/rattorney.svg -->
+  <g transform="translate(43.2 0)">
+    <path d="M1.35 26.8V12.52H7.55Q8.89 12.52 9.89 12.99Q10.89 13.46 11.44 14.32Q12 15.17 12 16.33V16.58Q12 17.86 11.38 18.66Q10.77 19.46 9.87 19.82V20.19Q10.69 20.23 11.14 20.75Q11.59 21.27 11.59 22.13V26.8H8.89V22.52Q8.89 22.03 8.64 21.72Q8.38 21.41 7.79 21.41H4.04V26.8ZM4.04 18.97H7.26Q8.22 18.97 8.76 18.45Q9.3 17.93 9.3 17.07V16.87Q9.3 16.01 8.77 15.49Q8.24 14.97 7.26 14.97H4.04ZM17.21 27.09Q16.13 27.09 15.27 26.71Q14.41 26.33 13.91 25.61Q13.41 24.88 13.41 23.84Q13.41 22.8 13.91 22.1Q14.41 21.39 15.3 21.04Q16.19 20.68 17.33 20.68H20.1V20.11Q20.1 19.39 19.65 18.94Q19.21 18.48 18.23 18.48Q17.27 18.48 16.8 18.92Q16.33 19.35 16.19 20.05L13.82 19.25Q14.07 18.48 14.61 17.83Q15.15 17.19 16.05 16.79Q16.96 16.4 18.27 16.4Q20.27 16.4 21.43 17.4Q22.59 18.4 22.59 20.29V24.07Q22.59 24.68 23.16 24.68H23.98V26.8H22.27Q21.51 26.8 21.02 26.43Q20.53 26.07 20.53 25.45V25.43H20.14Q20.06 25.68 19.78 26.08Q19.49 26.47 18.88 26.78Q18.27 27.09 17.21 27.09ZM17.66 25Q18.74 25 19.42 24.4Q20.1 23.8 20.1 22.8V22.6H17.51Q16.8 22.6 16.39 22.9Q15.98 23.21 15.98 23.76Q15.98 24.31 16.41 24.66Q16.84 25 17.66 25ZM29.16 26.8Q28.16 26.8 27.54 26.18Q26.92 25.56 26.92 24.52V18.8H24.39V16.68H26.92V13.54H29.49V16.68H32.26V18.8H29.49V24.07Q29.49 24.68 30.06 24.68H32.02V26.8ZM38.83 26.8Q37.83 26.8 37.21 26.18Q36.59 25.56 36.59 24.52V18.8H34.06V16.68H36.59V13.54H39.16V16.68H41.93V18.8H39.16V24.07Q39.16 24.68 39.73 24.68H41.69V26.8Z" data-fill="text" fill="#F4EEE1" />
+    <path d="M 53.58,23.70 C 54.98,24.85 54.03,26.65 55.33,27.90" fill="none" data-stroke="ink" stroke="#12110E" stroke-width="1.60" stroke-linecap="round" />
+    <path d="M 53.58,23.70 C 54.98,24.85 54.03,26.65 55.33,27.90" fill="none" stroke="#E6B84C" stroke-width="0.85" stroke-linecap="round" />
+    <circle cx="49.43" cy="21.70" r="4.75" data-fill="surface" fill="#28363D" />
+    <line x1="47.18" y1="21.45" x2="49.68" y2="19.15" stroke="#FFFFFF" stroke-width="1.20" stroke-linecap="round" />
+    <circle cx="50.93" cy="22.90" r="0.55" fill="#FFFFFF" />
+    <circle cx="49.43" cy="21.70" r="4.75" fill="none" data-stroke="ink" stroke="#12110E" stroke-width="2.30" />
+    <circle cx="49.43" cy="21.70" r="4.75" fill="none" stroke="#E6B84C" stroke-width="1.30" />
+    <circle cx="53.58" cy="23.70" r="0.90" fill="#E6B84C" data-stroke="ink" stroke="#12110E" stroke-width="0.7" />
+    <path d="M56.93 26.8V16.68H59.46V17.82H59.82Q60.05 17.21 60.57 16.93Q61.09 16.64 61.78 16.64H63.01V18.93H61.74Q60.76 18.93 60.13 19.45Q59.5 19.97 59.5 21.05V26.8ZM64.8 26.8V16.68H67.33V18.01H67.7Q67.94 17.48 68.62 17Q69.29 16.52 70.66 16.52Q71.84 16.52 72.73 17.06Q73.62 17.6 74.1 18.55Q74.59 19.5 74.59 20.76V26.8H72.02V20.97Q72.02 19.82 71.46 19.25Q70.9 18.68 69.86 18.68Q68.68 18.68 68.03 19.47Q67.37 20.25 67.37 21.66V26.8ZM81.49 27.09Q79.98 27.09 78.83 26.44Q77.67 25.8 77.03 24.63Q76.39 23.45 76.39 21.86V21.62Q76.39 20.03 77.02 18.85Q77.65 17.68 78.8 17.04Q79.94 16.4 81.45 16.4Q82.94 16.4 84.04 17.06Q85.14 17.72 85.75 18.9Q86.36 20.07 86.36 21.62V22.5H79Q79.04 23.54 79.78 24.19Q80.51 24.84 81.57 24.84Q82.65 24.84 83.16 24.37Q83.67 23.9 83.94 23.33L86.04 24.43Q85.75 24.96 85.21 25.59Q84.67 26.21 83.77 26.65Q82.88 27.09 81.49 27.09ZM79.02 20.58H83.75Q83.67 19.7 83.05 19.17Q82.43 18.64 81.43 18.64Q80.39 18.64 79.78 19.17Q79.16 19.7 79.02 20.58ZM89.34 30.88V28.64H94.85Q95.42 28.64 95.42 28.02V25.47H95.06Q94.89 25.82 94.55 26.17Q94.2 26.51 93.61 26.74Q93.02 26.96 92.1 26.96Q90.91 26.96 90.03 26.42Q89.14 25.88 88.65 24.92Q88.16 23.96 88.16 22.72V16.68H90.73V22.52Q90.73 23.66 91.29 24.23Q91.85 24.8 92.89 24.8Q94.08 24.8 94.73 24.02Q95.38 23.23 95.38 21.82V16.68H97.95V28.6Q97.95 29.64 97.34 30.26Q96.73 30.88 95.71 30.88Z" data-fill="text" fill="#F4EEE1" />
+  </g>
+</svg>
