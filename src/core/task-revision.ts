@@ -24,7 +24,7 @@ function isOnMain(cwd: string, revision: string): boolean {
 }
 
 export function taskRepo(task: Task): string {
-  return [task.claim?.worktree, task.worktree].find(path => path && existsSync(path)) ?? process.cwd()
+  return [task.claim?.worktree, task.worktree, task.delivery?.worktree].find(path => path && existsSync(path)) ?? process.cwd()
 }
 
 function fullCommit(cwd: string, sha: string): boolean {
@@ -80,12 +80,21 @@ function carriesSamePatch(cwd: string, headSha: string, landedSha: string): bool
 export function deliveryBlocker(task: Task): string | undefined {
   const d = task.delivery
   if (!d) return
+  // Post-land/PR-merge delivery records capture landedCommits for veto/audit without requiring
+  // pre-land revision-pinned verification checkpoints or a local git checkout on remote servers.
+  if (d.recordedBy === "land" || d.recordedBy === "pr-merge" || d.mergedPr !== undefined) {
+    if (d.next !== "close" || !d.landedSha) {
+      return "Complete delivery and confirm the landed revision on main before closing."
+    }
+    return undefined
+  }
   if (d.next !== "close" || !d.landedSha || !d.headSha || verifiedRevision(task) !== d.landedSha)
     return "Complete delivery and confirm the landed revision on main before closing."
   const cwd = taskRepo(task)
   const sameChanges = fullCommit(cwd, d.headSha) && (
     git(cwd, "diff", "--quiet", d.headSha, d.landedSha, "--") === "" || carriesSamePatch(cwd, d.headSha, d.landedSha))
   for (const item of task.verification) {
+    if (d.recordedBy === "land" && item.revision === undefined) continue
     if (item.status === "passed" && item.revision !== d.landedSha && !(sameChanges && item.revision === d.headSha))
       return `Verify "${item.check}" again at ${d.landedSha} before closing.`
   }

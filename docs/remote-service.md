@@ -29,6 +29,9 @@ rattorney serve --host 127.0.0.1 --port 8787
 | :--- | :--- | :--- | :--- |
 | `--token` | `RATTORNEY_API_TOKEN` | — (required) | The bearer token every call but the liveness probe has to carry. |
 | `--read-token` | `RATTORNEY_READ_TOKEN` | — (optional) | A second, read-only bearer token. It may read the ongoing work and nothing else (see §1.1). Without it the service does not know this access. |
+| `--supervise-read-token` | `RATTORNEY_SUPERVISE_READ_TOKEN` | — (optional) | A read-only bearer token for a supervisor: tasks with their texts, incidents and the projects at work (see §1.2). It has to differ from the other tokens. |
+| `--supervise-token` | `RATTORNEY_SUPERVISE_TOKEN` | — (optional) | A read+write supervision bearer token for task lifecycle operations, isolated batch marks, and vetoes under `/supervise/*` (see §1.3). It has to differ from the other tokens. |
+| `--decide-token` | `RATTORNEY_DECIDE_TOKEN` | — (optional) | A decision bearer token restricted to `/decide/*` for reading named tasks and applying approved decisions idempotently once (see §1.4). It has to differ from the other tokens. |
 | `--host` | `RATTORNEY_HOST` | `0.0.0.0` | The address the service binds. |
 | `--port` | `RATTORNEY_PORT` | `8787` | The port the service listens on (`0` asks the system for a free one). |
 | `--base-path` | `RATTORNEY_BASE_PATH` | `""` | The path the service is mounted under. |
@@ -44,6 +47,10 @@ the store as not ready, and a database that comes up later is picked up without 
 | `GET /health` | open | Liveness: `ok`, `service`, `backend`, `uptimeSeconds`, and `store.ok` — without the detail of a failing store. |
 | `GET /health/store` | bearer | The full health of the store (`ok`, `backend`, `endpoint`, `detail`); `503` when the store is not ready. |
 | `GET /read/ongoing` | bearer | The work that is in flight, reduced by the service (see §1.1). |
+| `GET /supervise/…` | bearer | Tasks, incidents and the projects at work, for a supervisor (see §1.2). |
+| `POST`/`PATCH`/`DELETE /supervise/…` | bearer | Task lifecycle mutations, isolated batch marks, and veto recording for `supervise` / `full` (`DELETE .../veto` is `full`-only; see §1.3). |
+| `GET`/`POST /decide/…` | bearer | Named-task reads, multi-task staleness checks, and idempotent decision application for `decide` / `full` (see §1.4). |
+| `POST /work/tokens`, `/work/tasks/…` | bearer | Run-issued single-task `work` token minting (`full`-only) and bound coding-agent progress routes (see §1.5). |
 | `POST /mcp` | bearer | The MCP tools over JSON-RPC 2.0 — the same tools the stdio server offers. A notification answers `204`. |
 | `POST /store/<op>` | bearer | One store operation (see below). |
 
@@ -107,6 +114,95 @@ Removing `--read-token` (or `RATTORNEY_READ_TOKEN`) from the service takes the r
 access away, and the service then behaves exactly as it did before: `/read/ongoing` answers
 `401`, the full access is untouched, and no client that does not use the access changes.
 Nothing else of the service changed, so the rollback is a restart with the old flags.
+
+### 1.2 The read-only access of a supervisor
+
+A supervisor such as `marvin-supervisor` has to judge tasks without being able to change one. The
+token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these routes and nothing else:
+
+| Route | Answer |
+| :--- | :--- |
+| `GET /supervise/tasks` | The unfinished tasks with title, text, checks, tags, blockers, claim, notes, veto and delivery |
+| `GET /supervise/tasks/<id>` | One task, by its full or its short id |
+| `GET /supervise/incidents` | The incidents; filters `project`, `status` and `tags` |
+| `GET /supervise/projects/active` | The projects at work with their claims and sessions, and `unassignedSessions` |
+| `GET /supervise/overview` | Tasks, incidents and projects at work in one answer |
+
+`/supervise/tasks` takes these filters:
+
+- `project`, `chain`, and `tags` (comma-separated, all of them have to match)
+- `status` (comma-separated). Without it, the answer holds only unfinished tasks. Tasks of the chain
+  `audit-plans` come only with `chain=audit-plans`.
+- `ready=1` for the tasks that can start now
+- `since=<ISO 8601>` for the tasks updated since that moment, for example
+  `?status=resolved&since=2026-12-28T20:00:00Z` for the tasks closed since the last summary
+
+**A project is at work** when a session holds a live claim on one of its open or ongoing tasks, or
+when an open request with activity in the last four hours names the project. A session whose request
+names neither a task nor a requirement stands in `unassignedSessions`: the service doesn't know its
+project, so a reader must not conclude that every other project is idle.
+
+No text of a developer message leaves the service. Every other route, every other method,
+`/store/<op>` and `/mcp` answer `403`.
+
+### 1.3 The read+write supervision access (`supervise`)
+
+`--supervise-token` / `RATTORNEY_SUPERVISE_TOKEN` grants all `GET /supervise/*` read routes from §1.2
+plus task lifecycle mutations under `/supervise/tasks`:
+
+| Route | Purpose |
+| :--- | :--- |
+| `POST /supervise/tasks` | Create a task (including open revert tasks) |
+| `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (never clears a veto) |
+| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task |
+| `POST /supervise/tasks/<id>/renew` | Extend an active claim lease |
+| `POST /supervise/tasks/<id>/release` | Release an active claim |
+| `POST /supervise/tasks/<id>/batch` | Mark a non-vetoed task as a batch task; always requires isolation (`requiresIsolation: true`) |
+| `POST /supervise/tasks/<id>/notes` | Append a task note (including validated `decision` notes carrying non-empty `approvalId` and 64-char lowercase hex SHA-256 `contentHash`) |
+| `POST /supervise/tasks/<id>/close` | Close a task (`completed`, `dropped`, `declined`, `superseded`) |
+| `POST /supervise/tasks/<id>/veto` | Record a developer veto on a waiting, ongoing (even while claimed by another session), or resolved task |
+
+A task with a recorded `veto` is excluded from ready-task listings and refused on every claim
+(including with the full token) and every batch mark (`409`). Clearing a veto
+(`DELETE /supervise/tasks/<id>/veto`) requires the full token (`403` for `supervise`). Recording
+incidents (`/supervise/incidents*`), `/decide/*`, `/work/*`, `/tasks/:id/delivery/merged`,
+`/read/ongoing`, `/health/store`, `/store/<op>`, and `/mcp` all answer `403`.
+
+### 1.4 The decision access (`decide`)
+
+`--decide-token` / `RATTORNEY_DECIDE_TOKEN` is restricted strictly to three routes under `/decide/*`:
+
+| Route | Purpose |
+| :--- | :--- |
+| `GET /decide/tasks/<id>` | Read one named task (optional `?approvalId=...&contentHash=...` reports whether that decision note is already recorded) |
+| `POST /decide/tasks/check` | Batch staleness check across named task IDs (`{ "taskIds": [...] }`) in one request |
+| `POST /decide/tasks/<id>/apply` | Atomically and idempotently apply one approved decision (`approvalId`, 64-char lowercase hex `contentHash`, `noteText`, and allowlisted `changes`) to that single task |
+
+Allowlisted `changes` are `status` (`backlog`, `open`, `blocked`, `dropped`, `declined`),
+`tags`/`addTags`/`removeTags`, isolated `batch` (on non-vetoed tasks only, always enforcing
+`requiresIsolation: true`), `body`, and `verification`. Replaying the same `(approvalId, contentHash)`
+succeeds idempotently without re-applying changes or duplicating the `decision` note; a matching
+`approvalId` with a different `contentHash` answers `409`. Disallowed statuses (`ongoing`, `resolved`),
+`claim`, `requestIds`, `delivery`, `veto`, caller-supplied `sessionId`, batch-marking a vetoed task,
+second-task targets, and every route outside `/decide/*` answer `403` or `409`.
+
+### 1.5 Run-issued single-task `work` tokens
+
+An orchestrator holding the **full** service token can mint a short-lived `work` token bound to one
+active claim `(taskId, sessionId, attempt)` via `POST /work/tokens` (all narrow tokens receive `403`;
+unclaimed, closed, vetoed, or session/attempt-mismatched tasks receive `409`):
+
+| Route | Purpose |
+| :--- | :--- |
+| `GET /work/tasks/<id>` | Read the bound task |
+| `POST /work/tasks/<id>/verification` | Update a verification check, accepting an explicit full 40- or 64-character lowercase hex commit SHA revision without requiring a local git checkout on the remote server |
+| `POST /work/tasks/<id>/focus-step` | Conclude or skip the active focus step in declared order |
+| `POST /work/tasks/<id>/notes` | Append a non-decision note (`handoff`, `problem`, or `info`; `decision` notes and approval metadata receive `403`) |
+
+Every other action, any other task ID, `/supervise/*`, `/decide/*`, `/work/tokens`, `/store/<op>`,
+and `/mcp` answer `403`. As soon as the bound claim is released, closed, expires, or is superseded
+by a newer lease attempt, the `work` token is revoked immediately and every subsequent request answers
+`401` without naming any valid token or scope.
 
 ### The store operations
 
@@ -217,11 +313,13 @@ own rule: they fail **open with a warning**, because they do not guard a publica
 
 | Concern | File |
 | :--- | :--- |
-| The service (routing, authentication, limits) | `src/adapters/http-server.ts` |
+| The service (routing, authentication, limits) | `src/adapters/http-server.ts`, `src/adapters/http-auth.ts`, `src/adapters/work-token-registry.ts` |
+| Narrow token route handlers (`supervise`, `decide`, `work`) | `src/adapters/supervise-routes.ts`, `src/adapters/supervise-write-routes.ts`, `src/adapters/decide-routes.ts`, `src/adapters/work-routes.ts` |
+| Veto, decision notes, and atomic decision apply | `src/core/task-veto.ts`, `src/core/task-notes.ts`, `src/core/task-decision.ts` |
 | The operations and their errors | `src/adapters/store-rpc.ts`, `src/store/remote-protocol.ts` |
 | The reduction of the records for the read-only access | `src/core/ongoing-view.ts` |
 | The client | `src/store/remote.ts` |
 | The configuration (`backend`, `remote_url`, `api_token`) | `src/charter/types.ts`, `src/charter/manager.ts` |
 | The command | `src/cli/serve-command.ts` (`rattorney serve`) |
 | The fail-closed gate | `src/hooks/git.ts` |
-| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts` |
+| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts`, `test/supervise-read.test.ts`, `test/narrow-tokens-supervise.test.ts`, `test/narrow-tokens-decide-work.test.ts` |

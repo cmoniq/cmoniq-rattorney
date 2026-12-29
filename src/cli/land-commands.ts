@@ -1,5 +1,7 @@
 import { resolve } from "node:path"
 import { landBranch } from "../land/land-branch.js"
+import { isFullCommitSha } from "../core/task-delivery.js"
+import { recordLandedCommitsOnTasks } from "../land/land-record-delivery.js"
 import { checkLedgerViaBin, findLedgerViaBin, recordLedgerViaBin } from "./land-ledger-bin.js"
 import { sessionWorktreePath } from "../worktree/create-session-worktree.js"
 import { approvalEntryOf } from "../land/land-approval.js"
@@ -130,6 +132,33 @@ export async function runLandCommand(
   const landedRefPrefix =
     typeof flags["landed-ref-prefix"] === "string" ? flags["landed-ref-prefix"] : undefined
   const skipFfBase = flags["no-ff-base"] === true
+  const isolatedNoHooks = flags["isolated-no-hooks"] === true
+  const expectHead = typeof flags["expect-head"] === "string" ? flags["expect-head"].trim() : undefined
+
+  if (isolatedNoHooks && (!expectHead || !isFullCommitSha(expectHead))) {
+    reportRefusal(
+      refusalMessage({
+        verdict: "REFUSED: --isolated-no-hooks requires --expect-head <sha> with a full commit SHA.",
+        cause: expectHead
+          ? `Invalid --expect-head value: ${expectHead}`
+          : "Missing --expect-head <sha> for isolated hookless landing.",
+        wayOut: "  rattorney land --isolated-no-hooks --expect-head <full-sha>",
+      }),
+      CLI_REFUSED,
+    )
+    return 2
+  }
+  if (expectHead !== undefined && !isFullCommitSha(expectHead)) {
+    reportRefusal(
+      refusalMessage({
+        verdict: `REFUSED: --expect-head must be a full commit SHA, got ${expectHead}.`,
+        cause: "Expected a 40- or 64-character lowercase hexadecimal commit hash.",
+        wayOut: "  rattorney land --expect-head <full-sha>",
+      }),
+      CLI_REFUSED,
+    )
+    return 2
+  }
 
   // The gate of the ledger runs in every mode: the local base branch is published like the
   // remote one, so the commits it takes have to be approved there too (SRQ-RAT-162).
@@ -138,14 +167,17 @@ export async function runLandCommand(
   // The wait for the pipeline happens only when the user turned the feature on (SRQ-RAT-166).
   const pipelineWait = pipelineWaitOf(repoRoot, remote)
 
-  // The commands of the repository around its landings come from the repository itself
-  // (SRQ-RAT-153, SRQ-RAT-161). A file that cannot be read refuses the landing.
-  const hooksOf = landHooksOf(repoRoot)
-  if (hooksOf.refusal !== "") {
-    reportRefusal(hooksOf.refusal, CLI_REFUSED)
-    return 1
+  // In isolated hookless mode (`SRQ-RAT-206`), repository-defined shell hooks from the checkout
+  // are never loaded or executed inside the privileged worker process.
+  let hooks = undefined
+  if (!isolatedNoHooks) {
+    const hooksOf = landHooksOf(repoRoot)
+    if (hooksOf.refusal !== "") {
+      reportRefusal(hooksOf.refusal, CLI_REFUSED)
+      return 1
+    }
+    hooks = hooksOf.hooks
   }
-  const hooks = hooksOf.hooks
 
   // The primary checkout is read before the landing, because the landing may remove the worktree.
   const primary = primaryCheckoutOf(repoRoot)
@@ -177,6 +209,8 @@ export async function runLandCommand(
     sessionId,
     landedRefPrefix,
     skipFfBase,
+    isolatedNoHooks,
+    ...(expectHead ? { expectHead } : {}),
     ...(json ? {} : { onLockWait: (msg: string) => process.stderr.write(`${msg}\n`) }),
     findLedgerEntry: async (sha) => {
       if (ledgerBin !== "") {
@@ -198,6 +232,17 @@ export async function runLandCommand(
     },
     stamp: stampOf(new Date()),
   })
+
+  if (result.ok && !result.dryRun && !result.unknown && result.landedCommits.length > 0) {
+    await recordLandedCommitsOnTasks({
+      store,
+      gitRoot: primary ?? repoRoot,
+      result,
+      branch,
+      worktreePath: repoRoot,
+      sessionId,
+    })
+  }
 
   const openTasks =
     result.ok && !result.dryRun && !result.unknown

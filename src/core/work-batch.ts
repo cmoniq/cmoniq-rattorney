@@ -17,6 +17,8 @@ export interface BatchMarking {
   model: string
   /** The share of the weekly window the task is expected to use (0 < x <= 1). */
   roomEstimate: number
+  /** When true, only an isolated-agent worker may start this batch task (`SRQ-TKB-027`). */
+  requiresIsolation?: boolean
 }
 
 /**
@@ -43,7 +45,11 @@ export type BatchMarkingRead =
  * @param model the model, as the caller named it.
  * @param roomEstimate the share of the week, as the caller named it.
  */
-export function readBatchMarking(model: unknown, roomEstimate: unknown): BatchMarkingRead {
+export function readBatchMarking(
+  model: unknown,
+  roomEstimate: unknown,
+  options?: { readonly requiresIsolation?: unknown },
+): BatchMarkingRead {
   if (typeof model !== "string" || model.trim() === "") {
     return { ok: false, detail: "A batch task names the quotapus model that runs it." }
   }
@@ -56,7 +62,21 @@ export function readBatchMarking(model: unknown, roomEstimate: unknown): BatchMa
       detail: `The room estimate of a batch task is a share of the week between 0 and 1, but it is ${roomEstimate}.`,
     }
   }
-  return { ok: true, marking: { model: model.trim(), roomEstimate } }
+  let requiresIsolation: boolean | undefined
+  if (options?.requiresIsolation !== undefined) {
+    if (typeof options.requiresIsolation !== "boolean") {
+      return { ok: false, detail: "requiresIsolation of a batch marking must be a boolean." }
+    }
+    requiresIsolation = options.requiresIsolation
+  }
+  return {
+    ok: true,
+    marking: {
+      model: model.trim(),
+      roomEstimate,
+      ...(requiresIsolation !== undefined ? { requiresIsolation } : {}),
+    },
+  }
 }
 
 /** The outcome of the check of the model of a batch marking. */
@@ -147,10 +167,23 @@ export function chooseBatchModel(
  * describe the room of the model that is no longer named.
  */
 export function applyBatchMarking(batch: TaskBatch | undefined, marking: BatchMarking): TaskBatch {
+  const requiresIsolation =
+    marking.requiresIsolation !== undefined
+      ? marking.requiresIsolation
+      : batch && batch.model === marking.model
+        ? batch.requiresIsolation
+        : undefined
   if (batch && batch.model === marking.model) {
-    return { ...batch, roomEstimate: marking.roomEstimate }
+    const next: TaskBatch = { ...batch, roomEstimate: marking.roomEstimate }
+    if (requiresIsolation) next.requiresIsolation = true
+    else delete next.requiresIsolation
+    return next
   }
-  return { model: marking.model, roomEstimate: marking.roomEstimate }
+  return {
+    model: marking.model,
+    roomEstimate: marking.roomEstimate,
+    ...(requiresIsolation ? { requiresIsolation: true } : {}),
+  }
 }
 
 /**

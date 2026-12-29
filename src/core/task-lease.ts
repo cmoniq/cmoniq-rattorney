@@ -92,6 +92,15 @@ export class TaskLease {
       }
     }
 
+    if (task.veto) {
+      const reasonSuffix = task.veto.reason ? ` (${task.veto.reason})` : ""
+      return {
+        ok: false,
+        reason: "vetoed",
+        detail: `Task ${task.id} carries a recorded veto${reasonSuffix} and cannot be claimed.`,
+      }
+    }
+
     if (task.status === "backlog") {
       return {
         ok: false,

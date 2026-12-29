@@ -1,10 +1,10 @@
-import type { TaskDelivery } from "./task-delivery.js"
+import { cloneTaskDelivery, type TaskDelivery } from "./task-delivery.js"
 import { deriveShortTaskId } from "./task-short-id.js"
 import { cloneTaskWakeUp, type TaskWakeUp } from "./task-wakeup.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
 import type { RoomPlan } from "./room-plan.js"
-import type { Incident, Task, TaskFocusStep, TaskVerificationItem } from "./work-model.js"
+import type { Incident, Task, TaskFocusStep, TaskVerificationItem, TaskVeto } from "./work-model.js"
 
 /**
  * The compact view of a task: what a listing may show.
@@ -49,6 +49,8 @@ export interface TaskBatchSummary {
   model: string
   /** The share of the weekly window the task is expected to use. */
   roomEstimate: number
+  /** When true, only an isolated-agent worker may start this batch task (`SRQ-TKB-027`). */
+  requiresIsolation?: boolean
   /** The kind of the room plan of the task. */
   roomPlanKind?: RoomPlan["kind"]
   /** The stored room plan of the task, when planned by quotapus. */
@@ -87,6 +89,8 @@ export interface TaskSummary {
   taskFocusSummary?: TaskFocusSummary
   /** Optional wake-up trigger on a waiting task. */
   wakeUp?: TaskWakeUp
+  /** Recorded developer veto hold when present (`SRQ-RAT-207`). */
+  veto?: TaskVeto
   verificationSummary: TaskVerificationSummary
   /** ISO-8601 timestamp when the task was created. */
   createdAt: string
@@ -167,6 +171,7 @@ export function summarizeTask(task: Task): TaskSummary {
           batch: {
             model: task.batch.model,
             roomEstimate: task.batch.roomEstimate,
+            ...(task.batch.requiresIsolation ? { requiresIsolation: true } : {}),
             ...(task.batch.roomPlan
               ? { roomPlanKind: task.batch.roomPlan.kind, roomPlan: task.batch.roomPlan }
               : {}),
@@ -174,11 +179,12 @@ export function summarizeTask(task: Task): TaskSummary {
           },
         }
       : {}),
-    ...(task.delivery ? { delivery: { ...task.delivery } } : {}),
+    ...(task.delivery ? { delivery: cloneTaskDelivery(task.delivery) } : {}),
     ...(task.taskFocus && task.taskFocus.length > 0
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
       : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
+    ...(task.veto ? { veto: { ...task.veto } } : {}),
     verificationSummary: summarizeVerification(task.verification),
     createdAt: task.createdAt,
   }

@@ -101,6 +101,12 @@ export const TASK_LEVEL: LevelNode = levelOf(
       [...TASK_GROUP_FLAGS, "--reason"],
     ),
     levelOf(
+      "record-merge",
+      "record the ordered base-branch commits of a merged pull request on a task",
+      "<id> --commits <sha1,sha2,...> [--landed-sha <sha>] [--pr <n>] [--branch <name>] [--worktree <path>] [--head-sha <sha>] [--session <id>]",
+      [...TASK_GROUP_FLAGS, "--commits", "--landed-sha", "--pr", "--branch", "--worktree", "--head-sha"],
+    ),
+    levelOf(
       "claim",
       "take a task for a session",
       "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]",
@@ -180,8 +186,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "note",
       "append a note to a task",
-      "<id> --text \"<md>\" [--kind handoff|problem|info]",
-      [...TASK_GROUP_FLAGS, "--text", "--kind"],
+      "<id> --text \"<md>\" [--kind handoff|problem|info|decision] [--approval-id <id> --content-hash <sha256>]",
+      [...TASK_GROUP_FLAGS, "--text", "--kind", "--approval-id", "--content-hash"],
     ),
     levelOf("edit", "edit the body of a task", "<id>", [...TASK_GROUP_FLAGS]),
     levelOf(

@@ -42,6 +42,7 @@ function renderRoomPlan(task: Task): string[] {
   const batch = task.batch
   if (!batch) return []
   const lines = ["- model: " + batch.model, `- room estimate: ${batch.roomEstimate}`]
+  if (batch.requiresIsolation) lines.push("- requires isolation: true")
   if (!batch.roomPlan) {
     lines.push("- room plan: none")
   } else if (batch.roomPlan.kind === "windows") {
@@ -128,6 +129,11 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
     if (task.claim.worktree) lines.push(`- worktree: ${task.claim.worktree}`)
     if (task.claim.branch) lines.push(`- branch: ${task.claim.branch}`)
   }
+  if (task.veto) {
+    const vetoReason = task.veto.reason ? ` — ${task.veto.reason}` : ""
+    const vetoBy = task.veto.by ? ` by ${task.veto.by}` : ""
+    lines.push(`- veto: ${task.veto.at}${vetoBy}${vetoReason}`)
+  }
   lines.push(`- created: ${task.createdAt}`)
   lines.push(`- updated: ${task.updatedAt}`)
   if (currentSince) lines.push(`- current since: ${currentSince}`)
@@ -174,10 +180,14 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
     lines.push("", "## Notes", "")
     for (const note of task.notes) {
       const kind = note.kind ? ` (${note.kind})` : ""
+      const decisionMeta =
+        note.kind === "decision" && note.approvalId && note.contentHash
+          ? ` [approval=${note.approvalId}, sha256=${note.contentHash}]`
+          : ""
       const repeat = note.count && note.count > 1
         ? ` (${note.count} times, last repeat ${note.lastRepeatAt ?? note.at})`
         : ""
-      lines.push(`- ${note.at}${kind}${repeat}: ${note.text}`)
+      lines.push(`- ${note.at}${kind}${decisionMeta}${repeat}: ${note.text}`)
     }
   }
 

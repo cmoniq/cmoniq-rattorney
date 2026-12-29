@@ -92,6 +92,7 @@ test("Claude Code PascalCase and Antigravity tools are classified and extract pa
   assert.equal(toolChangesSomething("edit_file", { Path: "/repo/src/a.ts" }), true)
   assert.equal(toolChangesSomething("read_file", { Path: "/repo/src/a.ts" }), false)
   assert.equal(toolChangesSomething("update_steps", { steps: [{ title: "Inspect", status: "in_progress" }] }), false)
+  assert.equal(toolChangesSomething("update_focus", { focus: "Investigating bug" }), false)
 
   assert.deepEqual(extractWrittenPaths("write_file", { Path: "/repo/src/a.ts" }), ["/repo/src/a.ts"])
   assert.deepEqual(extractWrittenPaths("write_to_file", { TargetFile: "/repo/src/b.ts" }), ["/repo/src/b.ts"])
@@ -315,6 +316,44 @@ test("PowerShell Set-Location is read-only unless paired with a write or redirec
   assert.equal(commandChangesSomething("set-location -LiteralPath 'C:\\Users\\dev\\other-repo' && pwd"), false)
   assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo && rm a.txt"), true)
   assert.equal(commandChangesSomething("Set-Location C:\\Users\\dev\\other-repo > out.txt"), true)
+})
+
+test("wsl bash -ic / -lc unwraps read-only inner commands while keeping mutating commands and unsafe flags blocked", () => {
+  const reads = [
+    "wsl bash -ic 'git log --oneline -5'",
+    "wsl bash -lc 'git diff --stat'",
+    "wsl bash -ic 'cd /home/hmg70_simon/simon-workbench && git log -n 5'",
+    "wsl bash -lc 'cd /home/hmg70_simon/simon-workbench && git diff HEAD~1'",
+    "wsl bash -ic 'journalctl --user -u wotter.service -n 20 --no-pager'",
+    'wsl.exe -d Ubuntu -- bash -ic "cd /repo && git status --short"',
+    "cd /tmp && wsl bash -ic 'git log -n 3' | head -3",
+    "Set-Location C:\\Users\\dev\\repo && wsl bash -lc 'cd /home/dev/repo && git diff'",
+  ]
+  for (const cmd of reads) {
+    assert.equal(commandChangesSomething(cmd), false, `expected read: ${cmd}`)
+    assert.equal(toolChangesSomething("run_command", { CommandLine: cmd }), false, `expected read tool: ${cmd}`)
+  }
+
+  const writes = [
+    "wsl bash -ic 'rm -rf /tmp/x'",
+    "wsl bash -ic 'cd /repo && rm build'",
+    "wsl bash -ic 'git commit -m test'",
+    "wsl bash -lc 'cd /repo && git commit --amend --no-edit'",
+    "wsl bash -ic 'echo hi > out.txt'",
+    "wsl bash -ic 'git log >> log.txt'",
+    "wsl bash -ic 'git log' > out.txt",
+    "wsl bash -ic 'git log && echo $(touch x)'",
+    "wsl bash -ic 'git status' && rm x",
+    'wsl bash -ic "git log $REV"',
+    "wsl bash --rcfile /tmp/evil.sh -ic 'git log'",
+    "wsl --shutdown",
+    "wsl bash -ic 'git log' extra_arg",
+    "wsl",
+  ]
+  for (const cmd of writes) {
+    assert.equal(commandChangesSomething(cmd), true, `expected write: ${cmd}`)
+    assert.equal(toolChangesSomething("run_command", { CommandLine: cmd }), true, `expected write tool: ${cmd}`)
+  }
 })
 
 test("TST-RAT-002: labelled write-detect corpus, real-world refusals, and revision filters match expected polarity", () => {

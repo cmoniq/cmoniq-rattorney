@@ -65,6 +65,12 @@ export async function runServeCommand(rest: string[], options: ServeOptions): Pr
     return 2
   }
   const readToken = strFlag(flags, "read-token") || process.env.RATTORNEY_READ_TOKEN?.trim() || ""
+  const superviseReadToken =
+    strFlag(flags, "supervise-read-token") || process.env.RATTORNEY_SUPERVISE_READ_TOKEN?.trim() || ""
+  const superviseToken =
+    strFlag(flags, "supervise-token") || process.env.RATTORNEY_SUPERVISE_TOKEN?.trim() || ""
+  const decideToken =
+    strFlag(flags, "decide-token") || process.env.RATTORNEY_DECIDE_TOKEN?.trim() || ""
   const host = strFlag(flags, "host") || process.env.RATTORNEY_HOST?.trim() || "0.0.0.0"
   const portRaw = strFlag(flags, "port") || process.env.RATTORNEY_PORT?.trim() || "8787"
   const port = Number(portRaw)
@@ -90,6 +96,9 @@ export async function runServeCommand(rest: string[], options: ServeOptions): Pr
     store,
     token: apiToken,
     ...(readToken ? { readToken } : {}),
+    ...(superviseReadToken ? { superviseReadToken } : {}),
+    ...(superviseToken ? { superviseToken } : {}),
+    ...(decideToken ? { decideToken } : {}),
     host,
     port,
     basePath,

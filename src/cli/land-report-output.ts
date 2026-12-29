@@ -59,6 +59,9 @@ export function landReportLines(facts: LandReportFacts): string[] {
   return [
     `The branch ${branch} landed in ${base}.`,
     `Commits: ${result.commits.length > 0 ? result.commits.join(", ") : "none"}`,
+    ...(result.landedCommits.length > 0
+      ? [`Landed commits: ${result.landedCommits.join(", ")}`]
+      : []),
     `The landing is marked by ${result.landedRef}`,
     // What the landing did to the primary checkout (SRQ-RAT-163, SRQ-RAT-164).
     ...(result.primaryRealignBackupRef !== ""

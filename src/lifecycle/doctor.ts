@@ -11,6 +11,7 @@
  */
 import { existsSync } from "node:fs"
 import { cmoniqToolsPath, readCmoniqToolsRegistry, readJsonConfig } from "@cmoniq/cmoniq-config"
+import { formatToolSkillDrift, skillDriftRemediation } from "@cmoniq/cmoniq-rizzler"
 import { charterPath, configPath, defaultSqlitePath, loadConfig } from "../charter/config.js"
 import { isCommitFormatEnabled } from "../hooks/commit-msg.js"
 import { validateCharter } from "../charter/manager.js"
@@ -133,16 +134,12 @@ function checkInstalledSkills(env: NodeJS.ProcessEnv): DoctorCheck {
     if (report.upToDate) {
       return { name: "skills", ok: true, detail: "the skills of rattorney are in step with the deck" }
     }
-    const drift = [
-      ...report.missing.map((file) => `missing ${file}`),
-      ...report.outdated.map((file) => `outdated ${file}`),
-      ...report.stale.map((file) => `stale ${file}`),
-    ]
+    const drift = formatToolSkillDrift(report)
     return {
       name: "skills",
       ok: false,
       detail: drift.length > 0 ? drift.join(", ") : "the skills of rattorney are not in step with the deck",
-      remediation: INIT_COMMAND,
+      remediation: skillDriftRemediation(report, INIT_COMMAND),
     }
   } catch (error) {
     return {

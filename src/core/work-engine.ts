@@ -15,6 +15,9 @@ import {
   type UpdateVerificationParams,
 } from "./task-checklist.js"
 import { TaskLease, type ClaimParams, type ReleaseParams, type RenewLeaseParams } from "./task-lease.js"
+import { recordMergedPrDelivery, type RecordMergedDeliveryInput } from "./task-delivery.js"
+import { clearTaskVeto, recordTaskVeto, type ClearVetoParams, type RecordVetoParams } from "./task-veto.js"
+import { applyApprovedDecision, type ApplyDecisionParams, type DecisionOutcome } from "./task-decision.js"
 import { snoozeTaskRecord, type SnoozeTaskParams } from "./task-wakeup.js"
 import { publishDeferredWakeups } from "./task-wakeup-publish.js"
 import {
@@ -36,6 +39,9 @@ export type { ClaimParams } from "./task-lease.js"
 export type { PublishedFocusState, WorkEngineFocusOptions } from "./task-focus.js"
 export type { UpdateFocusStepParams } from "./task-focus-engine.js"
 export type { CreateTaskInput, RoomPlanBatchEntry, RoomPlanBatchFailure, RoomPlanBatchResult } from "./task-mutations.js"
+export type { RecordMergedDeliveryInput } from "./task-delivery.js"
+export type { ClearVetoParams, RecordVetoParams } from "./task-veto.js"
+export type { ApplyDecisionParams, DecisionOutcome } from "./task-decision.js"
 export type { SnoozeTaskParams } from "./task-wakeup.js"
 export type { WorkOutcome, WorkRefusal, WriteGuard, WriteOptions } from "./work-outcome.js"
 export type { TaskPatch } from "./work-model.js"
@@ -102,6 +108,39 @@ export class WorkEngine {
     const res = await updateTaskRecord(this.store, this.focus, id, patch, opts)
     if (res.ok && res.value && (before?.wakeUp !== undefined || res.value.wakeUp !== undefined)) {
       await publishDeferredWakeups(this.store, this.publishEnv)
+    }
+    return res
+  }
+
+  /** Record the base-branch commit list of a merged pull request on a task (`SRQ-RAT-205`). */
+  async recordMergedDelivery(input: RecordMergedDeliveryInput): Promise<WorkOutcome<Task>> {
+    return await recordMergedPrDelivery(this.store, input)
+  }
+
+  /** Record an explicit developer veto on a waiting, ongoing, or resolved task (`SRQ-RAT-201`, `SRQ-RAT-207`). */
+  async recordVeto(params: RecordVetoParams): Promise<WorkOutcome<Task>> {
+    return await recordTaskVeto(this.store, params)
+  }
+
+  /** Clear a recorded veto on a task (full-access developer action only). */
+  async clearVeto(params: ClearVetoParams): Promise<WorkOutcome<Task>> {
+    return await clearTaskVeto(this.store, params)
+  }
+
+  /** Idempotently apply an approved decision to a single task (`SRQ-RAT-202`, `SRQ-RAT-204`). */
+  async applyDecision(params: ApplyDecisionParams): Promise<DecisionOutcome> {
+    const res = await applyApprovedDecision(this.store, params)
+    if (res.ok && !res.alreadyApplied && res.value) {
+      if (res.value.status === "dropped" || res.value.status === "declined") {
+        await this.focus.onReleaseOrClose(res.value, {
+          callerSessionId: params.sessionId,
+          before: res.before,
+          nowMs: clockMs(params.now),
+        })
+      }
+      if (res.before?.wakeUp !== undefined || res.value.wakeUp !== undefined) {
+        await publishDeferredWakeups(this.store, this.publishEnv)
+      }
     }
     return res
   }

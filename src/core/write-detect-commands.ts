@@ -29,6 +29,7 @@ const RATTORNEY_TASK_STORE_SUBCOMMANDS = new Set([
   "supersede-attempt",
   "delivery",
   "confirm-delivery",
+  "record-merge",
   "claim",
   "renew",
   "release",

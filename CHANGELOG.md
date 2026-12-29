@@ -4,6 +4,26 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.15.0 - 2026-12-29
+
+### Added
+
+- Add scoped supervision tokens (`--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` for read-only `/supervise/*` views of unfinished tasks, incidents, working sessions, and active projects without developer message text, and `--supervise-token` / `RATTORNEY_SUPERVISE_TOKEN` for task lifecycle mutations, isolated batch marks, and task vetoes), while refusing `/store/*`, `/mcp`, and out-of-scope routes.
+- Add a scoped decision token (`--decide-token` / `RATTORNEY_DECIDE_TOKEN`) and `/decide/*` HTTP routes for reading named tasks, batch staleness checks, and atomic, idempotent application of approved decisions with `decision` notes (`--kind decision`, `--approval-id`, `--content-hash`).
+- Add run-issued single-task `work` tokens (`POST /work/tokens`, `/work/tasks/:id/*`) bound to one active claim for reading the task, recording commit-SHA verification results, concluding focus steps, and appending non-decision notes, revoked automatically as soon as the claim ends.
+- Add task vetoes (`POST`/`DELETE /supervise/tasks/:id/veto`) that exclude vetoed tasks from ready listings and reject claims and batch marks until cleared with the full token.
+- Record post-rebase landed commit SHAs (`landedCommits`) on tasks during `rattorney land` and via `POST /tasks/:id/delivery/merged` / `rattorney task record-merge` for merged pull requests.
+- Add hookless isolated landing (`rattorney land --isolated-no-hooks --expect-head <sha>`) that skips land hooks, verifies the pinned head SHA, and refuses a moved remote base without silently re-rebasing.
+
+### Fixed
+
+- Surface all tool-drift categories and non-looping remediation guidance in `rattorney doctor`.
+- Exempt `update_focus` in UI state checks and cover WSL bash commands in write detection.
+
+### Documentation
+
+- Document the scoped `supervise-read`, `supervise`, `decide`, and run-issued `work` HTTP tokens, task vetoes, idempotent decision notes, and active-project reporting.
+
 ## 0.14.0 - 2026-12-28
 
 ### Added

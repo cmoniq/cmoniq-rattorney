@@ -1,15 +1,28 @@
 import { withRequestContext } from "@cmoniq/cmoniq-logging"
-import { createHash, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { buildOngoingView } from "../core/ongoing-view.js"
-import { WorkEngine } from "../core/work-engine.js"
+import { WorkEngine, type WorkEngineFocusOptions } from "../core/work-engine.js"
 import { MemoryEngine } from "../core/memory-engine.js"
 import { contractEngineFor } from "./requirement-lookup.js"
 import type { Store, StoreHealth } from "../store/types.js"
-import { handleRattorneyMcpRequest, type JsonRpcRequest, type RattorneyMcpDeps } from "./mcp-server.js"
+import {
+  isAuthorized,
+  resolveHttpCaller,
+  validateDistinctHttpTokens,
+  type HttpAccess,
+  type HttpTokenConfig,
+} from "./http-auth.js"
+import { type RattorneyMcpDeps } from "./mcp-server.js"
 import { createReqflectMount, REQFLECT_PREFIX, type ReqflectMount } from "./reqflect-mount.js"
 import { readBody, sendJson } from "./http-answer.js"
-import { runStoreOperation } from "./store-rpc.js"
+import { handleMcpHttpRoute, handleStoreHttpRoute } from "./http-full-routes.js"
+import { handleTaskDeliveryRoute } from "./delivery-routes.js"
+import { handleSuperviseRoute } from "./supervise-routes.js"
+import { handleDecideRoute } from "./decide-routes.js"
+import { handleWorkRoute } from "./work-routes.js"
+import { isWorkTokenBindingActive, WorkTokenRegistry } from "./work-token-registry.js"
+
+export { isAuthorized }
 
 /** The base the request URL is parsed against - a placeholder that never reaches a response. */
 const URL_PARSE_BASE = "http://rattorney.invalid"
@@ -22,14 +35,18 @@ export interface RattorneyHttpServerOptions {
   store: Store
   /** The bearer token every call except the liveness probe has to carry. */
   token: string
-  /**
-   * A second, read-only access.
-   *
-   * It may read the ongoing work and nothing else: not the tools of the agent, not the
-   * operations of the store, not the health of the store. Without it the service does not
-   * know the read-only access at all - that is the way back to the old version.
-   */
+  /** Legacy read-only token restricted strictly to GET `/read/ongoing` (`SRQ-RAT-003`). */
   readToken?: string
+  /** Narrow supervision read-only token restricted strictly to GET `/supervise/*` (`SRQ-RAT-199`, `SRQ-RAT-200`). */
+  superviseReadToken?: string
+  /** Narrow supervision read+write token restricted to `/supervise/*` (`SRQ-RAT-199`, `SRQ-RAT-201`). */
+  superviseToken?: string
+  /** Narrow decision token restricted strictly to `/decide/*` (`SRQ-RAT-199`, `SRQ-RAT-202`). */
+  decideToken?: string
+  /** Optional clock provider (tests pin it for deterministic lease expiry checks). */
+  now?: () => Date
+  /** Optional task-focus controller options (tests inject catalog/publisher). */
+  focusOptions?: WorkEngineFocusOptions
   /** The address the service binds (default "0.0.0.0"). */
   host?: string
   /** The port the service listens on (default 8787; 0 asks the system for a free one). */
@@ -66,21 +83,6 @@ export function normalizeBasePath(basePath: string): string {
   return withSlash.replace(/\/+$/, "")
 }
 
-/**
- * Whether the request carries the service token.
- *
- * Both sides are hashed before the comparison: `timingSafeEqual` refuses two buffers of
- * different lengths, and a length check would leak the length of the token.
- */
-export function isAuthorized(header: string | undefined, token: string): boolean {
-  if (!header) return false
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
-  if (!match) return false
-  const given = createHash("sha256").update(match[1].trim()).digest()
-  const expected = createHash("sha256").update(token).digest()
-  return timingSafeEqual(given, expected)
-}
-
 /** The path of the request, without the query string. */
 function requestPath(req: IncomingMessage): string {
   const raw = req.url ?? "/"
@@ -91,39 +93,10 @@ function requestPath(req: IncomingMessage): string {
   }
 }
 
-/** What a caller may do with the service. */
-type Access = "none" | "read" | "full"
-
-/**
- * What the caller may do.
- *
- * The service has two accesses: the full one, which is the service token, and the
- * read-only one, which may read the ongoing work and nothing else. A caller that carries
- * neither is nobody.
- */
-function accessOf(header: string | undefined, ctx: RequestContext): Access {
-  if (isAuthorized(header, ctx.token)) return "full"
-  if (ctx.readToken && isAuthorized(header, ctx.readToken)) return "read"
-  return "none"
-}
-
-/**
- * Refuse a call that needs the full access.
- *
- * The read-only access is refused with "forbidden": it exists, it is just too small. A
- * caller without any access is refused with "unauthorized". Neither answer names an access.
- */
-function refuseWithoutFullAccess(
-  res: ServerResponse,
-  access: Access,
-  headers?: Record<string, string>,
-): boolean {
+/** Refuse any caller without full access (403 for narrow tokens, 401 for missing/invalid). */
+function refuseWithoutFullAccess(res: ServerResponse, access: HttpAccess, headers?: Record<string, string>): boolean {
   if (access === "full") return false
-  if (access === "read") {
-    sendJson(res, 403, { error: "forbidden" }, headers)
-    return true
-  }
-  sendJson(res, 401, { error: "unauthorized" }, headers)
+  sendJson(res, access !== "none" ? 403 : 401, { error: access !== "none" ? "forbidden" : "unauthorized" }, headers)
   return true
 }
 
@@ -149,11 +122,12 @@ async function readStoreHealth(store: Store): Promise<StoreHealth> {
 
 /** What the handler of one request needs to know. */
 interface RequestContext {
-  token: string
-  /** The second, read-only access - absent when the service has none. */
-  readToken?: string
+  tokens: HttpTokenConfig
+  workTokens: WorkTokenRegistry
+  now: () => Date
   basePath: string
   store: Store
+  work: WorkEngine
   deps: RattorneyMcpDeps
   /** The mount of reqflect - the routes of the service answer under its prefix as well. */
   reqflect: ReqflectMount
@@ -180,10 +154,18 @@ async function handleRequest(
     route = route.slice(ctx.basePath.length) || "/"
   }
 
-  // The access of the caller is decided once, before any route answers: the read-only
-  // access may read the ongoing work and nothing else, and every route asks for the
-  // access it needs.
-  const access = accessOf(req.headers.authorization, ctx)
+  // Resolve access once in constant time across all static and run-issued work tokens.
+  const caller = resolveHttpCaller(req.headers.authorization, ctx.tokens, ctx.workTokens)
+  let access = caller.access
+
+  // Validate active claim binding for any run-issued `work` token on every request (`SRQ-RAT-203`).
+  if (access === "work" && caller.workBinding) {
+    const storedBound = await ctx.store.getTask(caller.workBinding.taskId)
+    if (!isWorkTokenBindingActive(storedBound?.value, caller.workBinding, ctx.now().getTime())) {
+      ctx.workTokens.revokeHash(caller.workBinding.hash)
+      access = "none"
+    }
+  }
 
   // The routes of the service answer under the prefix of reqflect as well. The prefix
   // changes the path, never the access: the inner route asks for the access it needs.
@@ -213,6 +195,7 @@ async function handleRequest(
     }
     const inner = ctx.reqflect.innerRoute(route)
     if (inner === undefined) {
+      if (refuseWithoutFullAccess(res, access, extraHeaders)) return
       respond(404, { error: "not found" })
       return
     }
@@ -239,9 +222,30 @@ async function handleRequest(
       respond(401, { error: "unauthorized" })
       return
     }
+    if (access !== "read" && access !== "full") {
+      respond(403, { error: "forbidden" })
+      return
+    }
     // The ongoing work is the one thing the read-only access may read. The service
     // reduces the records itself: no client ever sees the texts of the messages.
     respond(200, await buildOngoingView(ctx.store))
+    return
+  }
+
+  if (await handleSuperviseRoute(req, res, route, access, ctx.store, ctx.work, ctx.now, extraHeaders)) {
+    return
+  }
+
+  if (await handleDecideRoute(req, res, route, access, ctx.store, ctx.work, ctx.now, extraHeaders)) {
+    return
+  }
+
+  const effectiveCaller = access === "work" ? caller : { access }
+  if (await handleWorkRoute(req, res, route, effectiveCaller, ctx.store, ctx.work, ctx.workTokens, ctx.now, extraHeaders)) {
+    return
+  }
+
+  if (await handleTaskDeliveryRoute(req, res, route, access, ctx.store, extraHeaders)) {
     return
   }
 
@@ -254,69 +258,24 @@ async function handleRequest(
 
   if (route === "/mcp" && req.method === "POST") {
     if (refuseWithoutFullAccess(res, access, extraHeaders)) return
-    const body = await readBody(req)
-    if (!body.ok) {
-      respond(413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "The request body is too large." } })
-      return
-    }
-    let parsed: unknown
-    try {
-      parsed = body.text.trim() ? JSON.parse(body.text) : null
-    } catch {
-      respond(400, {
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32700, message: "Parse error: invalid JSON" },
-      })
-      return
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof (parsed as JsonRpcRequest).method !== "string") {
-      respond(400, {
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32600, message: "Invalid Request: a JSON-RPC 2.0 object with a method is expected." },
-      })
-      return
-    }
-    const response = await handleRattorneyMcpRequest(parsed as JsonRpcRequest, ctx.deps)
-    if (!response) {
-      // A notification carries no answer - the caller is not waiting for one.
-      res.writeHead(204, extraHeaders)
-      res.end()
-      return
-    }
-    respond(200, response)
+    await handleMcpHttpRoute(req, res, ctx.deps, extraHeaders, respond)
     return
   }
 
   if (route.startsWith("/store/") && req.method === "POST") {
     if (refuseWithoutFullAccess(res, access, extraHeaders)) return
-    const op = decodeURIComponent(route.slice("/store/".length))
-    const body = await readBody(req)
-    if (!body.ok) {
-      respond(413, { error: { kind: "invalid_request", message: "The request body is too large." } })
-      return
-    }
-    let args: Record<string, unknown> = {}
-    if (body.text.trim()) {
-      try {
-        const parsed = JSON.parse(body.text) as unknown
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          args = parsed as Record<string, unknown>
-        } else {
-          respond(400, { error: { kind: "invalid_request", message: "The arguments must be a JSON object." } })
-          return
-        }
-      } catch {
-        respond(400, { error: { kind: "invalid_request", message: "Parse error: invalid JSON" } })
-        return
-      }
-    }
-    const outcome = await runStoreOperation(op, args, ctx.store)
-    respond(outcome.status, outcome.body)
+    await handleStoreHttpRoute(req, route, ctx.store, respond)
     return
   }
 
+  if (access === "none") {
+    respond(401, { error: "unauthorized" })
+    return
+  }
+  if (access !== "full") {
+    respond(403, { error: "forbidden" })
+    return
+  }
   respond(404, { error: "not found" })
 }
 
@@ -336,8 +295,21 @@ export async function startRattorneyHttpServer(
     throw new Error("The service needs an API token: without one no call could be answered.")
   }
   const readToken = options.readToken?.trim() || undefined
+  const superviseReadToken = options.superviseReadToken?.trim() || undefined
+  const superviseToken = options.superviseToken?.trim() || undefined
+  const decideToken = options.decideToken?.trim() || undefined
+  const tokens: HttpTokenConfig = {
+    token: apiToken,
+    ...(readToken ? { readToken } : {}),
+    ...(superviseReadToken ? { superviseReadToken } : {}),
+    ...(superviseToken ? { superviseToken } : {}),
+    ...(decideToken ? { decideToken } : {}),
+  }
+  validateDistinctHttpTokens(tokens)
   const basePath = normalizeBasePath(options.basePath ?? "")
-  const work = new WorkEngine(options.store)
+  const work = new WorkEngine(options.store, undefined, options.focusOptions)
+  const workTokens = new WorkTokenRegistry()
+  const now = options.now ?? (() => new Date())
   const deps: RattorneyMcpDeps = {
     engine: contractEngineFor(options.store, options.repoRoot ?? process.cwd(), work),
     store: options.store,
@@ -359,7 +331,7 @@ export async function startRattorneyHttpServer(
   const server = createServer((req, res) => {
     // The trace of the caller travels with the request: every line of the service carries it.
     void withRequestContext(req.headers, () =>
-      handleRequest(req, res, { token: apiToken, ...(readToken ? { readToken } : {}), basePath, store: options.store, deps, reqflect }),
+      handleRequest(req, res, { tokens, workTokens, now, basePath, store: options.store, work, deps, reqflect }),
     ).catch((err) => {
       const message = err instanceof Error ? err.message : String(err)
       if (!res.headersSent) {

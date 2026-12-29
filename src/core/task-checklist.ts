@@ -1,6 +1,6 @@
 import { verifiedRevision } from "./task-revision.js"
 import { landingBlocker } from "./task-landing.js"
-import { appendNote } from "./task-notes.js"
+import { appendNote, validateTaskNoteInput } from "./task-notes.js"
 import type { Store } from "../store/types.js"
 import type { ShareLeftReader } from "./quotapus-limits.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
@@ -21,9 +21,14 @@ import { writeTask } from "./work-store.js"
 import { findVerificationItem, renameVerificationItem } from "./verification-checklist.js"
 import { unfinishedFocusSteps } from "./task-focus.js"
 
+/** Full Git commit SHA format (40-char SHA-1 or 64-char SHA-256 lowercase hex). */
+const FULL_COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
 /** The parameters of a check of the "done when" list: which item, and what it says now. */
 export interface UpdateVerificationParams {
   revision?: string
+  /** Accept an explicit full commit SHA without requiring a local git checkout (`SRQ-RAT-203`). */
+  trustExplicitRevision?: boolean
   taskId: string
   index?: number
   check?: string
@@ -52,6 +57,8 @@ export interface AddTaskNoteParams {
   taskId: string
   text: string
   kind?: TaskNoteKind
+  approvalId?: string
+  contentHash?: string
   now?: Date
 }
 
@@ -106,9 +113,34 @@ export class TaskChecklist {
     )
     if (!lookup.ok) return { ok: false, reason: lookup.reason, detail: lookup.detail }
     const stamp = nowIso(params.now)
-    const revision = params.status === "passed" ? verifiedRevision(task, params.revision) : undefined
-    if (params.status === "passed" && (task.delivery || params.revision !== undefined) && !revision)
-      return { ok: false, reason: "invalid-target", detail: "Verify a clean claimed revision or name a full commit on main." }
+    const requiresPinnedRevision = Boolean(
+      params.revision !== undefined ||
+        (task.delivery && task.delivery.recordedBy === undefined && task.delivery.mergedPr === undefined),
+    )
+    let revision: string | undefined
+    if (params.trustExplicitRevision) {
+      if (params.revision !== undefined) {
+        if (!FULL_COMMIT_SHA_RE.test(params.revision)) {
+          return {
+            ok: false,
+            reason: "invalid-target",
+            detail: "Verification revision must be a full 40- or 64-character lowercase hexadecimal commit SHA.",
+          }
+        }
+        revision = params.status === "passed" ? params.revision : undefined
+      } else if (params.status === "passed" && requiresPinnedRevision) {
+        return {
+          ok: false,
+          reason: "invalid-target",
+          detail: "Name an explicit full commit SHA revision for this verification check.",
+        }
+      }
+    } else {
+      revision = params.status === "passed" ? verifiedRevision(task, params.revision) : undefined
+      if (params.status === "passed" && requiresPinnedRevision && !revision) {
+        return { ok: false, reason: "invalid-target", detail: "Verify a clean claimed revision or name a full commit on main." }
+      }
+    }
     const verification = task.verification.map((item, index) =>
       index === lookup.index
         ? ({
@@ -164,20 +196,32 @@ export class TaskChecklist {
    * (SRQ-RAT-189).
    */
   async addNote(params: AddTaskNoteParams): Promise<WorkOutcome<Task>> {
+    const validated = validateTaskNoteInput({
+      text: params.text,
+      kind: params.kind,
+      approvalId: params.approvalId,
+      contentHash: params.contentHash,
+    })
+    if (!validated.ok) {
+      return { ok: false, reason: "invalid-target", detail: validated.detail }
+    }
     const stored = await this.store.getTask(params.taskId)
     if (!stored) {
       return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
     }
     const task = stored.value
+    const stamp = nowIso(params.now)
     const note: TaskNote = {
-      at: nowIso(params.now),
-      ...(params.kind ? { kind: params.kind } : {}),
-      text: params.text,
+      at: stamp,
+      ...(validated.value.kind ? { kind: validated.value.kind } : {}),
+      text: validated.value.text,
+      ...(validated.value.approvalId ? { approvalId: validated.value.approvalId } : {}),
+      ...(validated.value.contentHash ? { contentHash: validated.value.contentHash } : {}),
     }
     const next: Task = {
       ...task,
       notes: appendNote(task.notes, note),
-      updatedAt: nowIso(params.now),
+      updatedAt: stamp,
     }
     return await writeTask(this.store, next, stored.rev, { before: task })
   }

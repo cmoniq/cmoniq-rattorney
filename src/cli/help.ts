@@ -59,13 +59,16 @@ Usage:
 
   rattorney mcp [--repo <dir>] [--session <id>] [--require-session]   JSON-RPC 2.0 stdio MCP server
 
-  rattorney serve [--host <addr>] [--port <n>] [--base-path <path>] [--read-token <token>]
+  rattorney serve [--host <addr>] [--port <n>] [--base-path <path>] [--read-token <token>] [--supervise-read-token <token>] [--supervise-token <token>] [--decide-token <token>]
                    Authenticated HTTP service: /health, /health/store, /mcp, /store/<op>,
-                   /read/ongoing.
+                   /read/ongoing, /supervise/*, /decide/*, /work/*.
                    Needs RATTORNEY_API_TOKEN; the host, the port and the base path come
                    from RATTORNEY_HOST, RATTORNEY_PORT and RATTORNEY_BASE_PATH.
-                   With RATTORNEY_READ_TOKEN (or --read-token) a second, read-only access
-                   may read the ongoing work and nothing else.
+                   Optional narrow tokens: RATTORNEY_READ_TOKEN (/read/ongoing),
+                   RATTORNEY_SUPERVISE_READ_TOKEN (GET /supervise/*),
+                   RATTORNEY_SUPERVISE_TOKEN (/supervise/* read+write),
+                   RATTORNEY_DECIDE_TOKEN (/decide/*). Run-issued work tokens are minted via
+                   POST /work/tokens by the full service token.
 
   rattorney ui [--host <addr>] [--port <n>] [--no-open]
                    Read-only loopback task overview web UI (default http://127.0.0.1:4175/).
@@ -81,6 +84,7 @@ Usage:
   rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
   rattorney task delivery <id> --session <id> --attempt <n> --record <json>
   rattorney task confirm-delivery <id> --reason <text> --session <id>   (the post-landing steps of a landed task were repaired by hand)
+  rattorney task record-merge <id> --commits <sha1,sha2,...> [--landed-sha <sha>] [--pr <n>] [--branch <name>] [--head-sha <sha>] [--session <id>]
   rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
   rattorney task renew    <id> [--session <id>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force]
@@ -90,7 +94,7 @@ Usage:
   rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
   rattorney task verify   <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
   rattorney task rename-check <id> (--index <1-based> | --check "<exact>") --new-check "<new text>"
-  rattorney task note     <id> --text "<md>" [--kind handoff|problem|info]
+  rattorney task note     <id> --text "<md>" [--kind handoff|problem|info|decision] [--approval-id <id> --content-hash <sha256>]
   rattorney task edit     <id>                                                   ($EDITOR on the Markdown body)
   rattorney task close    <id> [--resolution completed|dropped|declined|superseded] [--force]
   rattorney task export   [--dir <out-dir>] [--status <...>]
@@ -141,7 +145,7 @@ Usage:
                           remove landed, merged-in-base, untouched session, and empty taskybara worktrees (dry run without --apply); the worktree of a running session stays
 
   rattorney land [--base <branch>] [--remote <name>] [--request <id>] [--session <id>]
-                 [--landed-ref-prefix <ref>] [--no-ff-base]
+                 [--landed-ref-prefix <ref>] [--no-ff-base] [--isolated-no-hooks --expect-head <sha>]
                  [--dry-run] [--finish] [--keep-worktree] [--json]   land the branch of this checkout into its base branch
 
   rattorney primary realign [--apply] [--json]            move the local base branch onto the remote one

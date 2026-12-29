@@ -47,6 +47,7 @@ export const BOOLEAN_FLAGS = new Set([
   "finish",
   "keep-worktree",
   "no-ff-base",
+  "isolated-no-hooks",
   // The switch of the maintenance of the projects: it stands on its own.
   "create",
   // The switches of the lifecycle and telemetry commands: they stand on their own.
@@ -134,7 +135,7 @@ const POSITIONAL_ARGUMENTS: Record<string, Record<string, readonly string[]>> = 
   task: {
     ...Object.fromEntries(["create", "list", "ready", "export"].map((sub) => [sub, []])),
     ...Object.fromEntries(
-      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "claim", "renew", "release", "update", "snooze", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
+      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "record-merge", "claim", "renew", "release", "update", "snooze", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
         .map((sub) => [sub, ["<id>"]]),
     ),
   },

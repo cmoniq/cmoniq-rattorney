@@ -80,7 +80,7 @@ export function statusForResolution(resolution: TaskResolution): TaskStatus {
 
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
-export type TaskNoteKind = "handoff" | "problem" | "info"
+export type TaskNoteKind = "handoff" | "problem" | "info" | "decision"
 export type IncidentSeverity = "low" | "medium" | "high" | "critical"
 export type IncidentStatus = "open" | "investigating" | "mitigated" | "resolved"
 
@@ -137,6 +137,10 @@ export interface TaskNote {
   at: string
   kind?: TaskNoteKind
   text: string
+  /** Structured approval id (required on `decision` notes; `SRQ-RAT-204`). */
+  approvalId?: string
+  /** 64-char lowercase hex SHA-256 of canonical approved payload (required on `decision` notes). */
+  contentHash?: string
   /** How often the note was written - absent while the note was written once. */
   count?: number
   /** The moment of the latest repeat of the note - absent while the note was written once. */
@@ -174,12 +178,7 @@ export interface TaskVersion extends TaskState {
 }
 
 /**
- * The history of a task: its earlier versions in the order of the changes, and the
- * state it has now.
- *
- * `current` carries the time of the last change as its own `at`, so that the entries
- * read as a timeline: a version held the task from the change before it until its own
- * `at`, and `current` holds it from the last change until the next one.
+ * The history of a task: its earlier versions in change order, and the current state.
  */
 export interface TaskHistory {
   id: string
@@ -214,6 +213,8 @@ export interface TaskBatch {
   model: string
   /** The share of the weekly window the task is expected to use. */
   roomEstimate: number
+  /** When true, only an isolated-agent worker may claim and run this batch task (`SRQ-TKB-027`). */
+  requiresIsolation?: boolean
   /** When the task may run - only quotapus writes it. */
   roomPlan?: RoomPlan
   /** The weekly share left when the task was claimed. */
@@ -224,9 +225,18 @@ export interface TaskBatch {
   measuredUse?: ShareLeftReading
 }
 
+/** Explicit developer hold excluding a task from autonomous start, batch marking, and landing. */
+export interface TaskVeto {
+  at: string
+  reason?: string
+  by?: string
+}
+
 export interface Task extends TaskRequirementContext {
   supersededAttempts?: import("./task-revision.js").SupersededAttempt[]
   delivery?: import("./task-delivery.js").TaskDelivery
+  /** Explicit developer veto hold when recorded (`SRQ-RAT-200`, `SRQ-RAT-201`). */
+  veto?: TaskVeto
   id: string // e.g. "task:2026-12-08T22-41-07-118Z-add-a-check"
   schemaVersion: number // 1
   type: "task"
@@ -339,9 +349,9 @@ export function isClaimActive(claim: TaskClaim | undefined, nowMs: number): bool
 }
 
 /**
- * Whether a task is ready now: `open` (or `ongoing` with an expired lease), unclaimed,
- * every `blockedBy` predecessor `resolved`, and (for batch tasks unless `ignoreRoomPlan`)
- * covered by the current quotapus 5-hour room window (`SRQ-RAT-145`, `SRQ-RAT-157`).
+ * Whether a task is ready now: not vetoed (`SRQ-RAT-207`), `open` (or `ongoing` with an
+ * expired lease), unclaimed, every `blockedBy` predecessor `resolved`, and (for batch tasks
+ * unless `ignoreRoomPlan`) covered by the current quotapus 5-hour window (`SRQ-RAT-145`).
  */
 export function isTaskReady(
   task: Task,
@@ -349,6 +359,7 @@ export function isTaskReady(
   nowMs: number = Date.now(),
   options: { readonly ignoreRoomPlan?: boolean } = {},
 ): boolean {
+  if (task.veto) return false
   if (isClaimActive(task.claim, nowMs)) return false
   if (task.status !== "open" && task.status !== "ongoing") return false
   if (task.batch && !options.ignoreRoomPlan && !roomPlanIncludesNow(task.batch.roomPlan, nowMs)) return false
@@ -373,12 +384,7 @@ function momentStamp(moment: Date): string {
   return moment.toISOString().replace(/[:.]/g, "-")
 }
 
-/**
- * Build the id of a task: `task:<moment>-<slug>`, e.g. `task:2026-12-08T22-41-07-118Z-add-a-check`.
- *
- * The moment of the creation to the millisecond keeps two tasks of the same title apart; a day
- * alone gave two tasks of one title on one day the same id.
- */
+/** Build the id of a task: `task:<moment>-<slug>`. */
 export function makeTaskId(moment: Date, slug: string): string {
   return `task:${momentStamp(moment)}-${slugify(slug)}`
 }

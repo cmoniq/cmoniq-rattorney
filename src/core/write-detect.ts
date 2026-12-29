@@ -47,7 +47,7 @@ export const FILE_READ_TOOLS = new Set([
 ])
 export const CONTEXT_TOOLS = new Set(["prune", "compress", "distill", "dcp_prune", "dcp_compress", "dcp_distill"])
 /** IDE-only checklist/UI progress tools that never mutate workspace files or git state. */
-export const UI_STATE_TOOLS = new Set(["update_steps"])
+export const UI_STATE_TOOLS = new Set(["update_steps", "update_focus"])
 
 const MUTATING_HTTP_METHODS = new Set(["post", "put", "patch", "delete"])
 const MUTATING_TOOL_PATTERN =

@@ -55,7 +55,7 @@ export interface TaskCommandArgs {
 }
 
 const TASK_STATUSES: readonly TaskStatus[] = ALL_TASK_STATUSES
-const NOTE_KINDS: TaskNoteKind[] = ["handoff", "problem", "info"]
+const NOTE_KINDS: TaskNoteKind[] = ["handoff", "problem", "info", "decision"]
 /** Machine-generated chain omitted from default `task list` unless requested via `--chain` or `--all`. */
 const AUDIT_PLANS_CHAIN = "audit-plans"
 
@@ -81,7 +81,7 @@ export async function runTaskSubcommand(
   const { flags, multi, positional } = args
   const engine = deps.engine
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|claim|renew|release|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
   const explicitSession = strFlag(flags, "session") || deps.session
@@ -261,35 +261,18 @@ export async function runTaskSubcommand(
   const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, resolvedSession, sessionInstruction)
   if (leased !== undefined) return leased
 
-  if (sub === "update") {
-    return await runTaskUpdate(positional[0], flags, { engine, session, multi })
-  }
-
-  if (sub === "snooze") {
-    return await runTaskSnooze(positional[0], flags, { engine, session })
-  }
-
-  if (sub === "plan") {
-    return await runTaskPlan(positional[0], flags, { engine, store: deps.store, session })
-  }
-
-  if (sub === "verify") {
-    return await runTaskVerify(positional[0], flags, { engine, session })
-  }
-
-  if (sub === "rename-check") {
-    return await runTaskRenameCheck(positional[0], flags, { engine, session })
-  }
-
-  if (sub === "focus-step") {
-    return await runTaskFocusStep(positional[0], flags, { engine, session })
-  }
+  if (sub === "update") return await runTaskUpdate(positional[0], flags, { engine, session, multi })
+  if (sub === "snooze") return await runTaskSnooze(positional[0], flags, { engine, session })
+  if (sub === "plan") return await runTaskPlan(positional[0], flags, { engine, store: deps.store, session })
+  if (sub === "verify") return await runTaskVerify(positional[0], flags, { engine, session })
+  if (sub === "rename-check") return await runTaskRenameCheck(positional[0], flags, { engine, session })
+  if (sub === "focus-step") return await runTaskFocusStep(positional[0], flags, { engine, session })
 
   if (sub === "note") {
     const id = positional[0]
     const text = strFlag(flags, "text")
     if (!id || !text) {
-      reportRefusal(usageRefusal("task note", "rattorney task note <id> --text \"<md>\" [--kind handoff|problem|info]"), TASK_REFUSED)
+      reportRefusal(usageRefusal("task note", "rattorney task note <id> --text \"<md>\" [--kind handoff|problem|info|decision] [--approval-id <id> --content-hash <sha256>]"), TASK_REFUSED)
       return 2
     }
     const kind = strFlag(flags, "kind") as TaskNoteKind | undefined
@@ -297,10 +280,13 @@ export async function runTaskSubcommand(
       reportRefusal(unknownValueRefusal("note kind", kind, NOTE_KINDS), TASK_REFUSED)
       return 2
     }
+    const approvalId = strFlag(flags, "approval-id")
+    const contentHash = strFlag(flags, "content-hash")
     const res = await engine.addTaskNote({
-      taskId: id,
-      text,
+      taskId: id, text,
       ...(kind !== undefined ? { kind } : {}),
+      ...(approvalId !== undefined ? { approvalId } : {}),
+      ...(contentHash !== undefined ? { contentHash } : {}),
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`adding the note to the task ${id}`, res.detail ?? "The store did not accept the note."), TASK_REFUSED)

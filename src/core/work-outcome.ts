@@ -16,6 +16,7 @@ export type WorkRefusal =
   | "not-found"
   | "closed"
   | "blocked"
+  | "vetoed"
   | "leased"
   | "fenced"
   | "expired"

@@ -1,5 +1,6 @@
 import { MAINTENANCE_CHAIN } from "./maintenance-task-input.js"
 import { isRequestInProgress, type MessageRecord } from "./model.js"
+import { deriveShortTaskId } from "./task-short-id.js"
 import { isClaimActive, type Task, UNFINISHED_STATUSES } from "./work-model.js"
 
 export {
@@ -89,6 +90,27 @@ export function openMaintenanceTasksOf(tasks: readonly Task[], project: string):
  */
 export const DEFAULT_REQUEST_ACTIVITY_WINDOW_MS = 4 * 60 * 60 * 1000
 
+/** The tasks that can hold a project (open or ongoing), by their full and by their short id - a request may name either. */
+export function holdingTasksById(tasks: readonly Task[]): ReadonlyMap<string, Task> {
+  const byId = new Map<string, Task>()
+  for (const task of tasks) {
+    if (task.status !== "open" && task.status !== "ongoing") continue
+    byId.set(task.id, task)
+    byId.set(deriveShortTaskId(task.id), task)
+  }
+  return byId
+}
+
+/** Whether the message was updated recently enough for its open requests to count as active work. */
+export function isRecentlyActive(
+  message: MessageRecord,
+  nowMs: number,
+  requestActivityWindowMs: number = DEFAULT_REQUEST_ACTIVITY_WINDOW_MS,
+): boolean {
+  const lastActivityMs = Date.parse(message.updatedAt ?? message.received ?? "")
+  return Number.isFinite(lastActivityMs) && nowMs - lastActivityMs <= requestActivityWindowMs
+}
+
 /**
  * The projects that are worked on right now.
  *
@@ -113,7 +135,7 @@ export function activeProjectReasonsOf(
   nowMs: number,
   requestActivityWindowMs: number = DEFAULT_REQUEST_ACTIVITY_WINDOW_MS,
 ): Map<string, string> {
-  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const byId = holdingTasksById(tasks)
   const active = new Map<string, string>()
   for (const task of tasks) {
     if (task.status !== "open" && task.status !== "ongoing") continue
@@ -124,18 +146,13 @@ export function activeProjectReasonsOf(
     }
   }
   for (const message of openMessages) {
-    const lastAt = message.updatedAt ?? message.received ?? ""
-    const lastActivityMs = Date.parse(lastAt)
-    if (!Number.isFinite(lastActivityMs) || nowMs - lastActivityMs > requestActivityWindowMs) {
-      continue
-    }
+    if (!isRecentlyActive(message, nowMs, requestActivityWindowMs)) continue
     for (const request of message.requests ?? []) {
       if (!isRequestInProgress(request)) continue
       const taskId = request.reading?.taskId
       if (!taskId) continue
       const task = byId.get(taskId)
       if (!task) continue
-      if (task.status !== "open" && task.status !== "ongoing") continue
       if (!active.has(task.project)) {
         const who = message.session ? ` by ${message.session}` : ""
         active.set(task.project, `open request ${request.id}${who}`)

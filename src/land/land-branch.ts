@@ -19,6 +19,7 @@ import { acquireLandLock } from "./land-lock.js"
 import type { LandOptions } from "./land-options.js"
 import { publishWithRetries, recordRebasedIfNeeded } from "./land-publish-loop.js"
 import { checkLandPreflight } from "./land-preflight.js"
+import { isolatedMovedBaseError, readPostRebaseLandedCommits, validatePinnedHeadOptions } from "./land-record-delivery.js"
 import { rebaseOntoBase, LAND_BACKUP_REF } from "./land-rebase.js"
 import { reportOfLanding } from "./land-report.js"
 import { emptyLandResult, type LandResult } from "./land-result.js"
@@ -119,7 +120,7 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
 
   // Run unlocked post-land hooks after releasing `rattorney-land.lock` so slow rebuilds or
   // network sync steps never block concurrent worktrees from landing (SRQ-RAT-161).
-  if (outcome.ok && !outcome.dryRun && afterContext && (options.hooks?.afterUnlocked?.length ?? 0) > 0) {
+  if (outcome.ok && !outcome.dryRun && !options.isolatedNoHooks && afterContext && (options.hooks?.afterUnlocked?.length ?? 0) > 0) {
     const unlockedRuns = await executeLandAfterPhaseAsync(options.hooks?.afterUnlocked, afterContext)
     outcome = { ...outcome, afterRuns: [...outcome.afterRuns, ...unlockedRuns] }
   }
@@ -138,6 +139,9 @@ async function landLocked(
   empty: LandResult,
   problems: string[],
 ): Promise<{ readonly result: LandResult; readonly afterContext?: LandAfterContext }> {
+  problems.push(...validatePinnedHeadOptions(options))
+  if (problems.length > 0) return { result: { ...empty, problems } }
+
   let upstream = ""
   try {
     upstream = resolveUpstream(options.repoRoot, options.remote, options.base)
@@ -183,28 +187,42 @@ async function landLocked(
   if (problems.length > 0) return { result: { ...empty, problems, upstream, commits: preflight.commits } }
 
   if (options.dryRun) {
+    if (options.isolatedNoHooks) {
+      const moved = isolatedMovedBaseError(options.repoRoot, upstream, options.expectHead)
+      if (moved !== undefined) {
+        problems.push(moved)
+        return { result: { ...empty, problems, upstream, commits: preflight.commits, dryRun: true } }
+      }
+    }
     return { result: { ...empty, ok: true, problems, commits: preflight.commits, upstream, dryRun: true } }
   }
 
-  const before = runLandBeforeHooks(options.hooks?.before ?? [], { cwd: options.repoRoot, env: {} })
-  if (!before.ok) {
-    const failed = before.runs[before.runs.length - 1]
-    problems.push(
-      `the command \`${failed.command}\` of the repository configuration failed before the landing (exit code ${failed.code}):\n${failed.output}\n${wayOutOfFailedBeforeHook(options.hooks?.source ?? REPO_LAND_FILE)}`,
-    )
-    return { result: { ...empty, problems, upstream, commits: preflight.commits } }
+  if (!options.isolatedNoHooks) {
+    const before = runLandBeforeHooks(options.hooks?.before ?? [], { cwd: options.repoRoot, env: {} })
+    if (!before.ok) {
+      const failed = before.runs[before.runs.length - 1]
+      problems.push(
+        `the command \`${failed.command}\` of the repository configuration failed before the landing (exit code ${failed.code}):\n${failed.output}\n${wayOutOfFailedBeforeHook(options.hooks?.source ?? REPO_LAND_FILE)}`,
+      )
+      return { result: { ...empty, problems, upstream, commits: preflight.commits } }
+    }
   }
 
   const originalPatches = captureOriginalPatches(options.repoRoot, preflight.commits)
   const upstreamShaBefore = git(options.repoRoot, ["rev-parse", upstream]).trim()
   const mergeBaseBefore = git(options.repoRoot, ["merge-base", upstream, "HEAD"]).trim()
 
-  const rebase = rebaseOntoBase({
-    repoRoot: options.repoRoot,
-    branch: options.branch,
-    upstream,
-    preserveBackup: recovery.recovered,
-  })
+  if (options.isolatedNoHooks) {
+    const moved = isolatedMovedBaseError(options.repoRoot, upstream, options.expectHead)
+    if (moved !== undefined) {
+      problems.push(moved)
+      return { result: { ...empty, problems, commits: preflight.commits, upstream } }
+    }
+  }
+
+  const rebase = options.isolatedNoHooks
+    ? { ok: true, conflict: false, backupRef: empty.backupRef, backupSha: "", message: "" }
+    : rebaseOntoBase({ repoRoot: options.repoRoot, branch: options.branch, upstream, preserveBackup: recovery.recovered })
   if (!rebase.ok) {
     problems.push(
       rebase.conflict
@@ -221,7 +239,7 @@ async function landLocked(
   }
 
   const verifyAfterRebase = (previousBaseSha: string, newBaseSha: string): string | undefined => {
-    const cmds = options.hooks?.afterRebase ?? []
+    const cmds = options.isolatedNoHooks ? [] : (options.hooks?.afterRebase ?? [])
     if (cmds.length === 0) return undefined
     const headSha = git(options.repoRoot, ["rev-parse", "HEAD"]).trim()
     const check = runLandAfterRebaseHooks(cmds, {
@@ -273,6 +291,7 @@ async function landLocked(
     }
   }
 
+  const landedCommits = readPostRebaseLandedCommits(options.repoRoot, published.baseSha, published.headSha)
   const documentationWarning = options.documentationWarningEnabled
     ? landingDocumentationWarning({
         repoRoot: options.repoRoot,
@@ -292,91 +311,40 @@ async function landLocked(
     primarySynced: published.primarySync?.ok ?? true,
     primarySyncWarning: published.primarySync?.warning ?? "",
   }
-  const afterRuns = executeLandAfterPhase(options.hooks?.after, baseAfterContext)
+  const afterRuns = options.isolatedNoHooks ? [] : executeLandAfterPhase(options.hooks?.after, baseAfterContext)
 
   if (options.remote === "" && options.skipFfBase) {
-    const report = reportOfLanding({
-      repoRoot: options.repoRoot,
-      base: options.base,
-      landedSha: published.headSha,
-    })
+    const report = reportOfLanding({ repoRoot: options.repoRoot, base: options.base, landedSha: published.headSha })
     return {
       afterContext: baseAfterContext,
       result: {
-        ok: true,
-        unknown: false,
-        conflict: false,
-        retries: published.retries,
-        landedSha: published.headSha,
-        baseSha: published.baseSha,
-        backupSha: rebase.backupSha,
-        problems,
-        commits: preflight.commits,
-        upstream,
-        backupRef: rebase.backupRef,
-        published: false,
-        landedRef: "",
-        removedWorktrees: [],
-        removedBranches: [],
-        localOnlyCommits: report.localOnlyCommits,
-        uncommittedEntries: report.uncommittedEntries,
-        documentationWarning,
-        pipeline: [],
-        afterRuns,
-        primarySynced: false,
-        primarySyncWarning: "",
-        primaryRealignBackupRef: "",
-        dryRun: false,
+        ...empty, ok: true, retries: published.retries, landedSha: published.headSha, landedCommits,
+        baseSha: published.baseSha, backupSha: rebase.backupSha, problems, commits: preflight.commits,
+        upstream, backupRef: rebase.backupRef, localOnlyCommits: report.localOnlyCommits,
+        uncommittedEntries: report.uncommittedEntries, documentationWarning, afterRuns, primarySynced: false,
       },
     }
   }
 
-  const report = reportOfLanding({
-    repoRoot: options.repoRoot,
-    base: options.base,
-    landedSha: published.headSha,
-  })
-
+  const report = reportOfLanding({ repoRoot: options.repoRoot, base: options.base, landedSha: published.headSha })
   const cleanup: LandCleanupResult = cleanUpLanding({
-    repoRoot: options.repoRoot,
-    branch: options.branch,
-    backupRef: rebase.backupRef,
-    backupSha: rebase.backupSha,
-    keepWorktree: options.keepWorktree,
-    worktreePath: options.worktreePath,
-    remote: options.remote !== "",
-    landedRefPrefix: options.landedRefPrefix,
-    stamp: options.stamp,
+    repoRoot: options.repoRoot, branch: options.branch, backupRef: rebase.backupRef, backupSha: rebase.backupSha,
+    keepWorktree: options.keepWorktree, worktreePath: options.worktreePath, remote: options.remote !== "",
+    landedRefPrefix: options.landedRefPrefix, stamp: options.stamp,
   })
   const unlockedCwd = cleanup.removedWorktrees.includes(hookRoot) ? fallbackPrimary : hookRoot
 
   return {
     afterContext: { ...baseAfterContext, cwd: unlockedCwd },
     result: {
-      ok: true,
-      unknown: false,
-      conflict: false,
-      retries: published.retries,
-      landedSha: published.headSha,
-      baseSha: published.baseSha,
-      backupSha: rebase.backupSha,
-      problems,
-      commits: preflight.commits,
-      upstream,
-      backupRef: rebase.backupRef,
-      published: true,
-      landedRef: cleanup.landedRef,
-      removedWorktrees: cleanup.removedWorktrees,
-      removedBranches: cleanup.removedBranches,
-      localOnlyCommits: report.localOnlyCommits,
-      uncommittedEntries: report.uncommittedEntries,
-      documentationWarning,
-      pipeline: [],
-      afterRuns,
-      primarySynced: published.primarySync?.ok ?? true,
+      ...empty, ok: true, retries: published.retries, landedSha: published.headSha, landedCommits,
+      baseSha: published.baseSha, backupSha: rebase.backupSha, problems, commits: preflight.commits,
+      upstream, backupRef: rebase.backupRef, published: true, landedRef: cleanup.landedRef,
+      removedWorktrees: cleanup.removedWorktrees, removedBranches: cleanup.removedBranches,
+      localOnlyCommits: report.localOnlyCommits, uncommittedEntries: report.uncommittedEntries,
+      documentationWarning, afterRuns, primarySynced: published.primarySync?.ok ?? true,
       primarySyncWarning: published.primarySync?.warning ?? "",
       primaryRealignBackupRef: published.primarySync?.backupRef ?? "",
-      dryRun: false,
     },
   }
 }

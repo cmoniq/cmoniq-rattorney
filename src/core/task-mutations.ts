@@ -1,4 +1,4 @@
-import { deliveryRefusal } from "./task-delivery.js"
+import { cloneTaskDelivery, deliveryRefusal } from "./task-delivery.js"
 import { validateWakeUpForStatus, type TaskWakeUp } from "./task-wakeup.js"
 import { requirementContextFields, type TaskRequirementContext } from "./requirement-context.js"
 import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
@@ -159,7 +159,7 @@ export async function updateTaskRecord(
   if (patch.delivery !== undefined) {
     const problem = deliveryRefusal(task, patch.delivery, opts, nowMs)
     if (problem) return { ok: false, reason: "invalid-target", detail: problem }
-    next.delivery = { ...patch.delivery }
+    next.delivery = cloneTaskDelivery(patch.delivery)
   }
   if (patch.title !== undefined) next.title = patch.title
   if (patch.status !== undefined) next.status = patch.status
@@ -198,7 +198,16 @@ export async function updateTaskRecord(
   if (patch.branch !== undefined) next.branch = patch.branch
   if (patch.commits !== undefined) next.commits = [...patch.commits]
   if (patch.requestIds !== undefined) next.requestIds = [...patch.requestIds]
-  if (patch.batch !== undefined) next.batch = applyBatchMarking(task.batch, patch.batch)
+  if (patch.batch !== undefined) {
+    if (task.veto) {
+      return {
+        ok: false,
+        reason: "vetoed",
+        detail: `Task ${id} carries a recorded veto and cannot be marked as a batch task.`,
+      }
+    }
+    next.batch = applyBatchMarking(task.batch, patch.batch)
+  }
   if (patch.taskFocus !== undefined) {
     const validated = focus.validateSteps(patch.taskFocus)
     if (!validated.ok) return { ok: false, reason: "invalid-target", detail: validated.detail }

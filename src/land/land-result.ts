@@ -9,6 +9,8 @@ export interface LandResult {
   readonly conflict: boolean
   readonly retries: number
   readonly landedSha: string
+  /** Post-rebase commit SHAs published onto the base branch, oldest first (`SRQ-RAT-205`). */
+  readonly landedCommits: readonly string[]
   readonly baseSha: string
   readonly backupSha: string
   readonly problems: readonly string[]
@@ -42,6 +44,7 @@ export function emptyLandResult(
     conflict: false,
     retries: 0,
     landedSha: "",
+    landedCommits: [],
     baseSha: "",
     backupSha: "",
     problems,

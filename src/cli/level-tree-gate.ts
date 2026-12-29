@@ -158,8 +158,18 @@ export const MCP_LEVEL: LevelNode = levelOf(
 export const SERVE_LEVEL: LevelNode = levelOf(
   "serve",
   "the service that holds the credentials of the store",
-  "[--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>] [--token <token>] [--repo <dir>]",
-  ["--host", "--port", "--base-path", "--read-token", "--token", "--repo"],
+  "[--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>] [--supervise-read-token <token>] [--supervise-token <token>] [--decide-token <token>] [--token <token>] [--repo <dir>]",
+  [
+    "--host",
+    "--port",
+    "--base-path",
+    "--read-token",
+    "--supervise-read-token",
+    "--supervise-token",
+    "--decide-token",
+    "--token",
+    "--repo",
+  ],
 )
 
 /** The levels of the read-only task overview Web UI. */

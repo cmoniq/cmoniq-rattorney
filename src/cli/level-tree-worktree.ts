@@ -51,7 +51,7 @@ export const WORKTREE_LEVEL: LevelNode = levelOf(
 export const LAND_LEVEL: LevelNode = levelOf(
   "land",
   "land the branch of this checkout into its base branch",
-  "[--base <branch>] [--remote <name>] [--request <id>] [--session <id>] [--landed-ref-prefix <ref>] [--no-ff-base] [--dry-run] [--finish] [--keep-worktree] [--json]",
+  "[--base <branch>] [--remote <name>] [--request <id>] [--session <id>] [--landed-ref-prefix <ref>] [--no-ff-base] [--isolated-no-hooks --expect-head <sha>] [--dry-run] [--finish] [--keep-worktree] [--json]",
   [
     "--base",
     "--remote",
@@ -59,6 +59,8 @@ export const LAND_LEVEL: LevelNode = levelOf(
     "--session",
     "--landed-ref-prefix",
     "--no-ff-base",
+    "--isolated-no-hooks",
+    "--expect-head",
     "--dry-run",
     "--finish",
     "--keep-worktree",

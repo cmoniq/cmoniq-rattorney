@@ -65,8 +65,9 @@ export async function publishWithRetries(
   }
 
   const remoteRef = `${options.remote}/${options.base}`
+  const maxAttempts = options.isolatedNoHooks ? 1 : PUBLISH_ATTEMPTS
   let retries = 0
-  for (let attempt = 1; attempt <= PUBLISH_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const baseShaBefore = git(options.repoRoot, ["rev-parse", remoteRef]).trim()
     const pushResult = pushToRemote(options)
     const confirmed = confirmRemotePush(options, baseShaBefore, pushResult.message)
@@ -110,7 +111,7 @@ export async function publishWithRetries(
     if (confirmed.status === "refused") {
       return { ok: false, unknown: false, conflict: false, retries, headSha: confirmed.headSha, baseSha: baseShaBefore, message: confirmed.message }
     }
-    if (attempt === PUBLISH_ATTEMPTS) {
+    if (options.isolatedNoHooks) {
       return {
         ok: false,
         unknown: false,
@@ -118,7 +119,18 @@ export async function publishWithRetries(
         retries,
         headSha: confirmed.headSha,
         baseSha: baseShaBefore,
-        message: `the base branch ${remoteRef} moved in every attempt (${PUBLISH_ATTEMPTS} attempts)`,
+        message: `the base branch ${remoteRef} moved during push; isolated landing refuses to silently re-rebase`,
+      }
+    }
+    if (attempt === maxAttempts) {
+      return {
+        ok: false,
+        unknown: false,
+        conflict: false,
+        retries,
+        headSha: confirmed.headSha,
+        baseSha: baseShaBefore,
+        message: `the base branch ${remoteRef} moved in every attempt (${maxAttempts} attempts)`,
       }
     }
     retries += 1

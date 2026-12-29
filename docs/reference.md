@@ -57,7 +57,7 @@ rattorney task plan          <id> --json '<room plan>' | --batch [--json '<array
 rattorney task focus-step    <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
 rattorney task verify        <id> [--revision <sha>] (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task rename-check  <id> (--index <1-based> | --check "<exact>") --new-check "<new text>"
-rattorney task note          <id> --text "<md>" [--kind handoff|problem|info]
+rattorney task note          <id> --text "<md>" [--kind handoff|problem|info|decision] [--approval-id <id> --content-hash <sha256>]
 rattorney task edit          <id>
 rattorney task close         <id> [--resolution completed|dropped|declined|superseded] [--force]
 rattorney task export        [--dir <out-dir>] [--status "<s1,s2>"]
@@ -107,7 +107,7 @@ rattorney skills sync        [--ide auto|none|opencode|claude-code|antigravity|c
 rattorney skills check       [--ide <ides>] [--json]
 rattorney skills render      [--ide <ide>] [--skill <id>] [--json]
 rattorney mcp                [--repo <dir>] [--session <id>] [--require-session]
-rattorney serve              [--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>]
+rattorney serve              [--host <host>] [--port <port>] [--base-path <path>] [--read-token <token>] [--supervise-read-token <token>] [--supervise-token <token>] [--decide-token <token>]
 rattorney ui                 [--host <host>] [--port <port>] [--no-open]
 rattorney reqflect <command> [options]
 rattorney sync               [--dry-run] [--as-json]

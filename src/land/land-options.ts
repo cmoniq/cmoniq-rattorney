@@ -66,6 +66,14 @@ export interface LandOptions {
   readonly lockWaitMs?: number
   /** Optional progress callback invoked once when waiting on a concurrent landing lock. */
   readonly onLockWait?: (message: string) => void
+  /**
+   * Isolated external-check landing mode (`SRQ-RAT-206`): skip all repository-defined shell hooks
+   * (`before`, `after_rebase`, `after`, `after_unlocked`), require `expectHead` to match `HEAD`,
+   * and refuse without silently re-rebasing if the remote base moved.
+   */
+  readonly isolatedNoHooks?: boolean
+  /** Expected pinned `HEAD` SHA verified before publishing (`SRQ-RAT-206`). */
+  readonly expectHead?: string
   /** The moment of the landing, as a stamp in the name of the ref. */
   readonly stamp: string
 }
