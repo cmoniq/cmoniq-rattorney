@@ -161,11 +161,12 @@ plus task lifecycle mutations under `/supervise/tasks`:
 | `POST /supervise/tasks/<id>/notes` | Append a task note (including validated `decision` notes carrying non-empty `approvalId` and 64-char lowercase hex SHA-256 `contentHash`) |
 | `POST /supervise/tasks/<id>/close` | Close a task (`completed`, `dropped`, `declined`, `superseded`) |
 | `POST /supervise/tasks/<id>/veto` | Record a developer veto on a waiting, ongoing (even while claimed by another session), or resolved task |
+| `POST /supervise/tasks/<id>/delivery/merged` | Record the commits of a merged pull request: `landedCommits` (full SHAs, oldest first) and optionally `landedSha`, the last one |
 
 A task with a recorded `veto` is excluded from ready-task listings and refused on every claim
 (including with the full token) and every batch mark (`409`). Clearing a veto
 (`DELETE /supervise/tasks/<id>/veto`) requires the full token (`403` for `supervise`). Recording
-incidents (`/supervise/incidents*`), `/decide/*`, `/work/*`, `/tasks/:id/delivery/merged`,
+incidents (`/supervise/incidents*`), `/decide/*`, `/work/*`, `/tasks/<id>/delivery/merged`,
 `/read/ongoing`, `/health/store`, `/store/<op>`, and `/mcp` all answer `403`.
 
 ### 1.4 The decision access (`decide`)
@@ -203,6 +204,17 @@ Every other action, any other task ID, `/supervise/*`, `/decide/*`, `/work/token
 and `/mcp` answer `403`. As soon as the bound claim is released, closed, expires, or is superseded
 by a newer lease attempt, the `work` token is revoked immediately and every subsequent request answers
 `401` without naming any valid token or scope.
+
+**Client mode (`RATTORNEY_WORK_TOKEN`):** When `RATTORNEY_WORK_TOKEN` and `RATTORNEY_REMOTE_URL` are
+set in the environment (as `taskybara`'s isolated coding container injects), both the CLI and stdio
+MCP automatically enter single-task work mode targeting `/work/tasks/<id>/*` instead of `/store/*`:
+
+- CLI: `rattorney task show <id> [--md]`, `rattorney task verify <id> ...` (automatically populating
+  `revision` from the local clone's `HEAD` when `--status passed` omits `--revision`),
+  `rattorney task focus-step <id> ...`, and `rattorney task note <id> --text ... [--kind handoff|problem|info]`.
+  All other task subcommands and store-backed command groups fail closed without contacting `/store/*`.
+- MCP (`rattorney mcp`): exposes only `get_task` and a narrowed `update_task` (`verification`,
+  `focusStep`, non-decision `note`), failing closed on every other tool or field.
 
 ### The store operations
 
@@ -315,6 +327,7 @@ own rule: they fail **open with a warning**, because they do not guard a publica
 | :--- | :--- |
 | The service (routing, authentication, limits) | `src/adapters/http-server.ts`, `src/adapters/http-auth.ts`, `src/adapters/work-token-registry.ts` |
 | Narrow token route handlers (`supervise`, `decide`, `work`) | `src/adapters/supervise-routes.ts`, `src/adapters/supervise-write-routes.ts`, `src/adapters/decide-routes.ts`, `src/adapters/work-routes.ts` |
+| Single-task `work` token CLI & MCP client | `src/adapters/work-http-client.ts`, `src/adapters/mcp-work-token.ts`, `src/cli/task-work-mode.ts` |
 | Veto, decision notes, and atomic decision apply | `src/core/task-veto.ts`, `src/core/task-notes.ts`, `src/core/task-decision.ts` |
 | The operations and their errors | `src/adapters/store-rpc.ts`, `src/store/remote-protocol.ts` |
 | The reduction of the records for the read-only access | `src/core/ongoing-view.ts` |
@@ -322,4 +335,4 @@ own rule: they fail **open with a warning**, because they do not guard a publica
 | The configuration (`backend`, `remote_url`, `api_token`) | `src/charter/types.ts`, `src/charter/manager.ts` |
 | The command | `src/cli/serve-command.ts` (`rattorney serve`) |
 | The fail-closed gate | `src/hooks/git.ts` |
-| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts`, `test/supervise-read.test.ts`, `test/narrow-tokens-supervise.test.ts`, `test/narrow-tokens-decide-work.test.ts` |
+| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts`, `test/supervise-read.test.ts`, `test/narrow-tokens-supervise.test.ts`, `test/narrow-tokens-decide-work.test.ts`, `test/work-token-client.test.ts` |

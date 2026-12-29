@@ -18,7 +18,7 @@ import {
   type CmoniqToolEntry,
   type CmoniqToolsRegistry,
 } from "@cmoniq/cmoniq-config"
-import { AGENTIC_IDES, detectInstalledIdes, skillAreaDir, type AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
+import { AGENTIC_IDES, detectEnabledIdes, skillAreaDir, type AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import {
   checkToolSkills,
   compileStandaloneSkills,
@@ -195,7 +195,7 @@ export class SkillGovernanceError extends Error {
 /** The IDEs a delivery works on. */
 function idesOf(options: SkillDeliveryOptions, inputs: DeliveryInputs): AgenticIde[] {
   if (options.ides !== undefined) return [...options.ides]
-  return detectInstalledIdes(inputs.env)
+  return detectEnabledIdes(inputs.env, RATTORNEY_TOOL)
 }
 
 /** The report of rizzler in the shape of rattorney. */
@@ -280,7 +280,7 @@ export function fillRattorneySkills(options: SkillDeliveryOptions = {}): SkillSy
     deck: inputs.deck,
     deckFolder: inputs.deckDir,
     configFiles: rattorneyConfigFiles(inputs.env),
-    ides: options.ides ?? detectInstalledIdes(inputs.env),
+    ides: options.ides ?? detectEnabledIdes(inputs.env, RATTORNEY_TOOL),
     env: inputs.env,
     tools: selfGovernedTools(inputs.registry),
     config: skillConfigOf(inputs),
@@ -322,7 +322,7 @@ export function checkRattorneySkills(options: SkillDeliveryOptions = {}): SkillC
     deck: inputs.deck,
     deckFolder: inputs.deckDir,
     configFiles: rattorneyConfigFiles(inputs.env),
-    ides: recorded.length > 0 ? recorded : detectInstalledIdes(inputs.env),
+    ides: recorded.length > 0 ? recorded : detectEnabledIdes(inputs.env, RATTORNEY_TOOL),
     env: inputs.env,
     tools: selfGovernedTools(inputs.registry),
     config: skillConfigOf(inputs),

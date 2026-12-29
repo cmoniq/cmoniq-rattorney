@@ -5,14 +5,16 @@ import type { Store } from "../store/types.js"
 import type { HttpAccess } from "./http-auth.js"
 import { readBody, sendJson } from "./http-answer.js"
 
-const MERGED_DELIVERY_RE = /^\/tasks\/([^/]+)\/delivery\/merged$/
+const MERGED_DELIVERY_RE = /^(\/supervise)?\/tasks\/([^/]+)\/delivery\/merged$/
 
 /**
- * Handle `POST /tasks/:id/delivery/merged` (`SRQ-RAT-205`).
+ * Handle `POST /tasks/:id/delivery/merged` (`SRQ-RAT-205`) and the same record under
+ * `/supervise/tasks/:id/delivery/merged` (`SRQ-RAT-201`).
  *
  * Records the ordered oldest-first base-branch commits of a merged pull request on a task's
- * delivery record (for merge commits, rebases, or squashes in Forgejo). Strictly refuses
- * unauthenticated callers (`401`) and read-only tokens (`403`).
+ * delivery record (for merge commits, rebases, or squashes in Forgejo). The `supervise` token
+ * reaches only the route under `/supervise`; every other narrow token is refused on both (`403`),
+ * and so is an unauthenticated caller (`401`).
  */
 export async function handleTaskDeliveryRoute(
   req: IncomingMessage,
@@ -30,7 +32,8 @@ export async function handleTaskDeliveryRoute(
     respond(401, { error: "unauthorized" })
     return true
   }
-  if (access !== "full") {
+  const underSupervise = match[1] !== undefined
+  if (access !== "full" && !(underSupervise && access === "supervise")) {
     respond(403, { error: "forbidden" })
     return true
   }
@@ -41,7 +44,7 @@ export async function handleTaskDeliveryRoute(
 
   let taskId: string
   try {
-    taskId = decodeURIComponent(match[1])
+    taskId = decodeURIComponent(match[2] ?? "")
   } catch {
     respond(400, { error: { kind: "invalid_request", message: "Malformed task id encoding." } })
     return true

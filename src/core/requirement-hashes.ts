@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process"
 import { existsSync, realpathSync, statSync } from "node:fs"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { spawnSyncCommand } from "@cmoniq/cmoniq-config"
 
 /**
  * The text hashes of the requirements, as reqcoon answers them.
@@ -95,7 +95,7 @@ function storeCachedEntries(root: string, entries: readonly ParsedHashEntry[]): 
 }
 
 function resolveReqcoonIndexPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const pathValue = env.PATH ?? ""
+  const pathValue = env.PATH ?? env.Path ?? ""
   if (!pathValue) return undefined
   const names = process.platform === "win32" ? ["reqcoon.cmd", "reqcoon.exe", "reqcoon"] : ["reqcoon"]
   for (const dir of pathValue.split(delimiter)) {
@@ -150,18 +150,33 @@ function extractEntries(items: readonly unknown[]): ParsedHashEntry[] {
   return entries
 }
 
-function readEntriesFromCli(root: string, ids: readonly string[]): ParsedHashEntry[] | undefined {
-  let result = spawnSync("reqcoon", ["show", ...ids, "--hashes-only", "--json", "--root", root], {
-    encoding: "utf8",
-    timeout: LOOKUP_TIMEOUT_MS,
-  })
+function readEntriesFromCli(
+  root: string,
+  ids: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): ParsedHashEntry[] | undefined {
+  let result
+  try {
+    result = spawnSyncCommand("reqcoon", ["show", ...ids, "--hashes-only", "--json", "--root", root], {
+      encoding: "utf8",
+      timeout: LOOKUP_TIMEOUT_MS,
+      env,
+    })
+  } catch {
+    return undefined
+  }
   if (result.error) return undefined
   if (result.status !== 0) {
     // Compatibility fallback for older installed reqcoon versions without `--hashes-only`.
-    result = spawnSync("reqcoon", ["show", ...ids, "--json", "--root", root], {
-      encoding: "utf8",
-      timeout: LOOKUP_TIMEOUT_MS,
-    })
+    try {
+      result = spawnSyncCommand("reqcoon", ["show", ...ids, "--json", "--root", root], {
+        encoding: "utf8",
+        timeout: LOOKUP_TIMEOUT_MS,
+        env,
+      })
+    } catch {
+      return undefined
+    }
     if (result.error || result.status !== 0) return undefined
   }
   let parsed: unknown
@@ -183,11 +198,12 @@ function readEntriesFromCli(root: string, ids: readonly string[]): ParsedHashEnt
 export function readRequirementTextHashes(
   root: string | undefined,
   ids: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
 ): ReadonlyMap<string, string> | undefined {
   if (!root || ids.length === 0) return undefined
   const { hits, misses } = readCachedHashes(root, ids)
   if (misses.length === 0) return hits
-  const entries = readEntriesFromCli(root, misses)
+  const entries = readEntriesFromCli(root, misses, env)
   if (!entries) return undefined
   storeCachedEntries(root, entries)
   for (const entry of entries) hits.set(entry.id, entry.textHash)
@@ -220,7 +236,7 @@ export async function readRequirementTextHashesAsync(
     }
   }
   if (!entries) {
-    entries = readEntriesFromCli(root, misses)
+    entries = readEntriesFromCli(root, misses, env)
     if (!entries) return undefined
   }
   storeCachedEntries(root, entries)

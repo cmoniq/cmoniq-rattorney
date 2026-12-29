@@ -3,6 +3,7 @@ import { RequestContractEngine } from "../core/engine.js"
 import { MemoryEngine } from "../core/memory-engine.js"
 import { WorkEngine } from "../core/work-engine.js"
 import type { Store } from "../store/types.js"
+import type { WorkHttpClient } from "./work-http-client.js"
 
 export interface JsonRpcRequest {
   readonly jsonrpc?: string
@@ -29,6 +30,8 @@ export interface RattorneyMcpDeps {
   work?: WorkEngine
   /** The engine of the memories (optional - built from the store otherwise). */
   memories?: MemoryEngine
+  /** Single-task `/work/*` HTTP client when running under `RATTORNEY_WORK_TOKEN` (`SRQ-RAT-203`). */
+  workClient?: WorkHttpClient
   /** Session id used when a tool call does not name one. */
   defaultSession: string
   /** Shared hosts cannot infer the calling chat from a checkout. */

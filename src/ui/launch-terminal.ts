@@ -76,12 +76,18 @@ function win32Extensions(env: NodeJS.ProcessEnv): readonly string[] {
   return parsed.length > 0 ? parsed : WIN32_DEFAULT_PATHEXT
 }
 
-function candidateFilenames(command: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): readonly string[] {
+function candidateFilenames(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  allowExtensionlessOnWin32: boolean,
+): readonly string[] {
   if (platform !== "win32") return [command]
   const lower = command.toLowerCase()
   const exts = win32Extensions(env)
   if (exts.some((ext) => lower.endsWith(ext))) return [command]
-  return [command, ...exts.map((ext) => `${command}${ext}`)]
+  const withExts = exts.map((ext) => `${command}${ext}`)
+  return allowExtensionlessOnWin32 ? [...withExts, command] : withExts
 }
 
 /** Locate an executable on PATH or standard user bin directories across Linux, macOS, and Windows. */
@@ -94,7 +100,7 @@ export function findExecutable(
   if (!trimmed) return undefined
   const hasPathSep = trimmed.includes("/") || (platform === "win32" && trimmed.includes("\\"))
   if (isAbsolute(trimmed) || hasPathSep) {
-    for (const candidate of candidateFilenames(trimmed, env, platform)) {
+    for (const candidate of candidateFilenames(trimmed, env, platform, true)) {
       if (isExecutableFile(candidate, platform)) return candidate
     }
     return undefined
@@ -120,7 +126,7 @@ export function findExecutable(
         ]
 
   const seen = new Set<string>()
-  const names = candidateFilenames(trimmed, env, platform)
+  const names = candidateFilenames(trimmed, env, platform, false)
   for (const dir of [...pathDirs, ...extraDirs]) {
     if (!dir || seen.has(dir)) continue
     seen.add(dir)

@@ -12,6 +12,7 @@ import {
 import { featureForTool } from "./opencode-tool-names.js"
 import { RATTORNEY_MCP_TOOLS, withClaudeDeferralMeta } from "./mcp-tools.js"
 import type { RattorneyMcpDeps } from "./mcp-types.js"
+import { workTokenMcpTools } from "./mcp-work-token.js"
 
 function worktreeToolAvailable(features: FeaturesConfig, repoRoot?: string): boolean {
   if (features.worktrees) return true
@@ -32,8 +33,11 @@ function reqcoonPropertiesActive(
 export function filterMcpTools(
   features: FeaturesConfig,
   sessionScopedTools: ReadonlySet<string>,
-  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env"> = {},
+  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env" | "workClient"> = {},
 ): readonly unknown[] {
+  if (deps.workClient) {
+    return workTokenMcpTools(features)
+  }
   const requireSession = deps.requireSession === true
   const showWorktree = worktreeToolAvailable(features, deps.repoRoot)
   const showFocusWork = focusWorkToolAvailable(deps.env)

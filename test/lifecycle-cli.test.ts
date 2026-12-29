@@ -134,6 +134,31 @@ test("the install writes the configuration, the store, the charter and the skill
   }
 })
 
+test("init and update skip installing IDE plugin slots disabled in cmoniq-tools.json", async () => {
+  const machine = newMachine()
+  try {
+    mkdirSync(join(machine.env.HOME!, ".codex"), { recursive: true })
+    writeFileSync(join(machine.env.HOME!, ".codex", "installation_id"), "codex-host\n", "utf8")
+    mkdirSync(join(machine.env.XDG_CONFIG_HOME!, "cmoniq"), { recursive: true })
+    writeFileSync(
+      machine.registryPath,
+      JSON.stringify({ version: 1, ides: { codex: { enabled: false } }, tools: {} }, null, 2),
+      "utf8",
+    )
+
+    const initCode = await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
+    assert.equal(initCode, 0)
+    assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "enabled IDE slot must be installed")
+    assert.equal(existsSync(pluginSlotRoot("codex", machine.env)), false, "disabled codex slot must not be installed by init")
+
+    const updateCode = await withMachine(machine, async () => await runCli(["update", "--json"]))
+    assert.equal(updateCode, 0)
+    assert.equal(existsSync(pluginSlotRoot("codex", machine.env)), false, "disabled codex slot must not be installed by update")
+  } finally {
+    rmSync(machine.root, { recursive: true, force: true })
+  }
+})
+
 test("a second install changes nothing", async () => {
   const machine = newMachine()
   try {

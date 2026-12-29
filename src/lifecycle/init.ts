@@ -10,7 +10,7 @@
  */
 import { existsSync } from "node:fs"
 import { cmoniqToolsPath, readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
-import { detectInstalledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
+import { detectEnabledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
 import { charterPath, configPath, defaultSqlitePath, loadConfig, localSqlitePathOf, saveConfig } from "../charter/config.js"
 import { initCharter } from "../charter/manager.js"
 import { causeOf } from "../logging/output.js"
@@ -159,10 +159,10 @@ function initRegistry(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
   }
 }
 
-/** Install the shared IDE plugin slot for every detected agentic IDE on the machine. */
+/** Install the shared IDE plugin slot for every enabled detected agentic IDE on the machine. */
 function initIdeSlots(env: NodeJS.ProcessEnv, yes: boolean): InitStep {
   try {
-    const ides = detectInstalledIdes(env)
+    const ides = detectEnabledIdes(env, RATTORNEY_TOOL)
     if (ides.length === 0) {
       return { what: "ide-slots", ok: true, detail: "no agentic IDE was detected on the machine" }
     }

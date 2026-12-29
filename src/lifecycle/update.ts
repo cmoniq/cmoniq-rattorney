@@ -4,10 +4,10 @@
  * Migrates user/repo configs, refreshes the registry entry and IDE plugin slots, and resyncs
  * skills through rizzler.
  */
-import { detectInstalledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
+import { detectEnabledIdes, installIdePlugin } from "@cmoniq/cmoniq-ide-adapter"
 import { repoMigrationEntries, userMigrationEntries, migrateConfigs, type MigrationResult } from "../charter/migrate.js"
 import { causeOf } from "../logging/output.js"
-import { registerRattorney } from "../skills/registry-entry.js"
+import { RATTORNEY_TOOL, registerRattorney } from "../skills/registry-entry.js"
 import { installSkills } from "./skills.js"
 
 /** What the update needs to know about the machine. */
@@ -51,7 +51,7 @@ export function runUpdate(options: UpdateOptions = {}): UpdateResult {
     // compilation, and an entry that appears with the delivery would move the hash of the
     // inputs on the next run.
     registerRattorney(env)
-    const ides = detectInstalledIdes(env)
+    const ides = detectEnabledIdes(env, RATTORNEY_TOOL)
     if (ides.length > 0) {
       const slotResult = installIdePlugin({ env, ides })
       if (slotResult.failures.length > 0) {

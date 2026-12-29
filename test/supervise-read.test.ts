@@ -112,6 +112,7 @@ async function seedStore(): Promise<{
   const incidentId = incRes.value!.id
 
   // Seed a developer message with sensitive text referencing project "pigeonhold".
+  const recentIso = new Date().toISOString()
   await store.putMessage({
     id: "msg:2026-12-28T22-00-00-000Z:ses_dev_secret",
     schemaVersion: 2,
@@ -119,9 +120,9 @@ async function seedStore(): Promise<{
     session: "ses_dev_secret",
     branch: "session/ses_dev_secret",
     prompt: SECRET_PROMPT,
-    received: "2026-12-28T22:00:00.000Z",
-    stamp: "2026-12-28T22-00-00-000Z",
-    updatedAt: "2026-12-28T22:00:00.000Z",
+    received: recentIso,
+    stamp: recentIso,
+    updatedAt: recentIso,
     state: "working",
     message: { facts: SECRET_FACTS },
     requests: [

@@ -4,6 +4,27 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.16.0 - 2026-12-29
+
+### Added
+
+- Support single-task work-token client mode (`RATTORNEY_WORK_TOKEN` with `RATTORNEY_REMOTE_URL`) across the `rattorney` CLI (`task show`, `task verify`, `task focus-step`, `task note`) and MCP server (`get_task` and narrowed `update_task`), targeting `/work/tasks/<id>/*` and failing closed on out-of-scope operations.
+- Let the `supervise` token record the commits of a merged pull request on a task (`POST /supervise/tasks/:id/delivery/merged`).
+
+### Changed
+
+- Require `@cmoniq/cmoniq-config` `^0.10.0`, `@cmoniq/cmoniq-ide-adapter` `^0.16.0`, and `@cmoniq/cmoniq-rizzler` `^0.7.0` so the shared IDE plugin stays on `ide-adapter` 0.16.0 or later.
+- Move cockpit navigation links into the left brand switcher in the web UI.
+
+### Fixed
+
+- Start Windows `.cmd`/`.bat` subprocesses safely through `@cmoniq/cmoniq-config` across landing, requirement hashing, `reqflect` calls, and terminal launches.
+- Honor disabled IDEs from `cmoniq-tools.json` during `init`, `update`, and skill sync.
+
+### Documentation
+
+- Document `RATTORNEY_WORK_TOKEN` CLI and MCP client mode in `docs/remote-service.md`.
+
 ## 0.15.0 - 2026-12-29
 
 ### Added

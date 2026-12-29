@@ -615,8 +615,6 @@ summary:focus-visible,
   border-left: 2px dashed var(--border-strong);
   border-radius: 0 6px 6px 0;
   background-color: var(--stub-bg);
-  background-image: radial-gradient(var(--halftone-dot) 1px, transparent 1px);
-  background-size: 5px 5px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;

@@ -165,10 +165,11 @@ export const INTERACTIVE_EXEC_SCRIPT =
 
 /**
  * Constant static Node wrapper for platforms without `bash` (e.g. native Windows `wt.exe`):
- * spawns positional argv directly with zero shell interpolation and holds the window open until Enter.
+ * spawns positional argv directly (or via `ComSpec /d /s /c` with double-escaped batch quoting for
+ * `.cmd`/`.bat` shims on Windows) with zero shell interpolation and holds the window open until Enter.
  */
 export const NODE_EXEC_KEEP_OPEN_SCRIPT =
-  'const {spawnSync}=require("node:child_process"),{readSync}=require("node:fs");const [b,...a]=process.argv.slice(1);const r=spawnSync(b,a,{stdio:"inherit"});const s=r.error?r.error.message:(r.status??r.signal??1);process.stdout.write("\\n[rattorney] "+b+" exited with status "+s+". Press Enter to close.\\n");try{readSync(0,Buffer.alloc(1),0,1,null)}catch{}'
+  'const {spawnSync}=require("node:child_process"),{readSync}=require("node:fs");const [b,...a]=process.argv.slice(1);const isWinBatch=process.platform==="win32"&&/\\.(?:cmd|bat)$/i.test(b);const escArg=(v)=>{if(/[\\r\\n\\0]/.test(v))throw new Error("REFUSED: control character in Windows batch argument");let e=v.replace(/(\\\\*)"/g,"$1$1\\\\\\"").replace(/(\\\\*)$/,"$1$1");e=\'"\'+e+\'"\';return e.replace(/([()%!^"<>&|])/g,"^$1").replace(/([()%!^"<>&|])/g,"^$1")};let r;try{if(isWinBatch){if(/[\\r\\n\\0]/.test(b))throw new Error("REFUSED: control character in Windows batch path");const line=\'"\'+[b.replace(/([()%!^"<>&|;,= ])/g,"^$1"),...a.map(escArg)].join(" ")+\'"\';r=spawnSync(process.env.ComSpec||"cmd.exe",["/d","/s","/c",line],{stdio:"inherit",windowsVerbatimArguments:true})}else{r=spawnSync(b,a,{stdio:"inherit"})}}catch(err){r={error:err}}const s=r.error?r.error.message:(r.status??r.signal??1);process.stdout.write("\\n[rattorney] "+b+" exited with status "+s+". Press Enter to close.\\n");try{readSync(0,Buffer.alloc(1),0,1,null)}catch{}'
 
 export function isLaunchIdeId(value: unknown): value is LaunchIdeId {
   return typeof value === "string" && (SUPPORTED_LAUNCH_IDE_IDS as readonly string[]).includes(value)

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import { prepareCommandInvocation } from "@cmoniq/cmoniq-config"
 import { IDE_SPECS, type LaunchIdeId } from "./launch-args.js"
 import type { UiLaunchConfig } from "./launch-cwd.js"
 
@@ -126,10 +127,13 @@ export async function defaultDiscoverCliModels(
     return list
   }
   try {
-    const { stdout } = await execFileAsync(binary, ["models"], {
+    const prepared = prepareCommandInvocation(binary, ["models"], { env })
+    const { stdout } = await execFileAsync(prepared.command, prepared.args, {
       env,
       timeout: MODEL_DISCOVERY_TIMEOUT_MS,
       maxBuffer: 512 * 1024,
+      windowsVerbatimArguments: prepared.windowsVerbatimArguments,
+      windowsHide: prepared.windowsHide,
     })
     return ide === "antigravity" ? parseAgyModelsOutput(stdout) : parseOpencodeModelsOutput(stdout)
   } catch {

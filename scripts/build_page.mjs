@@ -22,6 +22,17 @@ const STYLESHEETS = join(PACKAGE, "design-system")
 const FONT_SOURCE = join(PACKAGE, "..", "converseal", "page")
 
 const DESIGN_STYLESHEETS = ["tokens.css", "core.css", "components.css"]
+const SIBLING_BRAND_SLUGS = [
+  "benchhound",
+  "converseal",
+  "pigeonhold",
+  "rattorney",
+  "reqcoon",
+  "rizzstructions",
+  "tracehound",
+  "tracehound-pro",
+  "wotter",
+]
 const OPTIONAL_FONTS = [
   "space-grotesk.woff2",
   "lexend.woff2",
@@ -65,6 +76,12 @@ for (const theme of ["dark", "light"]) {
     files.set(`lockup-${theme}.svg`, readFileSync(canonicalLockup))
   } else if (existsSync(fallbackLockup)) {
     files.set(`lockup-${theme}.svg`, readFileSync(fallbackLockup))
+  }
+  for (const slug of SIBLING_BRAND_SLUGS) {
+    const siblingLockup = join(DESIGN, "img", "brand-marks", "lockups", theme, `${slug}.svg`)
+    if (existsSync(siblingLockup)) {
+      files.set(`brand-lockup-${slug}-${theme}.svg`, readFileSync(siblingLockup))
+    }
   }
 }
 

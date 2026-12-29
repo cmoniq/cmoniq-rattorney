@@ -36,22 +36,72 @@ function safeHref(rawUrl: string): string | undefined {
   return propagateEmbedPane(`${trimmed}/`)
 }
 
+const SIBLING_BRAND_SLUGS = [
+  "tracehound-pro",
+  "rizzstructions",
+  "benchhound",
+  "converseal",
+  "pigeonhold",
+  "tracehound",
+  "rattorney",
+  "reqcoon",
+  "wotter",
+] as const
+
+function resolveSiblingBrandSlug(tool: string, label: string): string | null {
+  const rawTool = tool.trim().toLowerCase()
+  const key = `${rawTool} ${label.trim().toLowerCase()}`
+  if (rawTool === "tracehound-ui" || rawTool === "tracehound-pro" || key.includes("tracehound pro")) {
+    return "tracehound-pro"
+  }
+  if (rawTool === "board-outbox") return "pigeonhold"
+  for (const slug of SIBLING_BRAND_SLUGS) {
+    if (rawTool === slug || key.includes(slug)) return slug
+  }
+  return null
+}
+
 function buildCockpitRow(item: AvailableCockpit, active: boolean): HTMLAnchorElement | null {
   const href = safeHref(item.url)
   if (!href) return null
+  const label = item.label || item.tool
   const link = el("a", "lc-row")
   link.href = href
   if (active) link.setAttribute("aria-current", "true")
 
+  const main = el("span", "lc-row-main")
+  const slug = resolveSiblingBrandSlug(item.tool, label)
+  if (slug) {
+    const brandWrap = el("span", "lc-brand-switcher-row-brand")
+    const lockup = el("span", "lc-brand-lockup")
+    const darkImg = el("img", "lc-brand-lockup-img is-dark")
+    darkImg.src = `brand-lockup-${slug}-dark.svg`
+    darkImg.alt = label
+    darkImg.height = 24
+    const lightImg = el("img", "lc-brand-lockup-img is-light")
+    lightImg.src = `brand-lockup-${slug}-light.svg`
+    lightImg.alt = label
+    lightImg.height = 24
+    let fellBack = false
+    const fallbackToText = (): void => {
+      if (fellBack) return
+      fellBack = true
+      brandWrap.replaceWith(el("span", "lc-row-name", label))
+    }
+    darkImg.addEventListener("error", fallbackToText)
+    lightImg.addEventListener("error", fallbackToText)
+    lockup.append(darkImg, lightImg)
+    brandWrap.appendChild(lockup)
+    main.appendChild(brandWrap)
+  } else {
+    main.appendChild(el("span", "lc-row-name", label))
+  }
+  main.appendChild(el("span", "lc-row-detail", formatHost(item.url)))
+
   const dot = el("span", "lc-dot")
   dot.dataset.tone = "good"
   dot.setAttribute("aria-hidden", "true")
-  link.appendChild(dot)
-
-  const main = el("span", "lc-row-main")
-  main.appendChild(el("span", "lc-row-name", item.label))
-  main.appendChild(el("span", "lc-row-detail", formatHost(item.url)))
-  link.appendChild(main)
+  link.append(main, dot)
   return link
 }
 
@@ -87,10 +137,18 @@ export function mountCockpitSwitcher(elements: {
 
   const renderPopoverList = (): void => {
     elements.listEl.replaceChildren()
-    elements.menuBtn.hidden = available.length === 0
+    const hasSiblings = available.length > 0
+    elements.menuBtn.disabled = !hasSiblings
+    if (hasSiblings) {
+      elements.menuBtn.title = "Switch live Cmoniq cockpit (Ctrl+K)"
+      elements.menuBtn.setAttribute("aria-label", "rattorney — switch live Cmoniq cockpit")
+    } else {
+      elements.menuBtn.removeAttribute("title")
+      elements.menuBtn.removeAttribute("aria-label")
+    }
     elements.countEl.textContent = String(available.length)
-    elements.countEl.hidden = available.length === 0
-    if (available.length === 0) {
+    elements.countEl.hidden = !hasSiblings
+    if (!hasSiblings) {
       closePopover()
       return
     }
@@ -151,6 +209,7 @@ export function mountCockpitSwitcher(elements: {
   }
 
   elements.menuBtn.addEventListener("click", (evt) => {
+    if (elements.menuBtn.disabled) return
     evt.stopPropagation()
     const opening = elements.popoverEl.hidden
     elements.popoverEl.hidden = !opening

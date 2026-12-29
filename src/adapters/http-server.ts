@@ -232,6 +232,11 @@ async function handleRequest(
     return
   }
 
+  // Before the supervision routes, because the record of a merge also has an address under `/supervise`.
+  if (await handleTaskDeliveryRoute(req, res, route, access, ctx.store, extraHeaders)) {
+    return
+  }
+
   if (await handleSuperviseRoute(req, res, route, access, ctx.store, ctx.work, ctx.now, extraHeaders)) {
     return
   }
@@ -242,10 +247,6 @@ async function handleRequest(
 
   const effectiveCaller = access === "work" ? caller : { access }
   if (await handleWorkRoute(req, res, route, effectiveCaller, ctx.store, ctx.work, ctx.workTokens, ctx.now, extraHeaders)) {
-    return
-  }
-
-  if (await handleTaskDeliveryRoute(req, res, route, access, ctx.store, extraHeaders)) {
     return
   }
 

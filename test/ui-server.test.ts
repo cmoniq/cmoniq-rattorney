@@ -194,10 +194,22 @@ describe("rattorney read-only task overview UI", () => {
       assert.ok(html.includes('src="main.js"'))
       assert.equal(/<form\b/i.test(html), false, "read-only UI must contain no form elements")
 
-      for (const asset of ["tokens.css", "core.css", "components.css", "page.css", "main.js", "icon.svg"]) {
+      for (const asset of [
+        "tokens.css",
+        "core.css",
+        "components.css",
+        "page.css",
+        "main.js",
+        "icon.svg",
+        "brand-lockup-wotter-dark.svg",
+        "brand-lockup-wotter-light.svg",
+      ]) {
         const assetRes = await fetch(`${server.url}${asset}`)
         assert.equal(assetRes.status, 200, `expected 200 for ${asset}`)
       }
+      const switcherJs = await (await fetch(`${server.url}cockpit-switcher.js`)).text()
+      assert.match(switcherJs, /lc-brand-switcher-row-brand/)
+      assert.match(switcherJs, /brand-lockup-/)
       for (const stylesheet of ["tokens.css", "core.css", "components.css"]) {
         const served = await (await fetch(`${server.url}${stylesheet}`)).text()
         const shipped = readFileSync(join(PACKAGE_ROOT, "design-system", stylesheet), "utf8")
@@ -365,10 +377,22 @@ describe("rattorney read-only task overview UI", () => {
         assert.match(attrs, /\blc-win-tab\b/, "workspace tabs must use canonical lc-win-tab")
       }
 
-      // Top bar right zone holds <= 4 top-level triggers (Cockpits, Launch, Sync/Backend popover, Theme toggle).
+      // Top bar left zone hosts the brandmark cockpit switcher (disabled when 0 siblings live).
+      const barLeftMatch = headerHtml.match(/<div class="bar-left">([\s\S]*?)<div class="bar-right">/)
+      assert.ok(barLeftMatch, "expected .bar-left in top bar")
+      assert.match(barLeftMatch[1]!, /class="lc-brand-switcher"/, "expected left lc-brand-switcher wrapper")
+      assert.match(
+        barLeftMatch[1]!,
+        /class="lc-brand-switcher-trigger"[^>]*id="cockpits-menu-btn"[^>]*disabled/,
+        "expected left brandmark trigger disabled by default",
+      )
+      assert.match(barLeftMatch[1]!, /class="lc-popover lc-brand-switcher-popover"[^>]*id="cockpits-popover"/, "expected left-aligned cockpits popover")
+
+      // Top bar right zone holds <= 4 top-level triggers (Launch, Sync/Backend popover, Theme toggle) and no Cockpits button.
       const barRightMatch = headerHtml.match(/<div class="bar-right">([\s\S]*)$/)
       assert.ok(barRightMatch, "expected .bar-right in top bar")
       const barRight = barRightMatch[1]!
+      assert.equal(barRight.includes('id="cockpits-menu-btn"'), false, "cockpits switcher must live in .bar-left, not .bar-right")
       assert.match(barRight, /id="sync-menu-btn"/, "expected unified Sync/Backend popover trigger")
       assert.match(barRight, /id="sync-popover"/, "expected Sync/Backend popover container")
       // Strip popover contents before counting top-level bar-right triggers

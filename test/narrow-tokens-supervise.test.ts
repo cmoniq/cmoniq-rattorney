@@ -15,8 +15,8 @@ import {
  * Proves SRQ-RAT-199, SRQ-RAT-201, SRQ-RAT-204, and SRQ-RAT-207 (`t-020917`):
  * - `supervise` creates tasks (including open revert tasks), claims/renews/releases non-vetoed
  *   tasks, updates fields, closes tasks, appends notes, marks non-vetoed tasks as isolated batch
- *   tasks (`requiresIsolation: true`), and records vetoes on waiting, actively claimed ongoing,
- *   and resolved tasks.
+ *   tasks (`requiresIsolation: true`), records vetoes on waiting, actively claimed ongoing,
+ *   and resolved tasks, and records the merged pull request of a task.
  * - Vetoed tasks are excluded from ready lists and cannot be claimed even with the full token,
  *   cannot be batch-marked, and cannot have their veto cleared by `supervise` (only `full`).
  * - `supervise` is refused with 403 on incident creation, veto clearing, `/decide/*`, `/work/*`,
@@ -454,6 +454,19 @@ test("supervise executes task writes, isolated batch marks, and vetoes while ref
     })
     assert.equal(closeRes.status, 200)
     assert.equal(((await closeRes.json()) as { task: SuperviseTaskView }).task.status, "dropped")
+
+    // supervise records the merged pull request of a task; the narrower keys can't (SRQ-RAT-201, SRQ-RAT-205)
+    const mergedPath = `/supervise/tasks/${shortId}/delivery/merged`
+    const mergedBody = { landedCommits: ["a".repeat(40), "b".repeat(40)], landedSha: "b".repeat(40) }
+    for (const key of [SUP_READ_KEY, READ_KEY, DECIDE_KEY]) {
+      assert.equal((await call(server, mergedPath, { key, body: mergedBody })).status, 403)
+    }
+    assert.equal((await call(server, mergedPath, { body: mergedBody })).status, 401)
+    assert.equal((await call(server, mergedPath, { key: SUP_KEY, body: { landedCommits: [] } })).status, 400)
+    const mergedRes = await call(server, mergedPath, { key: SUP_KEY, body: mergedBody })
+    assert.equal(mergedRes.status, 200)
+    const mergedTask = (await (await call(server, `/supervise/tasks/${shortId}`, { key: SUP_KEY })).json()) as { task: SuperviseTaskView }
+    assert.deepEqual(mergedTask.task.delivery?.landedCommits, mergedBody.landedCommits)
 
     // supervise can read /supervise/overview (SRQ-RAT-200)
     const overviewRes = await call(server, "/supervise/overview", { key: SUP_KEY })

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { delimiter, dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { resolveWindowsExecutable } from "@cmoniq/cmoniq-config"
 
 /**
  * The link to reqflect — the part of the pilot that is optional.
@@ -108,7 +109,9 @@ async function importModule(path: string): Promise<ReqflectModule | undefined> {
 export function resolveReqflectBinary(explicit?: string): string | undefined {
   const named = explicit ?? process.env[REQFLECT_BIN_ENV]
   if (named !== undefined && named.length > 0) {
-    if (named.includes("/")) return existsSync(named) ? named : undefined
+    const hasPathSep =
+      named.includes("/") || (process.platform === "win32" && (named.includes("\\") || /^[A-Za-z]:/.test(named)))
+    if (hasPathSep) return existsSync(named) ? named : undefined
     return findOnPath(named)
   }
   const here = dirname(fileURLToPath(import.meta.url))
@@ -123,7 +126,10 @@ export function resolveReqflectBinary(explicit?: string): string | undefined {
 
 /** The program of reqflect in the PATH of the process. */
 function findOnPath(name: string): string | undefined {
-  const entries = (process.env.PATH ?? "").split(":").filter((entry) => entry.length > 0)
+  if (process.platform === "win32") {
+    return resolveWindowsExecutable(name, process.env)
+  }
+  const entries = (process.env.PATH ?? "").split(delimiter).filter((entry) => entry.length > 0)
   for (const entry of entries) {
     const candidate = resolve(entry, name)
     if (existsSync(candidate)) return candidate

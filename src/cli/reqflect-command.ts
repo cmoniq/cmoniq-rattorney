@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawnSyncCommand } from "@cmoniq/cmoniq-config"
 import { causeOf, reportNote, reportRefusal } from "../logging/output.js"
 import {
   usageRefusal,
@@ -83,7 +83,14 @@ function delegateFeedback(args: readonly string[]): number {
   // of the caller, and the caller may have named it already.
   const withRoot = args.includes("--root") ? [...args] : [...args, "--root", process.cwd()]
   const invocation = reqflectInvocation(binary, ["feedback", ...withRoot])
-  const result = spawnSync(invocation.command, invocation.args, { stdio: "inherit" })
+  let result
+  try {
+    result = spawnSyncCommand(invocation.command, invocation.args, { stdio: "inherit" })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    reportRefusal(failedRefusal("starting reqflect", message), REQFLECT_REFUSED, causeOf(error))
+    return 1
+  }
   if (result.error) {
     reportRefusal(failedRefusal("starting reqflect", result.error.message), REQFLECT_REFUSED, causeOf(result.error))
     return 1

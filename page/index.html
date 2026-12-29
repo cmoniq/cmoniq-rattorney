@@ -16,33 +16,35 @@
   <header class="lc-top-bar topbar">
     <div class="bar-left">
       <div class="bar-identity">
-        <h1 class="lc-bar-name">
-          <span class="lc-brand-lockup">
-            <img class="lc-brand-lockup-img is-dark" src="lockup-dark.svg" alt="rattorney" height="32">
-            <img class="lc-brand-lockup-img is-light" src="lockup-light.svg" alt="rattorney" height="32">
-          </span>
-          <span class="sr-only">rattorney</span>
-        </h1>
+        <div class="lc-brand-switcher">
+          <h1 class="lc-bar-name">
+            <button class="lc-brand-switcher-trigger" id="cockpits-menu-btn" type="button" disabled aria-haspopup="true" aria-expanded="false" aria-controls="cockpits-popover">
+              <span class="lc-brand-lockup">
+                <img class="lc-brand-lockup-img is-dark" src="lockup-dark.svg" alt="rattorney" height="32">
+                <img class="lc-brand-lockup-img is-light" src="lockup-light.svg" alt="rattorney" height="32">
+              </span>
+              <span class="sr-only">rattorney</span>
+              <span class="lc-brand-switcher-cue" aria-hidden="true">
+                <svg class="lc-brand-switcher-caret" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.25 6 7.75 9.5 4.25"/></svg>
+                <span class="lc-count" id="cockpits-count" data-tone="accent" hidden>0</span>
+              </span>
+            </button>
+          </h1>
+          <div class="lc-popover lc-brand-switcher-popover" id="cockpits-popover" hidden>
+            <div class="lc-brand-switcher-head">
+              <p class="lc-group-label">Live cockpits</p>
+              <button class="lc-text-button" id="cockpits-palette-trigger" type="button" title="Open quick-jump palette (Ctrl+K)">
+                <kbd class="lc-kbd">Ctrl+K</kbd>
+              </button>
+            </div>
+            <nav class="lc-row-list lc-brand-switcher-list" id="cockpit-links" aria-label="Live Cmoniq cockpits"></nav>
+          </div>
+        </div>
         <span class="lc-bar-path" id="meta" aria-live="polite">Loading…</span>
       </div>
     </div>
 
     <div class="bar-right">
-      <div class="cockpits-anchor">
-        <button class="lc-button lc-button-small lc-menu-button" id="cockpits-menu-btn" type="button" aria-expanded="false" aria-controls="cockpits-popover" hidden>
-          <span>Cockpits</span>
-          <span class="lc-count" id="cockpits-count" data-tone="accent" hidden>0</span>
-        </button>
-        <div class="lc-popover cockpits-popover" id="cockpits-popover" hidden>
-          <div class="cockpits-popover-head">
-            <p class="lc-group-label">Live cockpits</p>
-            <button class="lc-text-button" id="cockpits-palette-trigger" type="button" title="Open quick-jump palette (Ctrl+K)">
-              <kbd class="lc-kbd">Ctrl+K</kbd>
-            </button>
-          </div>
-          <nav class="lc-row-list" id="cockpit-links" aria-label="Live Cmoniq cockpits"></nav>
-        </div>
-      </div>
       <button class="lc-button lc-button-small launch-topbar-btn lc-pane-hide" id="launch-dock-btn" type="button" aria-expanded="false" aria-controls="launch-composer">
         <span>Launch</span>
         <span class="lc-count" id="launch-dock-count" data-tone="accent" hidden>0</span>

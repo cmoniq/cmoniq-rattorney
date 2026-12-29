@@ -15,6 +15,7 @@ import { RATTORNEY_MCP_TOOLS } from "./mcp-tools.js"
 import type { JsonRpcRequest, JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 import { resolveWorkToolArgs } from "./task-short-id.js"
 import { WORK_TOOL_HANDLERS } from "./mcp-work-handlers.js"
+import { answerWorkTokenToolCall } from "./mcp-work-token.js"
 import { WORKTREE_TOOL_HANDLERS } from "./mcp-worktree-handlers.js"
 import {
   createMcpSelfReloadController,
@@ -160,6 +161,10 @@ async function answerToolCall(
     params.arguments && typeof params.arguments === "object"
       ? (params.arguments as Record<string, unknown>)
       : {}
+
+  if (deps.workClient) {
+    return await answerWorkTokenToolCall(id, toolName, args, deps, features)
+  }
 
   if (!TOOL_NAMES.has(toolName)) {
     return {

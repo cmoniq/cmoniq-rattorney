@@ -38,6 +38,7 @@ import { runSkillsCommand } from "./skills-commands.js"
 import { fillRattorneySkills } from "../skills/sync.js"
 import { runStoreCommand } from "./store-commands.js"
 import { runTaskCommand } from "./task-commands.js"
+import { maybeRunWorkTokenCli } from "./task-work-mode.js"
 import { runWorktreeCommand } from "./worktree-commands.js"
 import { runPrimaryCommand } from "./primary-commands.js"
 import { refuseDisabledFeature } from "./feature-refusal.js"
@@ -210,6 +211,18 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
       CLI_REFUSED,
     )
     return 1
+  }
+
+  if (storeOverride === undefined) {
+    const workModeCode = await maybeRunWorkTokenCli({
+      group,
+      sub,
+      rest,
+      argv,
+      features,
+      defaultMcpSession: DEFAULT_MCP_SESSION,
+    })
+    if (workModeCode !== undefined) return workModeCode
   }
 
   if (group === "mcp") {
