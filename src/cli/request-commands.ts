@@ -19,6 +19,7 @@ import {
 } from "../adapters/session-focus-gate.js"
 import { carryFocusToReading } from "../adapters/carry-focus.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "../adapters/current-request.js"
+import { withReplyContents } from "../adapters/reply-contents.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
@@ -158,6 +159,7 @@ async function runRequestSubcommand(
         }),
         {
           ...res,
+          ...(res.ok ? { message: await withReplyContents(res.message, deps.engine, session, []) } : {}),
           ...(carriedFocus ? { carriedFocus } : {}),
           ...(focusReminder ? { focusReminder } : {}),
           ...(currentRequestQuestion ? { currentRequestQuestion } : {}),
@@ -189,7 +191,12 @@ async function runRequestSubcommand(
     const res = await deps.engine.recordQuestion({ session, questions, requestId: strFlag(flags, "request") })
     printJsonWithMarks(
       questionPlan({ requestId: res.requestId, questions: res.questions ?? [] }),
-      { ok: res.ok, message: res.message, requestId: res.requestId, ...(res.record ? { record: acknowledgeMessage(res.record) } : {}) },
+      {
+        ok: res.ok,
+        message: await withReplyContents(res.message, deps.engine, session, res.ok && res.requestId ? [res.requestId] : []),
+        requestId: res.requestId,
+        ...(res.record ? { record: acknowledgeMessage(res.record) } : {}),
+      },
     )
     await publishContractState(session, deps)
     return res.ok ? 0 : 1
@@ -222,7 +229,7 @@ async function runRequestSubcommand(
       verdictPlan({ requestId: res.requestId ?? requestId ?? "" }),
       {
         ok: res.ok,
-        message: res.message,
+        message: await withReplyContents(res.message, deps.engine, session, res.ok && res.requestId ? [res.requestId] : []),
         ...(res.record ? { record: acknowledgeMessage(res.record) } : {}),
         ...(res.approvalNote ? { note: res.approvalNote } : {}),
         ...(currentRequestQuestion ? { currentRequestQuestion } : {}),

@@ -1,14 +1,20 @@
+import { readCliHandoffFlags } from "../adapters/task-handoff-argument.js"
 import type { WorkEngine } from "../core/work-engine.js"
+import type { TaskStatus } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
 import { boolFlag, strFlag } from "./args.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
 import { printResult, reportRefusal } from "../logging/output.js"
-import { failedRefusal, refusalMessage, usageRefusal } from "../logging/refusal-message.js"
+import { failedRefusal, refusalMessage, unknownValueRefusal, usageRefusal } from "../logging/refusal-message.js"
 import { TASK_REFUSED } from "../logging/events.js"
 import { inferClaimWorktree } from "../worktree/claimed-worktrees.js"
 
-const CLAIM_USAGE = "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]"
+const CLAIM_USAGE =
+  "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]"
 const RENEW_USAGE = "rattorney task renew <id> [--session <id>] [--lease-min <n>]"
-const RELEASE_USAGE = "rattorney task release <id> [--session <id>] [--force]"
+const RELEASE_USAGE =
+  'rattorney task release <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]'
+const RELEASE_TARGET_STATUSES: readonly ("open" | "backlog" | "blocked")[] = ["open", "backlog", "blocked"]
 
 /**
  * The length of a lease in minutes, read from the `--lease-min` flag.
@@ -80,6 +86,7 @@ export async function runLeaseSubcommand(
       ...(worktree ? { worktree } : {}),
       ...(branch ? { branch } : {}),
       ...(lease.minutes !== undefined ? { leaseMs: lease.minutes * 60_000 } : {}),
+      ...(boolFlag(flags, "ignore-handoff") ? { ignoreHandoff: true } : {}),
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`claiming the task ${id}`, res.detail ?? "The store did not accept the claim."), TASK_REFUSED)
@@ -120,11 +127,50 @@ export async function runLeaseSubcommand(
     }
     const force = boolFlag(flags, "force")
     if (!session && !force) return reportMissingLeaseSession("release", id, sessionInstruction)
+    const handoffFlag = readCliHandoffFlags(flags)
+    if (handoffFlag.provided && !handoffFlag.ok) {
+      if (handoffFlag.violations?.length) reportInputRefusals(handoffFlag.violations)
+      reportRefusal(handoffFlag.error, TASK_REFUSED)
+      return 2
+    }
+    let note: string | undefined
+    if (flags.note !== undefined) {
+      const rawNote = strFlag(flags, "note")
+      if (rawNote === undefined || rawNote.trim().length === 0) {
+        reportRefusal(
+          refusalMessage({
+            verdict: "REFUSED: --note requires a non-empty string.",
+            cause: 'Pass Markdown context with --note "<md>" or omit --note.',
+          }),
+          TASK_REFUSED,
+        )
+        return 2
+      }
+      note = rawNote
+    }
+    let status: TaskStatus | undefined
+    if (flags.status !== undefined) {
+      const rawStatus = strFlag(flags, "status")?.trim() ?? ""
+      if (!(RELEASE_TARGET_STATUSES as readonly string[]).includes(rawStatus)) {
+        reportRefusal(
+          unknownValueRefusal("release target status", rawStatus || "(empty)", [...RELEASE_TARGET_STATUSES]),
+          TASK_REFUSED,
+        )
+        return 2
+      }
+      status = rawStatus as TaskStatus
+    }
     const res = await engine.releaseTask({
       taskId: id,
       sessionId: session ?? "cli",
       force,
+      ...(handoffFlag.provided && handoffFlag.ok && handoffFlag.value !== null
+        ? { handoff: handoffFlag.value }
+        : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(status !== undefined ? { status } : {}),
     })
+    if (res.violations?.length) reportInputRefusals(res.violations)
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`releasing the task ${id}`, res.detail ?? "The store did not release the claim."), TASK_REFUSED)
       return 1

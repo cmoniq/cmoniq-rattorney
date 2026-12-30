@@ -4,16 +4,17 @@ import {
   formatPercent,
   formatRelativeTime,
   formatTimestamp,
+  makeEffectiveStatusTag,
   makeMetaChip,
   makeReviewPill,
   makeStatusTag,
   truncateText,
 } from "./element.js"
-import { isTerminalTaskStatus } from "./filters.js"
+import { effectiveStatusOf } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskSelectToggle } from "./launch-controls.js"
 import { getSpecialChainSpec } from "./special-chains.js"
-import type { TaskOverviewItem, TaskStatus } from "./types.js"
+import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
 export interface TicketExtraPill {
   readonly key: string
@@ -31,41 +32,56 @@ export interface RenderTicketOptions {
   readonly onSelectTask: (taskId: string) => void
 }
 
-function kindForStatus(status: TaskStatus): string {
-  switch (status) {
+function kindForEffectiveStatus(effective: EffectiveTaskStatus, storedStatus: TaskOverviewItem["status"]): string {
+  switch (effective) {
     case "blocked":
       return "vis"
     case "ongoing":
       return "srq"
     case "open":
       return "uc"
+    case "waiting":
+      return "doc"
     case "backlog":
       return "epi"
-    case "resolved":
-      return "impl"
-    case "declined":
-    case "dropped":
-    case "superseded":
-      return "doc"
+    case "closed":
+      return storedStatus === "resolved" ? "impl" : "doc"
   }
 }
 
-function primaryStubPill(item: TaskOverviewItem, isDeferred: boolean): HTMLSpanElement {
-  if (isTerminalTaskStatus(item.status)) {
+function primaryStubPill(item: TaskOverviewItem, effective: EffectiveTaskStatus): HTMLSpanElement {
+  if (effective === "closed") {
     const cycle = formatCycleDuration(item.createdAt, item.closedAt)
     if (cycle) return makeReviewPill("Cycle", cycle, item.status === "resolved" ? "good" : "quiet")
     return makeReviewPill("Res", item.resolution ?? item.status, "quiet")
   }
+  if (item.veto) return makeReviewPill("Hold", "Vetoed", "bad")
   if (item.claimActive) return makeReviewPill("Lease", "Live", "good")
-  if (isDeferred && (item.status === "blocked" || item.status === "backlog")) {
-    return makeReviewPill("Queue", "Parked", "quiet")
+  if (item.leaseExpired) return makeReviewPill("Lease", "Expired", "quiet")
+  if (effective === "blocked") {
+    if (item.deadlockedBlockersCount > 0) return makeReviewPill("Block", "Deadlock", "bad")
+    if (item.blockedPredecessorsCount > 0) return makeReviewPill("Block", "Upstream", "bad")
+    if (item.holdReasons.includes("human-handoff")) return makeReviewPill("Handoff", "Human", "bad")
+    return makeReviewPill("State", "Blocked", "bad")
   }
-  if (item.status === "blocked") return makeReviewPill("State", "Blocked", "bad")
-  if (item.isReady) return makeReviewPill("Ready", "Now", "good")
-  if (item.unresolvedBlockersCount > 0) {
-    return makeReviewPill("Wait", `${item.unresolvedBlockersCount} blk`, "bad")
+  if (effective === "waiting") {
+    if (item.holdReasons.includes("handoff-wait")) {
+      return makeReviewPill("Handoff", "Scheduled", "quiet")
+    }
+    if (item.unresolvedBlockersCount > 0) {
+      return makeReviewPill("Wait", `${item.unresolvedBlockersCount} dep`, "quiet")
+    }
+    if (item.holdReasons.includes("quota-window")) {
+      return makeReviewPill("Wait", "Quota", "quiet")
+    }
+    return makeReviewPill("State", "Waiting", "quiet")
   }
-  if (item.status === "backlog") return makeReviewPill("Queue", "Backlog", "quiet")
+  if (effective === "open") return makeReviewPill("Ready", "Now", "good")
+  if (effective === "backlog") {
+    if (item.wakeUp?.after) return makeReviewPill("Wake", item.wakeUp.after, "quiet")
+    if (item.wakeUp?.cue) return makeReviewPill("Wake", "Cue", "quiet")
+    return makeReviewPill("Queue", "Backlog", "quiet")
+  }
   return makeReviewPill("Lease", "Free", "quiet")
 }
 
@@ -85,8 +101,9 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   const isSelected = options.selectedTaskId === item.id || options.selectedTaskId === item.shortId
   const isLaunchQueued = options.launcher?.isSelected(item.id) === true
   const specialChain = getSpecialChainSpec(item.chain)
+  const effective = effectiveStatusOf(item)
   const isAttention =
-    (item.status === "blocked" && specialChain?.id !== "deferred") ||
+    effective === "blocked" ||
     item.verificationSummary.failed > 0 ||
     item.latestNote?.kind === "problem"
 
@@ -96,17 +113,17 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
     isSelected || isLaunchQueued ? "is-selected" : "",
     isAttention ? "is-attention" : "",
     item.claimActive ? "is-active" : "",
-    item.status === "backlog" ? "is-orphan" : "",
+    effective === "backlog" ? "is-orphan" : "",
   ]
     .filter(Boolean)
     .join(" ")
 
   const ticket = el("article", classes)
-  ticket.dataset.kind = specialChain?.id === "deferred" && item.status === "blocked" ? "doc" : kindForStatus(item.status)
+  ticket.dataset.kind = kindForEffectiveStatus(effective, item.status)
   ticket.dataset.taskId = item.id
   ticket.tabIndex = 0
   ticket.setAttribute("role", "button")
-  ticket.setAttribute("aria-label", `${item.shortId} ${item.title} (${item.status})`)
+  ticket.setAttribute("aria-label", `${item.shortId} ${item.title} (${effective})`)
   if (isSelected) ticket.setAttribute("aria-current", "true")
 
   ticket.appendChild(el("div", "lc-card-stripe"))
@@ -151,8 +168,29 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
     const label = f.activeStep ? `step ${f.activeStep}/${f.total}` : `${f.completed + f.skipped}/${f.total}`
     chips.appendChild(makeMetaChip(label, undefined, "Focus"))
   }
-  if (item.unresolvedBlockersCount > 0) {
-    chips.appendChild(makeMetaChip(`${item.unresolvedBlockersCount} waiting`, "bad", "Blocked by"))
+  if (item.veto) {
+    chips.appendChild(makeMetaChip(item.veto.reason ? truncateText(item.veto.reason, 48) : "Developer hold", "bad", "Vetoed"))
+  }
+  if (item.leaseExpired) {
+    chips.appendChild(makeMetaChip("reclaimable", "warn", "Lease expired"))
+  }
+  if (item.deadlockedBlockersCount > 0) {
+    chips.appendChild(makeMetaChip(`${item.deadlockedBlockersCount} deadlocked`, "bad", "Blocked by"))
+  } else if (item.blockedPredecessorsCount > 0) {
+    chips.appendChild(makeMetaChip(`${item.blockedPredecessorsCount} upstream blocked`, "bad", "Blocked by"))
+  } else if (item.unresolvedBlockersCount > 0) {
+    chips.appendChild(makeMetaChip(`${item.unresolvedBlockersCount} waiting`, "open", "After"))
+  }
+  if (item.wakeUp) {
+    const wakeText = item.wakeUp.after ? `after ${item.wakeUp.after}` : "cue"
+    chips.appendChild(makeMetaChip(wakeText, "other", "Wake"))
+  }
+  if (item.handoff) {
+    const target = `${item.handoff.to}${item.handoff.host ? ` @ ${item.handoff.host}` : ""}`
+    const when = item.handoff.after ? ` · ${item.handoff.after.slice(0, 16).replace("T", " ")}` : ""
+    chips.appendChild(
+      makeMetaChip(`${target}${when}`, item.handoff.to === "human" ? "bad" : "warn", "Handoff"),
+    )
   }
   if (item.blocksCount > 0) {
     chips.appendChild(makeMetaChip(String(item.blocksCount), "open", "Blocks"))
@@ -173,11 +211,15 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   }
   if (chips.childElementCount > 0) body.appendChild(chips)
 
-  if (item.latestNote) {
+  if (item.handoff) {
+    body.appendChild(
+      el("p", "lc-small-print ticket-note", `[handoff → ${item.handoff.to}] ${truncateText(item.handoff.summary)}`),
+    )
+  } else if (item.latestNote) {
     const prefix = item.latestNote.kind ? `[${item.latestNote.kind}] ` : ""
     body.appendChild(el("p", "lc-small-print ticket-note", `${prefix}${truncateText(item.latestNote.text)}`))
   }
-  if (options.launcher && !isTerminalTaskStatus(item.status)) {
+  if (options.launcher && effective !== "closed") {
     const selectRow = renderTaskSelectToggle(item, options.launcher, "card")
     if (selectRow) body.appendChild(selectRow)
   }
@@ -197,8 +239,8 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
   })
   stub.appendChild(openBtn)
 
-  stub.appendChild(makeStatusTag(item.status))
-  stub.appendChild(primaryStubPill(item, specialChain?.id === "deferred"))
+  stub.appendChild(effective === "closed" ? makeStatusTag(item.status) : makeEffectiveStatusTag(effective))
+  stub.appendChild(primaryStubPill(item, effective))
 
   const checksPill = checksStubPill(item)
   if (checksPill) stub.appendChild(checksPill)

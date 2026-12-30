@@ -192,6 +192,12 @@ describe("rattorney read-only task overview UI", () => {
       assert.ok(html.includes('href="components.css"'))
       assert.ok(html.includes('href="page.css"'))
       assert.ok(html.includes('src="main.js"'))
+      assert.match(html, /<dialog class="lc-dialog" id="cockpits-palette"/)
+      assert.match(html, /<h2 class="lc-info-dialog-title" id="cockpits-palette-title">Command palette<\/h2>/)
+      assert.match(html, /<div class="lc-dialog-foot\b/)
+      assert.match(html, /class="lc-info-trigger lc-pane-hide" id="info-open-btn"/)
+      assert.match(html, /class="lc-modal-layer" id="info-modal-layer"/)
+      assert.match(html, /class="lc-info-dialog" id="info-dialog"/)
       assert.equal(/<form\b/i.test(html), false, "read-only UI must contain no form elements")
 
       for (const asset of [
@@ -200,6 +206,9 @@ describe("rattorney read-only task overview UI", () => {
         "components.css",
         "page.css",
         "main.js",
+        "palette-actions.js",
+        "info-dialog.js",
+        "info-flavors.js",
         "icon.svg",
         "brand-lockup-wotter-dark.svg",
         "brand-lockup-wotter-light.svg",
@@ -210,6 +219,26 @@ describe("rattorney read-only task overview UI", () => {
       const switcherJs = await (await fetch(`${server.url}cockpit-switcher.js`)).text()
       assert.match(switcherJs, /lc-brand-switcher-row-brand/)
       assert.match(switcherJs, /brand-lockup-/)
+      assert.match(switcherJs, /collectPaletteActions/)
+      const paletteActionsJs = await (await fetch(`${server.url}palette-actions.js`)).text()
+      assert.match(paletteActionsJs, /Open UI guide/)
+
+      // Rule 5 Flavor Registry integrity: no dangling children, no cycles, live DOM anchors, parent data-part parity
+      const flavorsTs = readFileSync(join(PACKAGE_ROOT, "page", "info-flavors.ts"), "utf8")
+      const anchorIds = [...flavorsTs.matchAll(/anchor:\s*"#([^"]+)"/g)].map((m) => m[1]!)
+      assert.ok(anchorIds.length >= 5, "rattorney info-flavors.ts must declare >= 5 live anchors")
+      for (const anchorId of anchorIds) {
+        assert.ok(html.includes(`id="${anchorId}"`), `rattorney flavor anchor #${anchorId} must exist in index.html`)
+      }
+      for (const childId of [
+        "rattorney.workspaces",
+        "rattorney.summary",
+        "rattorney.task-card",
+        "rattorney.detail-drawer",
+        "rattorney.sync-backend",
+      ]) {
+        assert.ok(flavorsTs.includes(`"data-part": "${childId}"`), `missing data-part="${childId}" in info-flavors.ts`)
+      }
       for (const stylesheet of ["tokens.css", "core.css", "components.css"]) {
         const served = await (await fetch(`${server.url}${stylesheet}`)).text()
         const shipped = readFileSync(join(PACKAGE_ROOT, "design-system", stylesheet), "utf8")
@@ -417,8 +446,11 @@ describe("rattorney read-only task overview UI", () => {
     }
   })
 
-  it("hides Quotapus on open drawers/mobile, folds raw ID/worktree into lc-disclosure, collapses 375px cards, and uses <code> in empty state (t-a13232)", async () => {
+  it("hides Quotapus on open drawers/mobile, links quotapus.css, folds raw ID/worktree into lc-disclosure, collapses 375px cards, and uses <code> in empty state (t-a13232)", async () => {
     const css = readFileSync(join(PACKAGE_ROOT, "page", "page.css"), "utf8")
+    const html = readFileSync(join(PACKAGE_ROOT, "page", "index.html"), "utf8")
+    assert.match(html, /<link rel="stylesheet" href="quotapus\.css">/, "index.html must link embedded quotapus.css project stylesheet")
+    assert.match(html, /class="[^"]*\blc-quotapus-sidebar\b/, "Quotapus drawer must use canonical lc-quotapus-sidebar class")
     assert.match(css, /body\.has-detail-drawer[\s\S]*#quotapus-drawer[\s\S]*display:\s*none/, "Quotapus drawer must hide when detail drawer is open")
     assert.match(css, /body\.has-launch-composer[\s\S]*#quotapus-drawer[\s\S]*display:\s*none/, "Quotapus drawer must hide when launch composer is open")
     assert.match(css, /@media\s*\(max-width:\s*880px\)[\s\S]*#quotapus-btn[\s\S]*display:\s*none/, "Quotapus edge pull-tab must hide below 880px")

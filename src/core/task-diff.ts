@@ -1,3 +1,4 @@
+import { cloneTaskHandoff } from "./task-handoff.js"
 import { changedStateFields } from "./task-history.js"
 import type { TaskHistory, TaskState } from "./work-model.js"
 
@@ -57,6 +58,7 @@ function fieldsOfNewTask(state: TaskState): string[] {
   if (state.chain) fields.push("chain")
   if (state.tags && state.tags.length > 0) fields.push("tags")
   if (state.blockedBy.length > 0) fields.push("blockedBy")
+  if (state.handoff) fields.push("handoff")
   if (state.verification.length > 0) fields.push("verification")
   return fields
 }
@@ -71,6 +73,7 @@ function valuesOfFields(state: TaskState, fields: string[]): Partial<TaskState> 
     else if (field === "chain") values.chain = state.chain
     else if (field === "tags") values.tags = [...(state.tags ?? [])]
     else if (field === "blockedBy") values.blockedBy = [...state.blockedBy]
+    else if (field === "handoff") values.handoff = state.handoff ? cloneTaskHandoff(state.handoff) : undefined
     else if (field === "verification") {
       values.verification = state.verification.map((item) => ({ ...item }))
     }

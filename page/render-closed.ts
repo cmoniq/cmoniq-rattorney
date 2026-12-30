@@ -1,5 +1,5 @@
 import { el, formatDurationHours } from "./element.js"
-import { DEFAULT_VISIBLE_LIMIT, isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { DEFAULT_VISIBLE_LIMIT, effectiveStatusOf, type FilterState } from "./filters.js"
 import {
   groupTasksByProject,
   setAllProjectsCollapsed,
@@ -57,7 +57,7 @@ export function renderClosedView(
   container.replaceChildren()
   const nowMs = Date.now()
   const allClosed = scopedTasks
-    .filter((item) => isTerminalTaskStatus(item.status))
+    .filter((item) => effectiveStatusOf(item) === "closed")
     .sort((a, b) => closedTimestamp(b).localeCompare(closedTimestamp(a)))
 
   const byStatus: Record<string, number> = { resolved: 0, declined: 0, dropped: 0, superseded: 0 }

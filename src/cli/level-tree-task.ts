@@ -23,7 +23,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "create",
       "open a task with its checklist",
-      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags \"<t1,t2>\"] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags \"<t1,t2>\"] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>]]",
       [
         ...TASK_GROUP_FLAGS,
         "--project",
@@ -41,13 +41,17 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--task-focus",
         "--wake-after",
         "--wake-cue",
+        "--handoff-to",
+        "--handoff-summary",
+        "--handoff-host",
+        "--handoff-after",
       ],
     ),
     levelOf(
       "list",
       "the tasks of a project",
-      "[--project <id>] [--status \"<s1,s2>\"] [--chain <name>] [--tags \"<t1,t2>\"] [--all]",
-      [...TASK_GROUP_FLAGS, "--project", "--status", "--chain", "--tags", "--all"],
+      "[--project <id>] [--status \"<s1,s2>\"] [--effective \"<e1,e2>\"] [--chain <name>] [--tags \"<t1,t2>\"] [--handoff-to agent|human] [--host <name>] [--all]",
+      [...TASK_GROUP_FLAGS, "--project", "--status", "--effective", "--chain", "--tags", "--handoff-to", "--host", "--all"],
     ),
     levelOf(
       "maintenance",
@@ -67,8 +71,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "ready",
       "the tasks that can be worked on now",
-      "[--project <id>] [--chain <name>] [--tags \"<t1,t2>\"] [--ignore-room-plan]",
-      [...TASK_GROUP_FLAGS, "--project", "--chain", "--tags", "--ignore-room-plan"],
+      "[--project <id>] [--chain <name>] [--tags \"<t1,t2>\"] [--host <name>] [--ignore-room-plan]",
+      [...TASK_GROUP_FLAGS, "--project", "--chain", "--tags", "--host", "--ignore-room-plan"],
     ),
     levelOf(
       "show",
@@ -109,8 +113,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "claim",
       "take a task for a session",
-      "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]",
-      [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min"],
+      "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]",
+      [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min", "--ignore-handoff"],
     ),
     levelOf(
       "renew",
@@ -121,13 +125,28 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "release",
       "give a claimed task back",
-      "<id> [--session <id>] [--force]",
-      [...TASK_GROUP_FLAGS, "--force"],
+      "<id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>] [--note \"<md>\"] [--status open|backlog|blocked]]",
+      [
+        ...TASK_GROUP_FLAGS,
+        "--force",
+        "--handoff-to",
+        "--handoff-summary",
+        "--handoff-host",
+        "--handoff-after",
+        "--note",
+        "--status",
+      ],
+    ),
+    levelOf(
+      "handoff",
+      "record a structured handoff, append a handoff note, and release any active claim",
+      "<id> --to agent|human --summary \"<text>\" [--host <name>] [--after <YYYY-MM-DD|ISO-TZ>] [--note \"<md>\"] [--status open|backlog|blocked] [--session <id>] [--force]",
+      [...TASK_GROUP_FLAGS, "--to", "--summary", "--host", "--after", "--note", "--status", "--force"],
     ),
     levelOf(
       "update",
       "move a task to another state or update its content",
-      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]",
       [
         ...TASK_GROUP_FLAGS,
         "--title",
@@ -151,6 +170,11 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--wake-after",
         "--wake-cue",
         "--clear-wake-up",
+        "--handoff-to",
+        "--handoff-summary",
+        "--handoff-host",
+        "--handoff-after",
+        "--clear-handoff",
       ],
     ),
     levelOf(

@@ -8,11 +8,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { applyTaskCreateArguments, requirementOptionsOf } from "../adapters/task-create-argument.js"
+import { readCliHandoffFlags } from "../adapters/task-handoff-argument.js"
 import { readCliWakeUpFlags } from "../adapters/task-wakeup-argument.js"
-import { buildTaskHistory, readTaskHistory } from "../core/task-history.js"
-import { diffTaskSince, parseSinceTime } from "../core/task-diff.js"
 import { taskPlan } from "../core/context-plans.js"
-import { withShortTaskId } from "../core/task-short-id.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import {
   ALL_TASK_STATUSES,
@@ -24,19 +22,22 @@ import {
 } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
 import type { Store } from "../store/types.js"
-import { boolFlag, listFlag, readStdin, strFlag } from "./args.js"
-import { readCreateTagsFlag, readFilterTagsFlag } from "./tag-flags.js"
-import { printJsonWithMarks, printWithMarks } from "./context-output.js"
+import { boolFlag, listFlag, strFlag } from "./args.js"
+import { readCreateTagsFlag } from "./tag-flags.js"
+import { printJsonWithMarks } from "./context-output.js"
 import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { runMaintenanceCommand } from "./task-maintenance.js"
 import { runTaskPlan } from "./task-plan.js"
-import { renderTaskDiffMarkdown, renderTaskExport, renderTaskHistoryMarkdown, renderTaskMarkdown } from "./task-render.js"
+import { reportTaskNotFound, runTaskReadSubcommand } from "./task-read-commands.js"
+import { renderTaskExport } from "./task-render.js"
 import { readOptionalBody, runTaskUpdate } from "./task-update.js"
+import { runTaskHandoff } from "./task-handoff.js"
 import { runTaskSnooze } from "./task-snooze.js"
 import { readTaskFocusFlag, runTaskFocusStep } from "./task-focus-step.js"
 import { runTaskRenameCheck, runTaskVerify } from "./task-verification.js"
-import { printResult, reportRefusal, causeOf } from "../logging/output.js"
-import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
+import { printResult, reportRefusal } from "../logging/output.js"
+import { failedRefusal, unknownValueRefusal, usageRefusal } from "../logging/refusal-message.js"
 import { TASK_REFUSED } from "../logging/events.js"
 
 export interface TaskCommandDeps {
@@ -56,21 +57,6 @@ export interface TaskCommandArgs {
 
 const TASK_STATUSES: readonly TaskStatus[] = ALL_TASK_STATUSES
 const NOTE_KINDS: TaskNoteKind[] = ["handoff", "problem", "info", "decision"]
-/** Machine-generated chain omitted from default `task list` unless requested via `--chain` or `--all`. */
-const AUDIT_PLANS_CHAIN = "audit-plans"
-
-/** Refuse a missing task id with the nearest match and the exact command to re-run. */
-async function reportTaskNotFound(
-  store: TaskCommandDeps["store"],
-  id: string,
-  subcommand: "show" | "history" | "edit",
-): Promise<number> {
-  const ids = store.listTaskIds ? await store.listTaskIds() : (await store.listTasks()).map((doc) => doc.value.id)
-  const nearest = nearestId(id, ids)
-  const wayOut = nearest === undefined ? undefined : `rattorney task ${subcommand} ${nearest}`
-  reportRefusal(notFoundRefusal("task", id, "the tasks of this store", nearest, wayOut), TASK_REFUSED)
-  return 1
-}
 
 /** The subcommand of the task group, inside the context of the task it works on. */
 export async function runTaskSubcommand(
@@ -81,7 +67,7 @@ export async function runTaskSubcommand(
   const { flags, multi, positional } = args
   const engine = deps.engine
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|handoff|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
   const explicitSession = strFlag(flags, "session") || deps.session
@@ -127,6 +113,12 @@ export async function runTaskSubcommand(
       reportRefusal(wakeUpFlag.error, TASK_REFUSED)
       return 2
     }
+    const handoffFlag = readCliHandoffFlags(flags)
+    if (handoffFlag.provided && !handoffFlag.ok) {
+      if (handoffFlag.violations?.length) reportInputRefusals(handoffFlag.violations)
+      reportRefusal(handoffFlag.error, TASK_REFUSED)
+      return 2
+    }
     const initialStatus = strFlag(flags, "status")
     if (initialStatus !== undefined && !UNFINISHED_STATUSES.includes(initialStatus as TaskStatus)) {
       reportRefusal(unknownValueRefusal("task status", initialStatus, [...UNFINISHED_STATUSES]), TASK_REFUSED)
@@ -151,7 +143,8 @@ export async function runTaskSubcommand(
       ...(batch !== undefined ? { batch } : {}),
       ...(taskFocusFlag.provided && taskFocusFlag.ok ? { taskFocus: taskFocusFlag.steps } : {}),
       ...(wakeUpFlag.provided && wakeUpFlag.ok ? { wakeUp: { ok: true, value: wakeUpFlag.value } } : {}),
-    }, requirementOptionsOf())
+      ...(handoffFlag.provided && handoffFlag.ok ? { handoff: { ok: true, value: handoffFlag.value } } : {}),
+    }, { ...requirementOptionsOf(), ...(resolvedSession ? { session: resolvedSession } : {}) })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal("creating the task", res.detail ?? "The store did not accept the task."), TASK_REFUSED)
       return 1
@@ -164,96 +157,8 @@ export async function runTaskSubcommand(
     return await runMaintenanceCommand(flags, { engine, store: deps.store })
   }
 
-  if (sub === "list") {
-    const statuses = listFlag(flags, "status")
-    for (const status of statuses) {
-      if (!TASK_STATUSES.includes(status as TaskStatus)) {
-        reportRefusal(unknownValueRefusal("task status", status, [...TASK_STATUSES]), TASK_REFUSED)
-        return 2
-      }
-    }
-    const explicitChain = strFlag(flags, "chain")
-    const includeAll = boolFlag(flags, "all")
-    const filterTags = readFilterTagsFlag(flags, multi)
-    const rawTasks = await engine.listTasks({
-      ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
-      ...(explicitChain ? { chain: explicitChain } : {}),
-      ...(filterTags.length > 0 ? { tags: filterTags } : {}),
-      ...(statuses.length === 1 ? { status: statuses[0] as TaskStatus } : {}),
-      ...(statuses.length > 1 ? { statuses: statuses as TaskStatus[] } : {}),
-    })
-    const tasks = explicitChain || includeAll ? rawTasks : rawTasks.filter((t) => t.chain !== AUDIT_PLANS_CHAIN)
-    printResult(JSON.stringify(tasks.map(summarizeTask), null, 2))
-    return 0
-  }
-
-  if (sub === "ready") {
-    const filterTags = readFilterTagsFlag(flags, multi)
-    const tasks = await engine.listReadyTasks({
-      ...(strFlag(flags, "project") ? { project: strFlag(flags, "project") } : {}),
-      ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
-      ...(filterTags.length > 0 ? { tags: filterTags } : {}),
-      ...(boolFlag(flags, "ignore-room-plan") ? { ignoreRoomPlan: true } : {}),
-    })
-    printResult(JSON.stringify(tasks.map(summarizeTask), null, 2))
-    return 0
-  }
-
-  if (sub === "show") {
-    const id = positional[0]
-    const diff = boolFlag(flags, "diff")
-    const since = strFlag(flags, "since")
-    if (!id) {
-      reportRefusal(usageRefusal("task show", "rattorney task show <id> [--md] [--diff --since <time>]"), TASK_REFUSED)
-      return 2
-    }
-    if (diff && !since) {
-      reportRefusal("ERROR: --diff needs --since <time>: the diff is measured against a time.", TASK_REFUSED)
-      return 2
-    }
-    if (since && !diff) {
-      reportRefusal("ERROR: --since <time> needs --diff: the time is the measure of the diff.", TASK_REFUSED)
-      return 2
-    }
-    if (since && parseSinceTime(since) === undefined) {
-      reportRefusal(`ERROR: --since needs a time that can be read, but "${since}" is not one.`, TASK_REFUSED)
-      return 2
-    }
-    const task = await engine.getTask(id)
-    if (!task) return reportTaskNotFound(deps.store, id, "show")
-    const history = buildTaskHistory(task)
-    if (diff) {
-      const taskDiff = diffTaskSince(history, since ?? "")
-      if (boolFlag(flags, "md")) {
-        printWithMarks(taskPlan(task), renderTaskDiffMarkdown(taskDiff))
-        return 0
-      }
-      printJsonWithMarks(taskPlan(task), withShortTaskId(taskDiff))
-      return 0
-    }
-    if (boolFlag(flags, "md")) {
-      printWithMarks(taskPlan(task), renderTaskMarkdown(task, history.current.at))
-      return 0
-    }
-    printJsonWithMarks(taskPlan(task), { ...withShortTaskId(task), currentSince: history.current.at })
-    return 0
-  }
-
-  if (sub === "history") {
-    const id = positional[0]
-    if (!id) {
-      reportRefusal(usageRefusal("task history", "rattorney task history <id> [--md]"), TASK_REFUSED)
-      return 2
-    }
-    const history = await readTaskHistory(deps.store, id)
-    if (!history) return reportTaskNotFound(deps.store, id, "history")
-    if (boolFlag(flags, "md")) {
-      printResult(renderTaskHistoryMarkdown(history))
-      return 0
-    }
-    printResult(JSON.stringify(history, null, 2))
-    return 0
-  }
+  const readResult = await runTaskReadSubcommand(sub, args, deps)
+  if (readResult !== undefined) return readResult
 
   const delivered = await runDeliverySubcommand(sub, deps.store, engine, positional[0], flags, session)
   if (delivered !== undefined) return delivered
@@ -261,6 +166,7 @@ export async function runTaskSubcommand(
   const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, resolvedSession, sessionInstruction)
   if (leased !== undefined) return leased
 
+  if (sub === "handoff") return await runTaskHandoff(positional[0], flags, { engine, resolvedSession })
   if (sub === "update") return await runTaskUpdate(positional[0], flags, { engine, session, multi })
   if (sub === "snooze") return await runTaskSnooze(positional[0], flags, { engine, session })
   if (sub === "plan") return await runTaskPlan(positional[0], flags, { engine, store: deps.store, session })

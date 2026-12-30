@@ -7,6 +7,7 @@
  */
 import { propagateCockpitParams } from "./cockpit-urls.js"
 import { byId, el } from "./element.js"
+import { collectPaletteActions, type PaletteAction } from "./palette-actions.js"
 import type { AvailableCockpit } from "./types.js"
 
 interface CockpitsApiResponse {
@@ -41,7 +42,6 @@ const SIBLING_BRAND_SLUGS = [
   "rizzstructions",
   "benchhound",
   "converseal",
-  "pigeonhold",
   "tracehound",
   "rattorney",
   "reqcoon",
@@ -54,7 +54,6 @@ function resolveSiblingBrandSlug(tool: string, label: string): string | null {
   if (rawTool === "tracehound-ui" || rawTool === "tracehound-pro" || key.includes("tracehound pro")) {
     return "tracehound-pro"
   }
-  if (rawTool === "board-outbox") return "pigeonhold"
   for (const slug of SIBLING_BRAND_SLUGS) {
     if (rawTool === slug || key.includes(slug)) return slug
   }
@@ -106,6 +105,10 @@ function buildCockpitRow(item: AvailableCockpit, active: boolean): HTMLAnchorEle
   return link
 }
 
+type PaletteEntry =
+  | { readonly kind: "cockpit"; readonly item: AvailableCockpit }
+  | PaletteAction
+
 export function mountCockpitSwitcher(elements: {
   readonly menuBtn: HTMLButtonElement
   readonly countEl: HTMLElement
@@ -119,7 +122,7 @@ export function mountCockpitSwitcher(elements: {
   readonly closePaletteBtn: HTMLButtonElement
 }): CockpitSwitcherHandle {
   let available: readonly AvailableCockpit[] = []
-  let filtered: readonly AvailableCockpit[] = []
+  let entries: readonly PaletteEntry[] = []
   let selectedIdx = 0
   let previousFocus: HTMLElement | null = null
 
@@ -161,7 +164,7 @@ export function mountCockpitSwitcher(elements: {
 
   const renderPaletteList = (): void => {
     const q = elements.searchInput.value.trim().toLowerCase()
-    filtered = q
+    const matchedCockpits = q
       ? available.filter(
           (item) =>
             item.label.toLowerCase().includes(q) ||
@@ -169,20 +172,55 @@ export function mountCockpitSwitcher(elements: {
             item.url.toLowerCase().includes(q),
         )
       : available
-    if (selectedIdx >= filtered.length) selectedIdx = Math.max(0, filtered.length - 1)
+    const matchedActions = collectPaletteActions().filter(
+      (act) => !q || act.label.toLowerCase().includes(q) || act.detail.toLowerCase().includes(q) || act.keywords.includes(q),
+    )
+    entries = [...matchedCockpits.map((item): PaletteEntry => ({ kind: "cockpit", item })), ...matchedActions]
+    if (selectedIdx >= entries.length) selectedIdx = Math.max(0, entries.length - 1)
     elements.paletteListEl.replaceChildren()
-    elements.paletteEmptyEl.hidden = filtered.length > 0
-    if (filtered.length === 0) {
-      elements.paletteEmptyEl.textContent =
-        available.length === 0
-          ? "No other live Cmoniq UIs detected right now."
-          : `No live cockpit matches "${elements.searchInput.value.trim()}".`
+    elements.paletteEmptyEl.hidden = entries.length > 0
+    if (entries.length === 0) {
+      elements.paletteEmptyEl.textContent = q
+        ? `No cockpit or action matches "${elements.searchInput.value.trim()}".`
+        : "No cockpits or actions available."
       return
     }
-    filtered.forEach((item, idx) => {
-      const row = buildCockpitRow(item, idx === selectedIdx)
-      if (row) elements.paletteListEl.appendChild(row)
-    })
+    let idx = 0
+    if (matchedCockpits.length > 0) {
+      const group = el("div", "cockpits-palette-group")
+      group.appendChild(el("p", "lc-group-label", "Live cockpits"))
+      const nav = el("nav", "lc-row-list")
+      nav.setAttribute("aria-label", "Live cockpits")
+      for (const item of matchedCockpits) {
+        const row = buildCockpitRow(item, idx === selectedIdx)
+        if (row) nav.appendChild(row)
+        idx += 1
+      }
+      group.appendChild(nav)
+      elements.paletteListEl.appendChild(group)
+    }
+    if (matchedActions.length > 0) {
+      const group = el("div", "cockpits-palette-group")
+      group.appendChild(el("p", "lc-group-label", "Quick actions"))
+      const list = el("div", "lc-row-list")
+      for (const act of matchedActions) {
+        const btn = el("button", "lc-row")
+        btn.type = "button"
+        if (idx === selectedIdx) btn.setAttribute("aria-current", "true")
+        const main = el("span", "lc-row-main")
+        main.append(el("span", "lc-row-name", act.label), el("span", "lc-row-detail", act.detail))
+        btn.appendChild(main)
+        btn.addEventListener("click", () => {
+          closePalette()
+          act.run()
+        })
+        list.appendChild(btn)
+        idx += 1
+      }
+      group.appendChild(list)
+      elements.paletteListEl.appendChild(group)
+    }
+    elements.paletteListEl.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
   }
 
   const refresh = async (force = false): Promise<void> => {
@@ -237,23 +275,27 @@ export function mountCockpitSwitcher(elements: {
   elements.searchInput.addEventListener("keydown", (evt) => {
     if (evt.key === "ArrowDown") {
       evt.preventDefault()
-      if (filtered.length > 0) {
-        selectedIdx = (selectedIdx + 1) % filtered.length
+      if (entries.length > 0) {
+        selectedIdx = (selectedIdx + 1) % entries.length
         renderPaletteList()
       }
     } else if (evt.key === "ArrowUp") {
       evt.preventDefault()
-      if (filtered.length > 0) {
-        selectedIdx = (selectedIdx - 1 + filtered.length) % filtered.length
+      if (entries.length > 0) {
+        selectedIdx = (selectedIdx - 1 + entries.length) % entries.length
         renderPaletteList()
       }
     } else if (evt.key === "Enter") {
-      const chosen = filtered[selectedIdx]
-      const href = chosen ? safeHref(chosen.url) : undefined
-      if (href) {
-        evt.preventDefault()
-        window.location.assign(href)
+      const chosen = entries[selectedIdx]
+      if (!chosen) return
+      evt.preventDefault()
+      if (chosen.kind === "action") {
+        closePalette()
+        chosen.run()
+        return
       }
+      const href = safeHref(chosen.item.url)
+      if (href) window.location.assign(href)
     }
   })
 

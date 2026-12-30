@@ -123,7 +123,7 @@ test("the published contract names the files the last changing call wrote (SRQ-R
   )
   assert.deepEqual(
     await pathsAfter({ tool: "Bash", command: 'cd "$(mktemp -d)" && echo a > notes.md && python3 build.py' }),
-    [["/tmp/mktemp-result"]],
+    [[join(tmpdir(), "mktemp-result")]],
     "a name in a computed folder and a program that writes on its own name no file of a project",
   )
   const [again] = await changesAfter({ tool: "Bash", command: "echo more >> src/app.ts" })

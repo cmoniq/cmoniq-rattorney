@@ -114,7 +114,9 @@ board-down procedure has always refused.
   has to be decided before a branch is added to it.
 - **Lifetime:** the snapshot lives until a newer pull replaces it; the outbox lives until the board
   acknowledges every entry. An entry that cannot be replayed - a permanent schema conflict -
-  moves into a `rejected` file with its reason; it is never dropped silently.
+  moves into a `rejected` file with its reason; it is never dropped silently. Atomic writes unlink
+  their `.tmp-<pid>-*` staging file on error and sweep dead-PID `.tmp-*` siblings while sparing
+  live writers.
 - The cache holds no credential of the database. The token of the board’s service is read from the
   environment or from the config file, never copied into the cache.
 - **Rejected:** one outbox and one set of approvals per machine (the approval token would be shared

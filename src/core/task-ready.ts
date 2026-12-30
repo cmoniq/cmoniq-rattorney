@@ -1,5 +1,6 @@
 import type { Store } from "../store/types.js"
 import { matchesTagsFilter } from "./tags.js"
+import { matchesTaskHandoffFilter } from "./task-handoff.js"
 import { isTaskReady, type Task, type TaskStatus } from "./work-model.js"
 import { nowMs as clockMs } from "./work-clock.js"
 
@@ -7,11 +8,19 @@ import { nowMs as clockMs } from "./work-clock.js"
  * The tasks that can be worked on right now.
  *
  * A task is ready when it is `open` (or `ongoing` with a lease that ran out), holds no
- * active lease, and every predecessor of its `blockedBy` list is `resolved`.
+ * active lease, is not held by a future or human-targeted structured handoff, and every
+ * predecessor of its `blockedBy` list is `resolved`.
  */
 export async function listReadyTaskRecords(
   store: Store,
-  filter?: { project?: string; chain?: string; tags?: readonly string[]; now?: Date; ignoreRoomPlan?: boolean },
+  filter?: {
+    project?: string
+    chain?: string
+    tags?: readonly string[]
+    host?: string
+    now?: Date
+    ignoreRoomPlan?: boolean
+  },
 ): Promise<Task[]> {
   const nowMs = clockMs(filter?.now)
   const activeStatuses: readonly TaskStatus[] = ["open", "ongoing"]
@@ -36,6 +45,7 @@ export async function listReadyTaskRecords(
       if (filter?.project && task.project !== filter.project) return false
       if (filter?.chain && task.chain !== filter.chain) return false
       if (!matchesTagsFilter(task.tags, filter?.tags)) return false
+      if (!matchesTaskHandoffFilter(task, { host: filter?.host, readyMode: true })) return false
       return isTaskReady(task, byId, nowMs, { ignoreRoomPlan: filter?.ignoreRoomPlan === true })
     })
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))

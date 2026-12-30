@@ -75,7 +75,7 @@ function renderQuotapusBody(
     dom.quotapusHeadBadges.appendChild(makeTelemetryTag("error", "st-drifted"))
     const box = el("section", "lc-explain-box bad")
     box.appendChild(makeStatusSvg("bad"))
-    const content = el("div", "quotapus-banner-copy")
+    const content = el("div", "lc-quotapus-banner-copy")
     content.appendChild(el("strong", "lc-explain-label", "Could not reach quotapus"))
     content.appendChild(el("p", "", error))
     const retry = el("button", "lc-button lc-button-small", "Retry")
@@ -106,7 +106,7 @@ function renderQuotapusBody(
   if (!online) {
     const box = el("section", "lc-explain-box warn")
     box.appendChild(makeStatusSvg("warn"))
-    const content = el("div", "quotapus-banner-copy")
+    const content = el("div", "lc-quotapus-banner-copy")
     content.appendChild(el("strong", "lc-explain-label", "Quotapus gateway offline"))
     content.appendChild(el("p", "", data.reason || "Start quotapus (`quotapus serve`) to inspect live subscription room."))
     box.appendChild(content)
@@ -120,8 +120,8 @@ function renderQuotapusBody(
     const box = el("section", `lc-explain-box ${boxTone}`)
     box.appendChild(makeStatusSvg("route"))
 
-    const body = el("div", "quotapus-banner-body")
-    const copy = el("div", "quotapus-banner-copy")
+    const body = el("div", "lc-quotapus-banner-body")
+    const copy = el("div", "lc-quotapus-banner-copy")
     copy.appendChild(
       el("strong", "lc-explain-label", `Use ${topRec.label} (${topRec.pool}) next`),
     )
@@ -152,7 +152,7 @@ function renderQuotapusBody(
   // 3. Collapsed Gateway & Served Models diagnostics
   const diagFold = el("details", "lc-fold-card")
   diagFold.appendChild(el("summary", "", `Gateway & served models (${data.servedModels.length})`))
-  const diagBody = el("div", "lc-fold-card-body drawer-section")
+  const diagBody = el("div", "lc-fold-card-body lc-quotapus-diag-body")
   const facts = el("dl", "lc-fact-list")
   facts.appendChild(el("dt", "", "Endpoint"))
   facts.appendChild(el("dd", "lc-mono", data.baseUrl))
@@ -165,7 +165,7 @@ function renderQuotapusBody(
   diagBody.appendChild(facts)
 
   if (data.servedModels.length > 0) {
-    const modelChips = el("div", "chip-row")
+    const modelChips = el("div", "lc-quotapus-chips")
     for (const model of data.servedModels) modelChips.appendChild(makeMetaChip(model))
     diagBody.appendChild(modelChips)
   }

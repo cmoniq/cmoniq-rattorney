@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http"
 import { projectSuperviseTask } from "../core/supervise-view.js"
-import { readBatchMarking, type BatchMarking } from "../core/work-batch.js"
+import type { BatchMarking } from "../core/work-batch.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import {
   TASK_RESOLUTIONS,
@@ -14,6 +14,7 @@ import {
 } from "../core/work-model.js"
 import type { WorkOutcome } from "../core/work-outcome.js"
 import type { Store } from "../store/types.js"
+import { reportInputRefusals } from "../logging/input-refusal.js"
 import type { HttpAccess } from "./http-auth.js"
 import {
   decodePathSegment,
@@ -22,35 +23,24 @@ import {
   statusForWorkRefusal,
   type JsonRespond,
 } from "./http-route-helpers.js"
+import {
+  ALLOWED_PATCH_KEYS,
+  FORBIDDEN_CREATE_KEYS,
+  parseIsolatedBatchMarking,
+  parseLeaseMs,
+  parseVerificationList,
+  resolveSuperviseBatchPatch,
+} from "./supervise-write-validation.js"
 
 /**
  * Supervision write routes under `/supervise/*` (`SRQ-RAT-201`, `SRQ-RAT-204`, `SRQ-RAT-207`).
  *
  * Accessible only to `supervise` and `full` tokens (never `supervise-read`, `decide`, `work`,
- * or `read`). Every batch mark written through `supervise` requires isolation (`SRQ-TKB-027`).
- * Clearing a veto (`DELETE /supervise/tasks/:id/veto`) requires `full` access; recording
- * incidents under `/supervise/incidents` is refused with `403`.
+ * or `read`). Every batch mark written through `supervise` requires isolation (`SRQ-TKB-027`),
+ * and `supervise` may clear a batch mark (`batch: null`) only on unclaimed non-audit tasks marked
+ * with `requiresIsolation: true`. Clearing a veto (`DELETE /supervise/tasks/:id/veto`) requires
+ * `full` access; recording incidents under `/supervise/incidents` is refused with `403`.
  */
-
-const ALLOWED_PATCH_KEYS = new Set([
-  "title",
-  "body",
-  "status",
-  "project",
-  "chain",
-  "tags",
-  "addTags",
-  "removeTags",
-  "blockedBy",
-  "batch",
-  "taskFocus",
-  "wakeUp",
-  "sessionId",
-  "attempt",
-  "force",
-])
-
-const FORBIDDEN_CREATE_KEYS = new Set(["veto", "delivery", "claim", "commits", "requestIds"])
 
 function invalidRequest(respond: JsonRespond, message: string): true {
   respond(400, { error: { kind: "invalid_request", message } })
@@ -64,66 +54,12 @@ function respondTaskOutcome(
   successStatus = 200,
 ): true {
   if (!res.ok || !res.value) {
+    if (res.violations?.length) reportInputRefusals(res.violations)
     respond(statusForWorkRefusal(res.reason), { error: { kind: res.reason ?? "invalid_request", message: res.detail ?? fallback } })
     return true
   }
   respond(successStatus, { task: projectSuperviseTask(res.value) })
   return true
-}
-
-function parseIsolatedBatchMarking(
-  raw: unknown,
-  requireIsolation: boolean,
-): { readonly ok: true; readonly marking: BatchMarking } | { readonly ok: false; readonly message: string } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ok: false, message: "batch must be an object with model and roomEstimate." }
-  }
-  const obj = raw as Record<string, unknown>
-  if (requireIsolation && obj.requiresIsolation === false) {
-    return {
-      ok: false,
-      message: "Every batch mark made with the supervise token requires isolation (requiresIsolation cannot be false).",
-    }
-  }
-  const read = readBatchMarking(obj.model, obj.roomEstimate, {
-    requiresIsolation: requireIsolation ? true : obj.requiresIsolation,
-  })
-  if (!read.ok) return { ok: false, message: read.detail }
-  return {
-    ok: true,
-    marking: requireIsolation ? { ...read.marking, requiresIsolation: true } : read.marking,
-  }
-}
-
-function parseLeaseMs(raw: unknown): { readonly ok: true; readonly leaseMs?: number } | { readonly ok: false; readonly message: string } {
-  if (raw === undefined) return { ok: true }
-  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
-    return { ok: false, message: "leaseMinutes must be a positive number." }
-  }
-  return { ok: true, leaseMs: raw * 60 * 1000 }
-}
-
-function parseVerificationList(
-  raw: unknown,
-): { readonly ok: true; readonly items: Array<{ check: string; status?: VerificationStatus }> } | { readonly ok: false; readonly message: string } {
-  if (!Array.isArray(raw)) {
-    return { ok: false, message: "verification must be an array." }
-  }
-  const items: Array<{ check: string; status?: VerificationStatus }> = []
-  for (const item of raw) {
-    if (typeof item === "string" && item.trim()) {
-      items.push({ check: item.trim() })
-    } else if (item && typeof item === "object" && typeof (item as Record<string, unknown>).check === "string") {
-      const entry = item as Record<string, unknown>
-      items.push({
-        check: (entry.check as string).trim(),
-        ...(typeof entry.status === "string" ? { status: entry.status as VerificationStatus } : {}),
-      })
-    } else {
-      return { ok: false, message: "Each verification check must be a non-empty string or check object." }
-    }
-  }
-  return { ok: true, items }
 }
 
 /** Handle mutating `/supervise/*` routes for `supervise` and `full` callers. */
@@ -186,6 +122,8 @@ export async function handleSuperviseWriteRoute(
       ...(batch ? { batch } : {}),
       ...(Array.isArray(body.taskFocus) ? { taskFocus: body.taskFocus as readonly TaskFocusStepInput[] } : {}),
       ...(body.wakeUp !== undefined ? { wakeUp: body.wakeUp as never } : {}),
+      ...(body.handoff !== undefined ? { handoff: body.handoff as never } : {}),
+      ...(typeof body.sessionId === "string" ? { sessionId: body.sessionId } : {}),
       now: now(),
     })
     return respondTaskOutcome(res, respond, "Task could not be created.", 201)
@@ -249,10 +187,14 @@ export async function handleSuperviseWriteRoute(
       patch.taskFocus = body.taskFocus as readonly TaskFocusStepInput[]
     }
     if (body.wakeUp !== undefined) patch.wakeUp = body.wakeUp as TaskPatch["wakeUp"]
+    if (body.handoff !== undefined) patch.handoff = body.handoff as TaskPatch["handoff"]
     if (body.batch !== undefined) {
-      const checked = parseIsolatedBatchMarking(body.batch, access === "supervise")
-      if (!checked.ok) return invalidRequest(respond, checked.message)
-      patch.batch = checked.marking
+      const batchRes = await resolveSuperviseBatchPatch(body.batch, access, resolved.id, work, now().getTime())
+      if (!batchRes.ok) {
+        respond(batchRes.status, { error: { kind: batchRes.kind, message: batchRes.message } })
+        return true
+      }
+      patch.batch = batchRes.batch
     }
     if (Object.keys(patch).length === 0) {
       return invalidRequest(respond, "Name at least one task field to update.")
@@ -292,6 +234,7 @@ export async function handleSuperviseWriteRoute(
       ...(typeof body.branch === "string" ? { branch: body.branch } : {}),
       ...(lease.leaseMs !== undefined ? { leaseMs: lease.leaseMs } : {}),
       ...(body.ignoreDependencies === true ? { ignoreDependencies: true } : {}),
+      ...(body.ignoreHandoff === true ? { ignoreHandoff: true } : {}),
       now: now(),
     })
     return respondTaskOutcome(res, respond, "Task could not be claimed.")
@@ -321,6 +264,9 @@ export async function handleSuperviseWriteRoute(
       ...(typeof body.sessionId === "string" ? { sessionId: body.sessionId } : {}),
       ...(typeof body.attempt === "number" ? { attempt: body.attempt } : {}),
       ...(body.force === true ? { force: true } : {}),
+      ...(body.handoff !== undefined ? { handoff: body.handoff as never } : {}),
+      ...(body.note !== undefined ? { note: body.note as string } : {}),
+      ...(typeof body.status === "string" ? { status: body.status as TaskStatus } : {}),
       now: now(),
     })
     return respondTaskOutcome(res, respond, "Claim could not be released.")

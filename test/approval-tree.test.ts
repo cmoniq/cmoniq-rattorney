@@ -136,7 +136,7 @@ test("D13: shared validateAndApproveRequest binds commit approval for judgement-
 
 const SERVICE_TOKEN = "test-tree-token"
 const OLD_REPO = "/home/dev/projects/simon_ide/.git"
-const NEW_REPO = "/home/dev/projects/simon-workbench/.git"
+const NEW_REPO = "/home/dev/projects/my-workspace/.git"
 const TREE = "8ccfcc7306e0fd55fcec5bfea2a7ac67afa495da"
 
 /** An entry of the ledger: a commit of a repository that was approved. */

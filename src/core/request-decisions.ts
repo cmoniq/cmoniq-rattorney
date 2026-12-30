@@ -1,13 +1,21 @@
 import {
   hasAwaitingQuestions,
   isJudgementNeeded,
+  isRequestInProgress,
   verdictOfRequest,
   type Decision,
   type MessageRecord,
   type RequestEntry,
 } from "./model.js"
-import { REQUEST_ACCEPTED } from "./states.js"
+import { REQUEST_ACCEPTED, REQUEST_SUPERSEDED } from "./states.js"
 import { governingOf } from "./target-record.js"
+import type { Store } from "../store/types.js"
+
+/** Guarded record-mutation callback supplied by the request lifecycle. */
+type ChangeRecord = (
+  recordId: string,
+  mutate: (record: MessageRecord) => boolean,
+) => Promise<MessageRecord | undefined>
 
 /**
  * The decisions that the facts of a session draw.
@@ -47,6 +55,97 @@ export function acceptLaterReadings(
     accepted.push(request.id)
   }
   return accepted
+}
+
+/**
+ * Conclude an earlier blocked request of the same session when a later reading continues it.
+ *
+ * A request that is still in flight without a decision, is not waiting for the judgement of
+ * Simon (SRQ-RAT-126), and is blocked by a blocking ambiguity or open clarifying question is
+ * concluded as `superseded` with reason `"continued"`. Requests already decided explicitly in
+ * the reading (`applied`) are left alone.
+ */
+export function supersedeContinuedBlocked(
+  record: MessageRecord,
+  requestId: string,
+  applied: readonly string[],
+  at: string,
+): boolean {
+  if (applied.includes(requestId)) return false
+  const request = record.requests.find((r) => r.id === requestId)
+  if (!request) return false
+  if (!isRequestInProgress(request)) return false
+  // A request that waits for the judgement of Simon is carried, never auto-superseded (SRQ-RAT-126).
+  if (isJudgementNeeded(request)) return false
+  if (verdictOfRequest(request) !== "blocking" && !hasAwaitingQuestions(request)) return false
+  recordDecision(request, {
+    request: request.id,
+    kind: REQUEST_SUPERSEDED,
+    at,
+    reason: "continued",
+  })
+  return true
+}
+
+/** Apply explicit decisions from a reading to earlier requests in the same session. */
+export async function applyExplicitDecisions(params: {
+  store: Pick<Store, "findMessageByRequestId">
+  changeRecord: ChangeRecord
+  session: string
+  decisions?: ReadonlyArray<{ readonly request?: string; readonly kind?: string }>
+  at: string
+}): Promise<string[]> {
+  const applied: string[] = []
+  for (const decision of params.decisions ?? []) {
+    const id = decision.request?.trim()
+    if (!id || (decision.kind !== "accepted" && decision.kind !== "superseded")) continue
+    const targetRecord = await params.store.findMessageByRequestId(id)
+    if (!targetRecord || targetRecord.session !== params.session) continue
+    const targetReq = targetRecord.requests.find((r) => r.id === id)
+    if (!targetReq) continue
+    const kind = decision.kind
+    const landed = await params.changeRecord(targetRecord.id, (fresh) => {
+      const req = fresh.requests.find((r) => r.id === id)
+      if (!req) return false
+      recordDecision(req, { request: id, kind, at: params.at, reason: "mentioned" })
+      return true
+    })
+    if (landed) applied.push(id)
+  }
+  return applied
+}
+
+/**
+ * Conclude earlier blocked requests of the same session continued by a reading without an
+ * explicit decision entry, before question resolution clears `awaiting`.
+ */
+export async function supersedeContinuedRequests(params: {
+  store: Pick<Store, "findMessageByRequestId">
+  changeRecord: ChangeRecord
+  session: string
+  currentRecordId: string
+  requests?: ReadonlyArray<{ readonly continues?: string }>
+  applied: readonly string[]
+  at: string
+}): Promise<string[]> {
+  const continuedIds = new Set<string>()
+  for (const rawReq of params.requests ?? []) {
+    const id = rawReq.continues?.trim()
+    if (!id || params.applied.includes(id) || continuedIds.has(id)) continue
+    continuedIds.add(id)
+  }
+  const superseded: string[] = []
+  for (const id of continuedIds) {
+    const targetRecord = await params.store.findMessageByRequestId(id)
+    if (!targetRecord || targetRecord.session !== params.session || targetRecord.id === params.currentRecordId) continue
+    let changed = false
+    await params.changeRecord(targetRecord.id, (fresh) => {
+      changed = supersedeContinuedBlocked(fresh, id, params.applied, params.at)
+      return changed
+    })
+    if (changed) superseded.push(id)
+  }
+  return superseded
 }
 
 /**

@@ -225,6 +225,7 @@ test("migrate_closed_task_status rewrites legacy closed tasks to resolved or sup
     await store.putTask(makeLegacyTask("task:old-completed", "closed", "completed"))
     await store.putTask(makeLegacyTask("task:old-unset", "closed"))
     await store.putTask(makeLegacyTask("task:old-superseded", "closed", "superseded"))
+    await store.putTask(makeLegacyTask("task:old-wontdo", "wont-do"))
     await store.putTask(makeLegacyTask("task:keep-open", "open"))
     await store.putTask(makeLegacyTask("task:keep-declined", "declined", "declined"))
 
@@ -239,17 +240,20 @@ test("migrate_closed_task_status rewrites legacy closed tasks to resolved or sup
     // Dry-run does not mutate records.
     const dry = await mod.migrateClosedTasks(store, { apply: false })
     assert.equal(dry.applied, false)
-    assert.equal(dry.total, 5)
-    assert.equal(dry.migrated.length, 3)
+    assert.equal(dry.total, 6)
+    assert.equal(dry.migrated.length, 4)
     assert.equal((await store.getTask("task:old-completed"))?.value.status, "closed" as TaskStatus)
+    assert.equal((await store.getTask("task:old-wontdo"))?.value.status, "wont-do" as TaskStatus)
 
     // Apply writes the migrated statuses.
     const applied = await mod.migrateClosedTasks(store, { apply: true })
     assert.equal(applied.applied, true)
-    assert.equal(applied.migrated.length, 3)
+    assert.equal(applied.migrated.length, 4)
     assert.equal((await store.getTask("task:old-completed"))?.value.status, "resolved")
     assert.equal((await store.getTask("task:old-unset"))?.value.status, "resolved")
     assert.equal((await store.getTask("task:old-superseded"))?.value.status, "superseded")
+    assert.equal((await store.getTask("task:old-wontdo"))?.value.status, "declined")
+    assert.equal((await store.getTask("task:old-wontdo"))?.value.resolution, "declined")
     assert.equal((await store.getTask("task:keep-open"))?.value.status, "open")
     assert.equal((await store.getTask("task:keep-declined"))?.value.status, "declined")
   } finally {

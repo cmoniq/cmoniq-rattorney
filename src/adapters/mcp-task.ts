@@ -1,4 +1,5 @@
 import { buildTaskHistory } from "../core/task-history.js"
+import { classifyTask, loadPredecessorClosure } from "../core/task-classification.js"
 import { diffTaskSince, parseSinceTime } from "../core/task-diff.js"
 import { taskPlan } from "../core/context-plans.js"
 import { withShortTaskId } from "../core/task-short-id.js"
@@ -55,5 +56,13 @@ export async function runGetTask(
   }
   const history = buildTaskHistory(task)
   if (diff) return markedJsonResult(taskPlan(task), diffTaskSince(history, since))
-  return markedJsonResult(taskPlan(task), { ...withShortTaskId(task), currentSince: history.current.at })
+  const nowMs = Date.now()
+  const closure = await loadPredecessorClosure(deps.store, [task])
+  const classification = classifyTask(task, closure, nowMs)
+  return markedJsonResult(taskPlan(task), {
+    ...withShortTaskId(task),
+    effectiveStatus: classification.effectiveStatus,
+    holdReasons: [...classification.holdReasons],
+    currentSince: history.current.at,
+  })
 }

@@ -6,6 +6,7 @@
  * task is read - on the terminal and in the exported file.
  */
 import { changedStateFields } from "../core/task-history.js"
+import type { TaskClassification } from "../core/task-classification.js"
 import type { TaskDiff } from "../core/task-diff.js"
 import type { Task, TaskBatch, TaskHistory, TaskState, TaskVerificationItem, TaskVersion } from "../core/work-model.js"
 
@@ -27,6 +28,12 @@ function renderState(state: TaskState, changed: string[]): string[] {
   if (state.chain) lines.push(`- chain: ${state.chain}`)
   if (state.tags && state.tags.length > 0) lines.push(`- tags: ${state.tags.join(", ")}`)
   lines.push(state.blockedBy.length > 0 ? `- blocked by: ${state.blockedBy.join(", ")}` : "- blocked by: none")
+  if (state.handoff) {
+    const parts = [`to=${state.handoff.to}`]
+    if (state.handoff.host) parts.push(`host=${state.handoff.host}`)
+    if (state.handoff.after) parts.push(`after=${state.handoff.after}`)
+    lines.push(`- handoff: ${parts.join(" ")} — ${state.handoff.summary}`)
+  }
   lines.push(...renderChecks(state.verification))
   if (changed.length > 0) lines.push(`- changed: ${changed.join(", ")}`)
   return lines
@@ -114,10 +121,20 @@ export function renderTaskHistoryMarkdown(history: TaskHistory): string {
  * The time the state of the task now began is named when the caller knows it: a reader
  * that saw the task before can tell whether it changed since that read.
  */
-export function renderTaskMarkdown(task: Task, currentSince?: string): string {
+export function renderTaskMarkdown(
+  task: Task,
+  currentSince?: string,
+  classification?: TaskClassification,
+): string {
   const lines: string[] = [`# ${task.title}`, ""]
   lines.push(`- id: ${task.id}`)
   lines.push(`- status: ${task.status}`)
+  if (classification) {
+    lines.push(`- effective status: ${classification.effectiveStatus}`)
+    if (classification.holdReasons.length > 0) {
+      lines.push(`- hold reasons: ${classification.holdReasons.join(", ")}`)
+    }
+  }
   lines.push(`- project: ${task.project}`)
   if (task.chain) lines.push(`- chain: ${task.chain}`)
   if (task.tags && task.tags.length > 0) lines.push(`- tags: ${task.tags.join(", ")}`)
@@ -141,6 +158,16 @@ export function renderTaskMarkdown(task: Task, currentSince?: string): string {
   if (task.batch) {
     lines.push("", "## Room plan", "")
     lines.push(...renderRoomPlan(task))
+  }
+
+  if (task.handoff) {
+    lines.push("", "## Handoff", "")
+    lines.push(`- to: ${task.handoff.to}`)
+    if (task.handoff.host) lines.push(`- host: ${task.handoff.host}`)
+    if (task.handoff.after) lines.push(`- after: ${task.handoff.after}`)
+    lines.push(`- summary: ${task.handoff.summary}`)
+    lines.push(`- recorded: ${task.handoff.at}`)
+    if (task.handoff.fromSession) lines.push(`- from session: ${task.handoff.fromSession}`)
   }
 
   if (task.wakeUp) {
@@ -225,6 +252,16 @@ function renderDiffValues(diff: TaskDiff): string[] {
   }
   if (current.blockedBy !== undefined) {
     lines.push(current.blockedBy.length > 0 ? `- blocked by: ${current.blockedBy.join(", ")}` : "- blocked by: none")
+  }
+  if (diff.changedFields.includes("handoff")) {
+    if (current.handoff) {
+      const parts = [`to=${current.handoff.to}`]
+      if (current.handoff.host) parts.push(`host=${current.handoff.host}`)
+      if (current.handoff.after) parts.push(`after=${current.handoff.after}`)
+      lines.push(`- handoff: ${parts.join(" ")} — ${current.handoff.summary}`)
+    } else {
+      lines.push("- handoff: cleared")
+    }
   }
   if (current.verification !== undefined) lines.push(...renderChecks(current.verification))
   if (current.body !== undefined) lines.push("- body:", "", current.body.trimEnd())

@@ -29,6 +29,7 @@ import type { Store } from "../store/types.js"
 import type { FeaturesConfig } from "../charter/features.js"
 import { carryFocusToReading } from "./carry-focus.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "./current-request.js"
+import { withReplyContents } from "./reply-contents.js"
 import { buildRattorneyClarifyUiLink } from "./tool-ui-link.js"
 import {
   commitReadingFocus,
@@ -196,7 +197,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
       : undefined
   const question = await askForCurrentRequest(host.engine, session, host.env)
   const body = [res.message + ids, carried, reminder, question].filter(Boolean).join("\n")
-  return renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(body, res.record))
+  return renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(await withReplyContents(body, host.engine, session, []), res.record))
 }
 
 /** Keep the same acknowledgement on both tool interfaces, including every request state. */
@@ -219,7 +220,8 @@ async function clarifyRequest(args: Record<string, unknown>, host: RequestToolHo
   if (res.record) await host.publish?.(session, res.record)
   host.log?.(`rattorney: clarify session_id=${session} ok=${res.ok}`)
   const uiLink = res.ok ? buildRattorneyClarifyUiLink(session, host.env) : undefined
-  return renderMarkedOutput(plans.questionPlan(res), toolAcknowledgement(res.message, res.record, uiLink ? { uiLink } : undefined))
+  const text = await withReplyContents(res.message, host.engine, session, res.ok && res.requestId ? [res.requestId] : [])
+  return renderMarkedOutput(plans.questionPlan(res), toolAcknowledgement(text, res.record, uiLink ? { uiLink } : undefined))
 }
 
 /** Tool 3: record validation of one request or a batch (`validations[]`) against expected results. */
@@ -270,7 +272,8 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
     const question = validatedIds.length > 0 ? await askForCurrentRequest(host.engine, session, host.env) : undefined
     if (question) lines.push(question)
     host.log?.(`rattorney: validation-batch session_id=${session} count=${batch.length} ok=${validatedIds.length}`)
-    return renderMarkedOutput(plans.batchVerdictPlan(validatedIds), toolAcknowledgement(lines.join("\n"), lastRecord))
+    const text = await withReplyContents(lines.join("\n"), host.engine, session, validatedIds)
+    return renderMarkedOutput(plans.batchVerdictPlan(validatedIds), toolAcknowledgement(text, lastRecord))
   }
 
   if (typeof args.verdict !== "string" || !args.verdict.trim()) {
@@ -293,7 +296,8 @@ async function validateRequest(args: Record<string, unknown>, host: RequestToolH
   if (res.record) await host.publish?.(session, res.record)
   host.log?.(`rattorney: validation session_id=${session} ok=${res.ok}`)
   const question = res.ok ? await askForCurrentRequest(host.engine, session, host.env) : undefined
-  const text = [res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message, question].filter(Boolean).join("\n")
+  const status = [res.approvalNote ? `${res.message} ${res.approvalNote}` : res.message, question].filter(Boolean).join("\n")
+  const text = await withReplyContents(status, host.engine, session, res.ok && res.requestId ? [res.requestId] : [])
   return renderMarkedOutput(plans.verdictPlan(res), toolAcknowledgement(text, res.record))
 }
 

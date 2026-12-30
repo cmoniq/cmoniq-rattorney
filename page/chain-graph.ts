@@ -1,10 +1,6 @@
+import { effectiveStatusOf } from "./filters.js"
 import { getSpecialChainSpec, type SpecialChainId } from "./special-chains.js"
-import type { ChainFilterMode, TaskOverviewItem, TaskStatus } from "./types.js"
-
-const TERMINAL_STATUSES = new Set<TaskStatus>(["resolved", "declined", "dropped", "superseded"])
-function isTerminal(status: TaskStatus): boolean {
-  return TERMINAL_STATUSES.has(status)
-}
+import type { ChainFilterMode, TaskOverviewItem } from "./types.js"
 
 /** Aggregated group representing either a named chain or an unnamed dependency cluster. */
 export interface ChainGroup {
@@ -26,14 +22,16 @@ export interface ChainGroup {
 
 function sortStageTasks(tasks: TaskOverviewItem[]): TaskOverviewItem[] {
   return tasks.sort((a, b) => {
-    const aTerm = Number(isTerminal(a.status))
-    const bTerm = Number(isTerminal(b.status))
+    const aEff = effectiveStatusOf(a)
+    const bEff = effectiveStatusOf(b)
+    const aTerm = Number(aEff === "closed")
+    const bTerm = Number(bEff === "closed")
     if (aTerm !== bTerm) return aTerm - bTerm
     if (a.isReady !== b.isReady) return a.isReady ? -1 : 1
-    if (a.status === "blocked" && b.status !== "blocked") return -1
-    if (b.status === "blocked" && a.status !== "blocked") return 1
-    if (a.status === "ongoing" && b.status !== "ongoing") return -1
-    if (b.status === "ongoing" && a.status !== "ongoing") return 1
+    if (aEff === "blocked" && bEff !== "blocked") return -1
+    if (bEff === "blocked" && aEff !== "blocked") return 1
+    if (aEff === "ongoing" && bEff !== "ongoing") return -1
+    if (bEff === "ongoing" && aEff !== "ongoing") return 1
     return b.updatedAt.localeCompare(a.updatedAt)
   })
 }
@@ -106,14 +104,15 @@ function buildGroupStats(key: string, name: string, isNamed: boolean, tasks: rea
   for (const task of tasks) {
     projectSet.add(task.project)
     if (task.updatedAt > latestUpdate) latestUpdate = task.updatedAt
-    if (isTerminal(task.status)) {
+    const effective = effectiveStatusOf(task)
+    if (effective === "closed") {
       terminalCount += 1
       if (task.status === "resolved") resolvedCount += 1
     } else {
       activeCount += 1
-      if (task.status === "blocked") stuckCount += 1
-      if (task.status === "blocked" || task.unresolvedBlockersCount > 0) blockedCount += 1
-      if (task.status === "ongoing") ongoingCount += 1
+      if (effective === "blocked") stuckCount += 1
+      if (effective === "blocked" || effective === "waiting" || task.unresolvedBlockersCount > 0) blockedCount += 1
+      if (effective === "ongoing") ongoingCount += 1
       if (task.isReady) readyCount += 1
     }
   }

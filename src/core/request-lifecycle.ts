@@ -13,7 +13,7 @@ import { parseMood, validateAmbiguity } from "./reading-input.js"
 import { recordAskedQuestion, resolutionsOfReading, resolveOpenQuestions } from "./questions.js"
 import { mutateMessageRecord } from "./record-mutation.js"
 import { RecordQueue } from "./record-queue.js"
-import { acceptLaterReadings, carriedNote, carriedRefusal, recordDecision } from "./request-decisions.js"
+import { acceptLaterReadings, applyExplicitDecisions, carriedNote, carriedRefusal, supersedeContinuedRequests } from "./request-decisions.js"
 import { findTargetRecord, governingOf, latestOpenRecord } from "./target-record.js"
 import { WorkLinker, type WorkTaskView } from "./work-link.js"
 import { Store } from "../store/types.js"
@@ -208,24 +208,27 @@ export class RequestLifecycle {
       return { ok: false, message: `The reading of this message is on record already (${record.id}).` }
     }
 
-    // Apply explicit decisions on open requests of earlier messages in this session.
-    const applied: string[] = []
+    // Apply explicit decisions and auto-supersede continued blocked parents before question
+    // resolution clears `awaiting` (keeping `judgement-needed` requests carried per SRQ-RAT-126).
     const now = new Date().toISOString()
-    for (const decision of input.decisions ?? []) {
-      const id = decision.request?.trim()
-      if (!id || (decision.kind !== "accepted" && decision.kind !== "superseded")) continue
-      const targetRecord = await this.store.findMessageByRequestId(id)
-      if (!targetRecord || targetRecord.session !== input.session) continue
-      const targetReq = targetRecord.requests.find((r) => r.id === id)
-      if (!targetReq) continue
-      const landed = await this.changeRecord(targetRecord.id, (fresh) => {
-        const req = fresh.requests.find((r) => r.id === id)
-        if (!req) return false
-        recordDecision(req, { request: id, kind: decision.kind, at: now, reason: "mentioned" })
-        return true
-      })
-      if (landed) applied.push(id)
-    }
+    const changeRecord = (recordId: string, mutate: (fresh: MessageRecord) => boolean) =>
+      this.changeRecord(recordId, mutate)
+    const applied = await applyExplicitDecisions({
+      store: this.store,
+      changeRecord,
+      session: input.session,
+      decisions: input.decisions,
+      at: now,
+    })
+    const continuedSuperseded = await supersedeContinuedRequests({
+      store: this.store,
+      changeRecord,
+      session: input.session,
+      currentRecordId: record.id,
+      requests: input.requests,
+      applied,
+      at: now,
+    })
 
     // The resolution of a blocking question is the agent's record (D25): the reading that
     // decides about the request, or that continues it with the answer, resolves it.
@@ -243,6 +246,7 @@ export class RequestLifecycle {
     // requests (explicit decisions above still apply), and except requests with an open blocking
     // question (D19, D25, D30), an unasked blocking ambiguity, or a judgement-needed verdict
     // (SRQ-RAT-126).
+    const decidedSoFar = [...applied, ...continuedSuperseded]
     const isChatOnly = Boolean(chatText) && raised.length === 0
     const sessionRecords = await this.store.listMessagesBySession(input.session)
     const accepted: string[] = []
@@ -250,7 +254,7 @@ export class RequestLifecycle {
       for (const earlier of sessionRecords) {
         if (earlier.id === record.id) continue
         let decided: string[] = []
-        await this.changeRecord(earlier.id, (fresh) => (decided = acceptLaterReadings(fresh, applied, now)).length > 0)
+        await this.changeRecord(earlier.id, (fresh) => (decided = acceptLaterReadings(fresh, decidedSoFar, now)).length > 0)
         accepted.push(...decided)
       }
     }
@@ -294,7 +298,7 @@ export class RequestLifecycle {
       message: `The reading is on record in ${saved.id} (state=${saved.state}, requests=${raised.length}, decisions=${applied.length}).${carriedNote(saved, sessionRecords)}${warning}`,
       record: saved,
       raisedIds: raised.map((r) => r.id),
-      appliedDecisions: [...applied, ...accepted],
+      appliedDecisions: [...applied, ...continuedSuperseded, ...accepted],
     }
   }
 

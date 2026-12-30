@@ -64,8 +64,8 @@ function makeMeterTd(
   idleText: string,
 ): HTMLTableCellElement {
   const td = el("td")
-  const cell = el("div", "quotapus-meter-cell")
-  const head = el("div", "quotapus-meter-head")
+  const cell = el("div", "lc-quotapus-meter")
+  const head = el("div", "lc-quotapus-meter-head")
   if (share === undefined) {
     head.appendChild(el("span", "lc-small-print", idleText))
     cell.appendChild(head)
@@ -112,8 +112,8 @@ export function buildTopRecommendationSummary(rec: LaunchQuotaRecommendation): s
 
 function makePaceTd(rec: LaunchQuotaRecommendation): HTMLTableCellElement {
   const td = el("td")
-  const cell = el("div", "quotapus-pace-cell")
-  const tagRow = el("div", "chip-row")
+  const cell = el("div", "lc-quotapus-pace")
+  const tagRow = el("div", "lc-quotapus-chips")
   tagRow.appendChild(makeTelemetryTag(paceLabel(rec.paceStatus), telemetryClassForPace(rec.paceStatus, rec.usableShareLeft)))
   cell.appendChild(tagRow)
 
@@ -142,14 +142,14 @@ export function renderPoolsLedgerPanel(
   const totalPools = recommended.length + excluded.length
   const panel = el("section", "lc-panel")
   const head = el("div", "lc-panel-head")
-  const left = el("div", "chip-row")
+  const left = el("div", "lc-quotapus-chips")
   left.appendChild(el("h3", "", "Subscription Pools"))
   left.appendChild(el("span", "lc-count", String(totalPools)))
   head.appendChild(left)
   head.appendChild(el("span", "lc-small-print", "Ranked by weekly reset urgency"))
   panel.appendChild(head)
 
-  const scroll = el("div", "table-scroll")
+  const scroll = el("div", "lc-quotapus-ledger-scroll")
   const table = el("table", "lc-table")
   const thead = el("thead")
   const headerRow = el("tr")
@@ -165,11 +165,14 @@ export function renderPoolsLedgerPanel(
 
   recommended.forEach((rec, idx) => {
     const tr = el("tr")
-    if (idx === 0) tr.setAttribute("aria-current", "true")
+    if (idx === 0) {
+      tr.className = "lc-quotapus-row-top"
+      tr.setAttribute("aria-current", "true")
+    }
 
     const poolTd = el("td")
-    const poolCell = el("div", "quotapus-pool-cell")
-    const poolHead = el("div", "quotapus-pool-head")
+    const poolCell = el("div", "lc-quotapus-pool")
+    const poolHead = el("div", "lc-quotapus-pool-head")
     poolHead.appendChild(el("span", "lc-count", `#${rec.rank}`))
     poolHead.appendChild(el("strong", "", rec.label))
     poolCell.appendChild(poolHead)
@@ -182,7 +185,7 @@ export function renderPoolsLedgerPanel(
     tr.appendChild(makeMeterTd(rec.weekShareLeft ?? rec.usableShareLeft, rec.weekResetHours, "—"))
     tr.appendChild(makePaceTd(rec))
 
-    const actionTd = el("td", "quotapus-action-cell")
+    const actionTd = el("td", "lc-quotapus-action")
     if (rec.ide) {
       const btn = el("button", "lc-button lc-button-small", "Launch")
       btn.type = "button"
@@ -204,8 +207,8 @@ export function renderPoolsLedgerPanel(
     const tr = el("tr")
 
     const poolTd = el("td")
-    const poolCell = el("div", "quotapus-pool-cell")
-    const poolHead = el("div", "quotapus-pool-head")
+    const poolCell = el("div", "lc-quotapus-pool")
+    const poolHead = el("div", "lc-quotapus-pool-head")
     poolHead.appendChild(el("span", "lc-small-print lc-mono", "—"))
     poolHead.appendChild(el("strong", "", excl.label))
     poolCell.appendChild(poolHead)
@@ -218,15 +221,15 @@ export function renderPoolsLedgerPanel(
     tr.appendChild(makeMeterTd(excl.weekShareLeft, excl.weekResetHours, "—"))
 
     const paceTd = el("td")
-    const paceCell = el("div", "quotapus-pace-cell")
-    const tagRow = el("div", "chip-row")
+    const paceCell = el("div", "lc-quotapus-pace")
+    const tagRow = el("div", "lc-quotapus-chips")
     tagRow.appendChild(makeTelemetryTag(excl.kind.replace(/_/g, " "), "st-drifted"))
     paceCell.appendChild(tagRow)
     paceCell.appendChild(el("span", "lc-small-print", excl.reason))
     paceTd.appendChild(paceCell)
     tr.appendChild(paceTd)
 
-    const actionTd = el("td", "quotapus-action-cell")
+    const actionTd = el("td", "lc-quotapus-action")
     actionTd.appendChild(el("span", "lc-small-print", "—"))
     tr.appendChild(actionTd)
     tbody.appendChild(tr)

@@ -267,8 +267,8 @@ test("TST-RAT-185: delivery checkpoint validates optional non-empty host, retain
     assert.match(refused.err, /Delivery host must be a non-empty string/)
   }
 
-  const withHost = { ...base, host: "simon-desktop" }
-  const saved = await save("worker-a", 1, { host: "simon-desktop" })
+  const withHost = { ...base, host: "dev-workstation" }
+  const saved = await save("worker-a", 1, { host: "dev-workstation" })
   assert.equal(saved.code, 0, saved.err)
   assert.deepEqual(JSON.parse(saved.out), withHost)
 

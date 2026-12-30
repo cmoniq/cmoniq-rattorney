@@ -11,7 +11,7 @@ ai_reason: "Updated during Wave B4 requirements review (2026-12-10) and aligned 
 >
 > **Required by:** [PRQ-RAT-001](../intent/PRQ-RAT-001-agents-do-what-the-developer-asked-for.md), [PRQ-RAT-002](../intent/PRQ-RAT-002-finish-work-without-waiting.md), [PRQ-RAT-003](../intent/PRQ-RAT-003-problems-stay-visible.md)
 >
-> **Realised by:** `src/core/engine.ts`, `src/core/questions.ts`, `src/core/requirement-refs.ts`, `src/core/requirement-context.ts`, `src/core/requirement-gate.ts`, `src/core/requirement-search.ts`, `src/core/write-detect.ts`, `src/adapters/read-budget-tool.ts`, `src/adapters/session-contract-tool.ts`, `src/adapters/request-tool-core.ts`
+> **Realised by:** `src/core/engine.ts`, `src/core/questions.ts`, `src/core/requirement-refs.ts`, `src/core/requirement-context.ts`, `src/core/requirement-gate.ts`, `src/core/requirement-search.ts`, `src/core/write-detect.ts`, `src/adapters/read-budget-tool.ts`, `src/adapters/session-contract-tool.ts`, `src/adapters/request-tool-core.ts`, `src/adapters/reply-contents.ts`
 
 ## The story
 
@@ -36,6 +36,7 @@ The agent works with rattorney connected through `ide-adapter`, and the store is
 3. The agent records how the agent understands the request, citing valid requirement references where requirements govern the work; while `reqcoon` is registered and enabled and the workspace registers projects, tracked edits require a fresh requirement context covering the owning project (`SRQ-RAT-187`, `SRQ-RAT-188`).
 4. While the latest message blocks writes, rattorney blocks detected writes through `ide-adapter`.
 5. Once the reading is recorded with no blocking question, the agent works and records a validation with expected result and evidence.
+6. When every request of the message is validated, a blocking question is recorded, or a chat note is recorded, rattorney tells the agent what the reply to the developer has to contain, including the requests of earlier messages settled since the message arrived.
 
 ## Alternative flows
 

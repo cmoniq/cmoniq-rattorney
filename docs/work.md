@@ -29,28 +29,31 @@ predecessors), and the session that holds it right now.
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
 | `taskFocus` | the ordered focus steps of the task: `label`, the optional `profile` and `abilities`, the `resolvedAbilities` of the step, its `status` (`pending`, `active`, `completed`, `skipped`), and the `evidence` or `skipReason` of a step that ended |
 | `wakeUp` | optional wake-up trigger on a `backlog` or `blocked` task: UTC calendar date `after` (`YYYY-MM-DD`), deterministic `cue` (`paths`, `commands`, `keywords`, `projects`), and optional `snoozedUntil` (`YYYY-MM-DD`) |
+| `handoff` | optional structured handoff on an unfinished task: next actor (`to`: `agent` or `human`), compact next step (`summary`, `<= 240` chars), optional target `host` (`<= 64` chars, whitespace-free), optional UTC `after` (`YYYY-MM-DD` or timezone-qualified ISO-8601), plus engine-set `at` and optional `fromSession` (`SRQ-RAT-210`, `SRQ-RAT-211`) |
 | `verification` | the checklist: `check`, `status` (`pending`, `passed`, `failed`, `skipped`), optional `comment` |
 | `notes` | the notes: `at`, `kind` (`handoff`, `problem`, `info`), `text`, and the optional `count` and `lastRepeatAt` of a note that was written more than once |
 | `versions` | the earlier versions of the task, in the order of the changes |
 | `commits`, `requestIds` | the commits and the requests that belong to the task |
 
 A task is **ready** when it is `open` (or `ongoing` with a lease that has run out), holds
-no live lease, and every predecessor is `resolved`. `rattorney task ready` lists the queue of
-the ready work.
+no live lease, is not held by a future `handoff.after` or `handoff.to === "human"`, and
+every predecessor is `resolved`. `rattorney task ready` lists the queue of the ready work
+(with optional `--host <name>` keeping tasks without `handoff.host` or matching that host).
 
 ### The commands of a task
 
 ```bash
-rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
-rattorney task list     [--project <id>] [--status <s1,s2>] [--chain <name>] [--tags <t1,t2>]    (compact summaries)
+rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
+rattorney task list     [--project <id>] [--status <s1,s2>] [--effective <e1,e2>] [--chain <name>] [--tags <t1,t2>] [--handoff-to agent|human] [--host <name>]    (compact summaries)
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
-rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>]                       (the unblocked ready queue)
+rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>] [--host <name>]       (the unblocked ready queue)
 rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
 rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
-rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]
 rattorney task renew    <id> [--session <id>] [--lease-min <n>]
-rattorney task release  <id> [--session <id>] [--force]
-rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+rattorney task release  <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]
+rattorney task handoff  <id> --to agent|human --summary "<text>" [--host <name>] [--after <YYYY-MM-DD|ISO-TZ>] [--note "<md>"] [--status open|backlog|blocked] [--session <id>] [--force]
+rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
 rattorney task snooze   <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<what was observed>"] [--reason "<why it was skipped>"]
@@ -140,6 +143,43 @@ rattorney task update <id> --clear-wake-up
   replicates across machines. Mutations touching a wake-up trigger (and opportunistic contract
   publication refreshes) push a compact machine-wide `deferred-wakeups` snapshot (no bodies or
   notes) to `rizzstructions` fail-open (`SRQ-RIZ-084`).
+
+### Structured handoffs
+
+An unfinished task (`backlog`, `open`, `ongoing`, `blocked`) may carry an optional structured
+`handoff` record (`SRQ-RAT-210`, `SRQ-RAT-211`) orthogonal to stored `TaskStatus` so active work
+can move cleanly across sessions, hosts, sub-day UTC wait windows, or agent-to-human handovers
+without leaving expired `ongoing` claims behind:
+
+```bash
+rattorney task handoff <id> --to agent --host workstation-b --after 2026-12-29T22:22:18Z \
+  --summary "Verify 24h check history on build-host and close." --note "Detailed verification steps..."
+rattorney task list --handoff-to human
+rattorney task ready --host workstation-b
+rattorney task claim <id> --ignore-handoff
+rattorney task update <id> --clear-handoff
+```
+
+- **Fields & strict validation:** `to` (`agent` or `human`), `summary` (trimmed, non-empty,
+  `<= 240` chars), optional `host` (trimmed, non-empty, whitespace-free, `<= 64` chars,
+  case-preserving), optional `after` (`YYYY-MM-DD` UTC calendar date interpreted as `00:00:00.000Z`,
+  or timezone-qualified ISO-8601 timestamp with `Z` or `±HH:MM`; timezone-less timestamps are
+  refused), plus engine-set `at` and optional `fromSession`. Unknown keys and terminal targets are
+  refused across every interface.
+- **Atomic handoff-on-release:** `rattorney task handoff <id>`, MCP `release_task` with `handoff`,
+  and `POST /supervise/tasks/:id/release` with `handoff` atomically save `task.handoff`, append a
+  `handoff` note (using `--note`/`note` or falling back to `summary`, repeat-folded per
+  `SRQ-RAT-189`), release any active claim held by the caller (deactivating active focus steps per
+  `SRQ-RAT-182` and moving `ongoing` to `open` unless `--status backlog|blocked` is given), and
+  record the transition in task version history (`SRQ-RAT-135`).
+- **Classification, readiness, and claim gating:** On `open` tasks, a future `handoff.after`
+  classifies as `effectiveStatus: "waiting"` with `holdReasons` carrying `"handoff-wait"` (plus
+  `"human-handoff"` when `to === "human"`), and a due `to: "human"` handoff classifies as
+  `effectiveStatus: "blocked"` with `"human-handoff"`. Both are excluded from ready-task listings
+  and refused on `claim` unless `--ignore-handoff` / `ignoreHandoff: true` is passed. A due
+  `to: "agent"` handoff classifies as `open` and is claimable without override (host affinity filters
+  listings via `--host` rather than hard-blocking cross-host claims). Claiming or closing a task
+  clears the active `handoff` field while preserving `notes[]` and version history.
 
 ### The claim
 
@@ -259,7 +299,7 @@ asks the command.
 
 ```json
 // .rattorney/release.json
-{ "project": "simon-workbench", "status": { "kind": "command", "command": "node status.mjs --json" } }
+{ "project": "my-workspace", "status": { "kind": "command", "command": "node status.mjs --json" } }
 ```
 
 The answer of the command is a JSON object: every tool that carries unreleased changes, with the

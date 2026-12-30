@@ -144,7 +144,7 @@ function loadWorkspaceSurfaces(workspaceRoot: string): ParsedProjectSurface[] {
     const surface = readProjectSurface(join(dir, entry), entry.slice(0, -".json".length), workspaceRoot)
     if (surface) surfaces.push(surface)
   }
-  // Longest project root wins when projects nest (e.g. rattorney inside simon-workbench).
+  // Longest project root wins when projects nest (e.g. rattorney inside a workspace monorepo).
   return surfaces.sort((a, b) => b.rootRel.length - a.rootRel.length || a.id.localeCompare(b.id))
 }
 

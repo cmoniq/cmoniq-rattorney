@@ -56,8 +56,8 @@ async function seedStore(): Promise<{
   await work.addTaskNote({ taskId: openTaskId, kind: "info", text: "Hand-off note visible to supervisor" })
 
   const claimedRes = await work.createTask({
-    project: "marvin",
-    title: "Active claimed task on marvin",
+    project: "alpha",
+    title: "Active claimed task on alpha",
     body: "Body of claimed task.",
     blockedBy: [openTaskId],
     tags: ["supervisor"],
@@ -111,7 +111,7 @@ async function seedStore(): Promise<{
   assert.equal(incRes.ok, true)
   const incidentId = incRes.value!.id
 
-  // Seed a developer message with sensitive text referencing project "pigeonhold".
+  // Seed a developer message with sensitive text referencing project "beta".
   const recentIso = new Date().toISOString()
   await store.putMessage({
     id: "msg:2026-12-28T22-00-00-000Z:ses_dev_secret",
@@ -133,7 +133,7 @@ async function seedStore(): Promise<{
           title: "Secret request title",
           "requested-action": SECRET_REQUEST_TEXT,
           "expected-result": "Secret result",
-          requirements: [{ project: "pigeonhold", srqs: ["SRQ-PGH-015"] }],
+          requirements: [{ project: "beta", srqs: ["SRQ-BET-015"] }],
         },
       },
     ],
@@ -243,14 +243,14 @@ test("supervise-read reads full tasks, single task by full/short id, incidents, 
     assert.equal(incBody.incidents[0].id, incidentId)
     assert.equal(incBody.incidents[0].evidence, "Observed during hourly check.")
 
-    // Active projects view includes both claimed task project ("marvin") and open session project ("pigeonhold")
+    // Active projects view includes both claimed task project ("alpha") and open session project ("beta")
     const activeRes = await call(server, "/supervise/projects/active", { key: SUP_READ_KEY })
     assert.equal(activeRes.status, 200)
     const activeText = await activeRes.text()
     const activeBody = JSON.parse(activeText) as SuperviseActiveProjectsView
     assert.deepEqual(
       activeBody.projects.map((p) => p.project),
-      ["marvin", "pigeonhold"],
+      ["alpha", "beta"],
     )
     assert.equal(activeBody.projects[0].activeClaims[0].taskId, claimedTaskId)
     assert.equal(activeBody.projects[1].activeSessions[0].session, "ses_dev_secret")

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { projectSuperviseTask } from "../core/supervise-view.js"
+import { classifyTask, loadPredecessorClosure } from "../core/task-classification.js"
 import { DECISION_CONTENT_HASH_RULE, findDecisionNote } from "../core/task-notes.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import type { Store } from "../store/types.js"
@@ -98,10 +99,12 @@ export async function handleDecideRoute(
         })
         continue
       }
+      const nowMs = now().getTime()
+      const closure = await loadPredecessorClosure(store, [stored.value])
       entries.push({
         requestedId: rawId,
         found: true,
-        task: projectSuperviseTask(stored.value),
+        task: projectSuperviseTask(stored.value, classifyTask(stored.value, closure, nowMs), nowMs),
       })
     }
     respond(200, { generatedAt: now().toISOString(), tasks: entries })
@@ -156,9 +159,11 @@ export async function handleDecideRoute(
     const matchedNote = checkingDecision
       ? findDecisionNote(task.notes, approvalIdRaw!.trim(), contentHashRaw!)
       : undefined
+    const nowMs = now().getTime()
+    const closure = await loadPredecessorClosure(store, [task])
     respond(200, {
-      generatedAt: now().toISOString(),
-      task: projectSuperviseTask(task),
+      generatedAt: new Date(nowMs).toISOString(),
+      task: projectSuperviseTask(task, classifyTask(task, closure, nowMs), nowMs),
       ...(checkingDecision
         ? { decisionRecorded: matchedNote !== undefined, decisionNote: matchedNote ?? null }
         : {}),
@@ -216,10 +221,12 @@ export async function handleDecideRoute(
       return true
     }
 
+    const nowMs = now().getTime()
+    const closure = await loadPredecessorClosure(store, [outcome.value])
     respond(200, {
       applied: outcome.alreadyApplied !== true,
       alreadyApplied: outcome.alreadyApplied === true,
-      task: projectSuperviseTask(outcome.value),
+      task: projectSuperviseTask(outcome.value, classifyTask(outcome.value, closure, nowMs), nowMs),
       decisionNote: outcome.decisionNote ?? null,
     })
     return true

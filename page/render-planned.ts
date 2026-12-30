@@ -1,5 +1,5 @@
 import { el, formatWindowRange, makeEmptyIcon } from "./element.js"
-import { isTerminalTaskStatus } from "./filters.js"
+import { effectiveStatusOf } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket, type TicketExtraPill } from "./render-ticket.js"
 import type { TaskOverviewItem } from "./types.js"
@@ -73,7 +73,7 @@ export function renderPlannedView(
 ): void {
   container.replaceChildren()
   const nowMs = Date.now()
-  const active = scopedTasks.filter((item) => !isTerminalTaskStatus(item.status))
+  const active = scopedTasks.filter((item) => effectiveStatusOf(item) !== "closed")
 
   const scheduledWindows = active
     .filter((item) => item.batch?.roomPlan?.kind === "windows")
@@ -99,11 +99,15 @@ export function renderPlannedView(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   const backlogAndWaiting = active
-    .filter(
-      (item) => !item.batch && (item.status === "backlog" || (item.status === "open" && item.unresolvedBlockersCount > 0)),
-    )
+    .filter((item) => {
+      if (item.batch) return false
+      const effective = effectiveStatusOf(item)
+      return effective === "backlog" || effective === "waiting"
+    })
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === "open" ? -1 : 1
+      const aEff = effectiveStatusOf(a)
+      const bEff = effectiveStatusOf(b)
+      if (aEff !== bEff) return aEff === "waiting" ? -1 : 1
       return b.updatedAt.localeCompare(a.updatedAt)
     })
 
@@ -232,7 +236,7 @@ export function renderPlannedView(
     container.appendChild(
       makeSectionPanel(
         "Backlog & waiting queue",
-        "Non-batch backlog tasks and open tasks waiting on predecessors",
+        "Non-batch waiting tasks (predecessors) and parked backlog tasks",
         backlogAndWaiting,
         "open",
         (item) =>

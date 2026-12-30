@@ -24,8 +24,8 @@ export function makeTaskGroupTally(group: ProjectTaskGroup, mode: ProjectTaskGro
 
   if (group.blockedCount > 0) appendTallyPart(tally, `${group.blockedCount} blocked`, "bad")
   if (group.ongoingCount > 0) appendTallyPart(tally, `${group.ongoingCount} ongoing`, "warn")
-  if (group.readyCount > 0) appendTallyPart(tally, `${group.readyCount} ready`, "good")
-  if (group.openWaitingCount > 0) appendTallyPart(tally, `${group.openWaitingCount} open`, "open")
+  if (group.openCount > 0) appendTallyPart(tally, `${group.openCount} open`, "good")
+  if (group.waitingCount > 0) appendTallyPart(tally, `${group.waitingCount} waiting`, "open")
   if (group.backlogCount > 0) appendTallyPart(tally, `${group.backlogCount} backlog`, "other")
   if (group.resolvedCount > 0) appendTallyPart(tally, `${group.resolvedCount} resolved`, "good")
   if (group.otherClosedCount > 0) appendTallyPart(tally, `${group.otherClosedCount} closed`, "other")

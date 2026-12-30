@@ -498,6 +498,130 @@ test("supervise executes task writes, isolated batch marks, and vetoes while ref
   }
 })
 
+test("supervise clears batch: null strictly on unclaimed non-audit requiresIsolation tasks while full clears any batch mark (SRQ-RAT-201)", async () => {
+  const store = new MemoryStore()
+  const clock = { now: new Date("2026-12-30T00:00:00.000Z") }
+  const work = new WorkEngine(store, undefined, {
+    readCatalog: () => TEST_CATALOG,
+    publishFocus: async () => {},
+  })
+  const focus = [{ label: "Implement", profile: "batch-implement" }]
+
+  const isolated = (await work.createTask({
+    project: "rattorney",
+    title: "Supervisor isolated batch task",
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.15, requiresIsolation: true },
+    taskFocus: focus,
+    now: clock.now,
+  })).value!
+  const humanBatch = (await work.createTask({
+    project: "rattorney",
+    title: "Human non-isolated batch task",
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.1 },
+    taskFocus: focus,
+    now: clock.now,
+  })).value!
+  const auditBatch = (await work.createTask({
+    project: "rattorney",
+    title: "Audit plan task",
+    chain: "audit-plans",
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.01, requiresIsolation: true },
+    taskFocus: focus,
+    now: clock.now,
+  })).value!
+  const unmarked = (await work.createTask({
+    project: "rattorney",
+    title: "Unmarked open task",
+    now: clock.now,
+  })).value!
+  const claimedIsolated = (await work.createTask({
+    project: "rattorney",
+    title: "Claimed isolated batch task",
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.15, requiresIsolation: true },
+    taskFocus: focus,
+    now: clock.now,
+  })).value!
+  await work.claimTask({ taskId: claimedIsolated.id, sessionId: "ses_taskybara", leaseMs: 30 * 60_000, now: clock.now })
+
+  const vetoedIsolated = (await work.createTask({
+    project: "rattorney",
+    title: "Vetoed isolated batch task",
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.15, requiresIsolation: true },
+    taskFocus: focus,
+    now: clock.now,
+  })).value!
+  await work.recordVeto({ taskId: vetoedIsolated.id, reason: "Hold", by: "developer", now: clock.now })
+
+  const server = await startServer(store, clock)
+  try {
+    // supervise clears unclaimed isolated batch task -> 200 and batch removed
+    const clearIso = await call(server, `/supervise/tasks/${deriveShortTaskId(isolated.id)}`, {
+      key: SUP_KEY,
+      method: "PATCH",
+      body: { batch: null },
+    })
+    assert.equal(clearIso.status, 200)
+    assert.equal(((await clearIso.json()) as { task: SuperviseTaskView }).task.batch, undefined)
+    assert.equal((await work.getTask(isolated.id))?.batch, undefined)
+
+    // supervise can also clear a stale isolated batch mark after recording a veto -> 200
+    const clearVetoed = await call(server, `/supervise/tasks/${deriveShortTaskId(vetoedIsolated.id)}`, {
+      key: SUP_KEY,
+      method: "PATCH",
+      body: { batch: null },
+    })
+    assert.equal(clearVetoed.status, 200)
+    assert.equal(((await clearVetoed.json()) as { task: SuperviseTaskView }).task.batch, undefined)
+
+    // supervise is refused with 403 on human non-isolated batch, audit-plans, and unmarked tasks
+    for (const target of [humanBatch, auditBatch, unmarked]) {
+      const res = await call(server, `/supervise/tasks/${deriveShortTaskId(target.id)}`, {
+        key: SUP_KEY,
+        method: "PATCH",
+        body: { batch: null },
+      })
+      assert.equal(res.status, 403, `supervise must get 403 clearing batch on ${target.title}`)
+    }
+    assert.equal((await work.getTask(humanBatch.id))?.batch?.model, "minimax-m3.1-flash")
+    assert.equal((await work.getTask(auditBatch.id))?.batch?.model, "minimax-m3.1-flash")
+
+    // supervise cannot clear an actively claimed isolated batch task (even with force: true) -> 409 fenced
+    const clearClaimed = await call(server, `/supervise/tasks/${deriveShortTaskId(claimedIsolated.id)}`, {
+      key: SUP_KEY,
+      method: "PATCH",
+      body: { batch: null, force: true },
+    })
+    assert.equal(clearClaimed.status, 409)
+    assert.equal((await work.getTask(claimedIsolated.id))?.batch?.requiresIsolation, true)
+
+    // full token clears any batch mark (including human non-isolated) and is idempotent on unmarked tasks
+    const fullClearHuman = await call(server, `/supervise/tasks/${deriveShortTaskId(humanBatch.id)}`, {
+      key: FULL_KEY,
+      method: "PATCH",
+      body: { batch: null },
+    })
+    assert.equal(fullClearHuman.status, 200)
+    assert.equal(((await fullClearHuman.json()) as { task: SuperviseTaskView }).task.batch, undefined)
+    assert.equal((await work.getTask(humanBatch.id))?.batch, undefined)
+
+    const fullClearUnmarked = await call(server, `/supervise/tasks/${deriveShortTaskId(unmarked.id)}`, {
+      key: FULL_KEY,
+      method: "PATCH",
+      body: { batch: null },
+    })
+    assert.equal(fullClearUnmarked.status, 200)
+
+    // POST create still refuses batch: null with 400
+    const badCreate = await call(server, "/supervise/tasks", {
+      key: SUP_KEY,
+      body: { project: "rattorney", title: "Bad null batch on create", batch: null },
+    })
+    assert.equal(badCreate.status, 400)
+  } finally {
+    await server.close()
+  }
+})
+
 test("startup refuses duplicate tokens across full, read, supervise-read, supervise, and decide scopes (SRQ-RAT-199)", async () => {
   const store = new MemoryStore()
   await assert.rejects(

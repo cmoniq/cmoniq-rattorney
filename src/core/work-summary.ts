@@ -1,5 +1,12 @@
 import { cloneTaskDelivery, type TaskDelivery } from "./task-delivery.js"
+import { cloneTaskHandoff, type TaskHandoff } from "./task-handoff.js"
 import { deriveShortTaskId } from "./task-short-id.js"
+import {
+  classifyTask,
+  type EffectiveTaskStatus,
+  type TaskClassification,
+  type TaskHoldReason,
+} from "./task-classification.js"
 import { cloneTaskWakeUp, type TaskWakeUp } from "./task-wakeup.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
@@ -76,6 +83,10 @@ export interface TaskSummary {
   shortId: string
   title: string
   status: Task["status"]
+  /** Derived mutually exclusive execution bucket (`blocked`, `ongoing`, `open`, `waiting`, `backlog`, `closed`). */
+  effectiveStatus?: EffectiveTaskStatus
+  /** Structured reasons explaining why a task is blocked, waiting, stale-leased, or wake-up gated. */
+  holdReasons?: TaskHoldReason[]
   project: string
   chain?: string
   tags?: string[]
@@ -89,6 +100,8 @@ export interface TaskSummary {
   taskFocusSummary?: TaskFocusSummary
   /** Optional wake-up trigger on a waiting task. */
   wakeUp?: TaskWakeUp
+  /** Compact structured handoff when present (`SRQ-RAT-211`). */
+  handoff?: TaskHandoff
   /** Recorded developer veto hold when present (`SRQ-RAT-207`). */
   veto?: TaskVeto
   verificationSummary: TaskVerificationSummary
@@ -144,12 +157,25 @@ export function summarizeVerification(items: TaskVerificationItem[]): TaskVerifi
 }
 
 /** The compact view of a task - the body and the notes stay out. */
-export function summarizeTask(task: Task): TaskSummary {
+export function summarizeTask(
+  task: Task,
+  classification?: TaskClassification,
+  nowMs: number = Date.now(),
+): TaskSummary {
+  const derived =
+    classification ??
+    (task.blockedBy.length === 0 ? classifyTask(task, new Map([[task.id, task]]), nowMs) : undefined)
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
     title: task.title,
     status: task.status,
+    ...(derived
+      ? {
+          effectiveStatus: derived.effectiveStatus,
+          holdReasons: [...derived.holdReasons],
+        }
+      : {}),
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
     ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
@@ -175,7 +201,7 @@ export function summarizeTask(task: Task): TaskSummary {
             ...(task.batch.roomPlan
               ? { roomPlanKind: task.batch.roomPlan.kind, roomPlan: task.batch.roomPlan }
               : {}),
-            readyNow: roomPlanIncludesNow(task.batch.roomPlan, Date.now()),
+            readyNow: roomPlanIncludesNow(task.batch.roomPlan, nowMs),
           },
         }
       : {}),
@@ -184,6 +210,7 @@ export function summarizeTask(task: Task): TaskSummary {
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
       : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
+    ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     ...(task.veto ? { veto: { ...task.veto } } : {}),
     verificationSummary: summarizeVerification(task.verification),
     createdAt: task.createdAt,

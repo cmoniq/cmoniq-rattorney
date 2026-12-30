@@ -1,5 +1,5 @@
-import { el, formatRelativeTime, makeMetaChip, makeStatusTag } from "./element.js"
-import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { el, formatRelativeTime, makeEffectiveStatusTag, makeMetaChip, makeStatusTag } from "./element.js"
+import { effectiveStatusOf, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskSelectToggle } from "./launch-controls.js"
 import {
@@ -36,8 +36,12 @@ function makeChecksCell(item: TaskOverviewItem): HTMLElement {
 
 function makeDepsCell(item: TaskOverviewItem): HTMLElement {
   const wrap = el("div", "chip-row")
-  if (item.unresolvedBlockersCount > 0) {
-    wrap.appendChild(makeMetaChip(`${item.unresolvedBlockersCount} waiting`, "bad", "Blocked by"))
+  if (item.deadlockedBlockersCount > 0) {
+    wrap.appendChild(makeMetaChip(`${item.deadlockedBlockersCount} deadlocked`, "bad", "Blocked by"))
+  } else if (item.blockedPredecessorsCount > 0) {
+    wrap.appendChild(makeMetaChip(`${item.blockedPredecessorsCount} blocked`, "bad", "Upstream"))
+  } else if (item.unresolvedBlockersCount > 0) {
+    wrap.appendChild(makeMetaChip(`${item.unresolvedBlockersCount} waiting`, "open", "After"))
   } else if (item.blockedBy.length > 0) {
     wrap.appendChild(makeMetaChip(`${item.blockedBy.length} done`, "good", "Predecessors"))
   }
@@ -63,8 +67,9 @@ function buildTaskTableRow(
     tr.setAttribute("aria-current", "true")
   }
 
+  const effective = effectiveStatusOf(item)
   const queueTd = el("td", "task-queue-cell")
-  const toggle = !isTerminalTaskStatus(item.status) ? renderTaskSelectToggle(item, launcher, "table") : undefined
+  const toggle = effective !== "closed" ? renderTaskSelectToggle(item, launcher, "table") : undefined
   queueTd.appendChild(toggle ?? el("span", "lc-small-print", "—"))
   tr.appendChild(queueTd)
 
@@ -93,6 +98,10 @@ function buildTaskTableRow(
   if (item.delivery) {
     tags.appendChild(makeMetaChip(item.delivery.next, "accent", "Stage"))
   }
+  if (item.handoff) {
+    const target = `${item.handoff.to}${item.handoff.host ? ` @ ${item.handoff.host}` : ""}`
+    tags.appendChild(makeMetaChip(target, item.handoff.to === "human" ? "bad" : "warn", "Handoff"))
+  }
   if (item.taskFocusSummary) {
     const f = item.taskFocusSummary
     const stepLabel = f.activeStep ? `step ${f.activeStep}/${f.total}` : `${f.completed + f.skipped}/${f.total}`
@@ -114,12 +123,26 @@ function buildTaskTableRow(
 
   const statusTd = el("td")
   const statusWrap = el("div", "status-cell")
-  statusWrap.appendChild(makeStatusTag(item.status))
-  if (item.isReady) statusWrap.appendChild(makeMetaChip("Ready", "good"))
+  statusWrap.appendChild(effective === "closed" ? makeStatusTag(item.status) : makeEffectiveStatusTag(effective))
+  if (effective === "open") statusWrap.appendChild(makeMetaChip("Ready", "good"))
+  if (item.veto) statusWrap.appendChild(makeMetaChip("Vetoed", "bad"))
   if (item.claimActive && item.claim) {
     const leaseChip = makeMetaChip("Claimed", "accent")
     leaseChip.title = `Session ${item.claim.sessionId} · lease until ${item.claim.leaseExpiresAt}`
     statusWrap.appendChild(leaseChip)
+  } else if (item.leaseExpired) {
+    const expiredChip = makeMetaChip("Lease expired", "warn")
+    if (item.claim) expiredChip.title = `Last session ${item.claim.sessionId} · expired ${item.claim.leaseExpiresAt}`
+    statusWrap.appendChild(expiredChip)
+  }
+  if (effective === "waiting" && item.holdReasons.includes("quota-window")) {
+    statusWrap.appendChild(makeMetaChip("Quota window", "open"))
+  }
+  if (item.holdReasons.includes("human-handoff")) {
+    statusWrap.appendChild(makeMetaChip("Human handoff", "bad"))
+  }
+  if (item.holdReasons.includes("handoff-wait")) {
+    statusWrap.appendChild(makeMetaChip("Handoff wait", "open"))
   }
   statusTd.appendChild(statusWrap)
   tr.appendChild(statusTd)

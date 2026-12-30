@@ -1,4 +1,5 @@
 import type { Store } from "../store/types.js"
+import { cloneTaskHandoff, handoffEqual } from "./task-handoff.js"
 import type { Task, TaskHistory, TaskState, TaskVersion } from "./work-model.js"
 
 /**
@@ -28,6 +29,7 @@ export function taskState(task: Task): TaskState {
     ...(task.chain ? { chain: task.chain } : {}),
     ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
     blockedBy: [...task.blockedBy],
+    ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     verification: task.verification.map((item) => ({ ...item })),
   }
 }
@@ -57,6 +59,9 @@ export function changedStateFields(before: TaskState, after: TaskState): string[
     before.blockedBy.some((id, index) => id !== after.blockedBy[index])
   ) {
     changed.push("blockedBy")
+  }
+  if (!handoffEqual(before.handoff, after.handoff)) {
+    changed.push("handoff")
   }
   if (before.verification.length !== after.verification.length) {
     changed.push("verification")
@@ -117,6 +122,7 @@ export function buildTaskHistory(task: Task): TaskHistory {
     ...version,
     ...(version.tags && version.tags.length > 0 ? { tags: [...version.tags] } : {}),
     blockedBy: [...version.blockedBy],
+    ...(version.handoff ? { handoff: cloneTaskHandoff(version.handoff) } : {}),
     verification: version.verification.map((item) => ({ ...item })),
   }))
   const last = versions[versions.length - 1]

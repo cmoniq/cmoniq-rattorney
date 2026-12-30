@@ -1,0 +1,172 @@
+/* ==========================================================================
+   LIGNE CLAIRE PROJECT-SPECIFIC UI — QUOTAPUS
+   Components designed specifically for quotapus's live subscription-room and
+   burn-pace advisor sidebar (embeddable in declared host cockpits via
+   components.json `embeddedIn`), derived from General UI primitives
+   (core.css / components.css) and tokens.css.
+
+   Load order   tokens.css, core.css, components.css, projects/quotapus.css, layout CSS
+   Registry     05_documentation/06_design/components.md (Project-specific UI · quotapus)
+   Live         preview.html, chapter "Project-specific UI · quotapus"
+   ========================================================================== */
+
+/* lc-quotapus-sidebar: edge-attached Quotapus subscription-room advisor drawer
+   (derives from lc-drawer, lc-explain-box, lc-panel, lc-table, lc-progress,
+   lc-telemetry-tag, lc-fold-card, lc-fact-list, lc-button-primary, lc-icon-button,
+   lc-dot, lc-count, lc-meta-chip) */
+
+.lc-quotapus-sidebar {
+  inline-size: min(760px, 100vw);
+  max-inline-size: 100vw;
+  align-items: center;
+}
+
+.lc-quotapus-sidebar.is-inline {
+  position: relative;
+  z-index: 1;
+  inline-size: 100%;
+  max-inline-size: 760px;
+  align-items: stretch;
+  transform: none;
+  pointer-events: auto;
+}
+
+.lc-quotapus-sidebar.is-inline > .lc-quotapus-panel {
+  border-right: var(--contour-default) solid var(--ink-contour);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+}
+
+.lc-quotapus-tab-mark {
+  inline-size: 18px;
+  block-size: 18px;
+  flex: 0 0 auto;
+  transform: rotate(180deg);
+}
+
+.lc-quotapus-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.lc-quotapus-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.lc-quotapus-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.lc-quotapus-brand-mark {
+  inline-size: 32px;
+  block-size: 32px;
+  flex: 0 0 auto;
+}
+
+.lc-quotapus-brand-copy {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.lc-quotapus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.lc-quotapus-head-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.lc-quotapus-body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.lc-quotapus-banner-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.lc-quotapus-banner-copy {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 260px;
+  min-inline-size: 0;
+}
+
+.lc-quotapus-ledger-scroll {
+  overflow-x: auto;
+}
+
+.lc-quotapus-row-top {
+  background: var(--accent-wash);
+}
+
+.lc-quotapus-pool {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 116px;
+}
+
+.lc-quotapus-pool-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lc-quotapus-meter {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 118px;
+}
+
+.lc-quotapus-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.lc-quotapus-pace {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 148px;
+}
+
+.lc-quotapus-action {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+
+.lc-quotapus-diag-body {
+  display: grid;
+  gap: var(--space-2);
+}

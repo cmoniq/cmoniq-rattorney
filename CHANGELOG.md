@@ -4,6 +4,42 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.17.0 - 2026-12-30
+
+### Added
+
+- Allow scoped `batch: null` clearing on `PATCH /supervise/tasks/:id`: full tokens clear any batch mark, while `supervise` tokens clear strictly unclaimed non-audit tasks marked with `requiresIsolation: true` (refusing non-isolated, unmarked, or `audit-plans` tasks with `403` and active claims with `409`).
+- Support structured task handoffs across core, CLI (`rattorney task handoff`, handoff flags on create/update/release), MCP tools, HTTP `/supervise/*` routes (`handoffTo`/`host` filters and atomic release handoffs), and `rattorney ui`, keeping future-dated or human-assigned handoffs out of ready-task listings until actionable.
+- Include the required reply contents in the answer to a message's last validation or a blocking question — listing each request's result, open questions, earlier requests settled since the message arrived, and the closing state — so agents get the same reply checklist in every IDE, with or without hooks.
+- Add canonical two-layer task classification across the core model, CLI (`rattorney task list --effective <e1,e2>`), MCP tools, HTTP routes, and `rattorney ui`, separating each task's stored `status` from its derived `effectiveStatus` (`blocked`, `ongoing`, `open`, `waiting`, `backlog`, `closed`) and structured `holdReasons` (`manual-block`, `deadlocked-predecessor`, `blocked-predecessor`, `vetoed`, `predecessors`, `quota-window`, `stale-lease`, `wake-up`).
+- Publish each request's short title in session state for companion tools such as `rizzstructions`.
+- Add a unified `Ctrl+K` command palette, an interactive UI guide dialog, and cross-cockpit Light/Dark theme persistence (`?theme=`) in `rattorney ui`.
+
+### Changed
+
+- Require `@cmoniq/cmoniq-rizzler` `^0.8.0`.
+- Route lettered options once into the closing `tl;dr` of request-tool reply guidance and make option recommendations conditional.
+- Mask secret-shaped values as `[REDACTED]` in `rattorney commit show` diffs with a warning banner for display-only review, without modifying working-tree files, the Git index, or the unmasked tree hash bound by `rattorney commit approve`.
+- Tell agents, in the request tools and the request contract skill, that a blocking question stops all changes of the message, so that they finish the independent work of the message before they ask.
+- Speed up `rattorney worktree clean` by sharing repository and process snapshots across inspected worktrees.
+- Invert message slips to message-first with chain history and align shared cockpit styles in `rattorney ui`.
+
+### Fixed
+
+- Handle a missing `git` binary (`ENOENT`) in landing-blocker checks so remote containerised `rattorney serve` instances can close reconciled tasks via `POST /supervise/tasks/:id/close` without false `unlanded` refusals.
+- Guard the `pre-push` hook's `git rev-list` check against an unfetched `remoteSha` when the remote branch has moved ahead.
+- Automatically supersede a blocked parent request in the same session when a follow-up reading continues it via `continues` (unless an explicit decision is provided), while keeping undecided `judgement-needed` requests carried.
+- Record landed commits on their tasks without loading every task first, which could time out on a large remote board.
+- Report the notices of a passing `pre-push` check as notes instead of as error output.
+- Remove the temporary files that an interrupted write leaves in the offline cache, and the saved requirement searches of sessions that were idle for more than seven days.
+- Fix standalone test execution on Node 22 and keep brand-switcher trigger border styling consistent in `rattorney ui`.
+
+### Documentation
+
+- Document scoped `batch: null` clearing on `PATCH /supervise/tasks/:id` and structured task handoffs across CLI, MCP, and remote service in `docs/work.md`, `docs/reference.md`, and `docs/remote-service.md`.
+- Document canonical `effectiveStatus` and `holdReasons` task classification, reply-contents summaries in request tool answers, automatic superseding of continued blocked requests, and display-only secret masking in `docs/reference.md`.
+- Document the cleanup of temporary files in `docs/offline-mode.md`.
+
 ## 0.16.0 - 2026-12-29
 
 ### Added

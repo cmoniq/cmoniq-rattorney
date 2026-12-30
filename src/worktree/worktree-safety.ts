@@ -1,6 +1,23 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { accessSync, constants, existsSync, readFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 import { git, gitInCheckout } from "../hooks/git-commands.js"
+import {
+  createProcessInsideWorktreeFinder,
+  LANDED_REF,
+  readRepoRefSnapshot,
+  resolveWorktreeGitDir,
+  type LandedMarkRef,
+  type RepoRefSnapshot,
+} from "./read-worktree-snapshot.js"
+
+export {
+  createProcessInsideWorktreeFinder,
+  LANDED_REF,
+  readRepoRefSnapshot,
+  resolveWorktreeGitDir,
+  type LandedMarkRef,
+  type RepoRefSnapshot,
+} from "./read-worktree-snapshot.js"
 
 /**
  * Safety predicates shared by `cleanWorktrees` and session-end worktree reclamation.
@@ -14,9 +31,6 @@ export const DEFAULT_UNTOUCHED_AGE_MS = 3_600_000
 
 /** Default inactivity age before a protected dirty or unlanded worktree is surfaced in `needsAttention` (6 hours). */
 export const DEFAULT_ATTENTION_AGE_MS = 6 * 3_600_000
-
-/** The unified ref namespace of a landed branch. */
-export const LANDED_REF = "refs/landed"
 
 const LANDED_NAMESPACES = [LANDED_REF] as const
 const GIT_OPERATION_MARKERS = [
@@ -55,7 +69,28 @@ export function isAncestorOfRef(repoRoot: string, sha: string, ref: string): boo
 }
 
 /** Whether `sha` is already reachable from local `main` or `origin/main`. */
-export function isHeadInBase(repoRoot: string, sha: string): boolean {
+export function isHeadInBase(repoRoot: string, sha: string, refs?: RepoRefSnapshot): boolean {
+  if (!sha) return false
+  if (refs) {
+    if (sha === refs.mainSha || sha === refs.originMainSha) return true
+    if (refs.mainSha !== undefined) {
+      try {
+        git(repoRoot, ["merge-base", "--is-ancestor", sha, "refs/heads/main"])
+        return true
+      } catch {
+        // Fall through to origin/main check.
+      }
+    }
+    if (refs.originMainSha !== undefined) {
+      try {
+        git(repoRoot, ["merge-base", "--is-ancestor", sha, "refs/remotes/origin/main"])
+        return true
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
   return isAncestorOfRef(repoRoot, sha, "refs/heads/main") ||
     isAncestorOfRef(repoRoot, sha, "refs/remotes/origin/main")
 }
@@ -104,6 +139,33 @@ function isCreationOrRefreshMessage(message: string): boolean {
   )
 }
 
+function selectBestLandedRef(
+  repoRoot: string,
+  entries: readonly LandedMarkRef[],
+  commit: string,
+  nowMs: number,
+): string | undefined {
+  let bestRef: string | undefined
+  let bestTime = -1
+  for (const { ref, target } of entries) {
+    if (commit && target !== commit) {
+      try {
+        git(repoRoot, ["merge-base", "--is-ancestor", target, commit])
+      } catch {
+        continue
+      }
+    }
+    const slash = ref.lastIndexOf("/")
+    const timeMs = slash > 0 ? parseMarkTimeMs(ref.slice(slash + 1)) : undefined
+    if (timeMs === undefined || timeMs > nowMs) continue
+    if (timeMs >= bestTime) {
+      bestTime = timeMs
+      bestRef = ref
+    }
+  }
+  return bestRef
+}
+
 /**
  * Find the newest landed mark for `branch` pointing at `commit` (or an ancestor of `commit`
  * when `commit` itself is already in the base ref after a clean fast-forward refresh) whose
@@ -114,14 +176,27 @@ export function findLandedMark(
   branch: string,
   commit: string,
   nowMs: number,
+  refs?: RepoRefSnapshot,
 ): string | undefined {
   if (!branch) return undefined
-  let bestRef: string | undefined
-  let bestTime = -1
+  if (refs) {
+    const entries = refs.landedByBranch.get(branch)
+    if (!entries || entries.length === 0) return undefined
+    const baseRef = refs.originMainSha !== undefined ? "refs/remotes/origin/main" : "refs/heads/main"
+    const baseSha = refs.originMainSha ?? refs.mainSha
+    const commitInBase =
+      !commit ||
+      commit === baseSha ||
+      (baseSha !== undefined && isAncestorOfRef(repoRoot, commit, baseRef))
+    if (!commitInBase) return undefined
+    return selectBestLandedRef(repoRoot, entries, commit, nowMs)
+  }
   const hasOriginMain = refExists(repoRoot, "refs/remotes/origin/main")
   const baseRef = hasOriginMain ? "refs/remotes/origin/main" : "refs/heads/main"
   const commitInBase = commit ? isAncestorOfRef(repoRoot, commit, baseRef) : true
+  if (commit && !commitInBase) return undefined
 
+  const entries: LandedMarkRef[] = []
   for (const namespace of LANDED_NAMESPACES) {
     let lines = ""
     try {
@@ -134,30 +209,18 @@ export function findLandedMark(
       if (!trimmed) continue
       const space = trimmed.indexOf(" ")
       if (space <= 0) continue
-      const ref = trimmed.slice(0, space)
-      const target = trimmed.slice(space + 1).trim()
-      if (commit && !commitInBase) continue
-      if (commit && target !== commit) {
-        try {
-          git(repoRoot, ["merge-base", "--is-ancestor", target, commit])
-        } catch {
-          continue
-        }
-      }
-      const slash = ref.lastIndexOf("/")
-      const timeMs = slash > 0 ? parseMarkTimeMs(ref.slice(slash + 1)) : undefined
-      if (timeMs === undefined || timeMs > nowMs) continue
-      if (timeMs >= bestTime) {
-        bestTime = timeMs
-        bestRef = ref
-      }
+      entries.push({ ref: trimmed.slice(0, space), target: trimmed.slice(space + 1).trim() })
     }
   }
-  return bestRef
+  return selectBestLandedRef(repoRoot, entries, commit, nowMs)
 }
 
 /** Whether a merge, rebase, cherry-pick, revert, or bisect is currently running in `worktreePath`. */
 export function hasOperationInProgress(worktreePath: string): boolean {
+  const gitDir = resolveWorktreeGitDir(worktreePath)
+  if (gitDir !== undefined) {
+    return GIT_OPERATION_MARKERS.some((marker) => existsSync(join(gitDir, marker)))
+  }
   for (const marker of GIT_OPERATION_MARKERS) {
     try {
       const markerPath = gitInCheckout(worktreePath, ["rev-parse", "--path-format=absolute", "--git-path", marker]).trim()
@@ -171,25 +234,7 @@ export function hasOperationInProgress(worktreePath: string): boolean {
 
 /** Return the PID of any readable process whose cwd lies inside `worktreePath`, else undefined. */
 export function processInsideWorktree(worktreePath: string): string | undefined {
-  if (process.platform !== "linux" || !existsSync("/proc")) return undefined
-  const target = resolve(worktreePath)
-  const prefix = `${target}/`
-  let entries: string[]
-  try {
-    entries = readdirSync("/proc")
-  } catch {
-    return undefined
-  }
-  for (const entry of entries) {
-    if (!/^\d+$/.test(entry)) continue
-    try {
-      const cwd = readlinkSync(`/proc/${entry}/cwd`)
-      if (cwd === target || cwd.startsWith(prefix)) return entry
-    } catch {
-      // Processes of other users or exited PIDs cannot be read.
-    }
-  }
-  return undefined
+  return createProcessInsideWorktreeFinder()(worktreePath)
 }
 
 /**
@@ -225,11 +270,14 @@ export interface ReflogSummary {
 /** Inspect a worktree's `logs/HEAD` reflog timestamps and messages. */
 export function inspectHeadReflog(worktreePath: string): ReflogSummary {
   const empty: ReflogSummary = { ok: false, onlyCreation: false, latestMs: 0, latestActivityMs: 0, oldestMs: 0 }
-  let logPath = ""
-  try {
-    logPath = gitInCheckout(worktreePath, ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]).trim()
-  } catch {
-    return empty
+  const gitDir = resolveWorktreeGitDir(worktreePath)
+  let logPath = gitDir !== undefined ? join(gitDir, "logs", "HEAD") : ""
+  if (!logPath) {
+    try {
+      logPath = gitInCheckout(worktreePath, ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]).trim()
+    } catch {
+      return empty
+    }
   }
   if (!logPath || !existsSync(logPath)) return empty
   let lines: string[]

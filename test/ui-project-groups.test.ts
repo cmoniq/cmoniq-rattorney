@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { dirname, join, resolve } from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import type { EffectiveTaskStatus, TaskHoldReason } from "../src/core/task-classification.js"
 import type { TaskStatus } from "../src/core/work-model.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { startRattorneyUiServer } from "../src/ui/server.js"
@@ -25,6 +26,7 @@ interface ProjectGroupsModule {
     readonly blockedCount: number
     readonly ongoingCount: number
     readonly openCount: number
+    readonly waitingCount: number
     readonly openWaitingCount: number
     readonly backlogCount: number
     readonly readyCount: number
@@ -128,24 +130,49 @@ async function loadFilters(): Promise<FiltersModule> {
   return (await import(url)) as FiltersModule
 }
 
+function deriveFixtureClassification(
+  status: TaskStatus,
+  unresolvedBlockersCount: number,
+  claimActive: boolean,
+): { readonly effectiveStatus: EffectiveTaskStatus; readonly holdReasons: readonly TaskHoldReason[] } {
+  if (status === "resolved" || status === "declined" || status === "dropped" || status === "superseded") {
+    return { effectiveStatus: "closed", holdReasons: [] }
+  }
+  if (status === "blocked") return { effectiveStatus: "blocked", holdReasons: ["manual-block"] }
+  if (status === "ongoing") {
+    return { effectiveStatus: "ongoing", holdReasons: claimActive ? [] : ["stale-lease"] }
+  }
+  if (status === "backlog") return { effectiveStatus: "backlog", holdReasons: [] }
+  if (unresolvedBlockersCount > 0) return { effectiveStatus: "waiting", holdReasons: ["predecessors"] }
+  return { effectiveStatus: "open", holdReasons: [] }
+}
+
 function makeTask(
   overrides: Partial<TaskOverviewItem> & { id: string; shortId: string; title: string; project: string },
 ): TaskOverviewItem {
   const status: TaskStatus = overrides.status ?? "open"
+  const unresolvedBlockersCount = overrides.unresolvedBlockersCount ?? 0
+  const claimActive = overrides.claimActive ?? false
+  const derived = deriveFixtureClassification(status, unresolvedBlockersCount, claimActive)
   return {
     status,
+    effectiveStatus: derived.effectiveStatus,
+    holdReasons: derived.holdReasons,
     tags: [],
     blockedBy: [],
-    unresolvedBlockersCount: 0,
+    unresolvedBlockersCount,
+    deadlockedBlockersCount: 0,
+    blockedPredecessorsCount: 0,
     blocksCount: 0,
-    claimActive: false,
+    claimActive,
+    leaseExpired: status === "ongoing" && !claimActive,
     verificationSummary: { total: 0, passed: 0, failed: 0, skipped: 0, pending: 0 },
     notesCount: 0,
     commitsCount: 0,
     requirementsCount: 0,
     createdAt: "2026-12-26T01:00:00.000Z",
     updatedAt: "2026-12-26T02:00:00.000Z",
-    isReady: status === "open",
+    isReady: status === "open" && unresolvedBlockersCount === 0,
     isAuditPlan: false,
     ...overrides,
   }
@@ -269,11 +296,13 @@ describe("rattorney UI group-by-project state and grouping logic", () => {
     assert.equal(toneForTaskProjectGroup(byStatus[2], "tasks"), "good")
     assert.equal(toneForTaskProjectGroup(byStatus[3], "tasks"), "other")
 
-    // Verify openWaitingCount tracks non-ready open tasks independently of expired-lease ongoing ready tasks.
+    // Verify waitingCount separates dependency-blocked tasks from actionable open tasks,
+    // while expired-lease ongoing tasks stay in ongoing (with stale-lease) yet remain ready.
     const middle = byStatus[1]!
     assert.equal(middle.ongoingCount, 1)
     assert.equal(middle.readyCount, 1)
-    assert.equal(middle.openCount, 1)
+    assert.equal(middle.openCount, 0)
+    assert.equal(middle.waitingCount, 1)
     assert.equal(middle.openWaitingCount, 1)
 
     const byProjectAlpha = groupTasksByProject(input, "project", "tasks")

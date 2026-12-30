@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { dirname, join, resolve } from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import type { EffectiveTaskStatus, TaskHoldReason } from "../src/core/task-classification.js"
 import type { TaskStatus } from "../src/core/work-model.js"
 import type { TaskOverviewItem } from "../src/ui/task-overview-model.js"
 
@@ -30,23 +31,44 @@ async function loadChainGraph(): Promise<ChainGraphModule> {
   return (await import(url)) as ChainGraphModule
 }
 
+function deriveFixtureEffectiveStatus(
+  status: TaskStatus,
+  unresolvedBlockersCount: number,
+): { readonly effectiveStatus: EffectiveTaskStatus; readonly holdReasons: readonly TaskHoldReason[] } {
+  if (status === "resolved" || status === "declined" || status === "dropped" || status === "superseded") {
+    return { effectiveStatus: "closed", holdReasons: [] }
+  }
+  if (status === "blocked") return { effectiveStatus: "blocked", holdReasons: ["manual-block"] }
+  if (status === "ongoing") return { effectiveStatus: "ongoing", holdReasons: [] }
+  if (status === "backlog") return { effectiveStatus: "backlog", holdReasons: [] }
+  if (unresolvedBlockersCount > 0) return { effectiveStatus: "waiting", holdReasons: ["predecessors"] }
+  return { effectiveStatus: "open", holdReasons: [] }
+}
+
 function makeItem(overrides: Partial<TaskOverviewItem> & { id: string; shortId: string; title: string }): TaskOverviewItem {
   const status: TaskStatus = overrides.status ?? "open"
+  const unresolvedBlockersCount = overrides.unresolvedBlockersCount ?? 0
+  const derived = deriveFixtureEffectiveStatus(status, unresolvedBlockersCount)
   return {
     status,
+    effectiveStatus: derived.effectiveStatus,
+    holdReasons: derived.holdReasons,
     project: "rattorney",
     tags: [],
     blockedBy: [],
-    unresolvedBlockersCount: 0,
+    unresolvedBlockersCount,
+    deadlockedBlockersCount: 0,
+    blockedPredecessorsCount: 0,
     blocksCount: 0,
     claimActive: false,
+    leaseExpired: status === "ongoing" && overrides.claimActive !== true,
     verificationSummary: { total: 0, passed: 0, failed: 0, skipped: 0, pending: 0 },
     notesCount: 0,
     commitsCount: 0,
     requirementsCount: 0,
     createdAt: "2026-12-26T01:00:00.000Z",
     updatedAt: "2026-12-26T02:00:00.000Z",
-    isReady: status === "open",
+    isReady: status === "open" && unresolvedBlockersCount === 0,
     isAuditPlan: false,
     ...overrides,
   }

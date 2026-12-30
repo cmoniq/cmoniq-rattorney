@@ -312,6 +312,8 @@ export class TaskChecklist {
       closedAt: stamp,
       updatedAt: stamp,
     }
+    // Closing a task clears any active structured handoff while preserving handoff notes and version history (`SRQ-RAT-210`).
+    delete next.handoff
     const outcome = await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
     return { outcome, before: task }
   }

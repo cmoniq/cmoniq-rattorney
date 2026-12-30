@@ -253,9 +253,9 @@ function makeMonorepoWorkspace(tmp: string): string {
   const root = join(tmp, "repo")
   mkdirSync(join(root, ".reqcoon", "projects"), { recursive: true })
   writeFileSync(
-    join(root, ".reqcoon", "projects", "simon-workbench.json"),
+    join(root, ".reqcoon", "projects", "my-workspace.json"),
     JSON.stringify({
-      system: { id: "simon-workbench", prefix: "HRN", root: "../.." },
+      system: { id: "my-workspace", prefix: "HRN", root: "../.." },
       coverage: {
         tracked_impl: ["02_configs/git/hooks"],
         ignore_impl: ["02_configs/git/hooks/test_hook.sh"],
@@ -309,7 +309,7 @@ test("TST-RAT-188: surface resolution matches longest project root and restricts
     [
       { project: "rattorney", rel: "src/core/requirement-gate.ts", srqs: ["SRQ-RAT-187"] },
       { project: "rattorney", rel: ".specify/system-requirements/rattorney.md", srqs: [] },
-      { project: "simon-workbench", rel: "02_configs/git/hooks/pre-commit", srqs: ["SRQ-HRN-016"] },
+      { project: "my-workspace", rel: "02_configs/git/hooks/pre-commit", srqs: ["SRQ-HRN-016"] },
     ],
   )
 })

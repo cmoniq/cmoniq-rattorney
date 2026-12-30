@@ -6,6 +6,15 @@ import { gitPushRemotes } from "./git-context.js"
 import type { HookOutcome } from "./hook-outcome.js"
 import { formatStoreUnavailableRefusal } from "./refusal-text.js"
 
+function hasLocalCommit(cwd: string, sha: string): boolean {
+  try {
+    git(cwd, ["cat-file", "-e", `${sha}^{commit}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * `pre-push` hook: lists outgoing commits the remote lacks and refuses any not in the
  * repository-wide approval ledger. Fails CLOSED when the store is unreachable (D14).
@@ -29,10 +38,13 @@ export async function runPrePushHook(
   for (const line of lines) {
     const [localRef, localSha, , remoteSha] = line.split(/\s+/)
     if (!localSha || localSha === NULL_SHA) continue
-    const rangeArgs =
-      !remoteSha || remoteSha === NULL_SHA
-        ? ["rev-list", "--reverse", localSha, "--not", "--remotes"]
-        : ["rev-list", "--reverse", `${remoteSha}..${localSha}`, "--not", "--remotes"]
+    // A concurrent push from another checkout can advertise a remoteSha that this checkout has
+    // not fetched yet; fall back to `--not --remotes` so `rev-list` stays fail-closed instead of
+    // crashing with `Invalid revision range`.
+    const hasRemoteBase = Boolean(remoteSha) && remoteSha !== NULL_SHA && hasLocalCommit(cwd, remoteSha)
+    const rangeArgs = hasRemoteBase
+      ? ["rev-list", "--reverse", `${remoteSha}..${localSha}`, "--not", "--remotes"]
+      : ["rev-list", "--reverse", localSha, "--not", "--remotes"]
     const commits = git(cwd, rangeArgs)
       .split("\n")
       .map((s) => s.trim())
@@ -93,5 +105,5 @@ export async function runPrePushHook(
     return { exitCode: 1, stderr: out.join("\n") + "\n" }
   }
 
-  return { exitCode: 0, ...(out.length > 0 ? { stderr: out.join("\n") + "\n" } : {}) }
+  return { exitCode: 0, ...(out.length > 0 ? { note: out.join("\n") + "\n" } : {}) }
 }

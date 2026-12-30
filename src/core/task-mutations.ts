@@ -1,19 +1,24 @@
 import { cloneTaskDelivery, deliveryRefusal } from "./task-delivery.js"
+import { applyTaskHandoffPatch, buildTaskHandoff, validateTaskHandoffInput, type TaskHandoffInput } from "./task-handoff.js"
 import { validateWakeUpForStatus, type TaskWakeUp } from "./task-wakeup.js"
 import { requirementContextFields, type TaskRequirementContext } from "./requirement-context.js"
 import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
 import type { Store } from "../store/types.js"
 import { detectCycle, missingPredecessorDetail, refusedPredecessorChange } from "./work-dependencies.js"
-import { applyBatchMarking, applyRoomPlan, type BatchMarking } from "./work-batch.js"
+import { applyBatchMarking, type BatchMarking } from "./work-batch.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
-import type { RoomPlan } from "./room-plan.js"
 import { checkFence, type WorkOutcome, type WriteOptions } from "./work-outcome.js"
 import { chainRefusal } from "./work-chain.js"
 import { applyTagMutation, normalizeTagsInput, tagsRefusal } from "./tags.js"
 export { listReadyTaskRecords } from "./task-ready.js"
+export {
+  setTaskRoomPlan,
+  setTaskRoomPlans,
+  type RoomPlanBatchEntry,
+  type RoomPlanBatchFailure,
+  type RoomPlanBatchResult,
+} from "./task-room-plan.js"
 import { existingTaskDetail, taskIsKnown, writeTask } from "./work-store.js"
-import { versionsAfter } from "./task-history.js"
-import { reportWrittenRecord } from "../logging/outcome-line.js"
 import { brokenBodyRule } from "./input-rules.js"
 import type { TaskFocusController } from "./task-focus-engine.js"
 
@@ -49,6 +54,10 @@ export interface CreateTaskInput extends TaskRequirementContext {
   taskFocus?: readonly TaskFocusStepInput[]
   /** Optional wake-up trigger for `backlog` or `blocked` tasks (`SRQ-RAT-196`). */
   wakeUp?: TaskWakeUp
+  /** Optional structured handoff for an unfinished task (`SRQ-RAT-210`). */
+  handoff?: TaskHandoffInput
+  /** Optional session creating the task (recorded as `handoff.fromSession` when handoff is supplied). */
+  sessionId?: string
   now?: Date
 }
 
@@ -89,6 +98,10 @@ export async function createTaskRecord(
   const status = input.status ?? "open"
   const wakeUpCheck = input.wakeUp !== undefined ? validateWakeUpForStatus(input.wakeUp, status, id) : undefined
   if (wakeUpCheck && !wakeUpCheck.ok) return { ok: false, reason: "invalid-target", detail: wakeUpCheck.detail }
+  const handoffCheck = input.handoff !== undefined ? validateTaskHandoffInput(input.handoff) : undefined
+  if (handoffCheck && !handoffCheck.ok) {
+    return { ok: false, reason: "invalid-target", detail: handoffCheck.detail, violations: [...handoffCheck.violations] }
+  }
   const blockedBy = [...(input.blockedBy ?? [])]
   // The task's own id is no predecessor that is missing: it is the task being created
   // right now, and a task that waits for itself is a cycle - the cycle check names it.
@@ -117,6 +130,7 @@ export async function createTaskRecord(
     ...(input.batch ? { batch: applyBatchMarking(undefined, input.batch) } : {}),
     ...(focusCheck.steps ? { taskFocus: focusCheck.steps } : {}),
     ...(wakeUpCheck?.ok ? { wakeUp: wakeUpCheck.value } : {}),
+    ...(handoffCheck?.ok ? { handoff: buildTaskHandoff(handoffCheck.value, stamp, input.sessionId) } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(input.branch ? { branch: input.branch } : {}),
     commits: [...(input.commits ?? [])],
@@ -199,28 +213,43 @@ export async function updateTaskRecord(
   if (patch.commits !== undefined) next.commits = [...patch.commits]
   if (patch.requestIds !== undefined) next.requestIds = [...patch.requestIds]
   if (patch.batch !== undefined) {
-    if (task.veto) {
-      return {
-        ok: false,
-        reason: "vetoed",
-        detail: `Task ${id} carries a recorded veto and cannot be marked as a batch task.`,
+    if (patch.batch === null) {
+      if (isClaimActive(task.claim, nowMs) && !opts?.force) {
+        return {
+          ok: false,
+          reason: "fenced",
+          detail: `Task ${id} is actively claimed by session ${task.claim!.sessionId}; clear its batch mark only after the claim ends.`,
+        }
       }
+      delete next.batch
+    } else {
+      if (task.veto) {
+        return {
+          ok: false,
+          reason: "vetoed",
+          detail: `Task ${id} carries a recorded veto and cannot be marked as a batch task.`,
+        }
+      }
+      next.batch = applyBatchMarking(task.batch, patch.batch)
     }
-    next.batch = applyBatchMarking(task.batch, patch.batch)
   }
   if (patch.taskFocus !== undefined) {
     const validated = focus.validateSteps(patch.taskFocus)
     if (!validated.ok) return { ok: false, reason: "invalid-target", detail: validated.detail }
     next.taskFocus = validated.steps
   }
+  const stamp = nowIso(opts?.now)
   if (patch.wakeUp !== undefined) {
-    if (patch.wakeUp === null) {
-      delete next.wakeUp
-    } else {
+    if (patch.wakeUp === null) delete next.wakeUp
+    else {
       const checked = validateWakeUpForStatus(patch.wakeUp, next.status, id)
       if (!checked.ok) return { ok: false, reason: "invalid-target", detail: checked.detail }
       next.wakeUp = checked.value
     }
+  }
+  if (patch.handoff !== undefined) {
+    const refusedHandoff = applyTaskHandoffPatch(next, patch.handoff, stamp, opts?.sessionId)
+    if (refusedHandoff) return refusedHandoff
   }
   if (patch.blockedBy !== undefined) {
     const blockedBy = [...patch.blockedBy]
@@ -236,155 +265,6 @@ export async function updateTaskRecord(
   if (patch.status === "ongoing" && !isClaimActive(task.claim, nowMs)) {
     return { ok: false, reason: "invalid-target", detail: `Task ${id} moves to ongoing through claimTask (claim_task / rattorney task claim ${id}) - setting status to ongoing without an active claim leaves the task unleased.` }
   }
-  next.updatedAt = nowIso(opts?.now)
+  next.updatedAt = stamp
   return await writeTask(store, next, stored.rev, { before: task, sessionId: opts?.sessionId })
-}
-
-/**
- * Write the room plan of a batch task.
- *
- * The plan says in which 5-hour windows the batch task runs. Only quotapus knows that,
- * so the plan is written through its own way and not through the update of a task: a
- * caller that marks a task as batch work never decides when it runs.
- */
-export async function setTaskRoomPlan(
-  store: Store,
-  taskId: string,
-  plan: RoomPlan,
-  opts?: WriteOptions,
-): Promise<WorkOutcome<Task>> {
-  const stored = await store.getTask(taskId)
-  if (!stored) {
-    return { ok: false, reason: "not-found", detail: `Task ${taskId} does not exist.` }
-  }
-  const task = stored.value
-  const nowMs = clockMs(opts?.now)
-  const fence = checkFence(task, opts, nowMs)
-  if (fence) return { ok: false, reason: "fenced", detail: fence }
-  if (!task.batch) {
-    // A task that is not batch work has no room: a plan for it would name windows of a
-    // subscription it never uses.
-    return {
-      ok: false,
-      reason: "invalid-target",
-      detail: `Task ${task.id} is not a batch task: it has no room plan.`,
-    }
-  }
-  const next: Task = {
-    ...task,
-    batch: applyRoomPlan(task.batch, plan),
-    updatedAt: nowIso(opts?.now),
-  }
-  return await writeTask(store, next, stored.rev, { before: task, sessionId: opts?.sessionId })
-}
-
-/** One entry of a batched room-plan update. */
-export interface RoomPlanBatchEntry {
-  readonly id: string
-  readonly plan: RoomPlan
-}
-
-/** One failed entry of a batched room-plan update. */
-export interface RoomPlanBatchFailure {
-  readonly id: string
-  readonly reason: string
-  readonly detail: string
-}
-
-/** Outcome of writing room plans for multiple tasks in one batched call. */
-export interface RoomPlanBatchResult {
-  readonly written: Task[]
-  readonly failed: RoomPlanBatchFailure[]
-}
-
-/**
- * Write room plans for a batch of tasks with one bulk task fetch and, when the store supports
- * atomic batch writes (such as local SQLite), one write transaction.
- */
-export async function setTaskRoomPlans(
-  store: Store,
-  entries: readonly RoomPlanBatchEntry[],
-  opts?: WriteOptions,
-): Promise<RoomPlanBatchResult> {
-  if (entries.length === 0) return { written: [], failed: [] }
-  const uniqueIds = Array.from(new Set(entries.map((entry) => entry.id)))
-  const storedDocs = await store.listTasks({ ids: uniqueIds })
-  const byId = new Map(storedDocs.map((doc) => [doc.value.id, doc]))
-  const nowMs = clockMs(opts?.now)
-  const updatedAt = nowIso(opts?.now)
-
-  const candidates: Array<{
-    readonly before: Task
-    readonly next: Task
-    readonly expectedRev: string | undefined
-  }> = []
-  const failed: RoomPlanBatchFailure[] = []
-
-  for (const entry of entries) {
-    const stored = byId.get(entry.id)
-    if (!stored) {
-      failed.push({ id: entry.id, reason: "not-found", detail: `Task ${entry.id} does not exist.` })
-      continue
-    }
-    const task = stored.value
-    const fence = checkFence(task, opts, nowMs)
-    if (fence) {
-      failed.push({ id: entry.id, reason: "fenced", detail: fence })
-      continue
-    }
-    if (!task.batch) {
-      failed.push({
-        id: entry.id,
-        reason: "invalid-target",
-        detail: `Task ${task.id} is not a batch task: it has no room plan.`,
-      })
-      continue
-    }
-    const next: Task = {
-      ...task,
-      batch: applyRoomPlan(task.batch, entry.plan),
-      updatedAt,
-    }
-    candidates.push({ before: task, next, expectedRev: stored.rev })
-  }
-
-  const written: Task[] = []
-  if (candidates.length === 0) return { written, failed }
-
-  if (store.putTasksIfMatch) {
-    const prepared = candidates.map(({ before, next, expectedRev }) => ({
-      task: { ...next, versions: versionsAfter(before, next, opts?.sessionId) },
-      expectedRev,
-    }))
-    const outcomes = await store.putTasksIfMatch(prepared)
-    for (let i = 0; i < outcomes.length; i += 1) {
-      const outcome = outcomes[i]!
-      const task = prepared[i]!.task
-      if (outcome.ok) {
-        reportWrittenRecord(task.id)
-        written.push(task)
-      } else {
-        failed.push({
-          id: outcome.id,
-          reason: outcome.conflict ? "conflict" : "error",
-          detail: outcome.detail ?? `Another writer changed task ${task.id} first.`,
-        })
-      }
-    }
-    return { written, failed }
-  }
-
-  for (const { before, next, expectedRev } of candidates) {
-    const outcome = await writeTask(store, next, expectedRev, { before, sessionId: opts?.sessionId })
-    if (outcome.ok && outcome.value) {
-      written.push(outcome.value)
-    } else {
-      failed.push({
-        id: next.id,
-        reason: outcome.reason ?? "error",
-        detail: outcome.detail ?? `Could not write room plan for task ${next.id}.`,
-      })
-    }
-  }
-  return { written, failed }
 }

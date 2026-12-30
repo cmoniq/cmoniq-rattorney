@@ -3,13 +3,14 @@ writes of another session.
 
 ```bash
 rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] \
-  [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>']
-rattorney task ready [--project <id>] [--chain <name>] [--tags <t1,t2>]   # what can be worked on now
-rattorney task list  [--project <id>] [--status <s1,s2>] [--chain <name>] [--tags <t1,t2>] [--all]   # omits audit-plans unless --chain or --all is passed
+  [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] \
+  [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
+rattorney task ready [--project <id>] [--chain <name>] [--tags <t1,t2>] [--host <name>]   # what can be worked on now
+rattorney task list  [--project <id>] [--status <s1,s2>] [--effective <e1,e2>] [--chain <name>] [--tags <t1,t2>] [--handoff-to agent|human] [--host <name>] [--all]   # omits audit-plans unless --chain or --all is passed
 rattorney task show <id> [--md] [--diff --since <time>]
 rattorney task history <id> [--md]
 
-rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>]
+rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]
 rattorney task renew <id> [--session <id>] [--lease-min <n>]
 rattorney task verify <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
@@ -17,11 +18,13 @@ rattorney task update <id> [--title "<title>"] [--body "<md>" | --body-file <pat
   [--project <id>] [--chain <name> | --clear-chain] \
   [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] \
   [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \
-  [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up]
+  [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] \
+  [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
 rattorney task snooze <id> (--until <YYYY-MM-DD> | --clear)     # snooze or unsnooze a waiting task's wake-up trigger
 rattorney task confirm-delivery <id> --reason "<what was repaired>" [--session <id>]   # a landed task whose post-landing step was repaired by hand
 rattorney task close <id> [--resolution completed|dropped|declined|superseded] [--force]
-rattorney task release <id> [--session <id>] [--force]
+rattorney task handoff <id> --to agent|human --summary "<text>" [--host <name>] [--after <YYYY-MM-DD|ISO-TZ>] [--note "<md>"] [--status open|backlog|blocked] [--session <id>] [--force]
+rattorney task release <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]
 rattorney task export [--dir <out-dir>] [--status <...>]
 
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]

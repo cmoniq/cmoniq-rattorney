@@ -1,6 +1,11 @@
 import type { Incident, IncidentStatus, Task, TaskPatch, TaskStatus } from "./work-model.js"
 import type { IncidentFilter, Store, TaskFilter } from "../store/types.js"
 import { matchesTagsFilter } from "./tags.js"
+import {
+  matchesTaskHandoffFilter,
+  type TaskHandoffActor,
+  type TaskHandoffInput,
+} from "./task-handoff.js"
 import { readQuotapusWeeklyShare, type ShareLeftReader } from "./quotapus-limits.js"
 import { nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
@@ -35,8 +40,19 @@ import type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.
 import { findOpenRemediationTasks, type OpenRemediationTaskWarning } from "./incident-open-tasks.js"
 
 export type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
-export type { ClaimParams } from "./task-lease.js"
+export type { ClaimParams, ReleaseParams } from "./task-lease.js"
 export type { PublishedFocusState, WorkEngineFocusOptions } from "./task-focus.js"
+
+/** Engine-level task list filter extending store `TaskFilter` with structured handoff selectors (`SRQ-RAT-211`). */
+export interface TaskListFilter extends TaskFilter {
+  readonly handoffTo?: TaskHandoffActor
+  readonly host?: string
+}
+
+/** Parameters for recording an atomic structured handoff (and releasing any active claim, `SRQ-RAT-210`). */
+export interface HandoffTaskParams extends Omit<ReleaseParams, "handoff"> {
+  readonly handoff: TaskHandoffInput
+}
 export type { UpdateFocusStepParams } from "./task-focus-engine.js"
 export type { CreateTaskInput, RoomPlanBatchEntry, RoomPlanBatchFailure, RoomPlanBatchResult } from "./task-mutations.js"
 export type { RecordMergedDeliveryInput } from "./task-delivery.js"
@@ -96,10 +112,17 @@ export class WorkEngine {
     return stored?.value
   }
 
-  async listTasks(filter?: TaskFilter): Promise<Task[]> {
-    const docs = await this.store.listTasks(filter)
-    // Re-check tags in engine so filtering holds even against an older remote server.
-    return docs.map((doc) => doc.value).filter((task) => matchesTagsFilter(task.tags, filter?.tags))
+  async listTasks(filter?: TaskListFilter): Promise<Task[]> {
+    const { handoffTo, host, ...storeFilter } = filter ?? {}
+    const docs = await this.store.listTasks(filter ? storeFilter : undefined)
+    // Re-check tags and handoff selectors in engine so filtering holds across every backend.
+    return docs
+      .map((doc) => doc.value)
+      .filter(
+        (task) =>
+          matchesTagsFilter(task.tags, filter?.tags) &&
+          matchesTaskHandoffFilter(task, { handoffTo, host, readyMode: false }),
+      )
   }
 
   /** Change the fields of a task. */
@@ -179,14 +202,23 @@ export class WorkEngine {
     return await this.leases.renew(params)
   }
 
-  /** Give a claim back. */
+  /** Give a claim back (optionally recording a structured handoff atomically, `SRQ-RAT-210`). */
   async releaseTask(params: ReleaseParams): Promise<WorkOutcome<Task>> {
     const { outcome, before } = await this.leases.release(params)
-    if (outcome.ok && outcome.value)
+    if (outcome.ok && outcome.value) {
       await this.focus.onReleaseOrClose(outcome.value, {
         callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
       })
+      if (before?.wakeUp !== undefined || outcome.value.wakeUp !== undefined) {
+        await publishDeferredWakeups(this.store, this.publishEnv)
+      }
+    }
     return outcome
+  }
+
+  /** Atomically record a structured handoff, append a handoff note, and release any active claim (`SRQ-RAT-210`). */
+  async handoffTask(params: HandoffTaskParams): Promise<WorkOutcome<Task>> {
+    return await this.releaseTask(params)
   }
 
   /** Conclude or skip the active focus step of a task in strict declared order. */
@@ -228,6 +260,7 @@ export class WorkEngine {
     project?: string
     chain?: string
     tags?: readonly string[]
+    host?: string
     now?: Date
     ignoreRoomPlan?: boolean
   }): Promise<Task[]> {

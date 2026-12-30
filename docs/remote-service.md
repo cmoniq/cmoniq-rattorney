@@ -117,7 +117,7 @@ Nothing else of the service changed, so the rollback is a restart with the old f
 
 ### 1.2 The read-only access of a supervisor
 
-A supervisor such as `marvin-supervisor` has to judge tasks without being able to change one. The
+A supervisor such as `task-supervisor` has to judge tasks without being able to change one. The
 token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these routes and nothing else:
 
 | Route | Answer |
@@ -133,7 +133,9 @@ token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these ro
 - `project`, `chain`, and `tags` (comma-separated, all of them have to match)
 - `status` (comma-separated). Without it, the answer holds only unfinished tasks. Tasks of the chain
   `audit-plans` come only with `chain=audit-plans`.
-- `ready=1` for the tasks that can start now
+- `effective` (comma-separated derived `effectiveStatus` buckets: `blocked`, `ongoing`, `open`, `waiting`, `backlog`, `closed`)
+- `handoffTo` (`agent` or `human`) and `host` (matches `handoff.host` on general listings; with `ready=1`, keeps tasks with no `handoff.host` or matching `handoff.host`)
+- `ready=1` for the tasks that can start now (automatically excludes future `handoff.after` and `handoff.to === "human"`)
 - `since=<ISO 8601>` for the tasks updated since that moment, for example
   `?status=resolved&since=2026-12-28T20:00:00Z` for the tasks closed since the last summary
 
@@ -152,11 +154,11 @@ plus task lifecycle mutations under `/supervise/tasks`:
 
 | Route | Purpose |
 | :--- | :--- |
-| `POST /supervise/tasks` | Create a task (including open revert tasks) |
-| `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (never clears a veto) |
-| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task |
+| `POST /supervise/tasks` | Create a task (including open revert tasks and optional `handoff`) |
+| `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (including `handoff` or `handoff: null`; never clears a veto; `batch: null` clears a batch mark on any task for `full`, and strictly on unclaimed non-audit tasks with `requiresIsolation: true` for `supervise` — `403` on non-isolated/unmarked/`audit-plans`, `409` if actively claimed) |
+| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task (optional `ignoreHandoff: true`) |
 | `POST /supervise/tasks/<id>/renew` | Extend an active claim lease |
-| `POST /supervise/tasks/<id>/release` | Release an active claim |
+| `POST /supervise/tasks/<id>/release` | Release an active claim (optionally recording `handoff`, `note`, and target `status` atomically) |
 | `POST /supervise/tasks/<id>/batch` | Mark a non-vetoed task as a batch task; always requires isolation (`requiresIsolation: true`) |
 | `POST /supervise/tasks/<id>/notes` | Append a task note (including validated `decision` notes carrying non-empty `approvalId` and 64-char lowercase hex SHA-256 `contentHash`) |
 | `POST /supervise/tasks/<id>/close` | Close a task (`completed`, `dropped`, `declined`, `superseded`) |

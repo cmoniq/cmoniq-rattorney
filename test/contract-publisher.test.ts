@@ -604,9 +604,9 @@ test("MCP tools/list keeps tasks/incidents/memories while compressing schema and
   assert.equal("taskFocus" in updateProps, false)
   assert.equal("focusStep" in updateProps, false)
 
-  // Compact total size stays nearly half the previous ~29.2 KB payload.
+  // Compact total size stays well below the previous ~29.2 KB payload.
   const totalBytes = JSON.stringify(plainTools).length
-  assert.ok(totalBytes < 16_000, `expected compact tools/list < 16000B, got ${totalBytes}B`)
+  assert.ok(totalBytes < 17_500, `expected compact tools/list < 17500B, got ${totalBytes}B`)
   const coreBytes =
     JSON.stringify(plainTools.find((tool) => tool.name === "read_request")).length +
     JSON.stringify(plainTools.find((tool) => tool.name === "validate_request")).length

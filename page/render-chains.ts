@@ -1,6 +1,6 @@
 import { buildChainGroups, computeDependencyStages, matchesChainFilter, type ChainGroup } from "./chain-graph.js"
 import { el, makeEmptyIcon, makeMetaChip } from "./element.js"
-import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { effectiveStatusOf, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderSpecialChainCard } from "./render-special-chains.js"
 import { renderTaskTicket } from "./render-ticket.js"
@@ -132,8 +132,8 @@ function renderChainCard(
     if (hasInternalEdges) {
       const stageHead = el("div", "chain-stage-head")
       stageHead.appendChild(el("span", "lc-group-label", `Stage ${idx + 1}`))
-      const doneInStage = stageTasks.filter((t) => isTerminalTaskStatus(t.status)).length
-      const readyInStage = stageTasks.filter((t) => t.isReady).length
+      const doneInStage = stageTasks.filter((t) => effectiveStatusOf(t) === "closed").length
+      const readyInStage = stageTasks.filter((t) => effectiveStatusOf(t) === "open").length
       const stageTally = el("div", "lc-tally")
       stageTally.appendChild(el("span", "", `${doneInStage}/${stageTasks.length} done`))
       if (readyInStage > 0) {

@@ -7,6 +7,8 @@ import {
   buildSuperviseTasks,
 } from "../core/supervise-view.js"
 import type { WorkEngine } from "../core/work-engine.js"
+import { EFFECTIVE_TASK_STATUSES, isEffectiveTaskStatus, type EffectiveTaskStatus } from "../core/task-classification.js"
+import { validateHandoffToFilter, validateHostFilter } from "../core/task-handoff.js"
 import { ALL_TASK_STATUSES, type IncidentStatus, type TaskStatus } from "../core/work-model.js"
 import type { Store } from "../store/types.js"
 import type { HttpAccess } from "./http-auth.js"
@@ -91,6 +93,21 @@ export async function handleSuperviseRoute(
       }
       statuses = rawStatuses as TaskStatus[]
     }
+    const rawEffective = parseCsvList(parsedUrl.searchParams.get("effective"))
+    let effectiveStatuses: EffectiveTaskStatus[] | undefined
+    if (rawEffective) {
+      const invalid = rawEffective.filter((s) => !isEffectiveTaskStatus(s))
+      if (invalid.length > 0) {
+        respond(400, {
+          error: {
+            kind: "invalid_request",
+            message: `Invalid effective task status filter: ${invalid.join(", ")}. Valid values: ${EFFECTIVE_TASK_STATUSES.join(", ")}.`,
+          },
+        })
+        return true
+      }
+      effectiveStatuses = rawEffective as EffectiveTaskStatus[]
+    }
     const tags = parseCsvList(parsedUrl.searchParams.get("tags"))
     const ready = parseBoolParam(parsedUrl.searchParams.get("ready"))
     if (ready === "invalid") {
@@ -110,11 +127,27 @@ export async function handleSuperviseRoute(
       })
       return true
     }
+    const rawHandoffTo =
+      parsedUrl.searchParams.get("handoffTo") ?? parsedUrl.searchParams.get("handoff_to")
+    const handoffTo = rawHandoffTo !== null ? validateHandoffToFilter(rawHandoffTo) : { ok: true as const }
+    if (!handoffTo.ok) {
+      respond(400, { error: { kind: "invalid_request", message: handoffTo.detail } })
+      return true
+    }
+    const rawHost = parsedUrl.searchParams.get("host")
+    const host = rawHost !== null ? validateHostFilter(rawHost) : { ok: true as const }
+    if (!host.ok) {
+      respond(400, { error: { kind: "invalid_request", message: host.detail } })
+      return true
+    }
     const view = await buildSuperviseTasks(store, {
       ...(project ? { project } : {}),
       ...(chain ? { chain } : {}),
       ...(statuses ? { statuses } : {}),
+      ...(effectiveStatuses ? { effectiveStatuses } : {}),
       ...(tags ? { tags } : {}),
+      ...(handoffTo.value ? { handoffTo: handoffTo.value } : {}),
+      ...(host.value ? { host: host.value } : {}),
       ...(ready ? { readyOnly: true } : {}),
       ...(updatedSinceMs !== undefined ? { updatedSinceMs } : {}),
       now: now(),
@@ -138,7 +171,7 @@ export async function handleSuperviseRoute(
       respond(400, { error: { kind: "invalid_request", message: "Malformed task id encoding." } })
       return true
     }
-    const found = await buildSuperviseTask(store, taskId)
+    const found = await buildSuperviseTask(store, taskId, now())
     if (!found.ok) {
       respond(found.kind === "ambiguous" ? 409 : 404, { error: found.detail })
       return true

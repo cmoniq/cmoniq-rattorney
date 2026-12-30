@@ -30,9 +30,59 @@ export type TaskStatus =
   | "declined"
   | "superseded"
 
+export type EffectiveTaskStatus =
+  | "blocked"
+  | "ongoing"
+  | "open"
+  | "waiting"
+  | "backlog"
+  | "closed"
+
+export type TaskHoldReason =
+  | "manual-block"
+  | "deadlocked-predecessor"
+  | "blocked-predecessor"
+  | "vetoed"
+  | "predecessors"
+  | "quota-window"
+  | "stale-lease"
+  | "wake-up"
+  | "handoff-wait"
+  | "human-handoff"
+
+export type TaskHandoffActor = "agent" | "human"
+
+export interface TaskHandoff {
+  readonly to: TaskHandoffActor
+  readonly summary: string
+  readonly host?: string
+  readonly after?: string
+  readonly at: string
+  readonly fromSession?: string
+}
+
+export interface TaskVeto {
+  readonly at: string
+  readonly reason?: string
+  readonly by?: string
+}
+
+export interface TaskWakeCue {
+  readonly paths?: readonly string[]
+  readonly commands?: readonly string[]
+  readonly keywords?: readonly string[]
+  readonly projects?: readonly string[]
+}
+
+export interface TaskWakeUp {
+  readonly after?: string
+  readonly cue?: TaskWakeCue
+  readonly snoozedUntil?: string
+}
+
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
-export type TaskNoteKind = "handoff" | "problem" | "info"
+export type TaskNoteKind = "handoff" | "problem" | "info" | "decision"
 export type ViewMode = "requests" | "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
 export type WorkspaceId = "requests" | "tasks" | "delivery" | "incidents" | "memories"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
@@ -48,6 +98,7 @@ export interface TaskRef {
   readonly shortId: string
   readonly title: string
   readonly status: TaskStatus
+  readonly effectiveStatus?: EffectiveTaskStatus
 }
 
 export interface TaskClaim {
@@ -171,6 +222,7 @@ export interface TaskVersion {
   readonly chain?: string
   readonly tags?: readonly string[]
   readonly blockedBy: readonly string[]
+  readonly handoff?: TaskHandoff
 }
 
 export interface TaskOverviewItem {
@@ -178,17 +230,25 @@ export interface TaskOverviewItem {
   readonly shortId: string
   readonly title: string
   readonly status: TaskStatus
+  readonly effectiveStatus: EffectiveTaskStatus
+  readonly holdReasons: readonly TaskHoldReason[]
   readonly project: string
   readonly chain?: string
   readonly tags: readonly string[]
   readonly blockedBy: readonly string[]
   readonly unresolvedBlockersCount: number
+  readonly deadlockedBlockersCount: number
+  readonly blockedPredecessorsCount: number
   readonly blocksCount: number
   readonly claim?: TaskClaim
   readonly claimActive: boolean
+  readonly leaseExpired: boolean
+  readonly veto?: TaskVeto
   readonly batch?: TaskBatchSummary
   readonly delivery?: TaskDelivery
   readonly taskFocusSummary?: TaskFocusSummary
+  readonly wakeUp?: TaskWakeUp
+  readonly handoff?: TaskHandoff
   readonly verificationSummary: TaskVerificationSummary
   readonly notesCount: number
   readonly latestNote?: TaskNote
@@ -213,9 +273,13 @@ export interface TaskOverviewCounts {
   readonly active: number
   readonly terminal: number
   readonly byStatus: Readonly<Record<TaskStatus, number>>
+  readonly byEffectiveStatus: Readonly<Record<EffectiveTaskStatus, number>>
   readonly ready: number
   readonly claimed: number
   readonly blocked: number
+  readonly waiting: number
+  readonly staleLease: number
+  readonly vetoed: number
   readonly batch: number
   readonly auditPlansHidden: number
   readonly auditPlansTotal: number
@@ -250,17 +314,25 @@ export interface TaskDetail {
   readonly shortId: string
   readonly title: string
   readonly status: TaskStatus
+  readonly effectiveStatus: EffectiveTaskStatus
+  readonly holdReasons: readonly TaskHoldReason[]
+  readonly deadlockedBlockersCount: number
+  readonly blockedPredecessorsCount: number
   readonly project: string
   readonly chain?: string
   readonly tags?: readonly string[]
   readonly blockedBy: readonly string[]
   readonly claim?: TaskClaim
   readonly claimActive: boolean
+  readonly leaseExpired: boolean
+  readonly veto?: TaskVeto
   readonly batch?: TaskBatchDetail
   readonly batchReadyNow?: boolean
   readonly delivery?: TaskDelivery
   readonly taskFocus?: readonly TaskFocusStep[]
   readonly taskFocusSummary?: TaskFocusSummary
+  readonly wakeUp?: TaskWakeUp
+  readonly handoff?: TaskHandoff
   readonly verification: readonly TaskVerificationItem[]
   readonly verificationSummary: TaskVerificationSummary
   readonly notes: readonly TaskNote[]
@@ -290,75 +362,12 @@ export interface TaskDetailResponse {
   readonly task: TaskDetail
 }
 
-export interface TaskStatusTransition {
-  readonly taskId: string
-  readonly shortId: string
-  readonly title: string
-  readonly project: string
-  readonly from: TaskStatus
-  readonly to: TaskStatus
-  readonly at: string
-  readonly session?: string
-  readonly inferred: boolean
-}
-
-export interface StatusFlowCount {
-  readonly from: TaskStatus
-  readonly to: TaskStatus
-  readonly count: number
-}
-
-export interface DailyActivityBucket {
-  readonly date: string
-  readonly created: number
-  readonly resolved: number
-  readonly closedOther: number
-  readonly blocked: number
-  readonly unblocked: number
-  readonly transitions: number
-}
-
-export interface TaskChurnItem {
-  readonly taskId: string
-  readonly shortId: string
-  readonly title: string
-  readonly project: string
-  readonly status: TaskStatus
-  readonly transitions: number
-  readonly blockCount: number
-  readonly releaseCount: number
-  readonly lastChangeAt: string
-}
-
-export interface CycleTimeStats {
-  readonly sampleCount: number
-  readonly medianHours: number | null
-  readonly avgHours: number | null
-  readonly p90Hours: number | null
-}
-
-export interface BlockFlowStats {
-  readonly currentlyBlocked: number
-  readonly tasksEverBlocked: number
-  readonly totalBlockTransitions: number
-  readonly unblockedCount: number
-  readonly releasedToOpenCount: number
-  readonly reopenedFromClosedCount: number
-}
-
-export interface TaskAnalyticsResponse {
-  readonly generatedAt: string
-  readonly readOnly: true
-  readonly days: number | "all"
-  readonly includeAuditPlans: boolean
-  readonly tasksAnalyzed: number
-  readonly totalTransitions: number
-  readonly recordedTransitions: number
-  readonly inferredTransitions: number
-  readonly flows: readonly StatusFlowCount[]
-  readonly daily: readonly DailyActivityBucket[]
-  readonly churn: readonly TaskChurnItem[]
-  readonly cycleTime: CycleTimeStats
-  readonly blockStats: BlockFlowStats
-  readonly recentTransitions: readonly TaskStatusTransition[]
-}
+export type {
+  BlockFlowStats,
+  CycleTimeStats,
+  DailyActivityBucket,
+  StatusFlowCount,
+  TaskAnalyticsResponse,
+  TaskChurnItem,
+  TaskStatusTransition,
+} from "./analytics-types.js"

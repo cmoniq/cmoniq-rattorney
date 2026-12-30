@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="core.css">
   <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="quotapus.css">
   <link rel="stylesheet" href="page.css">
   <script type="module" src="main.js"></script>
 </head>
@@ -78,6 +79,7 @@
           <path d="M13.8 11.4A5.8 5.8 0 0 1 6.6 4.2a5.8 5.8 0 1 0 7.2 7.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
         </svg>
       </button>
+      <button class="lc-info-trigger lc-pane-hide" id="info-open-btn" type="button" aria-label="Explain rattorney cockpit" aria-haspopup="dialog" aria-expanded="false" aria-controls="info-modal-layer" title="How to read rattorney">i</button>
     </div>
   </header>
 
@@ -310,7 +312,7 @@
 
   <div class="lc-drawer-backdrop" id="quotapus-backdrop" hidden></div>
   <aside
-    class="lc-drawer-shell edge-right quotapus-drawer-fixed"
+    class="lc-drawer-shell edge-right lc-quotapus-sidebar quotapus-drawer-fixed"
     id="quotapus-drawer"
     data-open="false"
     aria-label="Quotapus subscription room advisor"
@@ -328,25 +330,25 @@
       </svg>
       <span id="quotapus-btn-label">Quotapus</span>
       <span class="lc-dot" id="quotapus-btn-dot" aria-hidden="true"></span>
-      <img class="quotapus-tab-mark" src="quotapus.svg" alt="" width="18" height="18">
+      <img class="lc-quotapus-tab-mark" src="quotapus.svg" alt="" width="18" height="18">
     </button>
     <div
-      class="lc-drawer-panel drawer-panel"
+      class="lc-drawer-panel lc-quotapus-panel"
       id="quotapus-drawer-panel"
       role="dialog"
       aria-modal="false"
       aria-labelledby="quotapus-drawer-title"
       aria-hidden="true"
     >
-      <div class="lc-panel-head drawer-head">
-        <div class="quotapus-drawer-brand">
-          <img class="bar-mark" src="quotapus.svg" alt="Quotapus" width="32" height="32">
-          <div class="drawer-head-main">
+      <div class="lc-panel-head lc-quotapus-head">
+        <div class="lc-quotapus-brand">
+          <img class="lc-quotapus-brand-mark" src="quotapus.svg" alt="Quotapus" width="32" height="32">
+          <div class="lc-quotapus-brand-copy">
             <h2 id="quotapus-drawer-title">quotapus</h2>
-            <div class="chip-row" id="quotapus-head-badges"></div>
+            <div class="lc-quotapus-chips" id="quotapus-head-badges"></div>
           </div>
         </div>
-        <div class="chip-row drawer-head-actions">
+        <div class="lc-quotapus-head-actions">
           <button class="lc-button lc-button-small" id="quotapus-refresh-btn" type="button">Refresh</button>
           <button class="lc-icon-button is-quiet" id="quotapus-close-btn" type="button" aria-label="Close quotapus panel">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -355,36 +357,42 @@
           </button>
         </div>
       </div>
-      <div class="drawer-body" id="quotapus-drawer-body"></div>
+      <div class="lc-quotapus-body" id="quotapus-drawer-body"></div>
     </div>
   </aside>
 
   <div class="lc-drawer-panel launch-dock" id="launch-dock" role="region" aria-label="Selected tasks launch queue" hidden></div>
 
   <div class="lc-drawer-backdrop" id="launch-backdrop" hidden></div>
-  <aside
-    class="launch-composer-sheet"
-    id="launch-composer"
-    data-open="false"
-    aria-hidden="true"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Launch Session Composer"
-  ></aside>
+  <aside class="launch-composer-sheet" id="launch-composer" data-open="false" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Launch Session Composer"></aside>
+
+  <div class="lc-modal-layer" id="info-modal-layer" hidden>
+    <div class="lc-modal-scrim" id="info-modal-scrim"></div>
+    <section class="lc-info-dialog" id="info-dialog" role="dialog" aria-modal="true" aria-labelledby="info-breadcrumbs" tabindex="-1">
+      <header class="lc-info-dialog-head">
+        <div class="lc-info-head-left">
+          <button class="lc-button lc-button-small lc-info-back" id="info-back-btn" type="button" hidden>Back</button>
+          <nav class="lc-info-breadcrumbs" id="info-breadcrumbs" aria-label="Guide location"></nav>
+        </div>
+        <button class="lc-button lc-button-small" id="info-close-btn" type="button">Close</button>
+      </header>
+      <div class="lc-info-dialog-body" id="info-dialog-body"></div>
+    </section>
+  </div>
 
   <dialog class="lc-dialog" id="cockpits-palette" aria-labelledby="cockpits-palette-title">
-    <div class="lc-info-dialog-head">
-      <h2 class="lc-info-dialog-title" id="cockpits-palette-title">Jump to cockpit</h2>
+    <header class="lc-info-dialog-head">
+      <h2 class="lc-info-dialog-title" id="cockpits-palette-title">Command palette</h2>
       <button class="lc-button lc-button-small" id="cockpits-palette-close" type="button">Close</button>
-    </div>
+    </header>
     <div class="lc-dialog-body">
-      <label class="sr-only" for="cockpits-palette-search">Filter live cockpits</label>
-      <input class="lc-input" id="cockpits-palette-search" type="search" placeholder="Filter live cockpits…" autocomplete="off">
-      <nav class="lc-row-list" id="cockpits-palette-list" aria-label="Filtered live cockpits"></nav>
+      <label class="sr-only" for="cockpits-palette-search">Filter cockpits and quick actions</label>
+      <input class="lc-input" id="cockpits-palette-search" type="search" placeholder="Jump to cockpit or run action…" autocomplete="off">
+      <div class="cockpits-palette-list" id="cockpits-palette-list" aria-label="Cockpits and quick actions"></div>
       <p class="lc-small-print" id="cockpits-palette-empty" hidden></p>
     </div>
     <div class="lc-dialog-foot cockpits-palette-foot">
-      <span class="lc-small-print"><kbd class="lc-kbd">↑↓</kbd> select · <kbd class="lc-kbd">↵</kbd> open in tab · <kbd class="lc-kbd">Esc</kbd> close</span>
+      <span class="lc-small-print"><kbd class="lc-kbd">↑↓</kbd> select · <kbd class="lc-kbd">↵</kbd> run · <kbd class="lc-kbd">Esc</kbd> close</span>
     </div>
   </dialog>
 

@@ -47,7 +47,7 @@ const SPECIAL_CHAIN_MAP: Readonly<Record<SpecialChainId, SpecialChainSpec>> = {
     kind: "doc",
     tone: "other",
     summary:
-      "Intentionally parked concerns kept out of active flow by convention (blocked/backlog) until promoted back to open.",
+      "Intentionally parked concerns kept out of active flow in backlog until promoted back to open.",
     order: 2,
   },
   "audit-plans": {

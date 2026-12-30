@@ -1,11 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createAntigravityAdapter, createClaudeCodeAdapter, createCodexAdapter, createOpenCodeAdapter, runHook } from "@cmoniq/cmoniq-ide-adapter"
 import { createSessionContractTool, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, type RattorneyMcpDeps, RequestContractEngine, WorkEngine } from "../src/index.js"
-import { requirementSearchesOfTurn } from "../src/adapters/requirement-turn.js"
+import { pruneStaleRequirementSearches, recordRequirementSearch, requirementSearchesOfTurn } from "../src/adapters/requirement-turn.js"
 
 // --- requirement-search-turn.test.ts ---
 {
@@ -460,5 +460,28 @@ test("SRQ-REQ-081: requirement write gate obeys all three reqcoon registry state
   writeFileSync(regFile, JSON.stringify({ version: 1, tools: { reqcoon: { package: "@cmoniq/cmoniq-reqcoon", enabled: true } } }))
   res = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: "ses-081", tool: "edit_file", path: join(workspace, "src/app.ts") })
   assert.equal(res[0]?.kind, "refuse", "enabled reqcoon gates writes until searched")
+})
+
+test("pruneStaleRequirementSearches removes idle per-session files older than keepDays and spares recent ones", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-req-search-prune-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const oldFile = join(dir, "0123456789abcdef0123.json")
+  writeFileSync(oldFile, JSON.stringify({ searches: [{ query: "stale" }] }), "utf8")
+  const oldSec = (Date.now() - 10 * 24 * 60 * 60 * 1000) / 1000
+  utimesSync(oldFile, oldSec, oldSec)
+
+  recordRequirementSearch("ses-fresh-prune", { query: "active", matches: 1 }, dir)
+  const remaining = readdirSync(dir).filter((name) => name.endsWith(".json"))
+  assert.equal(existsSync(oldFile), false, "idle stale requirement-search file is pruned on write")
+  assert.equal(remaining.length, 1, "active session file is preserved")
+
+  // Manual sweep with fresh throttle marker skips; with intervalMs=0 runs immediately.
+  const secondOld = join(dir, "fedcba9876543210fedc.json")
+  writeFileSync(secondOld, JSON.stringify({ searches: [] }), "utf8")
+  utimesSync(secondOld, oldSec, oldSec)
+  assert.equal(pruneStaleRequirementSearches(dir), 0, "throttled within 24h interval")
+  assert.equal(pruneStaleRequirementSearches(dir, { intervalMs: 0 }), 1, "unthrottled sweep removes stale file")
+  assert.equal(existsSync(secondOld), false)
 })
 }

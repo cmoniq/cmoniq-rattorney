@@ -1,5 +1,6 @@
 /* Layout-only stylesheet for rattorney's task overview UI.
- * All visual surfaces, contours, typography, and tones come from tokens.css, core.css, and components.css. */
+ * All visual surfaces, contours, typography, and tones come from tokens.css, core.css, components.css,
+ * and the embedded quotapus.css project stylesheet. */
 
 [hidden] { display: none !important; }
 
@@ -14,6 +15,8 @@ body { display: flex; flex-direction: column; min-block-size: 100dvh; margin: 0;
 .sync-anchor { position: relative; display: inline-flex; }
 .sync-popover { position: absolute; inset-block-start: calc(100% + 8px); inset-inline-end: 0; z-index: 60; display: grid; gap: var(--space-2); }
 .cockpits-palette-foot { justify-content: flex-start; }
+.cockpits-palette-list { display: grid; gap: var(--space-3); }
+.cockpits-palette-group { display: grid; gap: var(--space-1); }
 .sync-menu-btn { gap: var(--space-2); white-space: nowrap; }
 
 .workspace-tabs { padding-inline: max(var(--space-4), calc((100% - 1440px) / 2 + var(--space-4))); overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
@@ -30,25 +33,11 @@ body { display: flex; flex-direction: column; min-block-size: 100dvh; margin: 0;
   position: fixed;
   inset-block: 0;
   inset-inline-end: 0;
-  inline-size: min(760px, 100vw);
-  max-inline-size: 100vw;
-  align-items: center;
 }
 body.has-detail-drawer #quotapus-drawer,
 body.has-detail-drawer #quotapus-backdrop,
 body.has-launch-composer #quotapus-drawer,
 body.has-launch-composer #quotapus-backdrop { display: none; }
-.quotapus-drawer-fixed > .lc-drawer-panel { flex: 1 1 auto; min-inline-size: 0; block-size: 100%; }
-.quotapus-tab-mark { inline-size: 18px; block-size: 18px; flex: 0 0 auto; transform: rotate(180deg); }
-.quotapus-drawer-brand { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 auto; min-inline-size: 0; }
-.quotapus-banner-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); flex: 1 1 auto; min-inline-size: 0; }
-.quotapus-banner-copy { display: grid; gap: var(--space-1); flex: 1 1 260px; min-inline-size: 0; }
-.quotapus-meter-cell { display: grid; gap: var(--space-1); min-inline-size: 118px; }
-.quotapus-meter-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.quotapus-pool-cell { display: grid; gap: 2px; min-inline-size: 116px; }
-.quotapus-pool-head { display: flex; align-items: center; gap: var(--space-2); }
-.quotapus-pace-cell { display: grid; gap: var(--space-1); min-inline-size: 148px; }
-.quotapus-action-cell { width: 1%; white-space: nowrap; text-align: end; }
 .backend-body { display: grid; gap: var(--space-3); }
 .backend-intro { display: grid; gap: var(--space-1); }
 .backend-summary, .backend-callout-text, .backend-leg-role { margin: 0; }
@@ -382,3 +371,5 @@ body.has-launch-dock .shell { padding-block-end: calc(var(--space-8) + var(--spa
   .lc-card-ticket > .lc-card-stub .lc-stub-notch { display: none; }
   .ticket-open-btn { inline-size: auto; margin-inline-start: auto; order: 9; }
 }
+
+.specimen-stack { display: grid; gap: var(--space-2); inline-size: 100%; }

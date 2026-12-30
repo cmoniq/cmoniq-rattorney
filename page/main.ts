@@ -4,6 +4,7 @@ import { createDetailDrawerController } from "./drawer-controller.js"
 import { applyEmbedPaneMode, loadIncidentIntoDrawer, syncOpenFullLink } from "./embed-and-deep-link.js"
 import { DEFAULT_VISIBLE_LIMIT, readFilterStateFromUrl, resetFilters, writeFilterStateToUrl } from "./filters.js"
 import { createTaskLaunchController } from "./ide-launch.js"
+import { initInfoDialog } from "./info-dialog.js"
 import {
   bindFilterInputListeners,
   bindPageElements,
@@ -47,6 +48,7 @@ function boot(): void {
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id))
   const quotapusSlider = createQuotapusSliderController(dom, launcher)
   const cockpitSwitcher = mountDefaultCockpitSwitcher()
+  const infoDialog = initInfoDialog()
 
   const updateMetaBar = (): void => {
     if (!lastOverview) return
@@ -345,6 +347,11 @@ function boot(): void {
 
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (infoDialog.isOpen()) {
+        event.preventDefault()
+        infoDialog.close()
+        return
+      }
       if (launcher.getState().composerOpen) {
         event.preventDefault()
         launcher.closeComposer()

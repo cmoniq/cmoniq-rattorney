@@ -36,4 +36,4 @@
   - No 3× duplicated count strips stacking above the task queue.
   - No floating `Quotapus` pull-tab overlapping open drawers, launch sheets, or narrow-screen cards.
   - No bordered cards nested inside cards.
-- **Flavor / visual overrides:** Core Ligne Claire (`tokens.css`, `core.css`, `components.css`) plus `rattorney` dark/light brand lockups (`lockup-dark.svg`, `lockup-light.svg`), `quotapus.svg`, and the perforated cardstock ticket stub on desktop (`>= 640px`, collapsing cleanly to single-column below `640px`).
+- **Flavor / visual overrides:** Core Ligne Claire (`tokens.css`, `core.css`, `components.css`) plus `quotapus`'s embedded project stylesheet (`projects/quotapus.css`, `lc-quotapus-sidebar` via `embeddedIn`), `rattorney` dark/light brand lockups (`lockup-dark.svg`, `lockup-light.svg`), `quotapus.svg`, and the perforated cardstock ticket stub on desktop (`>= 640px`, collapsing cleanly to single-column below `640px`).

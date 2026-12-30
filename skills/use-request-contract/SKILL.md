@@ -74,14 +74,20 @@ and refuses with an instruction when none matches. Use one session id for the wh
 For a **blocking** ambiguity (`"verdict": "blocking"`), record the question and wait for the
 developer's answer.
 
+A recorded question and a `blocking` verdict each stop **all** changes of the message, not only those
+of their request. When the message holds work that does not depend on the answer, leave the
+ambiguity out of the reading, finish and validate that work, and record the question after it.
+
 ```bash
 rattorney request clarify --session "$RATTORNEY_SESSION_ID" --request "<request-id>" \
   --question "First clarifying question?" --question "Second clarifying question?"
 ```
 
 When the developer answers, put `continues` on the new request to link it to the earlier one.
-A continuation or an explicit decision resolves all open questions on that request. This reading
-shows how a clarified request replaces the original.
+Continuing a blocked request in the same session resolves all open questions on it and concludes it
+as `superseded` automatically even when `decisions` is omitted; an explicit `decisions` entry
+remains valid to state the outcome directly. This reading shows how a clarified request replaces
+the original.
 
 ```json
 {
@@ -131,9 +137,10 @@ A new reading (other than a chat-only note) automatically accepts earlier reques
 except those with an unanswered blocking question, an unasked `blocking` ambiguity, or a
 `judgement-needed` verdict. A chat-only reading leaves unmentioned earlier requests open (applying
 only any explicit `decisions` you pass). Leave blocked or `judgement-needed` requests open until the
-developer answers or decides. A carried `judgement-needed` request blocks validation of the new work
-until you record the developer's decision in the reading's top-level `decisions` array or with
-`rattorney request close`.
+developer answers or decides; continuing a blocked request via `continues` in the same session
+concludes it as `superseded` automatically. A carried `judgement-needed` request blocks validation
+of the new work until you record the developer's decision in the reading's top-level `decisions`
+array or with `rattorney request close`.
 
 ## Where the records live
 

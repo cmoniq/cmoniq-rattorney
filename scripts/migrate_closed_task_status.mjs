@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * One-off migration: rewrite stored tasks with legacy status `"closed"` to the new
- * terminal statuses (`"resolved"` for completed/unset resolution, `"superseded"` when
- * `resolution === "superseded"`).
+ * One-off migration: rewrite stored tasks with legacy terminal statuses (`"closed"` ->
+ * `"resolved"` or `"superseded"` when `resolution === "superseded"`; `"wont-do"` -> `"declined"`).
  *
  * Dry-run by default: pass `--apply` to write changes to the configured store.
  *
@@ -24,7 +23,7 @@ const { SqliteStore } = await import(
   pathToFileURL(join(DIST_ROOT, "store", "sqlite", "sqlite-store.js")).href
 )
 
-const LEGACY_CLOSED_STATUS = "closed"
+const LEGACY_TERMINAL_STATUSES = new Set(["closed", "wont-do"])
 
 function parseArgs(argv) {
   let apply = false
@@ -49,6 +48,7 @@ function parseArgs(argv) {
 }
 
 function targetStatusFor(task) {
+  if (task.status === "wont-do") return "declined"
   return task.resolution === "superseded" ? "superseded" : "resolved"
 }
 
@@ -57,11 +57,19 @@ export async function migrateClosedTasks(store, options = {}) {
   const docs = await store.listTasks()
   const planned = []
   for (const doc of docs) {
-    if (doc.value.status !== LEGACY_CLOSED_STATUS) continue
+    if (!LEGACY_TERMINAL_STATUSES.has(doc.value.status)) continue
     const nextStatus = targetStatusFor(doc.value)
-    planned.push({ id: doc.value.id, from: doc.value.status, to: nextStatus, resolution: doc.value.resolution })
+    const nextResolution =
+      doc.value.status === "wont-do"
+        ? "declined"
+        : doc.value.resolution ?? (nextStatus === "resolved" ? "completed" : nextStatus)
+    planned.push({ id: doc.value.id, from: doc.value.status, to: nextStatus, resolution: nextResolution })
     if (apply) {
-      const updated = { ...doc.value, status: nextStatus }
+      const updated = {
+        ...doc.value,
+        status: nextStatus,
+        resolution: nextResolution,
+      }
       await store.putTaskIfMatch(updated, doc.rev)
     }
   }
@@ -80,7 +88,7 @@ async function main() {
   const result = await migrateClosedTasks(store, { apply })
   const mode = result.applied ? "APPLIED" : "DRY-RUN"
   process.stdout.write(
-    `[${mode}] Inspected ${result.total} task(s); ${result.migrated.length} legacy "closed" task(s) ${result.applied ? "migrated" : "to migrate"}.\n`,
+    `[${mode}] Inspected ${result.total} task(s); ${result.migrated.length} legacy terminal task(s) ${result.applied ? "migrated" : "to migrate"}.\n`,
   )
   for (const item of result.migrated) {
     process.stdout.write(`  - ${item.id}: ${item.from} -> ${item.to} (resolution=${item.resolution ?? "none"})\n`)

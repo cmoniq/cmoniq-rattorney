@@ -91,6 +91,27 @@ test("git hooks enforce fail-closed approval, scope conflict, post-commit ledger
   assert.equal(pushRefused.exitCode, 1)
   assert.match(pushRefused.stderr ?? "", /NOT approved/)
 
+  // 4b. pre-push handles an unfetched remoteSha absent from the local object store without crashing.
+  git(repo, ["update-ref", "refs/remotes/origin/main", firstSha])
+  const missingRemoteSha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+  const pushMissingRemoteOk = await runPrePushHook(
+    store,
+    repo,
+    `refs/heads/main ${headSha} refs/heads/main ${missingRemoteSha}\n`,
+    agentEnv,
+  )
+  assert.equal(pushMissingRemoteOk.exitCode, 0)
+
+  const pushMissingRemoteRefused = await runPrePushHook(
+    store,
+    repo,
+    `refs/heads/main ${badSha} refs/heads/main ${missingRemoteSha}\n`,
+    agentEnv,
+  )
+  assert.equal(pushMissingRemoteRefused.exitCode, 1)
+  assert.match(pushMissingRemoteRefused.stderr ?? "", /NOT approved/)
+  git(repo, ["update-ref", "-d", "refs/remotes/origin/main"])
+
   // 5. pre-merge-commit refuses unapproved merge.
   const mergeRefused = await runPreMergeCommitHook(store, engine, repo, agentEnv)
   assert.equal(mergeRefused.exitCode, 1)
@@ -172,7 +193,8 @@ test("the validated request binds the approval, the owner's commit needs no toke
     `refs/heads/main ${sameContentSha} refs/heads/main ${initialSha}\n`,
   )
   assert.equal(pushOk.exitCode, 0, pushOk.stderr)
-  assert.match(pushOk.stderr ?? "", /approved by content/)
+  assert.equal(pushOk.stderr, undefined)
+  assert.match(pushOk.note ?? "", /approved by content/)
 })
 
 test("git hooks handle deletions, renames, missing paths, worktree ledger sharing, and new-branch remote exclusion", async (t) => {
@@ -221,8 +243,9 @@ test("git hooks handle deletions, renames, missing paths, worktree ledger sharin
   const nullSha = "0000000000000000000000000000000000000000"
   const pushRes = await runPrePushHook(store, wtDir, `refs/heads/agent/x ${mainHead} refs/heads/agent/x ${nullSha}\n`)
   assert.equal(pushRes.exitCode, 0)
-  assert.match(pushRes.stderr ?? "", /the push publishes 1 commit\(s\)/)
-  assert.match(pushRes.stderr ?? "", new RegExp(mainHead.slice(0, 8)))
+  assert.equal(pushRes.stderr, undefined)
+  assert.match(pushRes.note ?? "", /the push publishes 1 commit\(s\)/)
+  assert.match(pushRes.note ?? "", new RegExp(mainHead.slice(0, 8)))
 
   // Manual ledger recording works (used for baseline seeding and agent commits).
   const initialSha = git(repo, ["rev-parse", "HEAD~2"]).trim()

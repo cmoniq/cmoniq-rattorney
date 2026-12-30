@@ -14,7 +14,8 @@ export function landingBlocker(task: Task): string | undefined {
   const targets: string[] = []
   for (const ref of MAIN_REFS) {
     const probe = run("rev-parse", "--verify", "--quiet", ref)
-    if (probe.stderr?.includes("not a git repository")) {
+    const probeError = probe.error as NodeJS.ErrnoException | undefined
+    if (probe.stderr?.includes("not a git repository") || probeError?.code === "ENOENT") {
       return task.supersededAttempts?.length ? "Cannot confirm replacement commits without main." : undefined
     }
     if (probe.status === 0) {

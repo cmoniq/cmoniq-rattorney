@@ -322,8 +322,8 @@ test("wsl bash -ic / -lc unwraps read-only inner commands while keeping mutating
   const reads = [
     "wsl bash -ic 'git log --oneline -5'",
     "wsl bash -lc 'git diff --stat'",
-    "wsl bash -ic 'cd /home/hmg70_simon/simon-workbench && git log -n 5'",
-    "wsl bash -lc 'cd /home/hmg70_simon/simon-workbench && git diff HEAD~1'",
+    "wsl bash -ic 'cd /home/dev/workspace && git log -n 5'",
+    "wsl bash -lc 'cd /home/dev/workspace && git diff HEAD~1'",
     "wsl bash -ic 'journalctl --user -u wotter.service -n 20 --no-pager'",
     'wsl.exe -d Ubuntu -- bash -ic "cd /repo && git status --short"',
     "cd /tmp && wsl bash -ic 'git log -n 3' | head -3",

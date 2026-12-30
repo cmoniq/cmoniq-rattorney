@@ -11,6 +11,8 @@ import { cleanWorktrees } from "../src/worktree/clean-worktrees.js"
 import { createSessionWorktree, sessionBranch, sessionWorktreePath } from "../src/worktree/create-session-worktree.js"
 import { listWorktrees } from "../src/worktree/list-worktrees.js"
 import { sweepStaleWorktreeTrash, WORKTREE_TRASH_DIR } from "../src/worktree/remove-worktree-atomically.js"
+import { hasOperationInProgress, readRepoRefSnapshot, resolveWorktreeGitDir } from "../src/worktree/worktree-safety.js"
+import { inspectWorktreeDirtyState } from "../src/worktree/worktree-state.js"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
 import { RequestContractEngine } from "../src/core/engine.js"
 import { WorkEngine } from "../src/core/work-engine.js"
@@ -290,6 +292,39 @@ test("SRQ-RAT-152: process-pinned worktree idle past attentionMinAgeMs stays pro
   assert.equal(result.needsAttention[0]?.path, pinnedWt)
   assert.equal(result.needsAttention[0]?.kind, "stale-process")
   assert.match(result.needsAttention[0]?.reason ?? "", /process 98765/)
+})
+
+test("resolveWorktreeGitDir, inspectWorktreeDirtyState, and readRepoRefSnapshot match linked worktree state", (t) => {
+  const { repo, git } = initRepo(t)
+  const wt = join(repo, ".worktrees", "s-fast")
+  mkdirSync(join(repo, ".worktrees"), { recursive: true })
+  git(["worktree", "add", "-q", "-b", "session/s-fast", wt])
+
+  const gitDir = resolveWorktreeGitDir(wt)
+  assert.ok(gitDir && gitDir.endsWith("/.git/worktrees/s-fast"), `unexpected gitdir: ${gitDir}`)
+  assert.equal(hasOperationInProgress(wt), false)
+  assert.equal(inspectWorktreeDirtyState(wt).dirty, false)
+
+  writeFileSync(join(gitDir, "MERGE_HEAD"), "deadbeef\n")
+  assert.equal(hasOperationInProgress(wt), true)
+  const kept = cleanWorktrees({
+    repoRoot: repo,
+    apply: false,
+    isClaimed: () => false,
+    untouchedMinAgeMs: 0,
+    findProcessInside: () => undefined,
+  })
+  assert.match(kept.entries.find((e) => e.path === wt)?.reason ?? "", /git operation is in progress/)
+  rmSync(join(gitDir, "MERGE_HEAD"))
+
+  writeFileSync(join(wt, "dirty.txt"), "changed\n")
+  const dirty = inspectWorktreeDirtyState(wt)
+  assert.equal(dirty.dirty, true)
+  assert.equal(typeof dirty.newestActivityMs, "number")
+
+  const refs = readRepoRefSnapshot(repo)
+  assert.equal(refs.mainSha, git(["rev-parse", "refs/heads/main"]).trim())
+  assert.equal(refs.landedByBranch.size, 0)
 })
 }
 

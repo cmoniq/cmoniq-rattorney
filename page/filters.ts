@@ -1,36 +1,35 @@
 import { EMBED_PANE_VALUE, NARROW_CARDS_BREAKPOINT_PX, syncOpenFullLink } from "./embed-and-deep-link.js"
+import { isTerminalTaskStatus } from "./task-filter-match.js"
 import type {
   AnalyticsWindow,
   BatchFilterMode,
   ChainFilterMode,
   ClaimFilterMode,
+  EffectiveTaskStatus,
   GroupByMode,
   SortMode,
-  TaskOverviewItem,
   TaskStatus,
   UpdatedWindow,
   ViewMode,
 } from "./types.js"
+export {
+  effectiveStatusOf,
+  filterAndSortTasks,
+  isTerminalTaskStatus,
+  matchesSharedScopeFilters,
+  matchesTaskFilter,
+} from "./task-filter-match.js"
 
 const CLOSED_OTHER_STATUSES: readonly TaskStatus[] = ["declined", "dropped", "superseded"]
-const TERMINAL_STATUSES = new Set<TaskStatus>(["resolved", "declined", "dropped", "superseded"])
 
-const WINDOW_MS: Readonly<Record<Exclude<UpdatedWindow, "">, number>> = {
-  "24h": 24 * 60 * 60 * 1000,
-  "7d": 7 * 24 * 60 * 60 * 1000,
-  "30d": 30 * 24 * 60 * 60 * 1000,
-}
-
-const STATUS_PRIORITY: Readonly<Record<TaskStatus, number>> = {
-  blocked: 0,
-  ongoing: 1,
-  open: 2,
-  backlog: 3,
-  resolved: 4,
-  declined: 5,
-  dropped: 6,
-  superseded: 7,
-}
+const VALID_EFFECTIVE_STATUSES = new Set<EffectiveTaskStatus>([
+  "blocked",
+  "ongoing",
+  "open",
+  "waiting",
+  "backlog",
+  "closed",
+])
 
 export interface FilterState {
   view: ViewMode
@@ -46,6 +45,7 @@ export interface FilterState {
   updatedWindow: UpdatedWindow
   query: string
   statuses: Set<TaskStatus>
+  effectiveStatuses: Set<EffectiveTaskStatus>
   readyOnly: boolean
   batchMode: BatchFilterMode
   claimMode: ClaimFilterMode
@@ -116,7 +116,17 @@ export function readFilterStateFromUrl(
     }
   }
 
-  const selectsTerminal = [...statuses].some((status) => TERMINAL_STATUSES.has(status))
+  const effectiveStatuses = new Set<EffectiveTaskStatus>()
+  const rawEffective = params.get("effective")
+  if (rawEffective) {
+    for (const entry of rawEffective.split(",")) {
+      const value = entry.trim() as EffectiveTaskStatus
+      if (VALID_EFFECTIVE_STATUSES.has(value)) effectiveStatuses.add(value)
+    }
+  }
+
+  const selectsTerminal =
+    [...statuses].some((status) => isTerminalTaskStatus(status)) || effectiveStatuses.has("closed")
   const scopeParam = params.get("scope")
   const activeOnly = selectsTerminal ? false : scopeParam !== "all"
 
@@ -139,6 +149,7 @@ export function readFilterStateFromUrl(
       params.get("model")?.trim() ||
       updatedWindow ||
       statuses.size > 0 ||
+      effectiveStatuses.size > 0 ||
       params.get("ready") === "1" ||
       batchMode ||
       claimMode ||
@@ -162,6 +173,7 @@ export function readFilterStateFromUrl(
     updatedWindow,
     query: params.get("q")?.trim() ?? "",
     statuses,
+    effectiveStatuses,
     readyOnly: params.get("ready") === "1",
     batchMode,
     claimMode,
@@ -197,6 +209,7 @@ export function writeFilterStateToUrl(state: FilterState): void {
   if (state.updatedWindow) params.set("updated", state.updatedWindow)
   if (state.query) params.set("q", state.query)
   if (state.statuses.size > 0) params.set("status", [...state.statuses].join(","))
+  if (state.effectiveStatuses.size > 0) params.set("effective", [...state.effectiveStatuses].join(","))
   if (state.readyOnly) params.set("ready", "1")
   if (state.batchMode) params.set("batch", state.batchMode)
   if (state.claimMode) params.set("claimed", state.claimMode)
@@ -228,6 +241,7 @@ export function countActiveFilters(state: FilterState): number {
   if (state.updatedWindow) n += 1
   if (state.query) n += 1
   if (state.statuses.size > 0) n += 1
+  if (state.effectiveStatuses.size > 0) n += 1
   if (state.readyOnly) n += 1
   if (state.batchMode) n += 1
   if (state.claimMode) n += 1
@@ -247,6 +261,7 @@ export function resetFilters(state: FilterState): void {
   state.updatedWindow = ""
   state.query = ""
   state.statuses.clear()
+  state.effectiveStatuses.clear()
   state.readyOnly = false
   state.batchMode = ""
   state.claimMode = ""
@@ -267,110 +282,4 @@ export function toggleClosedOther(state: FilterState): void {
     state.activeOnly = false
     for (const status of CLOSED_OTHER_STATUSES) state.statuses.add(status)
   }
-}
-
-export function isTerminalTaskStatus(status: TaskStatus): boolean {
-  return TERMINAL_STATUSES.has(status)
-}
-
-function matchesSearch(item: TaskOverviewItem, rawQuery: string): boolean {
-  const needle = rawQuery.trim().toLowerCase()
-  if (!needle) return true
-  const haystack = [
-    item.id,
-    item.shortId,
-    item.title,
-    item.project,
-    item.chain ?? "",
-    ...item.tags,
-    item.claim?.sessionId ?? "",
-    item.claim?.branch ?? "",
-    item.batch?.model ?? "",
-    item.delivery?.next ?? "",
-    item.delivery?.host ?? "",
-    ...(item.requirementIds ?? []),
-  ]
-    .join(" ")
-    .toLowerCase()
-  return haystack.includes(needle)
-}
-
-/** Check whether a task matches the filter state, with optional partial overrides for live facet counts. */
-export function matchesTaskFilter(
-  item: TaskOverviewItem,
-  state: FilterState,
-  overrides: Partial<FilterState> = {},
-  nowMs: number = Date.now(),
-): boolean {
-  const activeOnly = overrides.activeOnly !== undefined ? overrides.activeOnly : state.activeOnly
-  const statuses = overrides.statuses !== undefined ? overrides.statuses : state.statuses
-  const project = overrides.project !== undefined ? overrides.project : state.project
-  const chain = overrides.chain !== undefined ? overrides.chain : state.chain
-  const tag = overrides.tag !== undefined ? overrides.tag : state.tag
-  const model = overrides.model !== undefined ? overrides.model : state.model
-  const updatedWindow = overrides.updatedWindow !== undefined ? overrides.updatedWindow : state.updatedWindow
-  const query = overrides.query !== undefined ? overrides.query : state.query
-  const readyOnly = overrides.readyOnly !== undefined ? overrides.readyOnly : state.readyOnly
-  const batchMode = overrides.batchMode !== undefined ? overrides.batchMode : state.batchMode
-  const claimMode = overrides.claimMode !== undefined ? overrides.claimMode : state.claimMode
-  const hasBlockersOnly = overrides.hasBlockersOnly !== undefined ? overrides.hasBlockersOnly : state.hasBlockersOnly
-  const checksFailingOnly =
-    overrides.checksFailingOnly !== undefined ? overrides.checksFailingOnly : state.checksFailingOnly
-  const hasNotesOnly = overrides.hasNotesOnly !== undefined ? overrides.hasNotesOnly : state.hasNotesOnly
-
-  if (activeOnly && TERMINAL_STATUSES.has(item.status)) return false
-  if (statuses.size > 0 && !statuses.has(item.status)) return false
-  if (project && item.project !== project) return false
-  if (chain && item.chain !== chain) return false
-  if (tag && !item.tags.includes(tag)) return false
-  if (model && item.batch?.model !== model) return false
-  if (updatedWindow) {
-    const updatedMs = Date.parse(item.updatedAt)
-    if (Number.isNaN(updatedMs) || nowMs - updatedMs > WINDOW_MS[updatedWindow]) return false
-  }
-  if (readyOnly && !item.isReady) return false
-  if (batchMode === "batch" && !item.batch) return false
-  if (batchMode === "manual" && item.batch) return false
-  if (claimMode === "claimed" && !item.claimActive) return false
-  if (claimMode === "unclaimed" && item.claimActive) return false
-  if (hasBlockersOnly && item.unresolvedBlockersCount === 0) return false
-  if (checksFailingOnly && item.verificationSummary.failed === 0) return false
-  if (hasNotesOnly && item.notesCount === 0) return false
-  if (query && !matchesSearch(item, query)) return false
-  return true
-}
-
-/** Check whether a task matches shared scope filters (ignoring status/activeOnly, for Planned & Closed views). */
-export function matchesSharedScopeFilters(
-  item: TaskOverviewItem,
-  state: FilterState,
-  nowMs: number = Date.now(),
-): boolean {
-  return matchesTaskFilter(item, state, { activeOnly: false, statuses: new Set<TaskStatus>() }, nowMs)
-}
-
-function compareTasks(left: TaskOverviewItem, right: TaskOverviewItem, sort: SortMode): number {
-  if (sort === "updated") return right.updatedAt.localeCompare(left.updatedAt)
-  if (sort === "created") return right.createdAt.localeCompare(left.createdAt)
-  if (sort === "project") {
-    const proj = left.project.localeCompare(right.project)
-    if (proj !== 0) return proj
-    return left.title.localeCompare(right.title)
-  }
-  if (sort === "title") return left.title.localeCompare(right.title)
-  const st = STATUS_PRIORITY[left.status] - STATUS_PRIORITY[right.status]
-  if (st !== 0) return st
-  if (left.isReady !== right.isReady) return left.isReady ? -1 : 1
-  return right.updatedAt.localeCompare(left.updatedAt)
-}
-
-/** Filter and sort fetched task items client-side for immediate interactive response. */
-export function filterAndSortTasks(
-  items: readonly TaskOverviewItem[],
-  state: FilterState,
-  nowMs: number = Date.now(),
-): TaskOverviewItem[] {
-  return items
-    .filter((item) => matchesTaskFilter(item, state, {}, nowMs))
-    .sort((left, right) => compareTasks(left, right, state.sort))
 }

@@ -2,6 +2,7 @@ import type { RequirementContext, RequirementRefs } from "./model.js"
 import { roomPlanIncludesNow, type RoomPlan } from "./room-plan.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import type { TaskRequirementContext } from "./requirement-context.js"
+import { isHandoffBlockingReadiness, type TaskHandoff, type TaskHandoffInput } from "./task-handoff.js"
 import type { BatchMarking } from "./work-batch.js"
 
 export type { RequirementRefs, RequirementContext }
@@ -32,41 +33,12 @@ export type TaskStatus =
 
 export type TaskResolution = "completed" | "dropped" | "declined" | "superseded"
 
-/** Every valid task status, in lifecycle order. */
 export const ALL_TASK_STATUSES: readonly TaskStatus[] = [
-  "backlog",
-  "open",
-  "ongoing",
-  "blocked",
-  "resolved",
-  "dropped",
-  "declined",
-  "superseded",
+  "backlog", "open", "ongoing", "blocked", "resolved", "dropped", "declined", "superseded",
 ]
-
-/**
- * The statuses of a task whose work is not done.
- *
- * A task in one of them waits for its work: a second task of the same work would do the
- * work of the first one twice.
- */
 export const UNFINISHED_STATUSES: readonly TaskStatus[] = ["backlog", "open", "ongoing", "blocked"]
-
-/** The terminal statuses of a task - set only through `closeTask`. */
-export const TERMINAL_STATUSES: readonly TaskStatus[] = [
-  "resolved",
-  "dropped",
-  "declined",
-  "superseded",
-]
-
-/** Every valid close resolution. */
-export const TASK_RESOLUTIONS: readonly TaskResolution[] = [
-  "completed",
-  "dropped",
-  "declined",
-  "superseded",
-]
+export const TERMINAL_STATUSES: readonly TaskStatus[] = ["resolved", "dropped", "declined", "superseded"]
+export const TASK_RESOLUTIONS: readonly TaskResolution[] = ["completed", "dropped", "declined", "superseded"]
 
 /** Whether a task status is terminal (no further claims or status updates). */
 export function isTerminalStatus(status: TaskStatus): boolean {
@@ -160,6 +132,7 @@ export interface TaskState {
   chain?: string
   tags?: string[]
   blockedBy: string[]
+  handoff?: TaskHandoff
   verification: TaskVerificationItem[]
 }
 
@@ -259,6 +232,8 @@ export interface Task extends TaskRequirementContext {
   taskFocus?: readonly TaskFocusStep[]
   /** Optional wake-up trigger on a waiting (`backlog` or `blocked`) task (`SRQ-RAT-196`). */
   wakeUp?: import("./task-wakeup.js").TaskWakeUp
+  /** Optional structured handoff for an unfinished task (`SRQ-RAT-210`, `SRQ-RAT-211`). */
+  handoff?: TaskHandoff
   /** Structured "done when" checks (addressed by 1-based index or exact check text; NO synthetic id). */
   verification: TaskVerificationItem[]
   /** Free-form append-only notes (problems hit, important info, handoff context; NO sessionId). */
@@ -302,12 +277,14 @@ export interface TaskPatch extends TaskRequirementContext {
   branch?: string
   commits?: string[]
   requestIds?: string[]
-  /** The marking of the task as batch work: the model and the room estimate. */
-  batch?: BatchMarking
+  /** The marking of the task as batch work: the model and the room estimate; `null` clears it. */
+  batch?: BatchMarking | null
   /** Ordered focus steps that govern the session focus while this task is worked. */
   taskFocus?: readonly TaskFocusStepInput[]
   /** Wake-up trigger on a waiting task; `null` clears it. */
   wakeUp?: import("./task-wakeup.js").TaskWakeUp | null
+  /** Structured handoff on an unfinished task; `null` clears it (`SRQ-RAT-210`). */
+  handoff?: TaskHandoffInput | null
 }
 
 /** The change of the requirement context of a task. */
@@ -362,6 +339,7 @@ export function isTaskReady(
   if (task.veto) return false
   if (isClaimActive(task.claim, nowMs)) return false
   if (task.status !== "open" && task.status !== "ongoing") return false
+  if (isHandoffBlockingReadiness(task.handoff, nowMs)) return false
   if (task.batch && !options.ignoreRoomPlan && !roomPlanIncludesNow(task.batch.roomPlan, nowMs)) return false
   return task.blockedBy.every((id) => dependencies.get(id)?.status === "resolved")
 }

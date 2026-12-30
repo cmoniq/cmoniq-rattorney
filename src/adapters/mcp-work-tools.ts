@@ -1,5 +1,7 @@
 import { MEMORY_KINDS } from "../core/memory-model.js"
 import { TAG_LIST_SCHEMA } from "../core/tags.js"
+import { EFFECTIVE_TASK_STATUSES } from "../core/task-classification.js"
+import { HANDOFF_ACTORS } from "../core/task-handoff.js"
 import { ALL_TASK_STATUSES, TASK_RESOLUTIONS } from "../core/work-model.js"
 import { FOCUS_WORK_TOOL } from "./mcp-focus-work.js"
 import { GET_TASK_HISTORY_TOOL } from "./mcp-task-history.js"
@@ -9,6 +11,7 @@ import {
   TASK_CREATE_ARGUMENT_SCHEMA,
   TASK_CREATE_DESCRIPTION,
 } from "./task-create-argument.js"
+import { HANDOFF_CREATE_SCHEMA } from "./task-handoff-argument.js"
 import {
   TASK_UPDATE_ARGUMENT_SCHEMA,
   TASK_UPDATE_DESCRIPTION,
@@ -24,15 +27,18 @@ export const WORK_TOOL_DEFINITIONS = [
   FOCUS_WORK_TOOL,
   {
     name: "list_tasks",
-    description: "List task summaries (omits audit-plans unless chain/includeAll).",
+    description: "List tasks (omits audit-plans unless chain/includeAll).",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         project: { type: "string" },
-        status: { type: "string", description: ALL_TASK_STATUSES.join(", ") },
+        status: { type: "string", description: ALL_TASK_STATUSES.join("|") },
+        effectiveStatus: { type: "string", description: EFFECTIVE_TASK_STATUSES.join("|") },
         chain: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
+        handoffTo: { type: "string", enum: [...HANDOFF_ACTORS] },
+        host: { type: "string" },
         includeAll: { type: "boolean" },
       },
     },
@@ -48,6 +54,7 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         chain: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
+        host: { type: "string" },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -105,6 +112,7 @@ export const WORK_TOOL_DEFINITIONS = [
         worktree: { type: "string" },
         branch: { type: "string" },
         leaseMinutes: { type: "number" },
+        ignoreHandoff: { type: "boolean" },
       },
       required: ["id"],
     },
@@ -112,13 +120,16 @@ export const WORK_TOOL_DEFINITIONS = [
   },
   {
     name: "release_task",
-    description: "Release a claimed task.",
+    description: "Release claimed task (optional handoff).",
     inputSchema: {
       type: "object",
       properties: {
         session: SESSION_PROPERTY,
         id: { type: "string" },
         force: { type: "boolean" },
+        handoff: HANDOFF_CREATE_SCHEMA,
+        note: { type: "string" },
+        status: { type: "string", enum: ["backlog", "open", "blocked"] },
       },
       required: ["id"],
     },

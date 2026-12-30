@@ -95,14 +95,14 @@ test("quotapus URL resolution follows RATTORNEY_QUOTAPUS_URL -> QUOTAPUS_REMOTE_
   assert.equal(quotapusLimitsUrl({}), QUOTAPUS_LIMITS_URL)
   assert.equal(quotapusModelsUrl({}), QUOTAPUS_MODELS_URL)
 
-  const remoteEnv = { QUOTAPUS_REMOTE_URL: "http://10.99.99.1:8791///" }
-  assert.equal(resolveQuotapusBaseUrl(remoteEnv), "http://10.99.99.1:8791")
-  assert.equal(quotapusLimitsUrl(remoteEnv), "http://10.99.99.1:8791/limits")
-  assert.equal(quotapusModelsUrl(remoteEnv), "http://10.99.99.1:8791/v1/models")
+  const remoteEnv = { QUOTAPUS_REMOTE_URL: "http://192.0.2.10:8791///" }
+  assert.equal(resolveQuotapusBaseUrl(remoteEnv), "http://192.0.2.10:8791")
+  assert.equal(quotapusLimitsUrl(remoteEnv), "http://192.0.2.10:8791/limits")
+  assert.equal(quotapusModelsUrl(remoteEnv), "http://192.0.2.10:8791/v1/models")
 
   const bothEnv = {
     RATTORNEY_QUOTAPUS_URL: "http://127.0.0.1:9999/",
-    QUOTAPUS_REMOTE_URL: "http://10.99.99.1:8791",
+    QUOTAPUS_REMOTE_URL: "http://192.0.2.10:8791",
   }
   assert.equal(resolveQuotapusBaseUrl(bothEnv), "http://127.0.0.1:9999")
   assert.equal(quotapusLimitsUrl(bothEnv), "http://127.0.0.1:9999/limits")
@@ -110,9 +110,9 @@ test("quotapus URL resolution follows RATTORNEY_QUOTAPUS_URL -> QUOTAPUS_REMOTE_
 
   const blankOverride = {
     RATTORNEY_QUOTAPUS_URL: "   ",
-    QUOTAPUS_REMOTE_URL: "http://10.99.99.1:8791",
+    QUOTAPUS_REMOTE_URL: "http://192.0.2.10:8791",
   }
-  assert.equal(resolveQuotapusBaseUrl(blankOverride), "http://10.99.99.1:8791")
+  assert.equal(resolveQuotapusBaseUrl(blankOverride), "http://192.0.2.10:8791")
 })
 
 test("quotapus request headers attach Bearer auth only when a non-empty token is configured", () => {

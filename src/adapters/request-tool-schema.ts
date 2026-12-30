@@ -40,7 +40,7 @@ export const SESSION_PROPERTY = {
 export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   read_request:
     "Record non-overlapping four-ears reading (no duplicate info across ears; keep concise) and decisions on earlier open requests.",
-  clarify_request: "Record blocking clarification question(s) awaiting user answer on a request.",
+  clarify_request: "Ask blocking question(s). Stops all changes of the message; do independent work first.",
   validate_request:
     'Validate one request or batch multiple via validations: [{"request","verdict","evidence"}]. Omit expected-result unless refining it.',
   list_session_requests:
@@ -119,7 +119,8 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
       : {}),
     ambiguity: {
       type: "object",
-      description: 'Optional ambiguity/misconception; use "blocking" only when clarification is required.',
+      description:
+        'Ambiguity/misconception. "blocking" stops all changes of the message; with independent work, omit and clarify_request later.',
       properties: {
         text: { type: "string" },
         verdict: { type: "string", enum: ["blocking", "unimportant"] },
@@ -222,7 +223,7 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
         type: "object",
         properties: {
           request: { type: "string" },
-          questions: { type: "array", items: { type: "string" }, description: "Clarifying questions." },
+          questions: { type: "array", items: { type: "string" } },
         },
         additionalProperties: false,
       }

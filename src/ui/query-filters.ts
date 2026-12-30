@@ -1,3 +1,9 @@
+import {
+  EFFECTIVE_TASK_STATUSES,
+  isEffectiveTaskStatus,
+  type EffectiveTaskStatus,
+} from "../core/task-classification.js"
+import { validateHandoffToFilter, validateHostFilter } from "../core/task-handoff.js"
 import { ALL_TASK_STATUSES, type TaskStatus } from "../core/work-model.js"
 import type { TaskAnalyticsFilter } from "./task-analytics.js"
 import type { TaskOverviewFilter } from "./task-overview-model.js"
@@ -29,6 +35,24 @@ export function parseOverviewFilter(
     if (parsed.length > 0) statuses = parsed
   }
 
+  const rawEffective = params.get("effective")?.trim()
+  let effectiveStatuses: EffectiveTaskStatus[] | undefined
+  if (rawEffective) {
+    const parsed: EffectiveTaskStatus[] = []
+    for (const part of rawEffective.split(",")) {
+      const value = part.trim()
+      if (!value) continue
+      if (!isEffectiveTaskStatus(value)) {
+        return {
+          ok: false,
+          detail: `Unknown effective task status "${value}". Valid statuses: ${EFFECTIVE_TASK_STATUSES.join(", ")}.`,
+        }
+      }
+      parsed.push(value)
+    }
+    if (parsed.length > 0) effectiveStatuses = parsed
+  }
+
   const project = params.get("project")?.trim() || undefined
   const chain = params.get("chain")?.trim() || undefined
   const rawTags = [...params.getAll("tag"), ...params.getAll("tags")]
@@ -37,6 +61,12 @@ export function parseOverviewFilter(
     .filter(Boolean)
   const tags = rawTags.length > 0 ? [...new Set(rawTags)] : undefined
   const model = params.get("model")?.trim() || undefined
+  const rawHandoffTo = params.get("handoffTo") ?? params.get("handoff_to")
+  const handoffTo = rawHandoffTo !== null ? validateHandoffToFilter(rawHandoffTo) : { ok: true as const }
+  if (!handoffTo.ok) return { ok: false, detail: handoffTo.detail }
+  const rawHost = params.get("host")
+  const host = rawHost !== null ? validateHostFilter(rawHost) : { ok: true as const }
+  if (!host.ok) return { ok: false, detail: host.detail }
   const query = params.get("q")?.trim() || undefined
   const activeOnly = parseBoolParam(params.get("active"))
   const readyOnly = parseBoolParam(params.get("ready"))
@@ -49,9 +79,12 @@ export function parseOverviewFilter(
     filter: {
       ...(project ? { project } : {}),
       ...(statuses ? { statuses } : {}),
+      ...(effectiveStatuses ? { effectiveStatuses } : {}),
       ...(chain ? { chain } : {}),
       ...(tags ? { tags } : {}),
       ...(model ? { model } : {}),
+      ...(handoffTo.value ? { handoffTo: handoffTo.value } : {}),
+      ...(host.value ? { host: host.value } : {}),
       ...(query ? { query } : {}),
       ...(activeOnly ? { activeOnly: true } : {}),
       ...(readyOnly ? { readyOnly: true } : {}),

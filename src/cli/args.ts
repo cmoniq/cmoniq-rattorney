@@ -39,7 +39,9 @@ export const BOOLEAN_FLAGS = new Set([
   "clear-blocked-by",
   "clear-tags",
   "clear-wake-up",
+  "clear-handoff",
   "clear",
+  "ignore-handoff",
   // `task show --diff <id>` would take the id as the value of the switch.
   "diff",
   // The switches of the worktree group and of the landing: they stand on their own.
@@ -135,7 +137,7 @@ const POSITIONAL_ARGUMENTS: Record<string, Record<string, readonly string[]>> = 
   task: {
     ...Object.fromEntries(["create", "list", "ready", "export"].map((sub) => [sub, []])),
     ...Object.fromEntries(
-      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "record-merge", "claim", "renew", "release", "update", "snooze", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
+      ["show", "history", "supersede-attempt", "delivery", "confirm-delivery", "record-merge", "claim", "renew", "release", "handoff", "update", "snooze", "plan", "verify", "rename-check", "focus-step", "note", "edit", "close"]
         .map((sub) => [sub, ["<id>"]]),
     ),
   },

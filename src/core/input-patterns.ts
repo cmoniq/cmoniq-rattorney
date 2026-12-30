@@ -47,6 +47,34 @@ export const CHAIN_RULE: InputRule = {
 
 /** Maximum character length of a single normalized Cmoniq item tag. */
 export const TAG_MAX_LENGTH = 64
+export const HANDOFF_SUMMARY_MAX_LENGTH = 240
+export const HANDOFF_HOST_MAX_LENGTH = 64
+export const ALLOWED_HANDOFF_KEYS = ["to", "summary", "host", "after"] as const
+
+export const HANDOFF_KEYS_RULE: InputRule = {
+  field: "handoff",
+  rule: `only recognized handoff keys are allowed: ${ALLOWED_HANDOFF_KEYS.join(", ")}`,
+  example: '{"to":"agent","host":"workstation-b","after":"2026-12-29T22:22:18Z","summary":"Verify 24h check history on build-host and close."}',
+}
+export const HANDOFF_ACTOR_RULE: InputRule = { field: "handoff.to", rule: 'must be "agent" or "human"', example: "agent" }
+export const HANDOFF_SUMMARY_RULE: InputRule = {
+  field: "handoff.summary",
+  maxLength: HANDOFF_SUMMARY_MAX_LENGTH,
+  rule: `non-empty string of at most ${HANDOFF_SUMMARY_MAX_LENGTH} characters (trimmed)`,
+  example: "Verify 24h check history on build-host and close.",
+}
+export const HANDOFF_HOST_RULE: InputRule = {
+  field: "handoff.host",
+  source: "^\\S+$",
+  maxLength: HANDOFF_HOST_MAX_LENGTH,
+  rule: `non-empty string of at most ${HANDOFF_HOST_MAX_LENGTH} characters without whitespace (trimmed)`,
+  example: "workstation-b",
+}
+export const HANDOFF_AFTER_RULE: InputRule = {
+  field: "handoff.after",
+  rule: "valid ISO-8601 calendar date (YYYY-MM-DD, interpreted as 00:00:00.000Z) or timezone-qualified ISO-8601 timestamp (Z or ±HH:MM)",
+  example: "2026-12-29T22:22:18Z",
+}
 
 /** The single-source rule of an item tag across rattorney (and sibling Cmoniq tools). */
 export const TAG_RULE: InputRule = {
@@ -59,29 +87,13 @@ export const TAG_RULE: InputRule = {
 
 /** Recognized top-level keys of a reading payload (CLI, MCP, and engine). */
 export const ALLOWED_READING_TOP_KEYS = [
-  "session",
-  "prompt",
-  "facts",
-  "self-disclosure",
-  "mood",
-  "chat",
-  "requests",
-  "decisions",
-  "focus",
+  "session", "prompt", "facts", "self-disclosure", "mood", "chat", "requests", "decisions", "focus",
 ] as const
 
 /** Recognized keys of one item in `requests[]`. */
 export const ALLOWED_READING_REQUEST_KEYS = [
-  "title",
-  "requested-action",
-  "expected-result",
-  "higher-goal",
-  "continues",
-  "taskId",
-  "incidentId",
-  "requirements",
-  "concepts",
-  "ambiguity",
+  "title", "requested-action", "expected-result", "higher-goal", "continues",
+  "taskId", "incidentId", "requirements", "concepts", "ambiguity",
 ] as const
 
 /** The rule of unknown top-level keys on a reading call. */
@@ -199,6 +211,11 @@ export const INPUT_RULES: readonly InputRule[] = [
   SELF_DISCLOSURE_FILLER_RULE,
   SELF_DISCLOSURE_DESIRE_RULE,
   CROSS_EAR_DUPLICATION_RULE,
+  HANDOFF_KEYS_RULE,
+  HANDOFF_ACTOR_RULE,
+  HANDOFF_SUMMARY_RULE,
+  HANDOFF_HOST_RULE,
+  HANDOFF_AFTER_RULE,
 ]
 
 /** Every regular expression the rules define - the schemas may use no other one. */

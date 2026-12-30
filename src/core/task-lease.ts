@@ -10,8 +10,17 @@ import {
   type TaskBatch,
   type TaskClaim,
   type TaskFocusStep,
+  type TaskNote,
+  type TaskStatus,
 } from "./work-model.js"
 import { firstUnfinishedFocusStepIndex } from "./task-focus.js"
+import {
+  buildTaskHandoff,
+  handoffClaimBlocker,
+  validateReleaseHandoffArgs,
+  type TaskHandoffInput,
+} from "./task-handoff.js"
+import { appendNote } from "./task-notes.js"
 import { checkFence, type WorkOutcome } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
 
@@ -26,6 +35,8 @@ export interface ClaimParams {
   now?: Date
   /** Claim the task even when its predecessors are not closed. */
   ignoreDependencies?: boolean
+  /** Claim the task even when an active structured handoff has a future `after` or `to: "human"` (`SRQ-RAT-211`). */
+  ignoreHandoff?: boolean
 }
 
 /** The parameters of a lease renewal: the task, the session that holds the claim, the new lease. */
@@ -36,12 +47,18 @@ export interface RenewLeaseParams {
   now?: Date
 }
 
-/** The parameters of a release: the task and the attempt that fences the write. */
+/** The parameters of a release (optionally carrying an atomic structured handoff, `SRQ-RAT-210`). */
 export interface ReleaseParams {
   taskId: string
   sessionId?: string
   attempt?: number
   force?: boolean
+  /** Optional structured handoff recorded atomically with the release (`SRQ-RAT-210`). */
+  handoff?: TaskHandoffInput
+  /** Optional longer note text appended as a `handoff` note (defaults to `handoff.summary`). */
+  note?: string
+  /** Optional unfinished non-`ongoing` target status (`open`, `backlog`, or `blocked`). */
+  status?: TaskStatus
   now?: Date
 }
 
@@ -128,6 +145,11 @@ export class TaskLease {
       }
     }
 
+    if (!params.ignoreHandoff) {
+      const handoffBlocker = handoffClaimBlocker(task.id, task.handoff, nowMs)
+      if (handoffBlocker) return { ok: false, reason: "blocked", detail: handoffBlocker }
+    }
+
     const existing = task.claim
     const leaseMs = params.leaseMs ?? DEFAULT_LEASE_MS
     if (existing && isClaimActive(existing, nowMs) && existing.sessionId !== params.sessionId) {
@@ -165,6 +187,8 @@ export class TaskLease {
       ...(taskFocus ? { taskFocus } : {}),
       updatedAt: stamp,
     }
+    // Claiming a task clears its active structured handoff while preserving handoff notes and version history (`SRQ-RAT-210`).
+    delete next.handoff
     return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
   }
 
@@ -230,25 +254,42 @@ export class TaskLease {
    */
   async release(params: ReleaseParams): Promise<TaskReleaseResult> {
     const nowMs = clockMs(params.now)
+    const validated = validateReleaseHandoffArgs(params)
+    if (!validated.ok) return { outcome: validated.outcome }
+
     const stored = await this.store.getTask(params.taskId)
-    if (!stored) {
-      return { outcome: { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` } }
-    }
+    if (!stored) return { outcome: { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` } }
     const task = stored.value
     const claim = task.claim
-    // Releasing a task that carries no claim is a no-op, not an error.
-    if (!claim) return { outcome: { ok: true, value: task }, before: task }
+    const hasHandoffMutation =
+      validated.handoff !== undefined || validated.noteText !== undefined || params.status !== undefined
 
+    // Plain release of a task that carries no claim is a no-op, not an error.
+    if (!claim && !hasHandoffMutation) return { outcome: { ok: true, value: task }, before: task }
+    if (hasHandoffMutation && isTerminalStatus(task.status)) {
+      return {
+        outcome: { ok: false, reason: "invalid-target", detail: `Task ${task.id} is ${task.status} (terminal) and cannot record a structured handoff.` },
+        before: task,
+      }
+    }
     const fence = checkFence(task, params, nowMs)
     if (fence) return { outcome: { ok: false, reason: "fenced", detail: fence }, before: task }
 
     const stamp = nowIso(params.now)
     const taskFocus = deactivateActiveFocusStep(task.taskFocus, stamp)
+    const nextStatus: TaskStatus = params.status ?? (task.status === "ongoing" ? "open" : task.status)
+    const resolvedNoteText = validated.noteText ?? validated.handoff?.summary
+    const nextNotes: TaskNote[] =
+      resolvedNoteText !== undefined
+        ? appendNote(task.notes, { at: stamp, kind: "handoff", text: resolvedNoteText })
+        : task.notes
     const next: Task = {
       ...task,
-      status: task.status === "ongoing" ? "open" : task.status,
-      claim: { ...claim, leaseExpiresAt: stamp },
+      status: nextStatus,
+      ...(claim ? { claim: { ...claim, leaseExpiresAt: stamp } } : {}),
       ...(taskFocus ? { taskFocus } : {}),
+      ...(validated.handoff ? { handoff: buildTaskHandoff(validated.handoff, stamp, params.sessionId) } : {}),
+      notes: nextNotes,
       updatedAt: stamp,
     }
     const outcome = await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })

@@ -1,134 +1,42 @@
 import { roomPlanIncludesNow } from "../core/room-plan.js"
 import { matchesTagsFilter } from "../core/tags.js"
-import type { TaskDelivery } from "../core/task-delivery.js"
+import {
+  classifyTask,
+  classifyTasks,
+  EFFECTIVE_STATUS_SORT_ORDER,
+  EFFECTIVE_TASK_STATUSES,
+  isClosedTaskStatus,
+  type EffectiveTaskStatus,
+  type TaskClassification,
+} from "../core/task-classification.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
-import { cloneTaskWakeUp, type TaskWakeUp } from "../core/task-wakeup.js"
-import { ALL_TASK_STATUSES, isClaimActive, isTaskReady, type Task, type TaskNote, type TaskResolution, type TaskStatus } from "../core/work-model.js"
-import { summarizeTaskFocus, summarizeVerification, type TaskBatchSummary, type TaskClaimSummary, type TaskFocusSummary, type TaskVerificationSummary } from "../core/work-summary.js"
+import { cloneTaskHandoff, matchesTaskHandoffFilter } from "../core/task-handoff.js"
+import { cloneTaskWakeUp } from "../core/task-wakeup.js"
+import { ALL_TASK_STATUSES, type Task, type TaskNote, type TaskStatus } from "../core/work-model.js"
+import { summarizeTaskFocus, summarizeVerification } from "../core/work-summary.js"
+import type {
+  TaskDetail,
+  TaskDetailResponse,
+  TaskFacetCount,
+  TaskOverviewCounts,
+  TaskOverviewFilter,
+  TaskOverviewItem,
+  TaskOverviewResponse,
+  TaskRef,
+} from "./task-overview-types.js"
+export type {
+  TaskDetail,
+  TaskDetailResponse,
+  TaskFacetCount,
+  TaskOverviewCounts,
+  TaskOverviewFilter,
+  TaskOverviewItem,
+  TaskOverviewResponse,
+  TaskRef,
+} from "./task-overview-types.js"
 
 /** Chain name for machine-generated audit-plans tasks omitted by default (SRQ-RAT-014). */
 export const AUDIT_PLANS_CHAIN = "audit-plans"
-
-const STATUS_SORT_ORDER: Readonly<Record<TaskStatus, number>> = {
-  blocked: 0,
-  ongoing: 1,
-  open: 2,
-  backlog: 3,
-  resolved: 4,
-  declined: 5,
-  dropped: 6,
-  superseded: 7,
-}
-
-const TERMINAL_STATUSES = new Set<TaskStatus>(["resolved", "declined", "dropped", "superseded"])
-
-/** Query filters supported by the read-only task overview API. */
-export interface TaskOverviewFilter {
-  readonly project?: string
-  readonly statuses?: readonly TaskStatus[]
-  readonly chain?: string
-  readonly tags?: readonly string[]
-  readonly model?: string
-  readonly query?: string
-  readonly activeOnly?: boolean
-  readonly readyOnly?: boolean
-  readonly batchOnly?: boolean
-  readonly includeAuditPlans?: boolean
-}
-
-/** Compact reference to a related predecessor or dependent task. */
-export interface TaskRef {
-  readonly id: string
-  readonly shortId: string
-  readonly title: string
-  readonly status: TaskStatus
-}
-
-/** Task row returned by `GET /api/tasks` for both Table and Status Board views. */
-export interface TaskOverviewItem {
-  readonly id: string
-  readonly shortId: string
-  readonly title: string
-  readonly status: TaskStatus
-  readonly project: string
-  readonly chain?: string
-  readonly tags: readonly string[]
-  readonly blockedBy: readonly string[]
-  readonly unresolvedBlockersCount: number
-  readonly blocksCount: number
-  readonly claim?: TaskClaimSummary
-  readonly claimActive: boolean
-  readonly batch?: TaskBatchSummary
-  readonly delivery?: TaskDelivery
-  readonly taskFocusSummary?: TaskFocusSummary
-  readonly wakeUp?: TaskWakeUp
-  readonly verificationSummary: TaskVerificationSummary
-  readonly notesCount: number
-  readonly latestNote?: TaskNote
-  readonly commitsCount: number
-  readonly requirementsCount: number
-  readonly requirementIds?: readonly string[]
-  readonly createdAt: string
-  readonly updatedAt: string
-  readonly closedAt?: string
-  readonly resolution?: TaskResolution
-  readonly isReady: boolean
-  readonly isAuditPlan: boolean
-}
-
-/** Name + task count for a project or chain facet. */
-export interface TaskFacetCount {
-  readonly name: string
-  readonly count: number
-}
-
-/** Aggregate counts across the visible task scope (excluding audit-plans unless requested). */
-export interface TaskOverviewCounts {
-  readonly total: number
-  readonly active: number
-  readonly terminal: number
-  readonly byStatus: Readonly<Record<TaskStatus, number>>
-  readonly ready: number
-  readonly claimed: number
-  readonly blocked: number
-  readonly batch: number
-  readonly auditPlansHidden: number
-  readonly auditPlansTotal: number
-}
-
-/** Full JSON payload answered by `GET /api/tasks`. */
-export interface TaskOverviewResponse {
-  readonly generatedAt: string
-  readonly readOnly: true
-  readonly includeAuditPlans: boolean
-  readonly counts: TaskOverviewCounts
-  readonly projects: readonly TaskFacetCount[]
-  readonly chains: readonly TaskFacetCount[]
-  readonly tags: readonly TaskFacetCount[]
-  readonly models: readonly TaskFacetCount[]
-  readonly totalMatching: number
-  readonly tasks: readonly TaskOverviewItem[]
-}
-
-/** Enriched full task record answered by `GET /api/tasks/:id`. */
-export interface TaskDetail extends Task {
-  readonly shortId: string
-  readonly isReady: boolean
-  readonly claimActive: boolean
-  readonly batchReadyNow?: boolean
-  readonly predecessors: readonly TaskRef[]
-  readonly unresolvedBlockers: readonly TaskRef[]
-  readonly blocks: readonly TaskRef[]
-  readonly verificationSummary: TaskVerificationSummary
-  readonly taskFocusSummary?: TaskFocusSummary
-}
-
-/** Full JSON payload answered by `GET /api/tasks/:id`. */
-export interface TaskDetailResponse {
-  readonly generatedAt: string
-  readonly readOnly: true
-  readonly task: TaskDetail
-}
 
 function collectRequirementIds(task: Task): string[] {
   const ids: string[] = []
@@ -155,12 +63,13 @@ function buildReverseDependencies(allTasks: readonly Task[]): Map<string, Task[]
   return blocksById
 }
 
-function toTaskRef(task: Task): TaskRef {
+function toTaskRef(task: Task, classification?: TaskClassification): TaskRef {
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
     title: task.title,
     status: task.status,
+    ...(classification ? { effectiveStatus: classification.effectiveStatus } : {}),
   }
 }
 
@@ -174,12 +83,10 @@ function compactLatestNote(note: TaskNote | undefined): TaskNote | undefined {
 
 function toOverviewItem(
   task: Task,
-  byId: ReadonlyMap<string, Task>,
+  classification: TaskClassification,
   blocksById: ReadonlyMap<string, readonly Task[]>,
   nowMs: number,
 ): TaskOverviewItem {
-  const claimActive = isClaimActive(task.claim, nowMs)
-  const unresolvedBlockersCount = task.blockedBy.filter((id) => byId.get(id)?.status !== "resolved").length
   const latestNote = compactLatestNote(task.notes.length > 0 ? task.notes[task.notes.length - 1] : undefined)
   const requirementIds = collectRequirementIds(task)
   return {
@@ -187,11 +94,15 @@ function toOverviewItem(
     shortId: deriveShortTaskId(task.id),
     title: task.title,
     status: task.status,
+    effectiveStatus: classification.effectiveStatus,
+    holdReasons: [...classification.holdReasons],
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
     tags: [...(task.tags ?? [])],
     blockedBy: [...task.blockedBy],
-    unresolvedBlockersCount,
+    unresolvedBlockersCount: classification.unresolvedBlockersCount,
+    deadlockedBlockersCount: classification.deadlockedBlockersCount,
+    blockedPredecessorsCount: classification.blockedPredecessorsCount,
     blocksCount: blocksById.get(task.id)?.length ?? 0,
     ...(task.claim
       ? {
@@ -205,7 +116,9 @@ function toOverviewItem(
           },
         }
       : {}),
-    claimActive,
+    claimActive: classification.claimActive,
+    leaseExpired: classification.leaseExpired,
+    ...(task.veto ? { veto: { ...task.veto } } : {}),
     ...(task.batch
       ? {
           batch: {
@@ -221,6 +134,7 @@ function toOverviewItem(
     ...(task.delivery ? { delivery: { ...task.delivery } } : {}),
     ...(task.taskFocus && task.taskFocus.length > 0 ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) } : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
+    ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     verificationSummary: summarizeVerification(task.verification),
     notesCount: task.notes.length,
     ...(latestNote ? { latestNote } : {}),
@@ -231,14 +145,17 @@ function toOverviewItem(
     updatedAt: task.updatedAt,
     ...(task.closedAt ? { closedAt: task.closedAt } : {}),
     ...(task.resolution ? { resolution: task.resolution } : {}),
-    isReady: isTaskReady(task, byId, nowMs),
+    isReady: classification.isReady,
     isAuditPlan: task.chain === AUDIT_PLANS_CHAIN,
   }
 }
 
 function compareOverviewItems(left: TaskOverviewItem, right: TaskOverviewItem): number {
-  const statusDiff = STATUS_SORT_ORDER[left.status] - STATUS_SORT_ORDER[right.status]
-  if (statusDiff !== 0) return statusDiff
+  const effectiveDiff = EFFECTIVE_STATUS_SORT_ORDER[left.effectiveStatus] - EFFECTIVE_STATUS_SORT_ORDER[right.effectiveStatus]
+  if (effectiveDiff !== 0) return effectiveDiff
+  if (left.effectiveStatus === "ongoing" && left.claimActive !== right.claimActive) {
+    return left.claimActive ? -1 : 1
+  }
   if (left.isReady !== right.isReady) return left.isReady ? -1 : 1
   return right.updatedAt.localeCompare(left.updatedAt)
 }
@@ -286,6 +203,9 @@ function matchesSearchQuery(item: TaskOverviewItem, rawQuery: string): boolean {
     item.batch?.model ?? "",
     item.delivery?.next ?? "",
     item.delivery?.host ?? "",
+    item.handoff?.to ?? "",
+    item.handoff?.host ?? "",
+    item.handoff?.summary ?? "",
     ...(item.requirementIds ?? []),
   ]
     .join(" ")
@@ -307,17 +227,29 @@ export function buildTaskOverview(
   const scopedTasks = includeAuditPlans
     ? allTasks
     : allTasks.filter((task) => task.chain !== AUDIT_PLANS_CHAIN)
-  const scopedItems = scopedTasks.map((task) => toOverviewItem(task, byId, blocksById, nowMs))
+  const classifications = classifyTasks(scopedTasks, byId, nowMs)
+  const scopedItems = scopedTasks.map((task) =>
+    toOverviewItem(task, classifications.get(task.id)!, blocksById, nowMs),
+  )
 
   const byStatus = Object.fromEntries(ALL_TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>
-  let active = 0, terminal = 0, ready = 0, claimed = 0, blocked = 0, batch = 0
+  const byEffectiveStatus = Object.fromEntries(
+    EFFECTIVE_TASK_STATUSES.map((status) => [status, 0]),
+  ) as Record<EffectiveTaskStatus, number>
+  let active = 0, terminal = 0, ready = 0, claimed = 0, blocked = 0, waiting = 0, staleLease = 0, vetoed = 0, batch = 0
   for (const item of scopedItems) {
-    byStatus[item.status] += 1
-    if (TERMINAL_STATUSES.has(item.status)) terminal += 1
+    if (Object.prototype.hasOwnProperty.call(byStatus, item.status)) {
+      byStatus[item.status] += 1
+    }
+    byEffectiveStatus[item.effectiveStatus] += 1
+    if (item.effectiveStatus === "closed" || isClosedTaskStatus(item.status)) terminal += 1
     else active += 1
     if (item.isReady) ready += 1
     if (item.claimActive) claimed += 1
-    if (item.status === "blocked") blocked += 1
+    if (item.effectiveStatus === "blocked") blocked += 1
+    if (item.effectiveStatus === "waiting") waiting += 1
+    if (item.effectiveStatus === "ongoing" && item.leaseExpired) staleLease += 1
+    if (item.veto) vetoed += 1
     if (item.batch) batch += 1
   }
 
@@ -327,14 +259,28 @@ export function buildTaskOverview(
   const models = collectFacets(scopedItems, (item) => item.batch?.model)
 
   const statusSet = filter.statuses && filter.statuses.length > 0 ? new Set(filter.statuses) : undefined
+  const effectiveSet =
+    filter.effectiveStatuses && filter.effectiveStatuses.length > 0
+      ? new Set(filter.effectiveStatuses)
+      : undefined
   const matching = scopedItems
     .filter((item) => {
-      if (filter.activeOnly && TERMINAL_STATUSES.has(item.status)) return false
+      if (filter.activeOnly && item.effectiveStatus === "closed") return false
       if (filter.project && item.project !== filter.project) return false
       if (statusSet && !statusSet.has(item.status)) return false
+      if (effectiveSet && !effectiveSet.has(item.effectiveStatus)) return false
       if (filter.chain && item.chain !== filter.chain) return false
       if (!matchesTagsFilter(item.tags, filter.tags)) return false
       if (filter.model && item.batch?.model !== filter.model) return false
+      if (
+        !matchesTaskHandoffFilter(item, {
+          handoffTo: filter.handoffTo,
+          host: filter.host,
+          readyMode: filter.readyOnly === true,
+        })
+      ) {
+        return false
+      }
       if (filter.readyOnly && !item.isReady) return false
       if (filter.batchOnly && !item.batch) return false
       if (filter.query && !matchesSearchQuery(item, filter.query)) return false
@@ -346,7 +292,22 @@ export function buildTaskOverview(
     generatedAt: new Date(nowMs).toISOString(),
     readOnly: true,
     includeAuditPlans,
-    counts: { total: scopedItems.length, active, terminal, byStatus, ready, claimed, blocked, batch, auditPlansHidden: includeAuditPlans ? 0 : auditPlansTotal, auditPlansTotal },
+    counts: {
+      total: scopedItems.length,
+      active,
+      terminal,
+      byStatus,
+      byEffectiveStatus,
+      ready,
+      claimed,
+      blocked,
+      waiting,
+      staleLease,
+      vetoed,
+      batch,
+      auditPlansHidden: includeAuditPlans ? 0 : auditPlansTotal,
+      auditPlansTotal,
+    },
     projects, chains, tags, models,
     totalMatching: matching.length,
     tasks: matching,
@@ -361,13 +322,20 @@ export function buildTaskDetail(
 ): TaskDetailResponse {
   const byId = new Map<string, Task>(allTasks.map((entry) => [entry.id, entry]))
   const blocksById = buildReverseDependencies(allTasks)
+  const classification = classifyTask(task, byId, nowMs)
   const predecessors: TaskRef[] = task.blockedBy.map((predId) => {
     const found = byId.get(predId)
-    if (found) return toTaskRef(found)
-    return { id: predId, shortId: deriveShortTaskId(predId), title: "(missing task)", status: "blocked" }
+    if (found) return toTaskRef(found, classifyTask(found, byId, nowMs))
+    return {
+      id: predId,
+      shortId: deriveShortTaskId(predId),
+      title: "(missing task)",
+      status: "blocked",
+      effectiveStatus: "blocked",
+    }
   })
   const unresolvedBlockers = predecessors.filter((pred) => pred.status !== "resolved")
-  const blocks = (blocksById.get(task.id) ?? []).map(toTaskRef)
+  const blocks = (blocksById.get(task.id) ?? []).map((dep) => toTaskRef(dep, classifyTask(dep, byId, nowMs)))
 
   return {
     generatedAt: new Date(nowMs).toISOString(),
@@ -375,8 +343,13 @@ export function buildTaskDetail(
     task: {
       ...task,
       shortId: deriveShortTaskId(task.id),
-      isReady: isTaskReady(task, byId, nowMs),
-      claimActive: isClaimActive(task.claim, nowMs),
+      effectiveStatus: classification.effectiveStatus,
+      holdReasons: [...classification.holdReasons],
+      deadlockedBlockersCount: classification.deadlockedBlockersCount,
+      blockedPredecessorsCount: classification.blockedPredecessorsCount,
+      isReady: classification.isReady,
+      claimActive: classification.claimActive,
+      leaseExpired: classification.leaseExpired,
       ...(task.batch ? { batchReadyNow: roomPlanIncludesNow(task.batch.roomPlan, nowMs) } : {}),
       predecessors,
       unresolvedBlockers,

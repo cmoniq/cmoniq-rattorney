@@ -1,5 +1,5 @@
-import { el, toneForStatus } from "./element.js"
-import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { el, toneForEffectiveStatus } from "./element.js"
+import { effectiveStatusOf, isTerminalTaskStatus, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import {
   groupTasksByProject,
@@ -15,12 +15,13 @@ import {
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
 import { renderTaskTicket } from "./render-ticket.js"
-import type { TaskOverviewItem, TaskStatus } from "./types.js"
+import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
-const ACTIVE_LANES: readonly (readonly [TaskStatus, string])[] = [
+const ACTIVE_LANES: readonly (readonly [Exclude<EffectiveTaskStatus, "closed">, string])[] = [
   ["blocked", "Blocked"],
   ["ongoing", "Ongoing"],
   ["open", "Open"],
+  ["waiting", "Waiting"],
   ["backlog", "Backlog"],
 ]
 
@@ -47,7 +48,8 @@ function renderTerminalSection(
       ? `Closed tasks (showing ${visibleTerminal.length} of ${terminalTasks.length} — open Closed view for full history)`
       : `Closed tasks (${terminalTasks.length} resolved / closed)`
 
-  const explicitlyFilteringTerminal = [...state.statuses].some((status) => isTerminalTaskStatus(status))
+  const explicitlyFilteringTerminal =
+    [...state.statuses].some((status) => isTerminalTaskStatus(status)) || state.effectiveStatuses.has("closed")
   if (explicitlyFilteringTerminal || forceOpen) terminalFold.open = true
 
   if (state.groupBy === "project" || state.groupBy === "tag") {
@@ -156,7 +158,7 @@ function renderGroupedBoard(
     const nonEmptyLanes = ACTIVE_LANES.map(([status, title]) => ({
       status,
       title,
-      tasks: group.tasks.filter((item) => item.status === status),
+      tasks: group.tasks.filter((item) => effectiveStatusOf(item) === status),
     })).filter((lane) => lane.tasks.length > 0)
 
     const isSingleLane = nonEmptyLanes.length === 1
@@ -170,13 +172,13 @@ function renderGroupedBoard(
       const titleWrap = el("div", "chip-row")
       const dot = el("span", "lc-dot")
       dot.setAttribute("aria-hidden", "true")
-      dot.dataset.tone = toneForStatus(lane.status)
+      dot.dataset.tone = toneForEffectiveStatus(lane.status)
       titleWrap.appendChild(dot)
       titleWrap.appendChild(el("h3", "lc-group-label", lane.title))
       head.appendChild(titleWrap)
 
       const count = el("span", "lc-count", String(lane.tasks.length))
-      count.dataset.tone = toneForStatus(lane.status)
+      count.dataset.tone = toneForEffectiveStatus(lane.status)
       head.appendChild(count)
       laneSection.appendChild(head)
 
@@ -242,10 +244,10 @@ export function renderTaskBoard(
   groupBar.replaceChildren()
   lanesContainer.replaceChildren()
   const nowMs = Date.now()
-  const terminalTasks = tasks.filter((item) => isTerminalTaskStatus(item.status))
+  const terminalTasks = tasks.filter((item) => effectiveStatusOf(item) === "closed")
 
   if (state.groupBy === "project" || state.groupBy === "tag") {
-    const activeTasks = tasks.filter((item) => !isTerminalTaskStatus(item.status))
+    const activeTasks = tasks.filter((item) => effectiveStatusOf(item) !== "closed")
     renderGroupedBoard(
       groupBar,
       lanesContainer,
@@ -273,19 +275,19 @@ export function renderTaskBoard(
   lanesContainer.className = "board-grid"
 
   for (const [status, title] of ACTIVE_LANES) {
-    const laneTasks = tasks.filter((item) => item.status === status)
+    const laneTasks = tasks.filter((item) => effectiveStatusOf(item) === status)
     const panel = el("section", "lc-panel")
     panel.setAttribute("aria-label", `${title} tasks`)
 
     const head = el("div", "lc-panel-head")
     const titleWrap = el("div", "chip-row")
     const dot = el("span", "lc-dot")
-    dot.dataset.tone = toneForStatus(status)
+    dot.dataset.tone = toneForEffectiveStatus(status)
     titleWrap.appendChild(dot)
     titleWrap.appendChild(el("h2", "", title))
     head.appendChild(titleWrap)
     const count = el("span", "lc-count", String(laneTasks.length))
-    if (laneTasks.length > 0) count.dataset.tone = toneForStatus(status)
+    if (laneTasks.length > 0) count.dataset.tone = toneForEffectiveStatus(status)
     head.appendChild(count)
     panel.appendChild(head)
 

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { buildContractState, createSessionContractTool, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, type RattorneyMcpDeps, RequestContractEngine, STATE_WORKING, WorkEngine } from "../src/index.js"
+import { buildContractState, createSessionContractTool, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, type RattorneyMcpDeps, readingPlan, RequestContractEngine, STATE_COMPLETE, STATE_SUPERSEDED, STATE_WORKING, WorkEngine } from "../src/index.js"
 import { askedQuestionsOf } from "../src/core/questions.js"
 import { parseMarkedJson } from "./work-cli-helpers.js"
 
@@ -164,6 +164,178 @@ test("a request with an unasked blocking ambiguity is not auto-accepted as unmen
   assert.equal(records[0].requests[0].decision, undefined)
   assert.equal(records[0].requests[0].state, "open")
 })
+
+test("continuing a blocked request with clarify_request questions via continues without decisions concludes it as superseded", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cont_q", prompt: "Raise the timeout." })
+  const first = await engine.recordReading({ session: "ses_cont_q", requests: [blockingRequest] })
+  const firstId = first.raisedIds![0]
+  await engine.recordQuestion({ session: "ses_cont_q", requestId: firstId, question: "Which timeout?" })
+
+  await engine.recordPrompt({ session: "ses_cont_q", prompt: "Server timeout, 30s." })
+  const second = await engine.recordReading({
+    session: "ses_cont_q",
+    requests: [
+      {
+        "requested-action": "raise server timeout to 30s",
+        "expected-result": "server timeout is 30s",
+        continues: firstId,
+      },
+    ],
+  })
+  assert.equal(second.ok, true, second.message)
+  assert.deepEqual(second.appliedDecisions, [firstId])
+
+  const plan = readingPlan(second)
+  assert.ok(
+    plan?.landmarks.some((mark) => mark.kind === "rattorney.decision" && mark.origin === firstId),
+    "squirrelevant receives a decision landmark for the auto-superseded parent",
+  )
+
+  const records = await engine.viewSession("ses_cont_q")
+  const parent = records[0].requests[0]
+  assert.equal(parent.decision?.kind, "superseded")
+  assert.equal(parent.decision?.reason, "continued")
+  assert.equal(parent.state, "superseded")
+  assert.equal(records[0].state, STATE_SUPERSEDED)
+  assert.equal(parent.awaiting, undefined)
+  assert.equal(parent.questions?.[0].resolution, "continued")
+  assert.ok(parent.questions?.[0].resolvedAt)
+
+  const open = await engine.viewOpen("ses_cont_q")
+  assert.equal(open.some((item) => item.id === firstId), false)
+  assert.deepEqual(open.map((item) => item.id), second.raisedIds)
+})
+
+test("continuing an unasked blocking ambiguity via continues without decisions concludes it as superseded", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cont_unasked", prompt: "Raise the timeout." })
+  const first = await engine.recordReading({ session: "ses_cont_unasked", requests: [blockingRequest] })
+  const firstId = first.raisedIds![0]
+
+  await engine.recordPrompt({ session: "ses_cont_unasked", prompt: "Server timeout, 30s." })
+  const second = await engine.recordReading({
+    session: "ses_cont_unasked",
+    requests: [
+      {
+        "requested-action": "raise server timeout to 30s",
+        "expected-result": "server timeout is 30s",
+        continues: firstId,
+      },
+    ],
+  })
+  assert.equal(second.ok, true, second.message)
+  assert.deepEqual(second.appliedDecisions, [firstId])
+
+  const records = await engine.viewSession("ses_cont_unasked")
+  assert.equal(records[0].requests[0].decision?.kind, "superseded")
+  assert.equal(records[0].requests[0].decision?.reason, "continued")
+  assert.equal(records[0].requests[0].state, "superseded")
+  assert.equal(records[0].state, STATE_SUPERSEDED)
+
+  const open = await engine.viewOpen("ses_cont_unasked")
+  assert.equal(open.some((item) => item.id === firstId), false)
+})
+
+test("continuing a request with open clarify_request questions and no blocking ambiguity concludes it as superseded", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cont_q_only", prompt: "Edit the config." })
+  const first = await engine.recordReading({
+    session: "ses_cont_q_only",
+    requests: [{ "requested-action": "edit the config", "expected-result": "config updated" }],
+  })
+  const firstId = first.raisedIds![0]
+  await engine.recordQuestion({ session: "ses_cont_q_only", requestId: firstId, question: "Which config file?" })
+
+  await engine.recordPrompt({ session: "ses_cont_q_only", prompt: "The local config.json." })
+  const second = await engine.recordReading({
+    session: "ses_cont_q_only",
+    requests: [
+      {
+        "requested-action": "edit local config.json",
+        "expected-result": "local config.json updated",
+        continues: firstId,
+      },
+    ],
+  })
+  assert.equal(second.ok, true, second.message)
+  assert.deepEqual(second.appliedDecisions, [firstId])
+
+  const records = await engine.viewSession("ses_cont_q_only")
+  const parent = records[0].requests[0]
+  assert.equal(parent.decision?.kind, "superseded")
+  assert.equal(parent.decision?.reason, "continued")
+  assert.equal(parent.awaiting, undefined)
+  assert.equal(parent.questions?.[0].resolution, "continued")
+  assert.equal((await engine.viewOpen("ses_cont_q_only")).some((item) => item.id === firstId), false)
+})
+
+test("continuing a blocked unconfirmed parent deduplicates multiple continuations and accepts plain siblings", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cont_multi", prompt: "Raise timeout and update docs." })
+  const first = await engine.recordReading({
+    session: "ses_cont_multi",
+    requests: [
+      blockingRequest,
+      { "requested-action": "update docs", "expected-result": "docs updated" },
+    ],
+  })
+  const [blockedId, plainId] = first.raisedIds!
+  await engine.markUnconfirmed("ses_cont_multi")
+  assert.equal((await engine.viewSession("ses_cont_multi"))[0].requests[0].state, "unconfirmed")
+
+  await engine.recordPrompt({ session: "ses_cont_multi", prompt: "Raise both server and client timeouts to 30s." })
+  const second = await engine.recordReading({
+    session: "ses_cont_multi",
+    requests: [
+      { "requested-action": "raise server timeout to 30s", "expected-result": "server timeout is 30s", continues: blockedId },
+      { "requested-action": "raise client timeout to 30s", "expected-result": "client timeout is 30s", continues: blockedId },
+    ],
+  })
+  assert.equal(second.ok, true, second.message)
+  assert.deepEqual(second.appliedDecisions, [blockedId, plainId])
+  const records = await engine.viewSession("ses_cont_multi")
+  assert.equal(records[0].requests[0].decision?.kind, "superseded")
+  assert.equal(records[0].requests[0].decision?.reason, "continued")
+  assert.equal(records[0].requests[1].decision?.kind, "accepted")
+  assert.equal(records[0].requests[1].decision?.reason, "unmentioned")
+  assert.equal(records[0].state, STATE_COMPLETE)
+})
+
+test("an explicit decision on a continued blocked parent is preserved and never duplicated", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cont_explicit", prompt: "Raise timeout." })
+  const expFirst = await engine.recordReading({ session: "ses_cont_explicit", requests: [blockingRequest] })
+  const expId = expFirst.raisedIds![0]
+  await engine.recordQuestion({ session: "ses_cont_explicit", requestId: expId, question: "Which timeout?" })
+  await engine.recordPrompt({ session: "ses_cont_explicit", prompt: "Keep it and add logging." })
+  const expSecond = await engine.recordReading({
+    session: "ses_cont_explicit",
+    requests: [{ "requested-action": "add logging", "expected-result": "logging added", continues: expId }],
+    decisions: [{ request: expId, kind: "accepted" }],
+  })
+  assert.equal(expSecond.ok, true, expSecond.message)
+  assert.deepEqual(expSecond.appliedDecisions, [expId])
+  const expParent = (await engine.viewSession("ses_cont_explicit"))[0].requests[0]
+  assert.equal(expParent.decision?.kind, "accepted")
+  assert.equal(expParent.decision?.reason, "mentioned")
+})
+
+test("cross-session continues never auto-decides another session's blocked request", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  await engine.recordPrompt({ session: "ses_cross_a", prompt: "Raise timeout.", when: new Date("2026-12-29T10:00:00.000Z") })
+  const crossFirst = await engine.recordReading({ session: "ses_cross_a", requests: [blockingRequest] })
+  const crossId = crossFirst.raisedIds![0]
+  await engine.recordPrompt({ session: "ses_cross_b", prompt: "Continue from session A.", when: new Date("2026-12-29T10:00:01.000Z") })
+  const crossSecond = await engine.recordReading({
+    session: "ses_cross_b",
+    requests: [{ "requested-action": "raise server timeout", "expected-result": "server timeout raised", continues: crossId }],
+  })
+  assert.equal(crossSecond.ok, true, crossSecond.message)
+  assert.deepEqual(crossSecond.appliedDecisions, [])
+  assert.equal((await engine.viewSession("ses_cross_a"))[0].requests[0].decision, undefined)
+  assert.equal((await engine.viewOpen("ses_cross_a")).some((item) => item.id === crossId), true)
+})
 }
 
 // --- judgement-needed.test.ts ---
@@ -230,6 +402,36 @@ test("the contract state lists the request that waits for the judgement as activ
   const snapshot = await buildContractState({ engine, records, current: records[records.length - 1] })
   assert.equal(snapshot.activeRequests.length, 1)
   assert.equal(snapshot.activeRequests[0].meaning, "raise the timeout")
+})
+
+test("the contract state names requests by their headline and keeps what they ask for", async () => {
+  const engine = new RequestContractEngine(new MemoryStore())
+  const session = "ses_titles"
+  await engine.recordPrompt({ session, prompt: "Raise the timeout." })
+  const first = await engine.recordReading({ session, requests: [{ ...plainRequest, title: "Raise the timeout" }] })
+  const earlier = first.raisedIds![0]!
+  await engine.recordValidation({ session, requestId: earlier, verdict: "completed", evidence: "the timeout is 30s" })
+
+  await engine.recordPrompt({ session, prompt: "Document it and test it." })
+  await engine.recordReading({
+    session,
+    requests: [
+      { title: "Document the timeout", "requested-action": "describe the new timeout in the guide", "expected-result": "the guide names 30s", continues: earlier },
+      { "requested-action": "test the new timeout", "expected-result": "a test covers 30s", continues: earlier },
+    ],
+  })
+
+  const records = await engine.viewSession(session)
+  const { requests } = await buildContractState({ engine, records, current: records[records.length - 1]! })
+  assert.deepEqual(
+    requests.map(({ title, meaning }) => ({ title, meaning })),
+    [
+      { title: "Document the timeout", meaning: "describe the new timeout in the guide" },
+      { title: undefined, meaning: "test the new timeout" },
+    ],
+  )
+  assert.ok(requests.every((request) => !("continues" in request)), "the thread already names the earlier requests")
+  assert.ok(requests.every(({ thread }) => thread.includes(plainRequest["requested-action"])))
 })
 
 test("a completed validation leaves the list of open requests", async () => {
@@ -460,6 +662,55 @@ test("a prompt of origin program carries nothing", async () => {
 
   const program = await engine.recordPrompt({ session: SESSION, prompt: "wake up", origin: "program" })
   assert.equal(program.carried, undefined)
+})
+
+test("continuing an undecided judgement-needed request via continues without decisions still carries it per SRQ-RAT-126", async () => {
+  for (const withBlockingAmbiguity of [false, true]) {
+    const store = new MemoryStore()
+    const engine = new RequestContractEngine(store)
+    const session = withBlockingAmbiguity ? "ses_carried_cont_block" : "ses_carried_cont_plain"
+    await engine.recordPrompt({ session, prompt: "Raise the timeout.", origin: "user" })
+    const first = await engine.recordReading({
+      session,
+      requests: [
+        withBlockingAmbiguity
+          ? { ...REQUEST, ambiguity: { text: "which timeout", verdict: "blocking" as const } }
+          : REQUEST,
+      ],
+    })
+    const carried = first.raisedIds![0]
+    if (withBlockingAmbiguity) {
+      await engine.recordQuestion({ session, requestId: carried, question: "Which timeout?" })
+    }
+    await engine.recordValidation({
+      session,
+      requestId: carried,
+      verdict: "judgement-needed",
+      evidence: "done, Simon decides",
+    })
+
+    const nextPrompt = await engine.recordPrompt({ session, prompt: "Also refine the log line.", origin: "user" })
+    assert.deepEqual(nextPrompt.carried, [carried])
+
+    const read = await engine.recordReading({
+      session,
+      requests: [{ ...NEXT, continues: carried }],
+    })
+    assert.equal(read.ok, true, read.message)
+    assert.deepEqual(read.appliedDecisions, [])
+    assert.equal(await decisionOf(store, carried), undefined, "judgement-needed parent stays undecided")
+    assert.match(read.message, new RegExp(`${carried} \\(no decision\\)`))
+    assert.equal((await engine.viewOpen(session)).some((item) => item.id === carried), true)
+
+    const refused = await engine.recordValidation({
+      session,
+      requestId: read.raisedIds![0],
+      verdict: "completed",
+      evidence: "fixed",
+    })
+    assert.equal(refused.ok, false, "SRQ-RAT-126 still refuses validation until an explicit decision is recorded")
+    assert.match(refused.message, new RegExp(carried))
+  }
 })
 }
 

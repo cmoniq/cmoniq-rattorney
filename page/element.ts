@@ -1,4 +1,11 @@
-import type { FocusStepStatus, TaskNoteKind, TaskStatus, VerificationStatus } from "./types.js"
+import type {
+  EffectiveTaskStatus,
+  FocusStepStatus,
+  TaskHoldReason,
+  TaskNoteKind,
+  TaskStatus,
+  VerificationStatus,
+} from "./types.js"
 
 /** Look up an element by ID, failing fast if markup drifts. */
 export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -30,6 +37,57 @@ export function makeTelemetryTag(label: string, statusClass: string): HTMLSpanEl
 /** Create a canonical `lc-telemetry-tag` status badge with LED dot for a task status. */
 export function makeStatusTag(status: TaskStatus): HTMLSpanElement {
   return makeTelemetryTag(status, telemetryClassForStatus(status))
+}
+
+/** Create a canonical `lc-telemetry-tag` badge for a task's derived effective classification. */
+export function makeEffectiveStatusTag(status: EffectiveTaskStatus): HTMLSpanElement {
+  return makeTelemetryTag(status, telemetryClassForEffectiveStatus(status))
+}
+
+/** Human-readable short label for a structured hold reason. */
+export function labelForHoldReason(reason: TaskHoldReason): string {
+  switch (reason) {
+    case "manual-block":
+      return "Manual block"
+    case "deadlocked-predecessor":
+      return "Deadlocked dependency"
+    case "blocked-predecessor":
+      return "Upstream blocked"
+    case "vetoed":
+      return "Vetoed"
+    case "predecessors":
+      return "Waiting on predecessors"
+    case "quota-window":
+      return "Waiting for quota window"
+    case "stale-lease":
+      return "Lease expired"
+    case "wake-up":
+      return "Wake-up scheduled"
+    case "handoff-wait":
+      return "Handoff scheduled"
+    case "human-handoff":
+      return "Human handoff"
+  }
+}
+
+/** Semantic Ligne Claire tone for a structured hold reason. */
+export function toneForHoldReason(reason: TaskHoldReason): string {
+  switch (reason) {
+    case "manual-block":
+    case "deadlocked-predecessor":
+    case "blocked-predecessor":
+    case "vetoed":
+    case "human-handoff":
+      return "bad"
+    case "stale-lease":
+      return "warn"
+    case "predecessors":
+    case "quota-window":
+    case "handoff-wait":
+      return "open"
+    case "wake-up":
+      return "other"
+  }
 }
 
 /** Create a canonical `lc-review-pill` key/value stub pill used on cardstock tickets. */
@@ -131,6 +189,40 @@ export function toneForStatus(status: TaskStatus): string {
     case "declined":
     case "dropped":
     case "superseded":
+      return "other"
+  }
+}
+
+export function telemetryClassForEffectiveStatus(status: EffectiveTaskStatus): string {
+  switch (status) {
+    case "blocked":
+      return "st-drifted"
+    case "ongoing":
+      return "st-stale"
+    case "open":
+      return "st-unimplemented"
+    case "waiting":
+      return "st-quiet"
+    case "backlog":
+      return "st-orphan"
+    case "closed":
+      return "st-quiet"
+  }
+}
+
+export function toneForEffectiveStatus(status: EffectiveTaskStatus): string {
+  switch (status) {
+    case "blocked":
+      return "bad"
+    case "ongoing":
+      return "warn"
+    case "open":
+      return "open"
+    case "waiting":
+      return "draft"
+    case "backlog":
+      return "other"
+    case "closed":
       return "other"
   }
 }

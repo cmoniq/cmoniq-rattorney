@@ -26,7 +26,7 @@ he is the bottleneck. Most mistakes can be corrected later.
 **In scope:** the work from the request to the recorded result. Chat needs only a
 one-line note. For a small request, one line for the reading and one for the validation are enough.
 
-**Not in scope:** important questions (PRQ-RAT-001); Marvin's merges, releases and deployments, which
+**Not in scope:** important questions (PRQ-RAT-001); automated supervisor merges, releases and deployments, which
 have their own rules; checking before an action that cannot be undone.
 
 ## Success evidence

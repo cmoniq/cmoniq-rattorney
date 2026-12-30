@@ -258,11 +258,11 @@ function configWith(store: Partial<AttorneyConfig["store"]>): AttorneyConfig {
 
 test("the remote backend builds a split store with a remote client and carries no database credentials", () => {
   const store = createStoreFromConfig(
-    configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787/", api_token: "secret" }),
+    configWith({ backend: "remote", remote_url: "http://192.0.2.10:8787/", api_token: "secret" }),
   )
   assert.ok(store instanceof SplitStore)
   assert.ok(store.shared instanceof RemoteHttpStore)
-  assert.equal(store.endpoint, "http://10.99.99.1:8787")
+  assert.equal(store.endpoint, "http://192.0.2.10:8787")
 })
 
 test("the remote backend refuses to build a client without the address of the service", () => {
@@ -274,7 +274,7 @@ test("the remote backend refuses to build a client without the address of the se
 
 test("the remote backend refuses to build a client without the token of the service", () => {
   assert.throws(
-    () => createStoreFromConfig(configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787" })),
+    () => createStoreFromConfig(configWith({ backend: "remote", remote_url: "http://192.0.2.10:8787" })),
     /API token/,
   )
 })
@@ -303,11 +303,11 @@ test("the remote backend resolves a lockodile file:// reference for api_token", 
     writeFileSync(tokenFile, "resolved-remote-token\n", { mode: 0o600 })
     chmodSync(tokenFile, 0o600)
     const store = createStoreFromConfig(
-      configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `file://${tokenFile}` }),
+      configWith({ backend: "remote", remote_url: "http://192.0.2.10:8787", api_token: `file://${tokenFile}` }),
     )
     assert.ok(store instanceof SplitStore)
     assert.ok(store.shared instanceof RemoteHttpStore)
-    assert.equal(store.endpoint, "http://10.99.99.1:8787")
+    assert.equal(store.endpoint, "http://192.0.2.10:8787")
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -322,7 +322,7 @@ test("the remote backend refuses an insecure or missing lockodile file:// refere
     assert.throws(
       () =>
         createStoreFromConfig(
-          configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `file://${insecureFile}` }),
+          configWith({ backend: "remote", remote_url: "http://192.0.2.10:8787", api_token: `file://${insecureFile}` }),
         ),
       /FILE_INSECURE/,
     )
@@ -331,7 +331,7 @@ test("the remote backend refuses an insecure or missing lockodile file:// refere
         createStoreFromConfig(
           configWith({
             backend: "remote",
-            remote_url: "http://10.99.99.1:8787",
+            remote_url: "http://192.0.2.10:8787",
             api_token: `file://${join(dir, "missing")}`,
           }),
         ),
@@ -348,7 +348,7 @@ test("the remote backend resolves a lockodile env:// reference for api_token", (
   process.env[varName] = "env-resolved-token"
   try {
     const store = createStoreFromConfig(
-      configWith({ backend: "remote", remote_url: "http://10.99.99.1:8787", api_token: `env://${varName}` }),
+      configWith({ backend: "remote", remote_url: "http://192.0.2.10:8787", api_token: `env://${varName}` }),
     )
     assert.ok(store instanceof SplitStore)
     assert.ok(store.shared instanceof RemoteHttpStore)

@@ -9,31 +9,13 @@ import { gitInCheckout } from "../hooks/git-commands.js"
  * the state of the repository it belongs to.
  */
 
-/**
- * Whether the working tree of a worktree carries uncommitted work.
- *
- * A worktree that cannot be read is not dirty: there is no change it could be asked about.
- */
-export function isWorktreeDirty(worktreePath: string): boolean {
-  try {
-    return gitInCheckout(worktreePath, ["--no-optional-locks", "status", "--porcelain"]).trim() !== ""
-  } catch {
-    return false
-  }
+/** Combined dirty check and newest dirty-file mtime from a single `git status` invocation. */
+export interface WorktreeDirtyState {
+  readonly dirty: boolean
+  readonly newestActivityMs?: number
 }
 
-/**
- * Return the newest modification timestamp (epoch ms) among dirty paths in `worktreePath`,
- * or `undefined` when no dirty file mtime can be inspected.
- */
-export function newestDirtyActivityMs(worktreePath: string): number | undefined {
-  let raw = ""
-  try {
-    raw = gitInCheckout(worktreePath, ["--no-optional-locks", "status", "--porcelain", "-z"])
-  } catch {
-    return undefined
-  }
-  if (!raw) return undefined
+function newestActivityFromPorcelainZ(worktreePath: string, raw: string): number | undefined {
   let newest: number | undefined
   for (const entry of raw.split("\0")) {
     if (entry.length < 4) continue
@@ -55,6 +37,39 @@ export function newestDirtyActivityMs(worktreePath: string): number | undefined 
   } catch {
     return undefined
   }
+}
+
+/**
+ * Inspect whether `worktreePath` carries uncommitted changes and its newest dirty modification time
+ * in one `git status --porcelain -z` call.
+ */
+export function inspectWorktreeDirtyState(worktreePath: string): WorktreeDirtyState {
+  let raw = ""
+  try {
+    raw = gitInCheckout(worktreePath, ["--no-optional-locks", "status", "--porcelain", "-z"])
+  } catch {
+    return { dirty: false }
+  }
+  if (raw.trim() === "") return { dirty: false }
+  const newestActivityMs = newestActivityFromPorcelainZ(worktreePath, raw)
+  return newestActivityMs !== undefined ? { dirty: true, newestActivityMs } : { dirty: true }
+}
+
+/**
+ * Whether the working tree of a worktree carries uncommitted work.
+ *
+ * A worktree that cannot be read is not dirty: there is no change it could be asked about.
+ */
+export function isWorktreeDirty(worktreePath: string): boolean {
+  return inspectWorktreeDirtyState(worktreePath).dirty
+}
+
+/**
+ * Return the newest modification timestamp (epoch ms) among dirty paths in `worktreePath`,
+ * or `undefined` when no dirty file mtime can be inspected.
+ */
+export function newestDirtyActivityMs(worktreePath: string): number | undefined {
+  return inspectWorktreeDirtyState(worktreePath).newestActivityMs
 }
 
 /**

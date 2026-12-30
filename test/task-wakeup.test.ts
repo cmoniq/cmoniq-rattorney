@@ -176,7 +176,7 @@ test("SRQ-RAT-196: CLI and MCP create, update, snooze, show --md, and clear wake
       "task",
       "create",
       "--project",
-      "simon-workbench",
+      "my-workspace",
       "--title",
       "Revisit compaction tuning",
       "--status",

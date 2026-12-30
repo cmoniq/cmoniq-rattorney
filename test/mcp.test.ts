@@ -713,3 +713,16 @@ test("the approval of a moved session binds to the checkout that holds its branc
   assert.deepEqual(validation?.validatedPaths, ["notes.md"])
 })
 }
+
+test("the request tools say that a question stops the whole message, where the agent decides to ask", async () => {
+  const store = new MemoryStore()
+  const deps: RattorneyMcpDeps = { engine: new RequestContractEngine(store), store, work: new WorkEngine(store), defaultSession: "ses-tools" }
+  const answer = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, deps)
+  const { tools } = answer?.result as { tools: { name: string; description: string; inputSchema: any }[] }
+  const toolOf = (name: string) => tools.find((tool) => tool.name === name)!
+  const { ambiguity } = toolOf("read_request").inputSchema.properties.requests.items.properties
+  for (const text of [toolOf("clarify_request").description, ambiguity.description as string]) {
+    assert.match(text, /stops all changes of the message/i)
+    assert.match(text, /independent work/)
+  }
+})

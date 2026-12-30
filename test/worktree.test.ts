@@ -73,7 +73,7 @@ test("the scope check blocks in the same checkout and advises across worktrees",
   const repo = makeRepo(tmp, "repo")
   const linked = makeWorktree(repo, tmp, "linked", "feature")
   mkdirSync(join(repo, ".config"), { recursive: true })
-  writeFileSync(join(repo, ".config", "worktree-isolated-branches"), "# isolated\nmarvin-work\n")
+  writeFileSync(join(repo, ".config", "worktree-isolated-branches"), "# isolated\nisolated-work\n")
 
   const primary = readWorktreeFacts(repo)!
   const worktree = readWorktreeFacts(linked)!
@@ -132,7 +132,7 @@ test("the scope check blocks in the same checkout and advises across worktrees",
     session: "ses_isolated",
     prompt: "Edit foo.",
     repo: worktree.repoRoot,
-    branch: "marvin-work",
+    branch: "isolated-work",
     repoCommon: worktree.repoCommon,
   })
   await engine.recordReading({

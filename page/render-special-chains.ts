@@ -4,10 +4,11 @@ import {
   formatPercent,
   formatRelativeTime,
   formatWindowRange,
+  makeEffectiveStatusTag,
   makeMetaChip,
   makeStatusTag,
 } from "./element.js"
-import { isTerminalTaskStatus, type FilterState } from "./filters.js"
+import { effectiveStatusOf, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import type { SpecialChainSpec } from "./special-chains.js"
@@ -56,7 +57,8 @@ function makeCompactTaskRow(
   if (extraDetail) parts.push(extraDetail)
   main.appendChild(el("span", "lc-row-detail", parts.join(" · ")))
   btn.appendChild(main)
-  btn.appendChild(makeStatusTag(item.status))
+  const effective = effectiveStatusOf(item)
+  btn.appendChild(effective === "closed" ? makeStatusTag(item.status) : makeEffectiveStatusTag(effective))
   btn.addEventListener("click", () => onSelectTask(item.id))
   li.appendChild(btn)
   return li
@@ -93,25 +95,28 @@ function renderBatchDeliveryBody(
   nowMs: number,
   callbacks: SpecialChainCallbacks,
 ): void {
-  const active = group.tasks.filter((t) => !isTerminalTaskStatus(t.status))
-  const closed = group.tasks.filter((t) => isTerminalTaskStatus(t.status))
+  const active = group.tasks.filter((t) => effectiveStatusOf(t) !== "closed")
+  const closed = group.tasks.filter((t) => effectiveStatusOf(t) === "closed")
 
-  const runningOrReady = active.filter((t) => t.status === "ongoing" || t.isReady || t.batch?.readyNow)
-  const scheduledOpen = active.filter((t) => t.status === "open" && !runningOrReady.includes(t))
-  const blocked = active.filter((t) => t.status === "blocked")
-  const awaitingPromo = active.filter((t) => t.status === "backlog")
+  const runningOrReady = active.filter((t) => {
+    const eff = effectiveStatusOf(t)
+    return eff === "ongoing" || eff === "open"
+  })
+  const scheduledWaiting = active.filter((t) => effectiveStatusOf(t) === "waiting")
+  const blocked = active.filter((t) => effectiveStatusOf(t) === "blocked")
+  const awaitingPromo = active.filter((t) => effectiveStatusOf(t) === "backlog")
   const activeRoom = active.reduce((sum, t) => sum + (t.batch?.roomEstimate ?? 0), 0)
 
   const kpis = el("div", "special-chain-kpis")
   kpis.appendChild(makeCell("Running / Ready", runningOrReady.length, "Active or runnable in current window", runningOrReady.length > 0 ? "good" : undefined))
-  kpis.appendChild(makeCell("Scheduled / Open", scheduledOpen.length, "Waiting for next 5h quotapus window", scheduledOpen.length > 0 ? "open" : undefined))
+  kpis.appendChild(makeCell("Scheduled / Waiting", scheduledWaiting.length, "Waiting for next 5h quotapus window or predecessors", scheduledWaiting.length > 0 ? "open" : undefined))
   kpis.appendChild(makeCell("Awaiting promotion", awaitingPromo.length, "Backlog until promoted to open", awaitingPromo.length > 0 ? "accent" : undefined))
   kpis.appendChild(makeCell("Active room est.", activeRoom > 0 ? formatPercent(activeRoom) : "—", `${blocked.length} blocked · ${closed.length} closed`, blocked.length > 0 ? "bad" : undefined))
   body.appendChild(kpis)
 
   const lanes: ReadonlyArray<readonly [string, string, readonly TaskOverviewItem[], string | undefined]> = [
     ["Running & Ready now", "Active claims or runnable in the current 5h window", runningOrReady, "good"],
-    ["Scheduled for upcoming windows", "Open batch tasks queued for quotapus room", scheduledOpen, "open"],
+    ["Scheduled / Waiting", "Queued for upcoming quotapus room or predecessors", scheduledWaiting, "open"],
     ["Blocked in delivery", "Needs intervention before resuming", blocked, "bad"],
     ["Backlog — awaiting promotion", "Promote to open for taskybara to pick up", awaitingPromo, "accent"],
   ]
@@ -172,7 +177,7 @@ function renderMaintenanceBody(
   nowMs: number,
   callbacks: SpecialChainCallbacks,
 ): void {
-  const active = group.tasks.filter((t) => !isTerminalTaskStatus(t.status))
+  const active = group.tasks.filter((t) => effectiveStatusOf(t) !== "closed")
   const byProject = new Map<string, TaskOverviewItem[]>()
   for (const t of group.tasks) {
     const list = byProject.get(t.project) ?? []
@@ -229,7 +234,10 @@ function renderMaintenanceBody(
     const sweeps = `${entry.count} total sweep${entry.count === 1 ? "" : "s"}`
     main.appendChild(el("span", "lc-row-detail", `${entry.latest.shortId} · last pass ${formatRelativeTime(stamp, nowMs)} · ${sweeps}`))
     btn.appendChild(main)
-    btn.appendChild(makeStatusTag(entry.latest.status))
+    const latestEff = effectiveStatusOf(entry.latest)
+    btn.appendChild(
+      latestEff === "closed" ? makeStatusTag(entry.latest.status) : makeEffectiveStatusTag(latestEff),
+    )
     btn.addEventListener("click", () => callbacks.onSelectTask(entry.latest.id))
     li.appendChild(btn)
     ul.appendChild(li)
@@ -245,8 +253,8 @@ function renderDeferredBody(
   nowMs: number,
   callbacks: SpecialChainCallbacks,
 ): void {
-  const parked = group.tasks.filter((t) => !isTerminalTaskStatus(t.status))
-  const closed = group.tasks.filter((t) => isTerminalTaskStatus(t.status))
+  const parked = group.tasks.filter((t) => effectiveStatusOf(t) !== "closed")
+  const closed = group.tasks.filter((t) => effectiveStatusOf(t) === "closed")
 
   const kpis = el("div", "special-chain-kpis")
   kpis.appendChild(makeCell("Parked concerns", parked.length, "Held intentionally out of active queue", "other"))
@@ -277,9 +285,9 @@ function renderAuditPlansBody(
   nowMs: number,
   callbacks: SpecialChainCallbacks,
 ): void {
-  const active = group.tasks.filter((t) => !isTerminalTaskStatus(t.status))
-  const ready = active.filter((t) => t.isReady)
-  const blocked = active.filter((t) => t.status === "blocked")
+  const active = group.tasks.filter((t) => effectiveStatusOf(t) !== "closed")
+  const ready = active.filter((t) => effectiveStatusOf(t) === "open")
+  const blocked = active.filter((t) => effectiveStatusOf(t) === "blocked")
   const pct = group.tasks.length > 0 ? Math.round((group.terminalCount / group.tasks.length) * 100) : 0
 
   const progressRow = el("div", "chain-progress-row")
@@ -299,12 +307,13 @@ function renderAuditPlansBody(
   for (const t of group.tasks) {
     const entry = perProject.get(t.project) ?? { total: 0, active: 0, ready: 0, blocked: 0, resolved: 0 }
     entry.total += 1
-    if (isTerminalTaskStatus(t.status)) {
+    const eff = effectiveStatusOf(t)
+    if (eff === "closed") {
       if (t.status === "resolved") entry.resolved += 1
     } else {
       entry.active += 1
-      if (t.isReady) entry.ready += 1
-      if (t.status === "blocked") entry.blocked += 1
+      if (eff === "open") entry.ready += 1
+      if (eff === "blocked") entry.blocked += 1
     }
     perProject.set(t.project, entry)
   }

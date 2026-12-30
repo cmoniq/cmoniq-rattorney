@@ -1,6 +1,12 @@
 import { isRequestInProgress, type MessageRecord } from "./model.js"
 import { holdingTasksById, isRecentlyActive } from "./project-maintenance.js"
-import type { TaskDelivery } from "./task-delivery.js"
+import {
+  classifyTask,
+  classifyTasks,
+  loadPredecessorClosure,
+  type TaskClassification,
+} from "./task-classification.js"
+import { cloneTaskHandoff, matchesTaskHandoffFilter } from "./task-handoff.js"
 import { listReadyTaskRecords } from "./task-ready.js"
 import { deriveShortTaskId, isShortTaskId, resolveTaskId, ShortTaskIdError } from "./task-short-id.js"
 import { matchesTagsFilter } from "./tags.js"
@@ -8,21 +14,35 @@ import {
   isClaimActive,
   UNFINISHED_STATUSES,
   type Incident,
-  type IncidentSeverity,
-  type IncidentStatus,
-  type RequirementRefs,
   type Task,
-  type TaskBatch,
-  type TaskClaim,
-  type TaskFocusStep,
-  type TaskNote,
-  type TaskResolution,
-  type TaskStatus,
-  type TaskVerificationItem,
-  type TaskVeto,
 } from "./work-model.js"
-import type { TaskWakeUp } from "./task-wakeup.js"
-import type { IncidentFilter, Store, TaskFilter } from "../store/types.js"
+import type { IncidentFilter, Store } from "../store/types.js"
+import type {
+  SuperviseActiveClaim,
+  SuperviseActiveProject,
+  SuperviseActiveProjectsView,
+  SuperviseActiveSession,
+  SuperviseIncidentsView,
+  SuperviseIncidentView,
+  SuperviseOverview,
+  SuperviseTaskFilter,
+  SuperviseTaskLookup,
+  SuperviseTasksView,
+  SuperviseTaskView,
+} from "./supervise-types.js"
+export type {
+  SuperviseActiveClaim,
+  SuperviseActiveProject,
+  SuperviseActiveProjectsView,
+  SuperviseActiveSession,
+  SuperviseIncidentsView,
+  SuperviseIncidentView,
+  SuperviseOverview,
+  SuperviseTaskFilter,
+  SuperviseTaskLookup,
+  SuperviseTasksView,
+  SuperviseTaskView,
+} from "./supervise-types.js"
 
 /**
  * Supervision read views served under `/supervise/*` (`SRQ-RAT-200`).
@@ -32,110 +52,27 @@ import type { IncidentFilter, Store, TaskFilter } from "../store/types.js"
  * sessions or claims while strictly excluding every developer message text.
  */
 
-export interface SuperviseTaskView {
-  readonly id: string
-  readonly shortId: string
-  readonly title: string
-  readonly body: string
-  readonly status: TaskStatus
-  readonly project: string
-  readonly chain?: string
-  readonly tags?: readonly string[]
-  readonly blockedBy: readonly string[]
-  readonly verification: readonly TaskVerificationItem[]
-  readonly notes: readonly TaskNote[]
-  readonly claim?: TaskClaim
-  readonly batch?: TaskBatch
-  readonly delivery?: TaskDelivery
-  readonly taskFocus?: readonly TaskFocusStep[]
-  readonly wakeUp?: TaskWakeUp
-  readonly requirements?: readonly RequirementRefs[]
-  readonly commits: readonly string[]
-  readonly veto: TaskVeto | null
-  readonly createdAt: string
-  readonly updatedAt: string
-  readonly closedAt?: string
-  readonly resolution?: TaskResolution
-}
-
-export interface SuperviseIncidentView {
-  readonly id: string
-  readonly title: string
-  readonly severity: IncidentSeverity
-  readonly status: IncidentStatus
-  readonly project: string
-  readonly tags?: readonly string[]
-  readonly requirements?: readonly RequirementRefs[]
-  readonly evidence?: string
-  readonly rootCause?: string
-  readonly remediationTaskIds: readonly string[]
-  readonly commits: readonly string[]
-  readonly createdAt: string
-  readonly updatedAt: string
-  readonly resolvedAt?: string
-}
-
-export interface SuperviseActiveClaim {
-  readonly taskId: string
-  readonly shortId: string
-  readonly title: string
-  readonly sessionId: string
-  readonly branch?: string
-  readonly claimedAt: string
-  readonly leaseExpiresAt: string
-  readonly attempt: number
-}
-
-export interface SuperviseActiveSession {
-  readonly session: string
-  readonly branch?: string
-  readonly receivedAt: string
-  readonly openRequestCount: number
-}
-
-export interface SuperviseActiveProject {
-  readonly project: string
-  readonly activeClaims: readonly SuperviseActiveClaim[]
-  readonly activeSessions: readonly SuperviseActiveSession[]
-}
-
-export interface SuperviseTasksView {
-  readonly generatedAt: string
-  readonly tasks: readonly SuperviseTaskView[]
-}
-
-export interface SuperviseIncidentsView {
-  readonly generatedAt: string
-  readonly incidents: readonly SuperviseIncidentView[]
-}
-
-export interface SuperviseActiveProjectsView {
-  readonly generatedAt: string
-  readonly projects: readonly SuperviseActiveProject[]
-  /** Sessions at work whose open requests name no project - a reader must not take their silence for an idle project. */
-  readonly unassignedSessions: readonly SuperviseActiveSession[]
-}
-
-export interface SuperviseOverview {
-  readonly generatedAt: string
-  readonly tasks: readonly SuperviseTaskView[]
-  readonly incidents: readonly SuperviseIncidentView[]
-  readonly activeProjects: readonly SuperviseActiveProject[]
-  readonly unassignedSessions: readonly SuperviseActiveSession[]
-}
-
-export type SuperviseTaskLookup =
-  | { readonly ok: true; readonly generatedAt: string; readonly task: SuperviseTaskView }
-  | { readonly ok: false; readonly kind: "not-found" | "ambiguous"; readonly detail: string }
-
 /** Project one task into the full supervision view without message texts. */
-export function projectSuperviseTask(task: Task): SuperviseTaskView {
+export function projectSuperviseTask(
+  task: Task,
+  classification?: TaskClassification,
+  nowMs: number = Date.now(),
+): SuperviseTaskView {
+  const derived =
+    classification ??
+    (task.blockedBy.length === 0 ? classifyTask(task, new Map([[task.id, task]]), nowMs) : undefined)
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
     title: task.title,
     body: task.body,
     status: task.status,
+    ...(derived
+      ? {
+          effectiveStatus: derived.effectiveStatus,
+          holdReasons: [...derived.holdReasons],
+        }
+      : {}),
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
     ...(task.tags?.length ? { tags: [...task.tags] } : {}),
@@ -147,6 +84,7 @@ export function projectSuperviseTask(task: Task): SuperviseTaskView {
     ...(task.delivery ? { delivery: { ...task.delivery } } : {}),
     ...(task.taskFocus ? { taskFocus: task.taskFocus.map((step) => ({ ...step })) } : {}),
     ...(task.wakeUp ? { wakeUp: { ...task.wakeUp } } : {}),
+    ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     ...(task.requirements ? { requirements: task.requirements.map((r) => ({ ...r })) } : {}),
     commits: [...task.commits],
     veto: task.veto ? { ...task.veto } : null,
@@ -179,46 +117,65 @@ export function projectSuperviseIncident(incident: Incident): SuperviseIncidentV
 
 const AUDIT_PLANS_CHAIN = "audit-plans"
 
-/** The filter of a supervision task listing. */
-export interface SuperviseTaskFilter extends TaskFilter {
-  readonly readyOnly?: boolean
-  /** Only tasks updated at or after this moment (epoch milliseconds). */
-  readonly updatedSinceMs?: number
-  readonly now?: Date
-}
-
 /**
- * List tasks for supervision, optionally filtered by project, chain, statuses, tags, last update, or readiness.
+ * List tasks for supervision, optionally filtered by project, chain, statuses, effective
+ * statuses, tags, last update, or readiness.
  *
- * Closed tasks come only when a status names them and machine-made `audit-plans` tasks only when the
- * chain names them: together they are nearly the whole store, and no supervisor asks for them unnamed.
+ * Closed tasks come only when a status or effective status names them and machine-made
+ * `audit-plans` tasks only when the chain names them: together they are nearly the whole
+ * store, and no supervisor asks for them unnamed.
  */
 export async function buildSuperviseTasks(
   store: Store,
   filter: SuperviseTaskFilter = {},
 ): Promise<SuperviseTasksView> {
-  const { readyOnly, updatedSinceMs, now, ...stored } = filter
-  const generatedAt = (now ?? new Date()).toISOString()
+  const { readyOnly, effectiveStatuses, handoffTo, host, updatedSinceMs, now, ...stored } = filter
+  const moment = now ?? new Date()
+  const nowMs = moment.getTime()
+  const generatedAt = moment.toISOString()
+  const effectiveSet = effectiveStatuses && effectiveStatuses.length > 0 ? new Set(effectiveStatuses) : undefined
   const isWanted = (task: Task): boolean =>
     (filter.chain !== undefined || task.chain !== AUDIT_PLANS_CHAIN) &&
-    (updatedSinceMs === undefined || Date.parse(task.updatedAt) >= updatedSinceMs)
+    (updatedSinceMs === undefined || Date.parse(task.updatedAt) >= updatedSinceMs) &&
+    matchesTaskHandoffFilter(task, { handoffTo, host, readyMode: Boolean(readyOnly) })
   if (readyOnly) {
-    const ready = await listReadyTaskRecords(store, {
-      ...(filter.project ? { project: filter.project } : {}),
-      ...(filter.chain ? { chain: filter.chain } : {}),
-      ...(filter.tags?.length ? { tags: filter.tags } : {}),
-      ...(now ? { now } : {}),
-    })
-    return { generatedAt, tasks: ready.filter(isWanted).map(projectSuperviseTask) }
+    const ready = (
+      await listReadyTaskRecords(store, {
+        ...(filter.project ? { project: filter.project } : {}),
+        ...(filter.chain ? { chain: filter.chain } : {}),
+        ...(filter.tags?.length ? { tags: filter.tags } : {}),
+        ...(host ? { host } : {}),
+        ...(now ? { now } : {}),
+      })
+    ).filter(isWanted)
+    const closure = await loadPredecessorClosure(store, ready)
+    const classified = classifyTasks(ready, closure, nowMs)
+    const matched = effectiveSet
+      ? ready.filter((task) => effectiveSet.has(classified.get(task.id)!.effectiveStatus))
+      : ready
+    return {
+      generatedAt,
+      tasks: matched.map((task) => projectSuperviseTask(task, classified.get(task.id), nowMs)),
+    }
   }
+  const wantsClosed = effectiveSet?.has("closed") === true
   const docs = await store.listTasks(
-    stored.status || stored.statuses ? stored : { ...stored, statuses: UNFINISHED_STATUSES },
+    stored.status || stored.statuses || wantsClosed
+      ? stored
+      : { ...stored, statuses: UNFINISHED_STATUSES },
   )
-  const tasks = docs
+  const candidates = docs
     .map((doc) => doc.value)
     .filter((task) => matchesTagsFilter(task.tags, filter.tags) && isWanted(task))
-    .map(projectSuperviseTask)
-  return { generatedAt, tasks }
+  const closure = await loadPredecessorClosure(store, candidates)
+  const classified = classifyTasks(candidates, closure, nowMs)
+  const matched = effectiveSet
+    ? candidates.filter((task) => effectiveSet.has(classified.get(task.id)!.effectiveStatus))
+    : candidates
+  return {
+    generatedAt,
+    tasks: matched.map((task) => projectSuperviseTask(task, classified.get(task.id), nowMs)),
+  }
 }
 
 /** Fetch one task by full task ID or short ID (`t-xxxxxx`) for supervision. */
@@ -246,7 +203,14 @@ export async function buildSuperviseTask(
   if (!stored) {
     return { ok: false, kind: "not-found", detail: `Task ${trimmed} does not exist.` }
   }
-  return { ok: true, generatedAt: now.toISOString(), task: projectSuperviseTask(stored.value) }
+  const nowMs = now.getTime()
+  const closure = await loadPredecessorClosure(store, [stored.value])
+  const classification = classifyTask(stored.value, closure, nowMs)
+  return {
+    ok: true,
+    generatedAt: now.toISOString(),
+    task: projectSuperviseTask(stored.value, classification, nowMs),
+  }
 }
 
 /** List incidents for supervision, optionally filtered by project, status, or tags. */

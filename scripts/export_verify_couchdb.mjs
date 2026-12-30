@@ -27,7 +27,7 @@
  *   RATTORNEY_COUCHDB_URL     the source database (default: the URL of the configuration)
  *   RATTORNEY_COUCHDB_USER    the source user (default: the user of the configuration)
  *   RATTORNEY_COUCHDB_PASSWORD the source password (default: the password of the configuration)
- *   RATTORNEY_SSH_HOST        the board (default 10.99.99.1)
+ *   RATTORNEY_SSH_HOST        the target SSH host (required for import/verify/migrate)
  *   RATTORNEY_SSH_USER        the account on the board (default agent)
  *   RATTORNEY_SSH_KEY         the key of the account (default ~/.ssh/id_ed25519_opencode_agent)
  *   RATTORNEY_SSH_SUDO        the sudo the board's docker socket needs (default "sudo -n")
@@ -217,18 +217,12 @@ async function fetchLocalDatabase(url, user, password, database) {
 /** Run a command on the board over SSH and return its output. */
 function sshRun(remoteCommand, input) {
 	const key = process.env.RATTORNEY_SSH_KEY || join(homedir(), ".ssh", "id_ed25519_opencode_agent")
-	const host = process.env.RATTORNEY_SSH_HOST || "10.99.99.1"
+	const host = process.env.RATTORNEY_SSH_HOST?.trim()
+	if (!host) throw new Error("RATTORNEY_SSH_HOST must be set to the target SSH host (for example 192.0.2.10)")
 	const user = process.env.RATTORNEY_SSH_USER || "agent"
 	const result = spawnSync(
 		"ssh",
-		[
-			"-i", key,
-			"-o", "IdentitiesOnly=yes",
-			"-o", "BatchMode=yes",
-			"-o", "ConnectTimeout=15",
-			`${user}@${host}`,
-			remoteCommand,
-		],
+		["-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", `${user}@${host}`, remoteCommand],
 		{ input: input ?? undefined, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
 	)
 	if (result.error) throw new Error(`the board did not answer: ${result.error.message}`)

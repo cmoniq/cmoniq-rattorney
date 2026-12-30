@@ -138,8 +138,8 @@ test("multi-commit rebased landing returns post-rebase landedCommits oldest-firs
 test("merged pull requests record base-branch landedCommits oldest-first via CLI and HTTP and refuse invalid inputs (SRQ-RAT-205)", async () => {
   const store = new MemoryStore()
   const work = new WorkEngine(store)
-  const rebaseTask = await work.createTask({ project: "marvin", title: "PR rebased 3 commits" })
-  const squashTask = await work.createTask({ project: "marvin", title: "PR squashed 1 commit" })
+  const rebaseTask = await work.createTask({ project: "alpha", title: "PR rebased 3 commits" })
+  const squashTask = await work.createTask({ project: "alpha", title: "PR squashed 1 commit" })
   assert.equal(rebaseTask.ok, true)
   assert.equal(squashTask.ok, true)
   const rebaseId = rebaseTask.value!.id

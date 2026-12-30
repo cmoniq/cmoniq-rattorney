@@ -1,6 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { existsSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { CachedRemoteStore, MemoryStore, outboxKey, RemoteHttpStore, runCli, SnapshotCache, StoreUnavailableError, type Task } from "../src/index.js"
+import { sweepOrphanTempFiles, writeJsonAtomic } from "../src/store/offline/files.js"
 import { AT, incident, makeClient, memory, portOf, scratchDir, SERVICE_TOKEN, SESSION, startBoard, task } from "./offline-fixtures.js"
 import { captureStreams } from "./cli-capture.js"
 
@@ -564,5 +567,25 @@ test("a client whose latch holds writes to the board once another client told th
   await mcpServer.putTask({ ...task("task:latch:1"), title: "the task of the session" })
 
   assert.equal((await board.getTask("task:latch:1"))?.value.title, "the task of the session")
+})
+
+test("writeJsonAtomic sweeps dead-PID .tmp-* orphans while sparing live-PID siblings", (t) => {
+  const dir = scratchDir(t)
+  const target = join(dir, "tasks.json")
+  const deadTmp = `${target}.tmp-99999999-1000`
+  const liveTmp = `${target}.tmp-${process.pid}-2000`
+  writeFileSync(deadTmp, "{partial", "utf8")
+  writeFileSync(liveTmp, "{active", "utf8")
+
+  const swept = sweepOrphanTempFiles(target, { isAlive: (pid) => pid === process.pid })
+  assert.equal(swept, 1)
+  assert.equal(existsSync(deadTmp), false, "dead-PID orphan temp file is removed")
+  assert.equal(existsSync(liveTmp), true, "live-PID concurrent temp file is spared")
+
+  const secondDead = `${target}.tmp-99999998-3000`
+  writeFileSync(secondDead, "{partial2", "utf8")
+  writeJsonAtomic(target, { ok: true })
+  assert.equal(existsSync(secondDead), false, "writeJsonAtomic sweeps dead-PID siblings")
+  assert.equal(existsSync(liveTmp), true, "writeJsonAtomic spares own live-PID temp file")
 })
 }

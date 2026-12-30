@@ -18,9 +18,9 @@ import { captureStreams } from "./cli-capture.js"
 import { emptyFocusMachine, publishCatalog } from "./seed-focus-catalog.js"
 
 const SESSION = "ses-carry-focus"
-const BROAD = ["target:simon-workbench", "domain:testing-and-reliability"]
+const BROAD = ["target:my-workspace", "domain:testing-and-reliability"]
 const NARROW = ["skill:repro-first-bugfix", "use:cloudflare", "reminder:simplicity-first"]
-const STAYS = "The focus stays: target:simon-workbench, domain:testing-and-reliability. If this is other work, call focus_work."
+const STAYS = "The focus stays: target:my-workspace, domain:testing-and-reliability. If this is other work, call focus_work."
 const REMINDER = /Focus reminder:/
 
 const requestOf = (title: string) => ({ title, "requested-action": `Do ${title}`, "expected-result": `${title} is done` })

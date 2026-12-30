@@ -61,6 +61,8 @@ export interface ContractStateMessageContext {
 export interface ContractStateRequestItem {
   /** What the request asks for. */
   readonly meaning: string
+  /** The short headline of the request, when the reading gave one. */
+  readonly title?: string
   /** Where the request stands. */
   readonly outcome: "completed" | "judgement needed" | "needs clarification" | "in progress"
   /** The requests this one continues, in the order of the chain. */
@@ -81,6 +83,8 @@ export interface ContractStateRequestItem {
 export interface ContractStateSettledItem {
   /** What the request asked for. */
   readonly meaning: string
+  /** The short headline of the request, when the reading gave one. */
+  readonly title?: string
   /** How the request was settled. */
   readonly kind: "accepted" | "superseded"
   /** The validation of the request bound its commit approval (D1/D27). */
@@ -287,7 +291,8 @@ export function settledItemsOfSession(
       if (Number.isFinite(since) && Date.parse(decision.at) < since) continue
       const meaning = meaningOf(request)
       if (!meaning) continue
-      settled.push({ meaning, kind: decision.kind, commitUnlocked: false })
+      const title = titleOf(request)
+      settled.push({ meaning, ...(title ? { title } : {}), kind: decision.kind, commitUnlocked: false })
     }
   }
   return settled
@@ -319,6 +324,11 @@ function meaningOf(request: RequestEntry): string | undefined {
   )
 }
 
+/** The short headline of a request, when the reading gave one. */
+function titleOf(request: RequestEntry): string | undefined {
+  return request.reading?.title?.trim() || undefined
+}
+
 /** What a request asks for, with a neutral name for a request that names nothing. */
 function meaningOfRequest(request: RequestEntry): string {
   return meaningOf(request) ?? "request"
@@ -341,9 +351,7 @@ async function buildRequestItem(
     try {
       const chain = await input.engine.viewThread(request.id)
       for (const step of chain) {
-        const label =
-          step.request.reading?.["requested-action"]?.trim() ||
-          step.request.reading?.["expected-result"]?.trim()
+        const label = meaningOf(step.request)
         if (label) thread.push(label)
       }
     } catch {
@@ -351,11 +359,13 @@ async function buildRequestItem(
     }
   }
 
+  const title = titleOf(request)
   const questions = questionsOfRequest(request)
   const higherGoal = request.reading?.["higher-goal"]?.trim()
   const ambiguity = ambiguityOf(request)
   return {
     meaning: meaningOfRequest(request),
+    ...(title ? { title } : {}),
     outcome,
     thread,
     ...(request.reading?.["expected-result"]

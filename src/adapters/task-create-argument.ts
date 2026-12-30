@@ -3,6 +3,11 @@ import type { WorkEngine, WorkOutcome } from "../core/work-engine.js"
 import { UNFINISHED_STATUSES, type Task, type TaskFocusStepInput, type TaskStatus } from "../core/work-model.js"
 import { coerceJsonArray } from "./json-array.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
+import {
+  HANDOFF_CREATE_SCHEMA,
+  readTaskHandoffArgument,
+  type TaskHandoffRead,
+} from "./task-handoff-argument.js"
 import { readTaskWakeUpArgument, WAKE_UP_CREATE_SCHEMA, type TaskWakeUpRead } from "./task-wakeup-argument.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
 import { TAG_LIST_SCHEMA } from "../core/tags.js"
@@ -58,6 +63,7 @@ export const TASK_CREATE_ARGUMENT_SCHEMA = {
     batch: BATCH_ARGUMENT_SCHEMA,
     taskFocus: TASK_FOCUS_ARGUMENT_SCHEMA,
     wakeUp: WAKE_UP_CREATE_SCHEMA,
+    handoff: HANDOFF_CREATE_SCHEMA,
   },
   required: ["title", "project"],
 }
@@ -80,6 +86,8 @@ export interface TaskCreateArguments {
   taskFocus?: readonly TaskFocusStepInput[]
   /** Optional wake-up trigger on a waiting task - the reader keeps the refusal of a bad trigger. */
   wakeUp?: TaskWakeUpRead
+  /** Optional structured handoff on an unfinished task - the reader keeps the refusal of a bad handoff. */
+  handoff?: TaskHandoffRead
 }
 
 /**
@@ -127,6 +135,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
   const project = typeof args.project === "string" ? args.project.trim() : ""
   const batch = await readBatchMarkingArgument(args, { project })
   const wakeUp = readTaskWakeUpArgument(args.wakeUp, { allowNull: false })
+  const handoff = readTaskHandoffArgument(args.handoff, { allowNull: false })
   const taskFocus =
     args.taskFocus !== undefined
       ? (coerceJsonArray<TaskFocusStepInput>(args.taskFocus) ?? (args.taskFocus as readonly TaskFocusStepInput[]))
@@ -150,6 +159,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
     ...(batch !== undefined ? { batch } : {}),
     ...(taskFocus !== undefined ? { taskFocus } : {}),
     ...(wakeUp !== undefined ? { wakeUp } : {}),
+    ...(handoff !== undefined ? { handoff } : {}),
   }
 }
 
@@ -179,6 +189,18 @@ export async function applyTaskCreateArguments(
   }
   if (args.wakeUp?.ok && args.wakeUp.value === null) {
     return { ok: false, reason: "invalid-target", detail: "wakeUp cannot be null on create." }
+  }
+  if (args.handoff && !args.handoff.ok) {
+    if (args.handoff.violations?.length) reportInputRefusals(args.handoff.violations)
+    return {
+      ok: false,
+      reason: "invalid-target",
+      detail: args.handoff.detail,
+      ...(args.handoff.violations ? { violations: [...args.handoff.violations] } : {}),
+    }
+  }
+  if (args.handoff?.ok && args.handoff.value === null) {
+    return { ok: false, reason: "invalid-target", detail: "handoff cannot be null on create." }
   }
   if (args.status !== undefined && !UNFINISHED_STATUSES.includes(args.status)) {
     return {
@@ -210,6 +232,8 @@ export async function applyTaskCreateArguments(
     ...(args.batch && args.batch.ok ? { batch: args.batch.marking } : {}),
     ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
     ...(args.wakeUp?.ok && args.wakeUp.value !== null ? { wakeUp: args.wakeUp.value } : {}),
+    ...(args.handoff?.ok && args.handoff.value !== null ? { handoff: args.handoff.value } : {}),
+    ...(options.session ? { sessionId: options.session } : {}),
   })
   // The refusal of a value of the input specification is an event of its own: the archive
   // names the field that breaks the rule and the rule itself.

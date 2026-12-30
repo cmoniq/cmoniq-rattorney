@@ -5,6 +5,7 @@ import { listWorktrees, type WorktreeEntry } from "./list-worktrees.js"
 import { removeWorktreeAtomically } from "./remove-worktree-atomically.js"
 import {
   canVerifyParentDir,
+  createProcessInsideWorktreeFinder,
   DEFAULT_ATTENTION_AGE_MS,
   DEFAULT_UNTOUCHED_AGE_MS,
   deleteMatchingLandedMarks,
@@ -16,9 +17,10 @@ import {
   isSessionBranch,
   isTaskybaraBranch,
   LANDED_REF,
-  processInsideWorktree,
+  readRepoRefSnapshot,
+  type RepoRefSnapshot,
 } from "./worktree-safety.js"
-import { isWorktreeDirty, newestDirtyActivityMs } from "./worktree-state.js"
+import { inspectWorktreeDirtyState } from "./worktree-state.js"
 
 /**
  * Unified cleanup of linked worktrees for a repository (SRQ-RAT-152, SRQ-HRN-040, SRQ-HRN-059).
@@ -164,6 +166,7 @@ function assessEntry(
     readonly currentWorktree?: string
     readonly findProcessInside: (path: string) => string | undefined
     readonly canVerifyParent: (path: string) => boolean
+    readonly refs: RepoRefSnapshot
   },
 ): Assessment {
   if (options.currentWorktree && resolve(entry.path) === resolve(options.currentWorktree)) {
@@ -188,7 +191,8 @@ function assessEntry(
   const pid = options.findProcessInside(entry.path)
   if (pid !== undefined) {
     const reflog = inspectHeadReflog(entry.path)
-    const dirtyMtime = isWorktreeDirty(entry.path) ? newestDirtyActivityMs(entry.path) : undefined
+    const dirtyState = inspectWorktreeDirtyState(entry.path)
+    const dirtyMtime = dirtyState.dirty ? dirtyState.newestActivityMs : undefined
     const lastActivityMs =
       reflog.ok && dirtyMtime !== undefined
         ? Math.max(reflog.latestActivityMs, dirtyMtime)
@@ -206,9 +210,10 @@ function assessEntry(
   }
   if (options.isClaimed(entry.path, entry.branch)) return { headSha, reason: "a task claims it" }
 
-  if (isWorktreeDirty(entry.path)) {
+  const dirtyState = inspectWorktreeDirtyState(entry.path)
+  if (dirtyState.dirty) {
     const reflog = inspectHeadReflog(entry.path)
-    const dirtyMtime = newestDirtyActivityMs(entry.path)
+    const dirtyMtime = dirtyState.newestActivityMs
     const lastActivityMs =
       reflog.ok && dirtyMtime !== undefined
         ? Math.max(reflog.latestActivityMs, dirtyMtime)
@@ -226,7 +231,7 @@ function assessEntry(
   }
 
   let category: CleanWorktreeCategory | undefined
-  if (findLandedMark(repoRoot, entry.branch, headSha, options.nowMs)) {
+  if (findLandedMark(repoRoot, entry.branch, headSha, options.nowMs, options.refs)) {
     category = "landed"
   } else if (isSessionBranch(entry.branch)) {
     const reflog = inspectHeadReflog(entry.path)
@@ -237,7 +242,7 @@ function assessEntry(
       return { headSha, reason: "its reflog timestamp lies in the future" }
     }
     const ageMs = options.nowMs - reflog.latestActivityMs
-    const inBase = isHeadInBase(repoRoot, headSha)
+    const inBase = isHeadInBase(repoRoot, headSha, options.refs)
     const patchMerged = !inBase && isPatchEquivalentInBase(repoRoot, entry.path)
     if (isTaskybaraBranch(entry.branch) && inBase) {
       if (ageMs < options.untouchedMinAgeMs) {
@@ -305,8 +310,9 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
   const untouchedMinAgeMs = options.untouchedMinAgeMs ?? DEFAULT_UNTOUCHED_AGE_MS
   const attentionMinAgeMs = options.attentionMinAgeMs ?? DEFAULT_ATTENTION_AGE_MS
   const nowMs = options.nowMs ?? Date.now()
-  const findProcessInside = options.findProcessInside ?? processInsideWorktree
+  const findProcessInside = options.findProcessInside ?? createProcessInsideWorktreeFinder()
   const canVerifyParent = options.canVerifyParent ?? canVerifyParentDir
+  const refs = readRepoRefSnapshot(options.repoRoot)
   const targetPaths = options.targetPaths
     ? new Set([...options.targetPaths].map((p) => resolve(p)))
     : undefined
@@ -323,6 +329,7 @@ export function cleanWorktrees(options: CleanWorktreesOptions): CleanWorktreesRe
       currentWorktree: options.currentWorktree,
       findProcessInside,
       canVerifyParent,
+      refs,
     })
     if (assessed.attention) needsAttention.push(assessed.attention)
     if (assessed.reason !== "" || !assessed.category) {
