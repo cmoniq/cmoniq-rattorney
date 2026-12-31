@@ -34,8 +34,8 @@ test("evaluateReadingDeterministic flags cross-ear duplication, appeal-in-facts,
   const duplicated = makeMessage({
     prompt: "Retire the blue active indicator color — this is still not good!!",
     message: {
-      facts: "Simon asks to retire the blue active indicator color across the workflow UI.",
-      "self-disclosure": "Simon wants to retire the blue active indicator color across the workflow UI.",
+      facts: "The user asks to retire the blue active indicator color across the workflow UI.",
+      "self-disclosure": "The user wants to retire the blue active indicator color across the workflow UI.",
       mood: [{ target: "blue active indicator color", sentiment: "wants it retired" }],
     },
     requests: [
@@ -68,7 +68,7 @@ test("evaluateReadingDeterministic rewards genuinely distinct four-ears readings
     prompt: "Still broken!! Fix the hook ordering cleanly — I will not tolerate flaky workarounds.",
     message: {
       facts: "Rizzstructions currently dispatches before rattorney writes contract state on prompt hooks.",
-      "self-disclosure": "Simon insists on eliminating systemic root causes rather than tolerating recurring friction.",
+      "self-disclosure": "The developer insists on eliminating systemic root causes rather than tolerating recurring friction.",
       mood: [{ target: "recurring hook ordering failures", sentiment: "frustrated and emphatic" }],
     },
     requests: [
@@ -250,7 +250,7 @@ test("summarizeQualityReport, compareQualityReports, and formatQualityReportText
   const weak = evaluateReadingDeterministic(
     makeMessage({
       ide: "claude-code",
-      message: { facts: "Simon asks to fix the timeout." },
+      message: { facts: "The user asks to fix the timeout." },
       requests: [{ id: "r1", state: "open", reading: { "requested-action": "Fix the timeout.", "expected-result": "Timeout is 30s." } }],
     }),
   )
@@ -259,7 +259,7 @@ test("summarizeQualityReport, compareQualityReports, and formatQualityReportText
       ide: "antigravity",
       message: {
         facts: "HTTP requests time out after 5s in staging.",
-        "self-disclosure": "Simon prioritizes predictable latency over aggressive retries.",
+        "self-disclosure": "The developer prioritizes predictable latency over aggressive retries.",
       },
       requests: [
         {

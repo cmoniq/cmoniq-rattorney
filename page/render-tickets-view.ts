@@ -1,5 +1,5 @@
-import { el } from "./element.js"
-import { DEFAULT_VISIBLE_LIMIT, type FilterState } from "./filters.js"
+import { el, toneForEffectiveStatus } from "./element.js"
+import { DEFAULT_VISIBLE_LIMIT, effectiveStatusOf, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import {
   groupTasksByProject,
@@ -16,7 +16,87 @@ import {
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
 import { renderTaskTicket } from "./render-ticket.js"
-import type { TaskOverviewItem } from "./types.js"
+import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
+
+/** Determine whether a folded canonical status section (`Waiting` or `Backlog`) should auto-expand (`SRQ-RAT-212`). */
+export function shouldAutoExpandStatusFold(status: "waiting" | "backlog", state: FilterState): boolean {
+  if (state.query.trim() || state.handoffTo || state.host || state.readyOnly) return true
+  if (status === "waiting") {
+    return state.effectiveStatuses.has("waiting") || (state.hasBlockersOnly && state.effectiveStatuses.size === 0)
+  }
+  return state.effectiveStatuses.has("backlog") || state.statuses.has("backlog")
+}
+
+interface CanonicalSectionSpec {
+  readonly key: "needs-human" | "blocked" | "ongoing" | "open"
+  readonly title: string
+  readonly hint: string
+  readonly tone: string
+  readonly items: readonly TaskOverviewItem[]
+}
+
+function makeFoldedStatusCard(
+  status: "waiting" | "backlog",
+  title: string,
+  subtitle: string,
+  items: readonly TaskOverviewItem[],
+  state: FilterState,
+  nowMs: number,
+  callbacks: {
+    readonly onSelectTask: (taskId: string) => void
+    readonly onChange: () => void
+    readonly launcher?: TaskLaunchController
+  },
+): HTMLDetailsElement {
+  const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+  fold.dataset.statusFold = status
+  fold.open = shouldAutoExpandStatusFold(status, state)
+
+  const summary = el("summary", "task-status-fold-summary")
+  const left = el("span", "chip-row")
+  const dot = el("span", "lc-dot")
+  dot.setAttribute("aria-hidden", "true")
+  dot.dataset.tone = toneForEffectiveStatus(status)
+  left.appendChild(dot)
+  left.appendChild(el("strong", "", title))
+  const count = el("span", "lc-count", String(items.length))
+  count.dataset.tone = toneForEffectiveStatus(status)
+  left.appendChild(count)
+  summary.appendChild(left)
+  summary.appendChild(el("span", "lc-small-print", subtitle))
+  fold.appendChild(summary)
+
+  const body = el("div", "lc-fold-card-body")
+  const grid = el("div", "ticket-grid")
+  const visible = items.slice(0, state.visibleLimit)
+  for (const item of visible) {
+    grid.appendChild(
+      renderTaskTicket(item, {
+        selectedTaskId: state.selectedTaskId,
+        nowMs,
+        launcher: callbacks.launcher,
+        onSelectTask: callbacks.onSelectTask,
+      }),
+    )
+  }
+  body.appendChild(grid)
+  if (items.length > visible.length) {
+    const moreRow = el("div", "chip-row")
+    moreRow.appendChild(
+      el("span", "lc-small-print", `Showing ${visible.length} of ${items.length} ${title.toLowerCase()} tasks.`),
+    )
+    const showAllBtn = el("button", "lc-text-button", `Show all ${items.length}`)
+    showAllBtn.type = "button"
+    showAllBtn.addEventListener("click", () => {
+      state.visibleLimit = Math.max(state.visibleLimit, items.length)
+      callbacks.onChange()
+    })
+    moreRow.appendChild(showAllBtn)
+    body.appendChild(moreRow)
+  }
+  fold.appendChild(body)
+  return fold
+}
 
 /** Render pagination controls ("Show 60 more" / "Show all") when a task list exceeds `visibleLimit`. */
 export function renderPaginationBar(
@@ -63,7 +143,11 @@ export function renderPaginationBar(
   container.appendChild(actions)
 }
 
-/** Render the paginated Reqcoon-style Tickets grid view (flat or grouped by project/tag). */
+/**
+ * Render the paginated Tickets view (`SRQ-RAT-212`).
+ * Default `status` sort + `activeOnly` organizes cards by canonical `effectiveStatus` with
+ * `Needs human`, `Blocked`, `Ongoing`, and `Open` expanded and `Waiting` / `Backlog` folded.
+ */
 export function renderTicketsGrid(
   ticketsView: HTMLElement,
   gridContainer: HTMLElement,
@@ -83,21 +167,144 @@ export function renderTicketsGrid(
 
   if (state.groupBy !== "project" && state.groupBy !== "tag") {
     ticketsView.classList.remove("is-grouped-projects")
-    gridContainer.className = "ticket-grid"
     groupActionsContainer.hidden = true
 
-    const visible = tasks.slice(0, state.visibleLimit)
-    for (const item of visible) {
+    const useCanonicalSections = state.sort === "status" && state.activeOnly
+    if (!useCanonicalSections) {
+      gridContainer.className = "ticket-grid"
+      const visible = tasks.slice(0, state.visibleLimit)
+      for (const item of visible) {
+        gridContainer.appendChild(
+          renderTaskTicket(item, {
+            selectedTaskId: state.selectedTaskId,
+            nowMs,
+            launcher: callbacks.launcher,
+            onSelectTask: callbacks.onSelectTask,
+          }),
+        )
+      }
+      renderPaginationBar(pagerContainer, visible.length, tasks.length, "tasks", state, callbacks.onChange)
+      return {}
+    }
+
+    gridContainer.className = "status-sections-stack"
+    const needsHuman: TaskOverviewItem[] = []
+    const blocked: TaskOverviewItem[] = []
+    const ongoing: TaskOverviewItem[] = []
+    const open: TaskOverviewItem[] = []
+    const waiting: TaskOverviewItem[] = []
+    const backlog: TaskOverviewItem[] = []
+
+    for (const item of tasks) {
+      const eff: EffectiveTaskStatus = effectiveStatusOf(item)
+      if (eff === "blocked") {
+        if (item.holdReasons.includes("human-handoff")) needsHuman.push(item)
+        else blocked.push(item)
+      } else if (eff === "ongoing") {
+        ongoing.push(item)
+      } else if (eff === "open") {
+        open.push(item)
+      } else if (eff === "waiting") {
+        waiting.push(item)
+      } else if (eff === "backlog") {
+        backlog.push(item)
+      }
+    }
+
+    const expandedSpecs: readonly CanonicalSectionSpec[] = [
+      { key: "needs-human", title: "Needs human", hint: "Handed off to human developer", tone: "bad", items: needsHuman },
+      { key: "blocked", title: "Blocked", hint: "Blocked, vetoed, or deadlocked", tone: "bad", items: blocked },
+      { key: "ongoing", title: "Ongoing", hint: "In progress or reclaimable lease", tone: "warn", items: ongoing },
+      { key: "open", title: "Open", hint: "Ready to launch or claim", tone: "open", items: open },
+    ]
+
+    const expandedTotal = needsHuman.length + blocked.length + ongoing.length + open.length
+    let remainingBudget = state.visibleLimit
+    let expandedShown = 0
+
+    for (const spec of expandedSpecs) {
+      if (spec.items.length === 0 || remainingBudget <= 0) continue
+      const slice = spec.items.slice(0, remainingBudget)
+      remainingBudget -= slice.length
+      expandedShown += slice.length
+
+      const section = el("section", "task-status-section")
+      section.dataset.statusSection = spec.key
+      section.setAttribute("aria-label", `${spec.title} tasks`)
+
+      const head = el("div", "task-status-head")
+      const left = el("div", "chip-row")
+      const dot = el("span", "lc-dot")
+      dot.setAttribute("aria-hidden", "true")
+      dot.dataset.tone = spec.tone
+      left.appendChild(dot)
+      left.appendChild(el("h3", "lc-group-label", spec.title))
+      const count = el("span", "lc-count", String(spec.items.length))
+      count.dataset.tone = spec.tone
+      left.appendChild(count)
+      head.appendChild(left)
+      head.appendChild(el("span", "lc-small-print", spec.hint))
+      section.appendChild(head)
+
+      const grid = el("div", "ticket-grid")
+      for (const item of slice) {
+        grid.appendChild(
+          renderTaskTicket(item, {
+            selectedTaskId: state.selectedTaskId,
+            nowMs,
+            launcher: callbacks.launcher,
+            onSelectTask: callbacks.onSelectTask,
+          }),
+        )
+      }
+      section.appendChild(grid)
+      gridContainer.appendChild(section)
+    }
+
+    const explicitlyFilteringQueued =
+      state.effectiveStatuses.has("waiting") ||
+      state.effectiveStatuses.has("backlog") ||
+      state.statuses.has("backlog")
+    if (expandedTotal === 0 && (waiting.length > 0 || backlog.length > 0) && !explicitlyFilteringQueued) {
+      const calm = el("div", "lc-card is-compact lc-attn-quiet")
+      calm.appendChild(
+        el(
+          "p",
+          "lc-small-print",
+          "All clear right now — no tasks need human action, are blocked, ongoing, or open. Queued work is folded below.",
+        ),
+      )
+      gridContainer.appendChild(calm)
+    }
+
+    if (waiting.length > 0) {
       gridContainer.appendChild(
-        renderTaskTicket(item, {
-          selectedTaskId: state.selectedTaskId,
+        makeFoldedStatusCard(
+          "waiting",
+          "Waiting",
+          "Predecessors, quota windows, or future handoffs",
+          waiting,
+          state,
           nowMs,
-          launcher: callbacks.launcher,
-          onSelectTask: callbacks.onSelectTask,
-        }),
+          callbacks,
+        ),
       )
     }
-    renderPaginationBar(pagerContainer, visible.length, tasks.length, "tasks", state, callbacks.onChange)
+    if (backlog.length > 0) {
+      gridContainer.appendChild(
+        makeFoldedStatusCard(
+          "backlog",
+          "Backlog",
+          "Parked backlog and wake-up triggers",
+          backlog,
+          state,
+          nowMs,
+          callbacks,
+        ),
+      )
+    }
+
+    renderPaginationBar(pagerContainer, expandedShown, expandedTotal, "active tasks", state, callbacks.onChange)
     return {}
   }
 

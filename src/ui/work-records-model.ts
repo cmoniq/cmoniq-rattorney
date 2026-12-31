@@ -1,6 +1,8 @@
+import { buildIncidentTriageInfo, type IncidentTriageSignal } from "../core/incident-triage.js"
 import type { Memory, MemoryKind } from "../core/memory-model.js"
+import { classifyTasks, type EffectiveTaskStatus } from "../core/task-classification.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
-import type { Incident, IncidentSeverity, IncidentStatus } from "../core/work-model.js"
+import type { Incident, IncidentSeverity, IncidentStatus, Task, TaskStatus } from "../core/work-model.js"
 import { unwrapCachedRemoteStore } from "../store/split-store.js"
 import { StoreUnavailableError, type Store } from "../store/types.js"
 import type { TaskFacetCount } from "./task-overview-model.js"
@@ -25,6 +27,9 @@ const RECORDS_TTL_MS = 30_000
 export interface IncidentTaskRef {
   readonly id: string
   readonly shortId: string
+  readonly status?: TaskStatus
+  readonly effectiveStatus?: EffectiveTaskStatus
+  readonly missing?: boolean
 }
 
 /** Read-only incident row returned by `GET /api/incidents`. */
@@ -38,6 +43,7 @@ export interface IncidentOverviewItem {
   readonly evidence?: string
   readonly rootCause?: string
   readonly remediationTasks: readonly IncidentTaskRef[]
+  readonly triageSignals?: readonly IncidentTriageSignal[]
   readonly commits: readonly string[]
   readonly requestIds: readonly string[]
   readonly requirements?: Incident["requirements"]
@@ -103,12 +109,25 @@ function collectFacets(values: readonly string[]): TaskFacetCount[] {
 export function buildIncidentOverview(
   incidents: readonly Incident[],
   nowMs: number = Date.now(),
+  triageOptions?: { readonly tasks?: readonly Task[]; readonly taskLookupFailed?: boolean },
 ): IncidentOverviewResponse {
   let open = 0
   let investigating = 0
   let mitigated = 0
   let resolved = 0
   let highOrCriticalActive = 0
+
+  const tasksById = new Map<string, Task>()
+  let effectiveStatuses: Map<string, EffectiveTaskStatus> | undefined
+  if (triageOptions?.tasks && triageOptions.tasks.length > 0 && !triageOptions.taskLookupFailed) {
+    for (const task of triageOptions.tasks) {
+      tasksById.set(task.id, task)
+      tasksById.set(deriveShortTaskId(task.id), task)
+    }
+    const byId = new Map(triageOptions.tasks.map((t) => [t.id, t]))
+    const classified = classifyTasks(triageOptions.tasks, byId, nowMs)
+    effectiveStatuses = new Map([...classified.entries()].map(([id, val]) => [id, val.effectiveStatus]))
+  }
 
   const allTags: string[] = []
   const items: IncidentOverviewItem[] = incidents.map((inc) => {
@@ -121,6 +140,24 @@ export function buildIncidentOverview(
     }
     const tags = [...(inc.tags ?? [])]
     for (const tag of tags) allTags.push(tag)
+    const triage = triageOptions
+      ? buildIncidentTriageInfo({
+          incident: inc,
+          tasksById,
+          effectiveStatuses,
+          nowMs,
+          taskLookupFailed: triageOptions.taskLookupFailed,
+        })
+      : undefined
+    const remediationTasks: IncidentTaskRef[] = triage
+      ? triage.remediationTasks.map((ref) => ({
+          id: ref.id,
+          shortId: ref.shortId,
+          ...(ref.status ? { status: ref.status } : {}),
+          ...(ref.effectiveStatus ? { effectiveStatus: ref.effectiveStatus } : {}),
+          ...(ref.missing ? { missing: true } : {}),
+        }))
+      : inc.remediationTaskIds.map((id) => ({ id, shortId: deriveShortTaskId(id) }))
     return {
       id: inc.id,
       title: inc.title,
@@ -130,7 +167,8 @@ export function buildIncidentOverview(
       tags,
       ...(inc.evidence ? { evidence: inc.evidence } : {}),
       ...(inc.rootCause ? { rootCause: inc.rootCause } : {}),
-      remediationTasks: inc.remediationTaskIds.map((id) => ({ id, shortId: deriveShortTaskId(id) })),
+      remediationTasks,
+      ...(triage && triage.triageSignals.length > 0 ? { triageSignals: triage.triageSignals } : {}),
       commits: [...inc.commits],
       requestIds: [...inc.requestIds],
       ...(inc.requirements && inc.requirements.length > 0 ? { requirements: inc.requirements } : {}),

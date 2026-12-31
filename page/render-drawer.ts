@@ -1,7 +1,6 @@
 import { makeCockpitLink, projectReqcoonUrl, sessionStudioUrl, targetStudioUrl } from "./cockpit-urls.js"
 import {
   el,
-  formatPercent,
   formatTimestamp,
   labelForHoldReason,
   makeEffectiveStatusTag,
@@ -9,19 +8,39 @@ import {
   makeStatusTag,
   toneForHoldReason,
 } from "./element.js"
-import type { TaskLaunchController } from "./ide-launch.js"
+import { renderHandoffDrawerSection } from "./handoff-actions.js"
+import { renderManualUnblockSection } from "./handoff-respond.js"
+import { toQueuedTask, type TaskLaunchController } from "./ide-launch.js"
 import { renderDrawerLaunchSection } from "./launch-controls.js"
+import { getActiveDispatcher, type LaunchDispatcherInfo } from "./launch-types.js"
+import { isAutonomousSupervisorSession } from "./live-task-relation.js"
 import {
   addDrawerFact as addFact,
   makeDrawerSection as makeSection,
+  renderBatchSection,
+  renderDeliverySection,
   renderFocusSection,
   renderHistoryAndCommits,
   renderNotesSection,
   renderRequirementsSection,
-  renderVerificationSection,
+  renderVetoSection,
+  renderWakeUpSection,
 } from "./render-drawer-sections.js"
+import { phaseLabel, type LiveSessionGroup } from "./render-request-ticket.js"
+import { renderInteractiveVerificationSection } from "./render-verification-section.js"
 import { getSpecialChainSpec } from "./special-chains.js"
-import type { SiblingCockpits, TaskDetail, TaskRef } from "./types.js"
+import type { SiblingCockpits, TaskDetail, TaskDetailResponse, TaskRef } from "./types.js"
+
+export interface TaskDrawerExtraOptions {
+  readonly localHost?: string
+  readonly knownHosts?: readonly string[]
+  readonly liveSession?: LiveSessionGroup
+  readonly onOpenSession?: (sessionId: string) => void
+  readonly onViewInLive?: (sessionId: string) => void
+  readonly onResumeSession?: (sessionId: string, ide?: string) => void
+  readonly onTaskUpdated?: (detail: TaskDetailResponse, message: string) => void
+  readonly onToast?: (message: string, tone?: "good" | "bad" | "accent") => void
+}
 
 function renderTaskRefList(
   refs: readonly TaskRef[],
@@ -120,114 +139,67 @@ function renderOverviewSection(task: TaskDetail, cockpits: SiblingCockpits): HTM
   return section
 }
 
-function renderVetoSection(task: TaskDetail): HTMLElement | undefined {
-  if (!task.veto) return undefined
-  const { section } = makeSection("Developer Veto")
-  const card = el("div", "lc-card is-compact")
-  card.dataset.tone = "bad"
-  const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Recorded", formatTimestamp(task.veto.at), true)
-  if (task.veto.by) addFact(dl, "By", task.veto.by)
-  if (task.veto.reason) addFact(dl, "Reason", task.veto.reason)
-  card.appendChild(dl)
-  section.appendChild(card)
-  return section
-}
-
-function renderHandoffSection(task: TaskDetail): HTMLElement | undefined {
-  if (!task.handoff) return undefined
-  const { section } = makeSection("Structured Handoff")
-  const card = el("div", "lc-card is-compact")
-  card.dataset.tone = task.handoff.to === "human" ? "bad" : "warn"
-  const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Next actor", task.handoff.to, true)
-  addFact(dl, "Summary", task.handoff.summary)
-  if (task.handoff.host) addFact(dl, "Target host", task.handoff.host, true)
-  if (task.handoff.after) addFact(dl, "Earliest resume", task.handoff.after, true)
-  addFact(dl, "Recorded", formatTimestamp(task.handoff.at), true)
-  if (task.handoff.fromSession) addFact(dl, "From session", task.handoff.fromSession, true)
-  card.appendChild(dl)
-  section.appendChild(card)
-  return section
-}
-
-function renderWakeUpSection(task: TaskDetail): HTMLElement | undefined {
-  if (!task.wakeUp) return undefined
-  const { section } = makeSection("Wake-up Trigger")
-  const dl = el("dl", "lc-fact-list")
-  if (task.wakeUp.after) addFact(dl, "After", task.wakeUp.after, true)
-  if (task.wakeUp.snoozedUntil) addFact(dl, "Snoozed until", task.wakeUp.snoozedUntil, true)
-  const cue = task.wakeUp.cue
-  if (cue?.projects?.length) addFact(dl, "Cue projects", cue.projects.join(", "), true)
-  if (cue?.paths?.length) addFact(dl, "Cue paths", cue.paths.join(", "), true)
-  if (cue?.commands?.length) addFact(dl, "Cue commands", cue.commands.join(", "), true)
-  if (cue?.keywords?.length) addFact(dl, "Cue keywords", cue.keywords.join(", "))
-  section.appendChild(dl)
-  return section
-}
-
-function renderClaimSection(task: TaskDetail, cockpits: SiblingCockpits): HTMLElement | undefined {
+function renderClaimSection(
+  task: TaskDetail,
+  cockpits: SiblingCockpits,
+  extra: TaskDrawerExtraOptions,
+  dispatcher?: LaunchDispatcherInfo,
+): HTMLElement | undefined {
   if (!task.claim) return undefined
   const { section, head } = makeSection(task.claimActive ? "Active Claim" : "Last Claim (Expired)")
+  const liveSes = extra.liveSession
+  if (liveSes) {
+    const leadPhase = liveSes.requests[0]?.phase
+    const liveLabel =
+      liveSes.needsAttentionCount > 0
+        ? `Live · ${leadPhase ? phaseLabel(leadPhase) : "Needs you"}`
+        : "Live · Working"
+    head.appendChild(makeMetaChip(liveLabel, liveSes.needsAttentionCount > 0 ? "bad" : "good"))
+  } else if (isAutonomousSupervisorSession(task.claim.sessionId, dispatcher)) {
+    head.appendChild(makeMetaChip(dispatcher ? `${dispatcher.label} runner` : "Batch runner", "open"))
+  } else if (task.claimActive) {
+    head.appendChild(makeMetaChip("Not in local Live", "other"))
+  }
   const studioSessionHref = sessionStudioUrl(cockpits, task.claim.sessionId)
   if (studioSessionHref) {
-    head.appendChild(makeCockpitLink(studioSessionHref, "Inspect in Studio", `Open claiming session ${task.claim.sessionId} in Rizzstructions Studio`))
+    head.appendChild(makeCockpitLink(studioSessionHref, "Studio", `Open claiming session ${task.claim.sessionId} in Rizzstructions Studio`))
   }
   const card = el("div", "lc-card is-compact")
   card.dataset.tone = task.claimActive ? "accent" : "warn"
   const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Session", task.claim.sessionId, true)
+  const claimSid = task.claim.sessionId
+  if (extra.onOpenSession) {
+    const sesRow = el("div", "chip-row")
+    const loadBtn = el(
+      "button",
+      "lc-button lc-button-small lc-mono",
+      claimSid.length > 22 ? `${claimSid.slice(0, 18)}…` : claimSid,
+    )
+    loadBtn.type = "button"
+    loadBtn.title = `Open session timeline for ${claimSid}`
+    loadBtn.dataset.action = "claim-open-session"
+    loadBtn.addEventListener("click", () => extra.onOpenSession?.(claimSid))
+    sesRow.appendChild(loadBtn)
+    if (liveSes && extra.onViewInLive) {
+      const viewLiveBtn = el("button", "lc-button lc-button-small", "View in Live")
+      viewLiveBtn.type = "button"
+      viewLiveBtn.dataset.action = "claim-view-live"
+      viewLiveBtn.addEventListener("click", () => extra.onViewInLive?.(claimSid))
+      sesRow.appendChild(viewLiveBtn)
+    }
+    if (liveSes?.ide && extra.onResumeSession) {
+      const resumeBtn = el("button", "lc-button lc-button-small", `Resume in ${liveSes.ide}`)
+      resumeBtn.type = "button"
+      resumeBtn.addEventListener("click", () => extra.onResumeSession?.(claimSid, liveSes.ide))
+      sesRow.appendChild(resumeBtn)
+    }
+    addFact(dl, "Session", sesRow)
+  } else {
+    addFact(dl, "Session", claimSid, true)
+  }
   addFact(dl, "Attempt", String(task.claim.attempt), true)
   addFact(dl, "Claimed", formatTimestamp(task.claim.claimedAt), true)
   addFact(dl, "Lease ends", formatTimestamp(task.claim.leaseExpiresAt), true)
-  card.appendChild(dl)
-  section.appendChild(card)
-  return section
-}
-
-function renderBatchSection(task: TaskDetail): HTMLElement | undefined {
-  if (!task.batch) return undefined
-  const { section } = makeSection("Batch & Room Plan")
-  const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Model", task.batch.model, true)
-  addFact(dl, "Weekly estimate", formatPercent(task.batch.roomEstimate), true)
-  addFact(dl, "Window ready", task.batchReadyNow ? "Yes (current 5h window)" : "No")
-  if (task.batch.roomPlan) {
-    addFact(dl, "Plan kind", task.batch.roomPlan.kind, true)
-    if (task.batch.roomPlan.reason) addFact(dl, "Plan note", task.batch.roomPlan.reason)
-    if (task.batch.roomPlan.windows && task.batch.roomPlan.windows.length > 0) {
-      const windowsText = task.batch.roomPlan.windows
-        .map((win) => `${formatTimestamp(win.start)} → ${formatTimestamp(win.end)}`)
-        .join("\n")
-      addFact(dl, "Windows", windowsText, true)
-    }
-  }
-  if (task.batch.shareLeftAtClaim) {
-    addFact(dl, "Share at claim", formatPercent(task.batch.shareLeftAtClaim.shareLeft), true)
-  }
-  if (task.batch.shareLeftAtClose) {
-    addFact(dl, "Share at close", formatPercent(task.batch.shareLeftAtClose.shareLeft), true)
-  }
-  if (task.batch.measuredUse) {
-    addFact(dl, "Measured use", formatPercent(task.batch.measuredUse.shareLeft), true)
-  }
-  section.appendChild(dl)
-  return section
-}
-
-function renderDeliverySection(task: TaskDetail): HTMLElement | undefined {
-  if (!task.delivery) return undefined
-  const { section } = makeSection("Delivery Checkpoint")
-  const card = el("div", "lc-card is-compact")
-  if (task.delivery.unknown) card.dataset.tone = "bad"
-  else if (task.delivery.retryRefresh) card.dataset.tone = "warn"
-  const dl = el("dl", "lc-fact-list")
-  addFact(dl, "Next step", task.delivery.next, true)
-  if (task.delivery.host) addFact(dl, "Host", task.delivery.host, true)
-  if (task.delivery.headSha) addFact(dl, "Head SHA", task.delivery.headSha, true)
-  if (task.delivery.landedSha) addFact(dl, "Landed SHA", task.delivery.landedSha, true)
-  if (task.delivery.retryRefresh) addFact(dl, "Refresh retry", "Waiting for Wotter refresh")
-  if (task.delivery.unknown) addFact(dl, "Publication", "Uncertain — verify remote before retry")
   card.appendChild(dl)
   section.appendChild(card)
   return section
@@ -242,6 +214,7 @@ export function renderTaskDetailDrawer(
   onSelectTask: (taskId: string) => void,
   cockpits: SiblingCockpits = {},
   launcher?: TaskLaunchController,
+  extra: TaskDrawerExtraOptions = {},
 ): void {
   headBadges.replaceChildren()
   headBadges.appendChild(el("span", "lc-mono", task.shortId))
@@ -257,22 +230,58 @@ export function renderTaskDetailDrawer(
   proj.dataset.kind = "system"
   headBadges.appendChild(proj)
   if (task.veto) headBadges.appendChild(makeMetaChip("Vetoed", "bad"))
+  if (task.holdReasons.includes("human-handoff")) headBadges.appendChild(makeMetaChip("Needs human", "bad"))
   if (task.leaseExpired) headBadges.appendChild(makeMetaChip("Lease expired", "warn"))
   else if (task.effectiveStatus === "open") headBadges.appendChild(makeMetaChip("Ready", "good"))
 
   titleEl.textContent = task.title
   bodyEl.replaceChildren()
 
+  const activeDispatcher = getActiveDispatcher(launcher?.getLauncher())
+  const handoffOptions = {
+    cockpits,
+    ...(extra.localHost ?? launcher?.getLocalHost() ? { localHost: extra.localHost ?? launcher?.getLocalHost() } : {}),
+    ...(extra.knownHosts ? { knownHosts: extra.knownHosts } : {}),
+    ...(activeDispatcher ? { dispatcher: activeDispatcher } : {}),
+    ...(extra.onOpenSession ? { onOpenSession: extra.onOpenSession } : {}),
+    ...(launcher && launcher.getLauncher()?.enabled !== false
+      ? {
+          onOpenLaunch: (target: "interactive" | "supervisor", initialSummary?: string) => {
+            const queued = toQueuedTask(task)
+            const replace =
+              !launcher.isSelected(task.id) && launcher.getState().selectedTasks.length === 0
+            launcher.openComposer(queued, {
+              target,
+              replaceSelection: replace,
+              ...(initialSummary ? { initialHandoverSummary: initialSummary } : {}),
+            })
+          },
+        }
+      : {}),
+    ...(extra.onTaskUpdated ? { onTaskUpdated: extra.onTaskUpdated } : {}),
+    ...(extra.onToast ? { onToast: extra.onToast } : {}),
+  }
+
+  const veto = renderVetoSection(task, extra.onToast)
+  if (veto) bodyEl.appendChild(veto)
+  const handoff = renderHandoffDrawerSection(task, handoffOptions)
+  if (handoff) bodyEl.appendChild(handoff)
+  const manualUnblock = renderManualUnblockSection(task, handoffOptions)
+  if (manualUnblock) bodyEl.appendChild(manualUnblock)
+
+  const verificationSection = renderInteractiveVerificationSection(task, {
+    ...(extra.onTaskUpdated ? { onTaskUpdated: extra.onTaskUpdated } : {}),
+  })
+  // Put interactive Verification Checklist right beneath Human Handover so human checks sit at the top.
+  const verificationPromoted = task.handoff?.to === "human" && task.verification.length > 0
+  if (verificationPromoted) bodyEl.appendChild(verificationSection)
+
   const launch = renderDrawerLaunchSection(task, launcher)
   if (launch) bodyEl.appendChild(launch)
-  const veto = renderVetoSection(task)
-  if (veto) bodyEl.appendChild(veto)
-  const handoff = renderHandoffSection(task)
-  if (handoff) bodyEl.appendChild(handoff)
   bodyEl.appendChild(renderOverviewSection(task, cockpits))
-  const wakeUp = renderWakeUpSection(task)
+  const wakeUp = renderWakeUpSection(task, extra.onToast)
   if (wakeUp) bodyEl.appendChild(wakeUp)
-  const claim = renderClaimSection(task, cockpits)
+  const claim = renderClaimSection(task, cockpits, extra, activeDispatcher)
   if (claim) bodyEl.appendChild(claim)
   const batch = renderBatchSection(task)
   if (batch) bodyEl.appendChild(batch)
@@ -280,7 +289,7 @@ export function renderTaskDetailDrawer(
   if (delivery) bodyEl.appendChild(delivery)
   const focus = renderFocusSection(task, cockpits)
   if (focus) bodyEl.appendChild(focus)
-  bodyEl.appendChild(renderVerificationSection(task))
+  if (!verificationPromoted) bodyEl.appendChild(verificationSection)
 
   if (task.predecessors.length > 0 || task.blocks.length > 0) {
     const { section } = makeSection("Dependencies")

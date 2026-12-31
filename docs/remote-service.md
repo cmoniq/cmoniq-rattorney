@@ -35,6 +35,7 @@ rattorney serve --host 127.0.0.1 --port 8787
 | `--host` | `RATTORNEY_HOST` | `0.0.0.0` | The address the service binds. |
 | `--port` | `RATTORNEY_PORT` | `8787` | The port the service listens on (`0` asks the system for a free one). |
 | `--base-path` | `RATTORNEY_BASE_PATH` | `""` | The path the service is mounted under. |
+| — | `RATTORNEY_STORE_TIMEOUT_MS` | `5000` | HTTP timeout in milliseconds for requests from the service to its underlying store (such as CouchDB). |
 
 The service starts even when the database is not reachable yet: the health probe then reports
 the store as not ready, and a database that comes up later is picked up without a restart.
@@ -122,7 +123,7 @@ token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these ro
 
 | Route | Answer |
 | :--- | :--- |
-| `GET /supervise/tasks` | The unfinished tasks with title, text, checks, tags, blockers, claim, notes, veto and delivery |
+| `GET /supervise/tasks` | The unfinished tasks with title, text, checks, tags, blockers, conflicting tasks, claim, notes, veto and delivery |
 | `GET /supervise/tasks/<id>` | One task, by its full or its short id |
 | `GET /supervise/incidents` | The incidents; filters `project`, `status` and `tags` |
 | `GET /supervise/projects/active` | The projects at work with their claims and sessions, and `unassignedSessions` |
@@ -135,7 +136,7 @@ token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these ro
   `audit-plans` come only with `chain=audit-plans`.
 - `effective` (comma-separated derived `effectiveStatus` buckets: `blocked`, `ongoing`, `open`, `waiting`, `backlog`, `closed`)
 - `handoffTo` (`agent` or `human`) and `host` (matches `handoff.host` on general listings; with `ready=1`, keeps tasks with no `handoff.host` or matching `handoff.host`)
-- `ready=1` for the tasks that can start now (automatically excludes future `handoff.after` and `handoff.to === "human"`)
+- `ready=1` for the tasks that can start now (automatically excludes future `handoff.after`, `handoff.to === "human"`, tasks that are reserved for a session, and tasks with an `ongoing` conflicting task)
 - `since=<ISO 8601>` for the tasks updated since that moment, for example
   `?status=resolved&since=2026-12-28T20:00:00Z` for the tasks closed since the last summary
 
@@ -154,9 +155,9 @@ plus task lifecycle mutations under `/supervise/tasks`:
 
 | Route | Purpose |
 | :--- | :--- |
-| `POST /supervise/tasks` | Create a task (including open revert tasks and optional `handoff`) |
-| `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (including `handoff` or `handoff: null`; never clears a veto; `batch: null` clears a batch mark on any task for `full`, and strictly on unclaimed non-audit tasks with `requiresIsolation: true` for `supervise` — `403` on non-isolated/unmarked/`audit-plans`, `409` if actively claimed) |
-| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task (optional `ignoreHandoff: true`) |
+| `POST /supervise/tasks` | Create a task (including open revert tasks and optional `handoff` and `conflictsWith`) |
+| `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (including `handoff` or `handoff: null`, and `conflictsWith` with the full ids of the whole set, `[]` to empty it; never clears a veto; `batch: null` clears a batch mark on any task for `full`, and strictly on unclaimed non-audit tasks with `requiresIsolation: true` for `supervise` — `403` on non-isolated/unmarked/`audit-plans`, `409` if actively claimed) |
+| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task (optional `ignoreHandoff: true`). A task that is reserved for another session or has an `ongoing` conflicting task answers `409`; `parallel` is not accepted here, because the user decides about parallel work in a session |
 | `POST /supervise/tasks/<id>/renew` | Extend an active claim lease |
 | `POST /supervise/tasks/<id>/release` | Release an active claim (optionally recording `handoff`, `note`, and target `status` atomically) |
 | `POST /supervise/tasks/<id>/batch` | Mark a non-vetoed task as a batch task; always requires isolation (`requiresIsolation: true`) |
@@ -164,6 +165,9 @@ plus task lifecycle mutations under `/supervise/tasks`:
 | `POST /supervise/tasks/<id>/close` | Close a task (`completed`, `dropped`, `declined`, `superseded`) |
 | `POST /supervise/tasks/<id>/veto` | Record a developer veto on a waiting, ongoing (even while claimed by another session), or resolved task |
 | `POST /supervise/tasks/<id>/delivery/merged` | Record the commits of a merged pull request: `landedCommits` (full SHAs, oldest first) and optionally `landedSha`, the last one |
+
+An answer with a `task` can carry a `warning` beside it: the write is saved, but something is left to
+do, for example when a change of `conflictsWith` did not reach one of the other tasks.
 
 A task with a recorded `veto` is excluded from ready-task listings and refused on every claim
 (including with the full token) and every batch mark (`409`). Clearing a veto
@@ -304,7 +308,12 @@ service is refused, because a service in front of another service would only add
 | `503` / `5xx` | `StoreUnavailableError` — the database behind the service is down. |
 | no answer (timeout, refused connection) | `StoreUnavailableError` naming the endpoint that could not be reached. |
 
-## 4. The commit gate and the board-down procedure
+On every HTTP route (`/supervise/*`, `/decide/*`, `/work/*`, `/read/ongoing`, and `/store/*`), a
+`StoreUnavailableError` raised by the underlying store maps to HTTP `503` (`unavailable`) and is
+logged via `warn`; unexpected internal errors return HTTP `500` (`internal`) and are also logged
+via `warn`.
+
+## 4. The commit gate and the offline recovery procedure
 
 The commit gate (`pre-commit`, `pre-merge-commit`, `pre-push`) **fails closed** when the store
 cannot be reached: a commit whose approval cannot be proven is refused, not waved through. The
@@ -315,10 +324,10 @@ REFUSED by request-contract-attorney (pre-commit, fail-closed)
 ...
 Unreachable endpoint: http://127.0.0.1:8787
 ...
-The emergency procedure: consult your board offline recovery procedure (configurable via RATTORNEY_OFFLINE_PROCEDURE).
+The emergency procedure: consult your remote server offline recovery procedure (configurable via RATTORNEY_OFFLINE_PROCEDURE).
 ```
 
-The procedure itself lives with the board deployment it belongs to (configurable via
+The procedure itself lives with the remote server deployment it belongs to (configurable via
 `RATTORNEY_OFFLINE_PROCEDURE`). It states the steps, the limits of the
 bypass and the way back to the normal path. The request-contract and scope checks keep their
 own rule: they fail **open with a warning**, because they do not guard a publication.
@@ -333,8 +342,9 @@ own rule: they fail **open with a warning**, because they do not guard a publica
 | Veto, decision notes, and atomic decision apply | `src/core/task-veto.ts`, `src/core/task-notes.ts`, `src/core/task-decision.ts` |
 | The operations and their errors | `src/adapters/store-rpc.ts`, `src/store/remote-protocol.ts` |
 | The reduction of the records for the read-only access | `src/core/ongoing-view.ts` |
+| Supervision task and active-project views | `src/core/supervise-view.ts`, `src/core/supervise-active-projects.ts` |
 | The client | `src/store/remote.ts` |
 | The configuration (`backend`, `remote_url`, `api_token`) | `src/charter/types.ts`, `src/charter/manager.ts` |
 | The command | `src/cli/serve-command.ts` (`rattorney serve`) |
 | The fail-closed gate | `src/hooks/git.ts` |
-| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts`, `test/supervise-read.test.ts`, `test/narrow-tokens-supervise.test.ts`, `test/narrow-tokens-decide-work.test.ts`, `test/work-token-client.test.ts` |
+| The tests | `test/remote.test.ts`, `test/message-view.test.ts`, `test/read-only-gate.test.ts`, `test/supervise-read.test.ts`, `test/supervise-activity.test.ts`, `test/narrow-tokens-supervise.test.ts`, `test/narrow-tokens-decide-work.test.ts`, `test/work-token-client.test.ts`, `test/land-record-delivery.test.ts` |

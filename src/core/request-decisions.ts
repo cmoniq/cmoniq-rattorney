@@ -22,17 +22,17 @@ type ChangeRecord = (
  *
  * Two facts carry a decision: the reading of a later message and the commit of the agent.
  * The reading accepts the requests that wait for it, and the commit accepts the request it
- * belongs to - but the commit of the agent is never the decision of Simon (D13).
+ * belongs to - but the commit of the agent is never the decision of the developer (D13).
  */
 
 /**
  * Accept the requests of an earlier message that the reading of a later message decides.
  *
  * A request without a decision and without an open blocking question or unclarified blocking
- * ambiguity is accepted. A request that waits for the judgement of Simon is carried, never
+ * ambiguity is accepted. A request that waits for the judgement of the developer is carried, never
  * accepted automatically (SRQ-RAT-126); every other eligible request is accepted as
  * unmentioned. A request with an open blocking question or unasked blocking ambiguity waits:
- * it needs the answer or explicit decision of Simon, never silent auto-acceptance (D30).
+ * it needs the answer or explicit decision of the developer, never silent auto-acceptance (D30).
  *
  * The requests that the reading mentions itself are left alone - the caller knows them. The
  * ids of the requests it accepts are returned, so that the reading can mark each decision.
@@ -49,7 +49,7 @@ export function acceptLaterReadings(
     if (hasAwaitingQuestions(request)) continue
     // An unasked blocking ambiguity waits for clarification or explicit decision, never silent auto-acceptance.
     if (verdictOfRequest(request) === "blocking") continue
-    // A request that waits for the judgement of Simon is carried, never accepted (SRQ-RAT-126).
+    // A request that waits for the judgement of the developer is carried, never accepted (SRQ-RAT-126).
     if (isJudgementNeeded(request)) continue
     recordDecision(request, { request: request.id, kind: REQUEST_ACCEPTED, at, reason: "unmentioned" })
     accepted.push(request.id)
@@ -61,7 +61,7 @@ export function acceptLaterReadings(
  * Conclude an earlier blocked request of the same session when a later reading continues it.
  *
  * A request that is still in flight without a decision, is not waiting for the judgement of
- * Simon (SRQ-RAT-126), and is blocked by a blocking ambiguity or open clarifying question is
+ * the developer (SRQ-RAT-126), and is blocked by a blocking ambiguity or open clarifying question is
  * concluded as `superseded` with reason `"continued"`. Requests already decided explicitly in
  * the reading (`applied`) are left alone.
  */
@@ -75,7 +75,7 @@ export function supersedeContinuedBlocked(
   const request = record.requests.find((r) => r.id === requestId)
   if (!request) return false
   if (!isRequestInProgress(request)) return false
-  // A request that waits for the judgement of Simon is carried, never auto-superseded (SRQ-RAT-126).
+  // A request that waits for the judgement of the developer is carried, never auto-superseded (SRQ-RAT-126).
   if (isJudgementNeeded(request)) return false
   if (verdictOfRequest(request) !== "blocking" && !hasAwaitingQuestions(request)) return false
   recordDecision(request, {
@@ -164,14 +164,14 @@ export function recordDecision(request: RequestEntry, decision: Decision): void 
 export interface CommitConclusion {
   /** The request the commit belongs to. */
   readonly request: RequestEntry
-  /** The decision the commit makes - empty when the request waits for the judgement of Simon. */
+  /** The decision the commit makes - empty when the request waits for the judgement of the developer. */
   readonly decision?: Decision
 }
 
 /**
  * Read the conclusion of a commit out of a record.
  *
- * The commit of the agent is not the decision of Simon (D13): a request that waits for his
+ * The commit of the agent is not the decision of the developer (D13): a request that waits for his
  * judgement keeps its place on the list of open requests - the commit is a fact about the
  * work and nothing more.
  */

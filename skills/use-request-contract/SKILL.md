@@ -74,13 +74,17 @@ and refuses with an instruction when none matches. Use one session id for the wh
 For a **blocking** ambiguity (`"verdict": "blocking"`), record the question and wait for the
 developer's answer.
 
-A recorded question and a `blocking` verdict each stop **all** changes of the message, not only those
-of their request. When the message holds work that does not depend on the answer, leave the
-ambiguity out of the reading, finish and validate that work, and record the question after it.
+Without `blockedPaths`, a recorded question or `blocking` verdict stops **all** changes of the
+message. When only specific repo-relative paths depend on the answer (for example `migrations/`
+while importer and documentation edits are independent), pass `blockedPaths` on `ambiguity` or
+`clarify_request` (`--blocked-path` on CLI): writes whose resolved repo-relative paths are disjoint
+proceed, while writes overlapping `blockedPaths` and uncertain-scope or opaque commands still wait.
 
 ```bash
 rattorney request clarify --session "$RATTORNEY_SESSION_ID" --request "<request-id>" \
-  --question "First clarifying question?" --question "Second clarifying question?"
+  --question "First clarifying question?" --question "Second clarifying question?" \
+  [--blocked-path "migrations/"] \
+  [--on-no-reply '{"kind":"accepted|superseded","reason":"...","onSessionEnd":true,"afterHours":24}']
 ```
 
 When the developer answers, put `continues` on the new request to link it to the earlier one.
@@ -114,11 +118,15 @@ the original.
 > rattorney request validation --session "$RATTORNEY_SESSION_ID" --request "<request-id>" \
 >   --verdict completed|judgement-needed \
 >   [--expected-result "<the expected-result sentence>"] \
->   --evidence "<what was observed>" [--paths <a,b>] [--repo <dir>]
+>   --evidence "<what was observed>" \
+>   [--on-no-reply '{"kind":"accepted|superseded","reason":"...","onSessionEnd":true,"afterHours":24}'] \
+>   [--paths <a,b>] [--repo <dir>]
 > ```
 >
-> Omit `--expected-result` unless refining the recorded `expected-result`. `--repo` names the
-> checkout that will hold the commit when it is not the one that holds the request. If the validated
+> Omit `--expected-result` unless refining the recorded `expected-result`. For a `judgement-needed`
+> verdict where not replying or closing the session is a valid outcome, `--on-no-reply` arms a
+> passive dead-man switch that concludes the request automatically without running side effects.
+> `--repo` names the checkout that will hold the commit when it is not the one that holds the request. If the validated
 > paths touch source files inside a project that has `rizzdeck/rizzdeck.json` without updating its
 > `rizzdeck/`, the validation answer notes it before commit so you can check whether any slice or
 > trigger needs updating.
@@ -128,7 +136,7 @@ the original.
 ```bash
 rattorney request status  --session "$RATTORNEY_SESSION_ID"
 rattorney request session --session "$RATTORNEY_SESSION_ID" [--reading]
-rattorney request open
+rattorney request open [--session <id>] [--triage]
 rattorney request thread  --request "<request-id>"
 rattorney request close   --kind accepted|superseded --ids <id1,id2> [--reason "..."]
 ```

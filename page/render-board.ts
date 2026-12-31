@@ -15,6 +15,7 @@ import {
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
 import { renderTaskTicket } from "./render-ticket.js"
+import { shouldAutoExpandStatusFold } from "./render-tickets-view.js"
 import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
 const ACTIVE_LANES: readonly (readonly [Exclude<EffectiveTaskStatus, "closed">, string])[] = [
@@ -23,6 +24,17 @@ const ACTIVE_LANES: readonly (readonly [Exclude<EffectiveTaskStatus, "closed">, 
   ["open", "Open"],
   ["waiting", "Waiting"],
   ["backlog", "Backlog"],
+]
+
+const PRIMARY_BOARD_LANES: readonly (readonly ["blocked" | "ongoing" | "open", string])[] = [
+  ["blocked", "Blocked"],
+  ["ongoing", "Ongoing"],
+  ["open", "Open"],
+]
+
+const FOLDED_BOARD_LANES: readonly (readonly ["waiting" | "backlog", string, string])[] = [
+  ["waiting", "Waiting", "Predecessors, quota windows, or future handoffs"],
+  ["backlog", "Backlog", "Parked backlog and wake-up triggers"],
 ]
 
 function renderTerminalSection(
@@ -229,10 +241,11 @@ function renderGroupedBoard(
   }
 }
 
-/** Render the Status Board lanes using Reqcoon-style cardstock tickets (flat or project/tag swimlanes). */
+/** Render the Status Board lanes with `Blocked`, `Ongoing`, and `Open` expanded and `Waiting` / `Backlog` folded (`SRQ-RAT-212`). */
 export function renderTaskBoard(
   groupBar: HTMLElement,
   lanesContainer: HTMLElement,
+  boardFolds: HTMLElement,
   terminalFold: HTMLDetailsElement,
   terminalSummary: HTMLElement,
   terminalGrid: HTMLElement,
@@ -243,10 +256,12 @@ export function renderTaskBoard(
 ): void {
   groupBar.replaceChildren()
   lanesContainer.replaceChildren()
+  boardFolds.replaceChildren()
   const nowMs = Date.now()
   const terminalTasks = tasks.filter((item) => effectiveStatusOf(item) === "closed")
 
   if (state.groupBy === "project" || state.groupBy === "tag") {
+    boardFolds.hidden = true
     const activeTasks = tasks.filter((item) => effectiveStatusOf(item) !== "closed")
     renderGroupedBoard(
       groupBar,
@@ -274,8 +289,15 @@ export function renderTaskBoard(
   groupBar.hidden = true
   lanesContainer.className = "board-grid"
 
-  for (const [status, title] of ACTIVE_LANES) {
+  for (const [status, title] of PRIMARY_BOARD_LANES) {
     const laneTasks = tasks.filter((item) => effectiveStatusOf(item) === status)
+    if (status === "blocked") {
+      laneTasks.sort((left, right) => {
+        const leftHuman = left.holdReasons.includes("human-handoff") ? 0 : 1
+        const rightHuman = right.holdReasons.includes("human-handoff") ? 0 : 1
+        return leftHuman - rightHuman
+      })
+    }
     const panel = el("section", "lc-panel")
     panel.setAttribute("aria-label", `${title} tasks`)
 
@@ -315,6 +337,51 @@ export function renderTaskBoard(
     panel.appendChild(body)
     lanesContainer.appendChild(panel)
   }
+
+  for (const [status, title, subtitle] of FOLDED_BOARD_LANES) {
+    const laneTasks = tasks.filter((item) => effectiveStatusOf(item) === status)
+    if (laneTasks.length === 0) continue
+    const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+    fold.dataset.statusFold = status
+    fold.open = shouldAutoExpandStatusFold(status, state)
+
+    const summary = el("summary", "task-status-fold-summary")
+    const left = el("span", "chip-row")
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    dot.dataset.tone = toneForEffectiveStatus(status)
+    left.appendChild(dot)
+    left.appendChild(el("strong", "", title))
+    const count = el("span", "lc-count", String(laneTasks.length))
+    count.dataset.tone = toneForEffectiveStatus(status)
+    left.appendChild(count)
+    summary.appendChild(left)
+    summary.appendChild(el("span", "lc-small-print", subtitle))
+    fold.appendChild(summary)
+
+    const body = el("div", "lc-fold-card-body")
+    const grid = el("div", "ticket-grid")
+    const visible = laneTasks.slice(0, state.visibleLimit)
+    for (const item of visible) {
+      grid.appendChild(
+        renderTaskTicket(item, {
+          selectedTaskId: state.selectedTaskId,
+          nowMs,
+          launcher,
+          onSelectTask,
+        }),
+      )
+    }
+    body.appendChild(grid)
+    if (laneTasks.length > visible.length) {
+      body.appendChild(
+        el("p", "lc-small-print", `Showing first ${visible.length} of ${laneTasks.length} ${title.toLowerCase()} tasks.`),
+      )
+    }
+    fold.appendChild(body)
+    boardFolds.appendChild(fold)
+  }
+  boardFolds.hidden = boardFolds.childElementCount === 0
 
   renderTerminalSection(terminalFold, terminalSummary, terminalGrid, terminalTasks, state, nowMs, onSelectTask)
 }

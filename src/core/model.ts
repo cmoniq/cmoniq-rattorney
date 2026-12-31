@@ -1,22 +1,13 @@
 import {
-  CLOSED_STATES,
-  MessageState,
-  REQUEST_ACCEPTED,
-  REQUEST_OPEN,
-  REQUEST_SUPERSEDED,
-  REQUEST_UNCONFIRMED,
-  RequestState,
-  STATE_ACCEPTED,
-  STATE_BLOCKED,
-  STATE_COMPLETE,
-  STATE_QUESTION,
-  STATE_READING,
-  STATE_REPORTED,
-  STATE_SUPERSEDED,
-  STATE_UNVALIDATED,
-  STATE_VALIDATED,
-  STATE_WORKING,
+  CLOSED_STATES, MessageState, REQUEST_ACCEPTED, REQUEST_OPEN, REQUEST_SUPERSEDED,
+  REQUEST_UNCONFIRMED, RequestState, STATE_ACCEPTED, STATE_BLOCKED, STATE_COMPLETE,
+  STATE_QUESTION, STATE_READING, STATE_REPORTED, STATE_SUPERSEDED, STATE_UNVALIDATED,
+  STATE_VALIDATED, STATE_WORKING,
 } from "./states.js"
+import type { NoReplyDefault, NoReplyTrigger } from "./no-reply-default.js"
+import type { OpenHoldSummary, RequestHold, RequestHoldSource, RequestHoldState } from "./request-hold-model.js"
+
+export type { OpenHoldSummary, RequestHold, RequestHoldSource, RequestHoldState }
 
 /** Internal schema version of stored message records (D12: internal, version-checked). */
 export const RECORD_SCHEMA_VERSION = 2
@@ -95,6 +86,7 @@ export interface MessageReading {
 export interface Ambiguity {
   text: string
   verdict: "blocking" | "unimportant"
+  blockedPaths?: string[]
 }
 
 /**
@@ -168,6 +160,10 @@ export interface Decision {
   at: string
   reason?: string
   commit?: string
+  /** Automatic passive trigger when concluded by a `no-reply default` (`SRQ-RAT-217`). */
+  trigger?: NoReplyTrigger
+  /** ISO-8601 timestamp when a passive expiry notice was surfaced on the next prompt. */
+  noticedAt?: string
 }
 
 /**
@@ -185,6 +181,8 @@ export interface AskedQuestion {
   resolvedAt?: string
   /** How the agent recorded the resolution of the question. */
   resolution?: QuestionResolution
+  /** Optional repo-relative paths/prefixes blocked while this question awaits an answer (`SRQ-RAT-002`, `SRQ-RAT-052`). */
+  blockedPaths?: string[]
 }
 
 /** The ways in which the agent can record the resolution of a blocking question (D25). */
@@ -207,8 +205,14 @@ export interface RequestEntry {
   validation?: Validation
   /** Blocking clarification question(s) awaiting user answer (string kept for legacy records). */
   awaiting?: string | string[]
+  /** Active repo-relative paths/prefixes blocked while awaiting questions remain open (`SRQ-RAT-002`, `SRQ-RAT-052`). */
+  blockedPaths?: string[]
   /** The clarifying questions of this request, in the order they were asked. */
   questions?: AskedQuestion[]
+  /** Operations held back pending an explicit developer answer (`SRQ-RAT-226`). */
+  holds?: RequestHold[]
+  /** Opt-in passive dead-man switch concluding this request on session close or idle expiry (`SRQ-RAT-217`). */
+  noReplyDefault?: NoReplyDefault
   decision?: Decision
   state: RequestState
 }

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import test from "node:test"
 import type { LogEvent } from "@cmoniq/cmoniq-logging"
 import { deriveShortTaskId } from "../src/core/task-short-id.js"
+import { recordMergedPrDelivery } from "../src/core/task-delivery.js"
 import {
   gitRecordApprovedCommit,
   MemoryStore,
@@ -186,4 +187,40 @@ test("pre-push hook emits clean approved summaries as note (HOOK_NOTED / INFO) a
   assert.equal(overridden.exitCode, 0)
   assert.equal(overridden.note, undefined)
   assert.match(overridden.stderr ?? "", /Push override set/)
+})
+
+test("recordMergedPrDelivery resolves short task IDs via key-only listTaskIds() without full-table listTasks() scan (SRQ-RAT-205)", async () => {
+  const inner = new MemoryStore()
+  const work = new WorkEngine(inner)
+  const created = await work.createTask({ project: "rattorney", title: "Merged PR delivery task" })
+  assert.equal(created.ok, true)
+  const taskId = created.value!.id
+  const shortId = deriveShortTaskId(taskId)
+  const sha = "a".repeat(40)
+
+  const spy = spyOnListTasks(inner)
+  const outcome = await recordMergedPrDelivery(spy.store, {
+    taskId: shortId,
+    landedCommits: [sha],
+    landedSha: sha,
+    prNumber: 77,
+    branch: `supervisor/${shortId}`,
+    sessionId: "supervisor-bot",
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.value?.id, taskId)
+  assert.deepEqual(outcome.value?.delivery?.landedCommits, [sha])
+  assert.equal(spy.listTaskIdsCalls, 1)
+  assert.deepEqual(spy.listTaskFilters, [])
+
+  const missingSpy = spyOnListTasks(inner)
+  const missing = await recordMergedPrDelivery(missingSpy.store, {
+    taskId: "t-000000",
+    landedCommits: [sha],
+    landedSha: sha,
+  })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.reason, "not-found")
+  assert.equal(missingSpy.listTaskIdsCalls, 1)
+  assert.deepEqual(missingSpy.listTaskFilters, [])
 })

@@ -2,9 +2,9 @@ import type { WorkEngine } from "../core/work-engine.js"
 import type { TaskFocusStepInput } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
 import { strFlag } from "./args.js"
-import { printResult, reportRefusal } from "../logging/output.js"
-import { failedRefusal, refusalMessage, usageRefusal } from "../logging/refusal-message.js"
-import { TASK_REFUSED } from "../logging/events.js"
+import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
+import { failedRefusal, refusalMessage, usageRefusal, warningMessage } from "../logging/refusal-message.js"
+import { TASK_REFUSED, TASK_WARNED } from "../logging/events.js"
 
 /** What `task focus-step` needs. */
 export interface TaskFocusStepDeps {
@@ -101,6 +101,16 @@ export async function runTaskFocusStep(
     )
     return 1
   }
-  printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+  if (res.warning) {
+    reportWarning(warningMessage("the task focus", res.warning), TASK_WARNED)
+  }
+  const missingFields =
+    res.missingRequiredCapabilities && res.missingRequiredCapabilities.length > 0
+      ? {
+          missingRequiredCapabilities: res.missingRequiredCapabilities,
+          ...(res.reassignmentHint ? { reassignmentHint: res.reassignmentHint } : {}),
+        }
+      : {}
+  printResult(JSON.stringify({ ...summarizeTask(res.value), ...missingFields }, null, 2))
   return 0
 }

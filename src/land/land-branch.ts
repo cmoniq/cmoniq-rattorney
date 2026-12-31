@@ -13,12 +13,13 @@ import {
   landAfterRebaseEnvironment,
   runLandAfterRebaseHooks,
   runLandBeforeHooks,
+  runLandBeforeHooksAsync,
   type LandAfterContext,
 } from "./land-hooks.js"
 import { acquireLandLock } from "./land-lock.js"
 import type { LandOptions } from "./land-options.js"
 import { publishWithRetries, recordRebasedIfNeeded } from "./land-publish-loop.js"
-import { checkLandPreflight } from "./land-preflight.js"
+import { checkLandPreflight, probeUnlockedUpstream } from "./land-preflight.js"
 import { isolatedMovedBaseError, readPostRebaseLandedCommits, validatePinnedHeadOptions } from "./land-record-delivery.js"
 import { rebaseOntoBase, LAND_BACKUP_REF } from "./land-rebase.js"
 import { reportOfLanding } from "./land-report.js"
@@ -63,16 +64,12 @@ async function checkCommits(
   for (const sha of commits) {
     if (options.commitFormatEnabled) {
       for (const problem of await options.checkCommitFormat(sha)) {
-        problems.push(
-          `the commit ${sha} does not pass the commit-msg check: ${problem}\n${wayOutOfFailedHeader(sha)}`,
-        )
+        problems.push(`the commit ${sha} does not pass the commit-msg check: ${problem}\n${wayOutOfFailedHeader(sha)}`)
       }
     }
     if (options.commitGateEnabled && !(options.dryRun && recoverableShas.has(sha))) {
       for (const problem of await options.checkLedger(sha)) {
-        problems.push(
-          `the commit ${sha} is not approved in the ledger: ${problem}\n${wayOutOfUnapprovedCommit(sha)}`,
-        )
+        problems.push(`the commit ${sha} is not approved in the ledger: ${problem}\n${wayOutOfUnapprovedCommit(sha)}`)
       }
     }
   }
@@ -82,10 +79,11 @@ async function checkCommits(
 /**
  * Land a branch into its base branch.
  *
- * Non-dry-run landings hold `<git-common-dir>/rattorney-land.lock` across fetch, rebase,
- * ledger recording, conditional `after_rebase`, push, primary fast-forward, in-lock `after`
- * hooks, and worktree cleanup. `after_unlocked` hooks and remote CI pipeline waiting run
- * after the lock is released so concurrent landings do not queue behind slow or network steps.
+ * Non-dry-run landings run pre-checks and `land.before` hooks before acquiring
+ * `<git-common-dir>/rattorney-land.lock` so slow or failing gates in one worktree never block
+ * concurrent landings. The lock wraps fetch, rebase, ledger recording, conditional
+ * `after_rebase`, push, primary fast-forward, in-lock `after` hooks, and worktree cleanup;
+ * `after_unlocked` hooks and remote CI pipeline waiting run after the lock is released.
  */
 export async function landBranch(options: LandOptions): Promise<LandResult> {
   const problems: string[] = []
@@ -93,7 +91,15 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
   const empty = emptyLandResult(options, problems, backupRef)
 
   if (options.dryRun) {
-    return (await landLocked(options, empty, problems)).result
+    return (await landLocked(options, empty, problems, false)).result
+  }
+
+  let beforeRan = false
+  const beforeCommands = options.isolatedNoHooks ? [] : (options.hooks?.before ?? [])
+  if (beforeCommands.length > 0) {
+    const pre = await runUnlockedBefore(options, empty, problems, beforeCommands)
+    if (pre.stop) return pre.result
+    beforeRan = pre.beforeRan
   }
 
   const lock = await acquireLandLock({
@@ -111,7 +117,7 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
   let outcome: LandResult
   let afterContext: LandAfterContext | undefined
   try {
-    const locked = await landLocked(options, empty, problems)
+    const locked = await landLocked(options, empty, problems, beforeRan)
     outcome = locked.result
     afterContext = locked.afterContext
   } finally {
@@ -134,10 +140,56 @@ export async function landBranch(options: LandOptions): Promise<LandResult> {
   return outcome
 }
 
+function formatFailedBeforeHook(command: string, code: number, output: string, source?: string): string {
+  return `the command \`${command}\` of the repository configuration failed before the landing (exit code ${code}):\n${output}\n${wayOutOfFailedBeforeHook(source ?? REPO_LAND_FILE)}`
+}
+
+async function runUnlockedBefore(
+  options: LandOptions,
+  empty: LandResult,
+  problems: string[],
+  beforeCommands: readonly string[],
+): Promise<{ readonly stop: true; readonly result: LandResult } | { readonly stop: false; readonly beforeRan: boolean }> {
+  problems.push(...validatePinnedHeadOptions(options))
+  if (problems.length > 0) return { stop: true, result: { ...empty, problems } }
+  const probed = probeUnlockedUpstream(options.repoRoot, options.remote, options.base)
+  if (!probed.ok) {
+    problems.push(`the base branch ${options.base} of the remote ${options.remote} is not known: ${probed.message}\n${wayOutOfUnknownBase(options.remote, options.base)}`)
+    return { stop: true, result: { ...empty, problems } }
+  }
+  if (!probed.hasLocalRef) return { stop: false, beforeRan: false }
+  const preflight = checkLandPreflight({
+    repoRoot: options.repoRoot, ...(options.primaryRoot ? { primaryRoot: options.primaryRoot } : {}),
+    branch: options.branch, base: options.base, upstream: probed.upstream, isPrimaryCheckout: options.isPrimaryCheckout,
+  })
+  problems.push(...preflight.problems)
+  if (problems.length > 0) return { stop: true, result: { ...empty, problems, upstream: probed.upstream } }
+  const recovery = await recoverFromBackupRef({
+    repoRoot: options.repoRoot, upstream: probed.upstream, commits: preflight.commits, backupRef: empty.backupRef,
+    dryRun: true, commitGateEnabled: options.commitGateEnabled, checkLedger: options.checkLedger,
+    findLedgerEntry: options.findLedgerEntry, recordLedger: options.recordLedger,
+    fallbackRequestId: options.requestId, fallbackSessionId: options.sessionId,
+  })
+  if (recovery.error !== undefined) {
+    problems.push(`${recovery.error}\n${wayOutOfUnapprovedCommit(recovery.sha ?? "<the rebased commit>")}`)
+    return { stop: true, result: { ...empty, backupSha: recovery.backupSha, problems, commits: preflight.commits, upstream: probed.upstream } }
+  }
+  problems.push(...(await checkCommits({ ...options, dryRun: true }, preflight.commits, recovery.recoverableShas)))
+  if (problems.length > 0) return { stop: true, result: { ...empty, problems, upstream: probed.upstream, commits: preflight.commits } }
+  const before = await runLandBeforeHooksAsync(beforeCommands, { cwd: options.repoRoot, env: {} })
+  if (!before.ok) {
+    const failed = before.runs[before.runs.length - 1]
+    problems.push(formatFailedBeforeHook(failed.command, failed.code, failed.output, options.hooks?.source))
+    return { stop: true, result: { ...empty, problems, upstream: probed.upstream, commits: preflight.commits } }
+  }
+  return { stop: false, beforeRan: true }
+}
+
 async function landLocked(
   options: LandOptions,
   empty: LandResult,
   problems: string[],
+  beforeRan: boolean,
 ): Promise<{ readonly result: LandResult; readonly afterContext?: LandAfterContext }> {
   problems.push(...validatePinnedHeadOptions(options))
   if (problems.length > 0) return { result: { ...empty, problems } }
@@ -197,13 +249,11 @@ async function landLocked(
     return { result: { ...empty, ok: true, problems, commits: preflight.commits, upstream, dryRun: true } }
   }
 
-  if (!options.isolatedNoHooks) {
+  if (!options.isolatedNoHooks && !beforeRan) {
     const before = runLandBeforeHooks(options.hooks?.before ?? [], { cwd: options.repoRoot, env: {} })
     if (!before.ok) {
       const failed = before.runs[before.runs.length - 1]
-      problems.push(
-        `the command \`${failed.command}\` of the repository configuration failed before the landing (exit code ${failed.code}):\n${failed.output}\n${wayOutOfFailedBeforeHook(options.hooks?.source ?? REPO_LAND_FILE)}`,
-      )
+      problems.push(formatFailedBeforeHook(failed.command, failed.code, failed.output, options.hooks?.source))
       return { result: { ...empty, problems, upstream, commits: preflight.commits } }
     }
   }

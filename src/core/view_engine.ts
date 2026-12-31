@@ -1,3 +1,4 @@
+import { activeBlockedPathsOfRequest } from "./blocked-paths.js"
 import {
   hasAwaitingQuestions,
   isJudgementNeeded,
@@ -6,7 +7,9 @@ import {
   questionsOfRequest,
   type MessageRecord,
   type RequestEntry,
+  type RequestHold,
 } from "./model.js"
+import type { NoReplyDefault } from "./no-reply-default.js"
 import { askedQuestionsOf } from "./questions.js"
 import type { Store } from "../store/types.js"
 
@@ -22,10 +25,16 @@ export interface OpenRequestView {
   "requested-action"?: string
   "expected-result"?: string
   awaiting?: string[]
+  /** Active repo-relative `blockedPaths` scope while this request has open blocking questions or a blocking ambiguity (`SRQ-RAT-052`). */
+  blockedPaths?: string[]
   /** The questions of the request, in the order they were asked. */
   asked?: string[]
   /** The request waits for the judgement of Simon (D13). */
   judgementNeeded?: boolean
+  /** Operations held back pending an explicit developer answer (`SRQ-RAT-226`). */
+  holds?: RequestHold[]
+  /** Opt-in passive dead-man switch armed on this request (`SRQ-RAT-217`). */
+  noReplyDefault?: NoReplyDefault
 }
 
 /** The records of one session, the newest last. */
@@ -94,6 +103,7 @@ export async function viewOpenOf(store: Store, session?: string): Promise<OpenRe
     for (const req of record.requests) {
       if (!isRequestInProgress(req)) continue
       const asked = askedQuestionsOf(req)
+      const blockedPaths = activeBlockedPathsOfRequest(req)
       const reading = req.reading
       out.push({
         id: req.id,
@@ -106,8 +116,11 @@ export async function viewOpenOf(store: Store, session?: string): Promise<OpenRe
         ...(reading?.["requested-action"] !== undefined ? { "requested-action": reading["requested-action"] } : {}),
         ...(reading?.["expected-result"] !== undefined ? { "expected-result": reading["expected-result"] } : {}),
         ...(hasAwaitingQuestions(req) ? { awaiting: questionsOfRequest(req) } : {}),
+        ...(blockedPaths ? { blockedPaths } : {}),
         ...(asked.length > 0 ? { asked: asked.map((q) => q.question) } : {}),
         ...(isJudgementNeeded(req) ? { judgementNeeded: true } : {}),
+        ...(req.holds && req.holds.length > 0 ? { holds: req.holds } : {}),
+        ...(req.noReplyDefault ? { noReplyDefault: req.noReplyDefault } : {}),
       })
     }
   }

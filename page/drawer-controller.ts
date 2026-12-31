@@ -3,7 +3,18 @@ import type { FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import type { PageElements } from "./page-elements.js"
 import { renderTaskDetailDrawer } from "./render-drawer.js"
-import type { TaskDetailResponse } from "./types.js"
+import type { LiveSessionGroup } from "./render-request-ticket.js"
+import type { TaskDetailResponse, SiblingCockpits } from "./types.js"
+
+export interface DetailDrawerCallbacks {
+  readonly onOpenSession?: (sessionId: string, cockpits: SiblingCockpits) => void
+  readonly onViewInLive?: (sessionId: string) => void
+  readonly onResumeSession?: (sessionId: string, ide?: string) => void
+  readonly getLiveSession?: (sessionId: string) => LiveSessionGroup | undefined
+  readonly onTaskMutated?: (detail: TaskDetailResponse, message: string) => void
+  readonly getKnownHosts?: () => readonly string[]
+  readonly onToast?: (message: string, tone?: "good" | "bad" | "accent") => void
+}
 
 export interface DetailDrawerController {
   readonly open: (taskId: string, captureTrigger?: boolean) => Promise<void>
@@ -16,12 +27,13 @@ export interface DetailDrawerController {
   readonly rerender: () => void
 }
 
-/** Manage the read-only task detail drawer lifecycle, focus return, and fetch sequencing. */
+/** Manage the task detail drawer lifecycle, focus return, narrow handoff updates, and fetch sequencing. */
 export function createDetailDrawerController(
   dom: PageElements,
   state: FilterState,
   onStateChange: () => void,
   launcher?: TaskLaunchController,
+  callbacks: DetailDrawerCallbacks = {},
 ): DetailDrawerController {
   let detailRequestSeq = 0
   let lastTriggerEl: HTMLElement | null = null
@@ -31,6 +43,9 @@ export function createDetailDrawerController(
 
   const rerender = (): void => {
     if (!isOpen() || !lastPayload) return
+    const cockpits = lastPayload.cockpits ?? {}
+    const claimSid = lastPayload.task.claim?.sessionId
+    const liveSession = claimSid ? callbacks.getLiveSession?.(claimSid) : undefined
     renderTaskDetailDrawer(
       dom.drawerHeadBadges,
       dom.drawerTitle,
@@ -39,8 +54,24 @@ export function createDetailDrawerController(
       (nextId) => {
         void open(nextId, false)
       },
-      lastPayload.cockpits ?? {},
+      cockpits,
       launcher,
+      {
+        ...(lastPayload.localHost ? { localHost: lastPayload.localHost } : {}),
+        ...(callbacks.getKnownHosts ? { knownHosts: callbacks.getKnownHosts() } : {}),
+        ...(liveSession ? { liveSession } : {}),
+        ...(callbacks.onOpenSession ? { onOpenSession: (sid) => callbacks.onOpenSession?.(sid, cockpits) } : {}),
+        ...(callbacks.onViewInLive ? { onViewInLive: callbacks.onViewInLive } : {}),
+        ...(callbacks.onResumeSession ? { onResumeSession: callbacks.onResumeSession } : {}),
+        onTaskUpdated: (detail, message) => {
+          lastPayload = detail
+          if (detail.localHost) launcher?.setLocalHost(detail.localHost)
+          if (detail.launcher) launcher?.setLauncher(detail.launcher)
+          rerender()
+          callbacks.onTaskMutated?.(detail, message)
+        },
+        ...(callbacks.onToast ? { onToast: callbacks.onToast } : {}),
+      },
     )
   }
 
@@ -90,6 +121,7 @@ export function createDetailDrawerController(
         dom.drawerBody.replaceChildren(el("p", "lc-small-print", payload.detail || `HTTP ${res.status}`))
         return
       }
+      if (payload.localHost) launcher?.setLocalHost(payload.localHost)
       if (payload.launcher) launcher?.setLauncher(payload.launcher)
       lastPayload = payload
       rerender()

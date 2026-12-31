@@ -1,7 +1,9 @@
+import { openHoldsForTask } from "../core/request-holds.js"
 import { validateTaskHandoffInput } from "../core/task-handoff.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import type { TaskStatus } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
+import type { Store } from "../store/types.js"
 import { TASK_REFUSED } from "../logging/events.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { printResult, reportRefusal } from "../logging/output.js"
@@ -23,6 +25,7 @@ const HANDOFF_TARGET_STATUSES: readonly ("open" | "backlog" | "blocked")[] = [
 
 export interface TaskHandoffDeps {
   readonly engine: WorkEngine
+  readonly store: Store
   readonly resolvedSession?: string
 }
 
@@ -112,6 +115,7 @@ export async function runTaskHandoff(
     )
     return 1
   }
-  printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+  const openHolds = await openHoldsForTask(deps.store, res.value)
+  printResult(JSON.stringify({ ...summarizeTask(res.value), ...(openHolds.length > 0 ? { openHolds } : {}) }, null, 2))
   return 0
 }

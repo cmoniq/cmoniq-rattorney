@@ -2,6 +2,7 @@
 import type { LauncherInfo } from "./launch-types.js"
 import type { BackendTopologyStatus } from "./render-backend.js"
 export type {
+  LaunchDispatcherInfo,
   LaunchEffort,
   LaunchIdeCapabilities,
   LaunchIdeDetailedInfo,
@@ -49,6 +50,7 @@ export type TaskHoldReason =
   | "wake-up"
   | "handoff-wait"
   | "human-handoff"
+  | "conflicting-task"
 
 export type TaskHandoffActor = "agent" | "human"
 
@@ -83,13 +85,14 @@ export interface TaskWakeUp {
 export type VerificationStatus = "pending" | "passed" | "failed" | "skipped"
 export type FocusStepStatus = "pending" | "active" | "completed" | "skipped"
 export type TaskNoteKind = "handoff" | "problem" | "info" | "decision"
-export type ViewMode = "requests" | "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
-export type WorkspaceId = "requests" | "tasks" | "delivery" | "incidents" | "memories"
+export type ViewMode = "overview" | "requests" | "tickets" | "chains" | "board" | "planned" | "closed" | "changes" | "table" | "incidents" | "memories"
+export type WorkspaceId = "overview" | "requests" | "tasks" | "delivery" | "incidents" | "memories"
 export type SortMode = "status" | "updated" | "created" | "project" | "title"
 export type GroupByMode = "" | "project" | "tag"
 export type UpdatedWindow = "" | "24h" | "7d" | "30d"
 export type BatchFilterMode = "" | "batch" | "manual"
 export type ClaimFilterMode = "" | "claimed" | "unclaimed"
+export type HandoffFilterMode = "" | "any" | "human" | "agent"
 export type AnalyticsWindow = "14" | "30" | "all"
 export type ChainFilterMode = "active" | "feature" | "special" | "blocked" | "completed" | "all"
 
@@ -277,6 +280,9 @@ export interface TaskOverviewCounts {
   readonly ready: number
   readonly claimed: number
   readonly blocked: number
+  readonly humanHandoff?: number
+  readonly agentHandoff?: number
+  readonly handoffScheduled?: number
   readonly waiting: number
   readonly staleLease: number
   readonly vetoed: number
@@ -297,6 +303,7 @@ export interface TaskOverviewResponse {
   readonly generatedAt: string
   readonly readOnly: true
   readonly includeAuditPlans: boolean
+  readonly localHost?: string
   readonly cockpits?: SiblingCockpits
   readonly launcher?: LauncherInfo
   readonly backend?: BackendTopologyStatus
@@ -305,6 +312,7 @@ export interface TaskOverviewResponse {
   readonly chains: readonly TaskFacetCount[]
   readonly tags: readonly TaskFacetCount[]
   readonly models: readonly TaskFacetCount[]
+  readonly hosts?: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
 }
@@ -357,6 +365,7 @@ export interface TaskDetail {
 export interface TaskDetailResponse {
   readonly generatedAt: string
   readonly readOnly: true
+  readonly localHost?: string
   readonly cockpits?: SiblingCockpits
   readonly launcher?: LauncherInfo
   readonly task: TaskDetail

@@ -140,6 +140,7 @@ export async function handleSuperviseRoute(
       respond(400, { error: { kind: "invalid_request", message: host.detail } })
       return true
     }
+    const sessionId = parsedUrl.searchParams.get("session")?.trim() || undefined
     const view = await buildSuperviseTasks(store, {
       ...(project ? { project } : {}),
       ...(chain ? { chain } : {}),
@@ -149,6 +150,8 @@ export async function handleSuperviseRoute(
       ...(handoffTo.value ? { handoffTo: handoffTo.value } : {}),
       ...(host.value ? { host: host.value } : {}),
       ...(ready ? { readyOnly: true } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      origin: "http",
       ...(updatedSinceMs !== undefined ? { updatedSinceMs } : {}),
       now: now(),
     })
@@ -171,7 +174,8 @@ export async function handleSuperviseRoute(
       respond(400, { error: { kind: "invalid_request", message: "Malformed task id encoding." } })
       return true
     }
-    const found = await buildSuperviseTask(store, taskId, now())
+    const sessionId = parsedUrl.searchParams.get("session")?.trim() || undefined
+    const found = await buildSuperviseTask(store, taskId, now(), sessionId)
     if (!found.ok) {
       respond(found.kind === "ambiguous" ? 409 : 404, { error: found.detail })
       return true

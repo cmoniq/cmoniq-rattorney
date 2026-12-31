@@ -1,4 +1,5 @@
 import type { AnyValidationVerdict } from "../core/model.js"
+import { equalNoReplyInputs } from "../core/no-reply-default.js"
 import { normalizeRequestId } from "../core/target-record.js"
 
 /** One entry of a validation batch, with every piece of evidence the call gave for its request. */
@@ -7,6 +8,7 @@ export interface BatchValidation {
   readonly verdict: AnyValidationVerdict
   readonly expectedResult: string | undefined
   readonly evidence: string | undefined
+  readonly onNoReply?: unknown
 }
 
 /**
@@ -25,15 +27,20 @@ export function joinBatchByRequest(entries: readonly BatchValidation[]): BatchVa
       continue
     }
     const expectedResult = earlier.expectedResult ?? entry.expectedResult
-    if (earlier.verdict !== entry.verdict || (entry.expectedResult ?? expectedResult) !== expectedResult) {
+    const onNoReply = earlier.onNoReply ?? entry.onNoReply
+    if (
+      earlier.verdict !== entry.verdict ||
+      (entry.expectedResult ?? expectedResult) !== expectedResult ||
+      (earlier.onNoReply !== undefined && entry.onNoReply !== undefined && !equalNoReplyInputs(earlier.onNoReply, entry.onNoReply))
+    ) {
       return {
         refusal:
-          `Validation rejected: "validations" names request "${id}" several times with a different verdict or expected-result, ` +
+          `Validation rejected: "validations" names request "${id}" several times with a different verdict, expected-result, or onNoReply, ` +
           "and nothing was recorded. Pass one entry for the request, with one verdict and all of its evidence.",
       }
     }
     const evidence = [earlier.evidence, entry.evidence].filter((text) => text?.trim()).join("\n") || undefined
-    joined.set(id, { ...earlier, expectedResult, evidence })
+    joined.set(id, { ...earlier, expectedResult, evidence, ...(onNoReply !== undefined ? { onNoReply } : {}) })
   }
   return [...joined.values()]
 }
@@ -51,5 +58,6 @@ export function readBatchEntry(
     verdict,
     expectedResult: typeof item["expected-result"] === "string" ? item["expected-result"] : undefined,
     evidence: typeof item.evidence === "string" ? item.evidence : undefined,
+    ...(item.onNoReply !== undefined ? { onNoReply: item.onNoReply } : {}),
   }
 }

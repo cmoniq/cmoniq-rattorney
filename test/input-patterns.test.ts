@@ -117,6 +117,53 @@ test("the schema and the service refuse the same broken chain", async () => {
   assert.match(res.detail ?? "", /\^\[a-z0-9\]/)
 })
 
+test("the schema, service, CLI, and MCP refuse broken taskFocus[] and focusStep fields alike (SRQ-RAT-181)", async () => {
+  const store = new MemoryStore()
+  const work = new WorkEngine(store, undefined, { readCatalog: () => undefined })
+
+  const badFocus = {
+    title: "Broken focus task",
+    project: "rattorney",
+    taskFocus: [
+      {
+        label: "x".repeat(241),
+        required: { abilities: ["badprefix:nope"] },
+        extraKey: "nope",
+      },
+    ],
+  }
+  assert.equal(schemaRefuses(mcpSchema("create_task"), badFocus), true)
+
+  const engineRes = await work.createTask(badFocus as never)
+  assert.equal(engineRes.ok, false)
+  assert.ok((engineRes.violations?.length ?? 0) >= 3)
+  assert.match(engineRes.detail ?? "", /240 characters/)
+  assert.match(engineRes.detail ?? "", /unknown field "extraKey"/)
+  assert.match(engineRes.detail ?? "", /\^\(domain\|target\|use\|reminder\|skill\):/)
+
+  const cliOut = await runCliCapture(
+    [
+      "task",
+      "create",
+      "--project",
+      "rattorney",
+      "--title",
+      "CLI bad focus",
+      "--task-focus",
+      JSON.stringify(badFocus.taskFocus),
+    ],
+    store,
+  )
+  assert.equal(cliOut.code, 1)
+  assert.match(cliOut.err, /unknown field "extraKey"/)
+
+  const badStep = { id: "task:1", focusStep: { action: "conclude", evidence: "ok", bogus: 1 } }
+  assert.equal(schemaRefuses(mcpSchema("update_task"), badStep), true)
+  const stepRes = await work.updateFocusStep({ taskId: "task:1", ...badStep.focusStep } as never)
+  assert.equal(stepRes.ok, false)
+  assert.match(stepRes.detail ?? "", /unknown field "bogus"/)
+})
+
 test("a call with broken values is refused whole: nothing is recorded", async () => {
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store, undefined, TEST_PROJECTS)

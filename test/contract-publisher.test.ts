@@ -598,19 +598,20 @@ test("MCP tools/list keeps tasks/incidents/memories while compressing schema and
   assert.equal("concepts" in readItemProps, false)
   const createProps = plainTools.find((tool) => tool.name === "create_task")!.inputSchema.properties
   assert.equal("requirements" in createProps, false)
-  assert.equal("taskFocus" in createProps, false)
+  // SRQ-RAT-181: rattorney owns ordered task steps independently of abilities.json.
+  assert.equal("taskFocus" in createProps, true)
   const updateProps = plainTools.find((tool) => tool.name === "update_task")!.inputSchema.properties
   assert.equal("requirements" in updateProps, false)
-  assert.equal("taskFocus" in updateProps, false)
-  assert.equal("focusStep" in updateProps, false)
+  assert.equal("taskFocus" in updateProps, true)
+  assert.equal("focusStep" in updateProps, true)
 
-  // Compact total size stays well below the previous ~29.2 KB payload.
+  // Compact total size stays well below the previous ~29.2 KB payload (accounting for SRQ-RAT-210 handoff, SRQ-RAT-217..219 onNoReply/triage, SRQ-RAT-226 request holds, SRQ-RAT-002/052 blockedPaths, and SRQ-RAT-181 catalog-independent taskFocus/focusStep).
   const totalBytes = JSON.stringify(plainTools).length
-  assert.ok(totalBytes < 17_500, `expected compact tools/list < 17500B, got ${totalBytes}B`)
+  assert.ok(totalBytes < 24_000, `expected compact tools/list < 24000B, got ${totalBytes}B`)
   const coreBytes =
     JSON.stringify(plainTools.find((tool) => tool.name === "read_request")).length +
     JSON.stringify(plainTools.find((tool) => tool.name === "validate_request")).length
-  assert.ok(coreBytes < 4_200, `expected read_request+validate_request < 4200B, got ${coreBytes}B`)
+  assert.ok(coreBytes < 5_000, `expected read_request+validate_request < 5000B, got ${coreBytes}B`)
 
   // Repo with .reqcoon manifest, registered reqcoon, and ability catalog exposes requirements, concepts, taskFocus, and focusStep.
   const registryPath = join(scratch, "cmoniq-tools.json")

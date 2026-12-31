@@ -63,7 +63,7 @@ async function runSyncCommand(
     return report.pending > 0 || report.parked > 0 || report.rejected > 0 ? 1 : 0
   }
   if (dryRun) {
-    printResult(`Dry run: ${report.outcomes.length} queued write(s) would be handed to the board.`)
+    printResult(`Dry run: ${report.outcomes.length} queued write(s) would be handed to the remote server.`)
     for (const outcome of report.outcomes) {
       printResult(`  ${outcome.db}/${outcome.recordId}`)
     }
@@ -132,19 +132,20 @@ async function runConflictCommand(
       printResult(`${outboxKey(entry.db, entry.recordId)}`)
       printResult(`  reason:   ${entry.reason ?? "unknown"}`)
       printResult(`  base:     ${entry.base}`)
-      if (entry.conflict?.boardRev) printResult(`  board rev: ${entry.conflict.boardRev}`)
+      if (entry.conflict?.boardRev) printResult(`  remote rev: ${entry.conflict.boardRev}`)
       if (entry.conflict?.at) printResult(`  at:       ${entry.conflict.at}`)
       if (entry.conflict?.session) printResult(`  session:  ${entry.conflict.session}`)
     }
     printResult("")
-    printResult("Resolve one with: rattorney conflict resolve --id <id> --keep board|client")
+    printResult("Resolve one with: rattorney conflict resolve --id <id> --keep remote|local")
     return 1
   }
   if (sub === "resolve") {
     const id = strFlag(flags, "id")
     const keep = strFlag(flags, "keep")
-    if (!id || (keep !== "board" && keep !== "client")) {
-      reportRefusal(usageRefusal("conflict resolve", "rattorney conflict resolve --id <db/document> --keep board|client"), OFFLINE_REFUSED)
+    const validKeep = keep === "remote" || keep === "local" || keep === "board" || keep === "client"
+    if (!id || !validKeep) {
+      reportRefusal(usageRefusal("conflict resolve", "rattorney conflict resolve --id <db/document> --keep remote|local"), OFFLINE_REFUSED)
       return 2
     }
     const result = await store.resolveConflict(id, keep)

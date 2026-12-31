@@ -1,7 +1,16 @@
+import { resumeSessionInIdeClient } from "./action-client.js"
 import { makeRequirementBadge, makeSessionBadge } from "./cockpit-urls.js"
+export { resumeSessionInIdeClient }
 import type { DetailDrawerController } from "./drawer-controller.js"
 import { el, formatRelativeTime, formatTimestamp, makeLoadingState, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
-import type { LiveRequestPhase } from "./render-request-ticket.js"
+import {
+  formatCompactRequestId,
+  formatConciseBranch,
+  formatLocalLiveBadge,
+  primarySessionAction,
+  type LiveRequestPhase,
+  type LocalSessionControlSummary,
+} from "./render-request-ticket.js"
 import type { RequirementRefs, SiblingCockpits } from "./types.js"
 
 export interface SessionTurnRequest {
@@ -59,6 +68,7 @@ export interface SessionTimelineResponse {
   }
   readonly touchedPaths: readonly string[]
   readonly messages: readonly SessionMessageTurn[]
+  readonly localControl?: LocalSessionControlSummary
 }
 
 function telemetryClassForPhase(phase: SessionTurnRequest["phase"]): string {
@@ -86,6 +96,18 @@ function makeSection(title: string): HTMLElement {
   return sec
 }
 
+/** Summarize `<task-notification>` XML blocks cleanly so raw XML never floods session turns (`SRQ-RAT-212`). */
+export function parseXmlTaskNotification(prompt: string): { readonly label: string } | undefined {
+  if (!prompt.includes("<task-notification>")) return undefined
+  const summaryMatch = /<summary>([\s\S]*?)<\/summary>/i.exec(prompt)
+  const statusMatch = /<status>([\s\S]*?)<\/status>/i.exec(prompt)
+  const summary = summaryMatch?.[1]?.replace(/\s+/g, " ").trim()
+  const status = statusMatch?.[1]?.replace(/\s+/g, " ").trim()
+  const showStatus = Boolean(status && (!summary || !summary.toLowerCase().includes(status.toLowerCase())))
+  const parts = [summary ? truncateText(summary, 96) : "Background task notification", showStatus ? `(${status})` : ""].filter(Boolean)
+  return { label: parts.join(" ") }
+}
+
 function renderRequestCard(
   req: SessionTurnRequest,
   highlighted: boolean,
@@ -100,7 +122,9 @@ function renderRequestCard(
   left.appendChild(makeTelemetryTag(req.phase === "judgement-needed" ? "judgement" : req.phase, telemetryClassForPhase(req.phase)))
   left.appendChild(el("strong", "", req.title))
   head.appendChild(left)
-  head.appendChild(el("span", "lc-mono lc-small-print", req.id.slice(-14)))
+  const reqIdSpan = el("span", "lc-mono lc-small-print", formatCompactRequestId(req.id))
+  reqIdSpan.title = req.id
+  head.appendChild(reqIdSpan)
   card.appendChild(head)
 
   const chips = el("div", "chip-row")
@@ -148,29 +172,69 @@ export function renderSessionTimelineDrawer(
   cockpits: SiblingCockpits,
   onSelectTask: (taskId: string) => void,
   onResumeSession?: (sessionId: string, ide?: string) => void,
+  onFocusSession?: (sessionId: string, ide?: string) => void,
 ): void {
   headBadges.replaceChildren()
+  const liveBadge = formatLocalLiveBadge(data.localControl)
+  if (liveBadge) headBadges.appendChild(makeMetaChip(liveBadge.label, liveBadge.tone))
+  if (data.ide) headBadges.appendChild(makeMetaChip(data.ide, "accent"))
+  if (data.repoName) headBadges.appendChild(makeMetaChip(data.repoName))
+  const branchLabel = formatConciseBranch(data.branch, data.session)
+  if (branchLabel) headBadges.appendChild(makeMetaChip(branchLabel, undefined, "Branch"))
   headBadges.appendChild(makeSessionBadge(cockpits, data.session))
-  if (data.ide) headBadges.appendChild(makeMetaChip(data.ide, "accent", "IDE"))
-  if (data.repoName) headBadges.appendChild(makeMetaChip(data.repoName, undefined, "Repo"))
-  if (data.branch) headBadges.appendChild(makeMetaChip(data.branch, undefined, "Branch"))
 
-  titleEl.textContent = `Session ${data.session}`
+  const shortSes = data.session.length > 14 ? data.session.slice(0, 12) : data.session
+  titleEl.textContent = data.repoName ? `${data.repoName} · ${shortSes}` : `Session ${shortSes}`
+  titleEl.title = data.session
   bodyEl.replaceChildren()
+
+  const primaryAction = primarySessionAction(data.ide, data.localControl)
+  if (primaryAction?.kind === "focus" && onFocusSession) {
+    const actionRow = el("div", "chip-row drawer-actions-row")
+    const focusBtn = el("button", "lc-button lc-button-small lc-button-primary", primaryAction.label)
+    focusBtn.type = "button"
+    focusBtn.dataset.action = "live-focus-session"
+    focusBtn.addEventListener("click", () => onFocusSession(data.session, data.ide))
+    actionRow.appendChild(focusBtn)
+    bodyEl.appendChild(actionRow)
+  } else if (onResumeSession && (!data.localControl?.running || data.ide !== "claude-code")) {
+    const actionRow = el("div", "chip-row drawer-actions-row")
+    const resumeBtn = el(
+      "button",
+      "lc-button lc-button-small lc-button-primary",
+      data.ide ? `Resume in ${data.ide}` : "Resume in IDE",
+    )
+    resumeBtn.type = "button"
+    resumeBtn.addEventListener("click", () => onResumeSession(data.session, data.ide))
+    actionRow.appendChild(resumeBtn)
+    bodyEl.appendChild(actionRow)
+  }
 
   const summarySec = makeSection("Session Overview")
   const summaryRow = el("div", "chip-row")
-  if (onResumeSession) {
-    const resumeBtn = el("button", "lc-button lc-button-small", data.ide ? `Resume in ${data.ide}` : "Resume in IDE")
-    resumeBtn.type = "button"
-    resumeBtn.addEventListener("click", () => onResumeSession(data.session, data.ide))
-    summaryRow.appendChild(resumeBtn)
-  }
   summaryRow.appendChild(makeMetaChip(String(data.counts.messages), undefined, "Turns"))
-  summaryRow.appendChild(makeMetaChip(String(data.counts.openRequests), data.counts.openRequests > 0 ? "warn" : "good", "Open req"))
+  summaryRow.appendChild(makeMetaChip(String(data.counts.openRequests), data.counts.openRequests > 0 ? "warn" : "good", "Open"))
   summaryRow.appendChild(makeMetaChip(String(data.counts.decidedRequests), "good", "Decided"))
   summaryRow.appendChild(makeMetaChip(String(data.counts.touchedPaths), undefined, "Files"))
   summarySec.appendChild(summaryRow)
+
+  const techFold = el("details", "lc-disclosure")
+  techFold.appendChild(el("summary", "", "Session details"))
+  const techBody = el("div", "lc-disclosure-body")
+  const techDl = el("dl", "lc-fact-list")
+  techDl.appendChild(el("dt", "", "Session ID"))
+  techDl.appendChild(el("dd", "lc-mono", data.session))
+  if (data.branch) {
+    techDl.appendChild(el("dt", "", "Branch"))
+    techDl.appendChild(el("dd", "lc-mono", data.branch))
+  }
+  if (data.repo) {
+    techDl.appendChild(el("dt", "", "Checkout"))
+    techDl.appendChild(el("dd", "lc-mono", data.repo))
+  }
+  techBody.appendChild(techDl)
+  techFold.appendChild(techBody)
+  summarySec.appendChild(techFold)
   bodyEl.appendChild(summarySec)
 
   if (data.touchedPaths.length > 0) {
@@ -203,7 +267,17 @@ export function renderSessionTimelineDrawer(
 
     if (turn.prompt.trim()) {
       const promptText = turn.prompt.trim()
-      if (promptText.length <= 240) {
+      const xmlNotif = parseXmlTaskNotification(promptText)
+      if (xmlNotif) {
+        const fold = el("details", "lc-disclosure")
+        fold.appendChild(el("summary", "", `System notification · ${xmlNotif.label}`))
+        const foldBody = el("div", "lc-disclosure-body")
+        const pre = el("pre", "lc-text-well is-wrapped lc-mono")
+        pre.textContent = promptText
+        foldBody.appendChild(pre)
+        fold.appendChild(foldBody)
+        turnCard.appendChild(fold)
+      } else if (promptText.length <= 240) {
         const pre = el("pre", "lc-text-well is-wrapped")
         pre.textContent = promptText
         turnCard.appendChild(pre)
@@ -251,6 +325,7 @@ export async function loadSessionIntoDrawer(
   onSelectTask: (taskId: string) => void,
   highlightRequestId?: string,
   onResumeSession?: (sessionId: string, ide?: string) => void,
+  onFocusSession?: (sessionId: string, ide?: string) => void,
 ): Promise<void> {
   const seq = ++sessionLoadSeq
   drawer.openCustom((badges, titleEl, bodyEl) => {
@@ -283,6 +358,7 @@ export async function loadSessionIntoDrawer(
         cockpits,
         onSelectTask,
         onResumeSession,
+        onFocusSession,
       )
     }, { preserve: "session" })
   } catch (err) {
@@ -292,43 +368,5 @@ export async function loadSessionIntoDrawer(
       titleEl.textContent = "Failed to load session"
       bodyEl.replaceChildren(el("p", "lc-small-print", err instanceof Error ? err.message : String(err)))
     }, { preserve: "session" })
-  }
-}
-
-/** Invoke CSRF-protected `POST /api/launch/session` to attach/resume a session in a terminal IDE. */
-export async function resumeSessionInIdeClient(
-  sessionId: string,
-  ide: string | undefined,
-  showToast: (message: string, tone?: "good" | "bad" | "accent") => void,
-): Promise<void> {
-  const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="rattorney-csrf"]')?.content?.trim() ?? ""
-  if (!csrfToken) {
-    showToast("Missing launch CSRF token — reload the page and try again.", "bad")
-    return
-  }
-  try {
-    const res = await fetch("/api/launch/session", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-      },
-      body: JSON.stringify(ide ? { sessionId, ide } : { sessionId }),
-    })
-    const payload = (await res.json()) as {
-      ok?: boolean
-      label?: string
-      terminal?: string
-      detail?: string
-      recovery?: string
-    }
-    if (!res.ok || !payload.ok) {
-      const msg = [payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — ")
-      showToast(`Could not resume session: ${msg}`, "bad")
-      return
-    }
-    showToast(`Resumed ${sessionId.slice(0, 14)} in ${payload.label ?? ide ?? "IDE"} (${payload.terminal ?? "terminal"})`, "good")
-  } catch (err) {
-    showToast(`Could not resume session: ${err instanceof Error ? err.message : String(err)}`, "bad")
   }
 }

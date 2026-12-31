@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { type TestContext } from "node:test"
@@ -504,10 +504,22 @@ function sandbox(t: TestContext): string {
  * The route of OpenCode today: the program of the ide adapter drives the two tools that
  * the installed registry names.
  */
-async function registryRoute(t: TestContext, session: string): Promise<Route> {
+async function registryRoute(t: TestContext, session: string, opts?: { readLimit?: number }): Promise<Route> {
   const home = sandbox(t)
   const work = join(home, "work")
   mkdirSync(work, { recursive: true })
+  if (opts?.readLimit !== undefined) {
+    const configDir = join(home, "config")
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(
+      join(configDir, "charter.json"),
+      JSON.stringify({
+        schema_version: 1,
+        clauses: [{ id: "contract.reads-before-reading", limit: opts.readLimit }],
+      }),
+      "utf8",
+    )
+  }
   const sessionMessages: Record<string, unknown[]> = {}
   const contract = createDefaultSessionContractTool()
   contract.attach?.(
@@ -536,6 +548,22 @@ async function registryRoute(t: TestContext, session: string): Promise<Route> {
           payload: { sessionID: session, tool, input: { filePath: file } },
         },
       })
+      if (tool === "read") {
+        await runHook({
+          adapter,
+          tools: [contract, budget],
+          payload: {
+            kind: "tool.after",
+            payload: {
+              sessionID: session,
+              tool,
+              input: { filePath: file },
+              status: "completed",
+              result: { content: [{ type: "text", text: "notes" }] },
+            },
+          },
+        })
+      }
       return false
     } catch {
       return true
@@ -575,12 +603,15 @@ async function programRecords(route: Route): Promise<MessageRecord[]> {
 
 test("the registry route records the prompt of a program once and leaves the blocked session as it was", async (t) => {
   const session = "ses_registry_blocked"
-  const route = await registryRoute(t, session)
+  // Default charter ships limit: 0 (no pre-reading read limit); configure an explicit opt-in limit
+  // here to verify that a program prompt leaves both the write gate and an exhausted opt-in budget intact.
+  const route = await registryRoute(t, session, { readLimit: 2 })
   const limit = readLimitOf(loadCharter())
+  assert.equal(limit, 2)
 
   await route.prompt("user", "fix the bug")
 
-  // The session is blocked: the gate refuses the write and the reads run out.
+  // The session is blocked: the gate refuses the write and the opt-in reads run out after warnings arrive.
   assert.equal(await route.write(), true, "the write before the reading is refused")
   for (let read = 1; read <= limit; read++) {
     assert.equal(await route.read(), false, `the read ${read} of ${limit} is allowed`)

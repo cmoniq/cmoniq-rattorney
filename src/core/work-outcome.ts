@@ -1,6 +1,7 @@
 import { isClaimActive, type Task, type VerificationStatus } from "./work-model.js"
 import type { InputViolation } from "./input-patterns.js"
 import type { OpenRemediationTaskWarning } from "./incident-open-tasks.js"
+import type { MissingStepCapabilities } from "./task-focus.js"
 
 /**
  * The outcome of a write of the work engine and the guard that fences it.
@@ -23,6 +24,7 @@ export type WorkRefusal =
   | "conflict"
   | "verification-incomplete"
   | "focus-incomplete"
+  | "missing-capabilities"
   | "unlanded"
   | "invalid-target"
 
@@ -42,10 +44,16 @@ export interface WorkOutcome<T> {
   blocking?: Array<{ index: number; check: string; status: VerificationStatus }>
   /** The values that broke a rule of the input specification. */
   violations?: InputViolation[]
-  /** Non-blocking warning surfaced alongside a successful write (e.g. open remediation tasks). */
+  /** Non-blocking warning surfaced alongside a successful write (e.g. open remediation tasks or locally absent step capabilities). */
   warning?: string
+  /** Set by a claim beside a conflicting task that is being worked on: the other task and who merges. */
+  parallelNotice?: string
   /** Unfinished remediation tasks still linked to a resolved incident. */
   openRemediationTasks?: readonly OpenRemediationTaskWarning[]
+  /** Required focus-step capabilities unavailable on this machine (on claim refusal or mid-task step transition). */
+  missingRequiredCapabilities?: readonly MissingStepCapabilities[]
+  /** Actionable reassignment guidance when required focus-step capabilities are unavailable on this machine. */
+  reassignmentHint?: string
 }
 
 /** The identity of a writer, used to fence writes against a stale claim. */

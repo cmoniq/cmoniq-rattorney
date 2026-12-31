@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { delimiter, dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { resolveWindowsExecutable } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 
 /**
  * The link to reqflect — the part of the pilot that is optional.
@@ -92,6 +93,7 @@ export async function loadReqflect(explicit?: string): Promise<ReqflectModule | 
 /** The module of reqflect at a path, when it can be loaded. */
 async function importModule(path: string): Promise<ReqflectModule | undefined> {
   try {
+    connectTo("reqflect", "cli")
     const loaded = (await import(pathToFileURL(path).href)) as Partial<ReqflectModule>
     if (typeof loaded.createReqflectHandler === "function") return loaded as ReqflectModule
   } catch {

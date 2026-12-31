@@ -161,6 +161,53 @@ export function levelUsage(tool: string, path: readonly string[], level: LevelNo
   return lines.join("\n")
 }
 
+/** Maximum Levenshtein distance considered a typo suggestion for an unknown word. */
+const MAX_SUGGESTION_DISTANCE = 2
+
+/** Explicit hints for recurring semantic CLI mis-guesses observed in sessions. */
+const UNKNOWN_WORD_HINTS: Readonly<Record<string, string>> = {
+  "command:rattorney:focus":
+    "session focus is managed through the `focus_work` MCP tool (or the `focus` field of `read_request`).",
+  "command:rattorney request:list":
+    "use `rattorney request open` for open requests, or `rattorney request session --session <id>` for a session's messages.",
+  "command:rattorney request:validate": "did you mean `rattorney request validation`?",
+  "command:rattorney request:focus":
+    "session focus is managed through the `focus_work` MCP tool (or the `focus` field of `read_request`).",
+  "flag:rattorney commit check-ledger:--commit": "did you mean `--sha`?",
+  "flag:rattorney commit ledger-entry:--commit": "did you mean `--sha`?",
+  "flag:rattorney commit attest:--commit": "did you mean `--sha`?",
+}
+
+/** Standard Levenshtein distance between two short CLI tokens. */
+function editDistance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i += 1) {
+    let diag = prev[0]!
+    prev[0] = i
+    for (let j = 1; j <= b.length; j += 1) {
+      const saved = prev[j]!
+      prev[j] = Math.min(prev[j]! + 1, prev[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1))
+      diag = saved
+    }
+  }
+  return prev[b.length]!
+}
+
+/** Nearest candidate within `MAX_SUGGESTION_DISTANCE` edits (or clear prefix match). */
+function nearestCandidate(word: string, candidates: readonly string[]): string | undefined {
+  let best: string | undefined
+  let bestDist = MAX_SUGGESTION_DISTANCE + 1
+  for (const candidate of candidates) {
+    if (candidate.startsWith(word) && word.length >= 3) return candidate
+    const dist = editDistance(word, candidate)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = candidate
+    }
+  }
+  return bestDist <= MAX_SUGGESTION_DISTANCE ? best : undefined
+}
+
 /**
  * The refusal of an unknown word.
  *
@@ -174,13 +221,25 @@ export function unknownWordRefusal(
   word: string,
   kind: "command" | "flag",
 ): string {
+  const levelPath = `${tool}${path.length > 0 ? ` ${path.join(" ")}` : ""}`
   const lines = [
     kind === "command" ? `unknown command: ${word}` : `unknown flag: ${word}`,
-    `at the level: ${tool}${path.length > 0 ? ` ${path.join(" ")}` : ""}`,
+    `at the level: ${levelPath}`,
   ]
   const commands = level.children.map((child) => child.name)
   if (commands.length > 0) lines.push(`commands of this level: ${commands.join(", ")}`)
   if (level.flags.length > 0) lines.push(`flags of this level: ${level.flags.join(", ")}`)
+  const explicitHint = UNKNOWN_WORD_HINTS[`${kind}:${levelPath}:${word}`]
+  if (explicitHint) {
+    lines.push(`hint: ${explicitHint}`)
+  } else {
+    const candidates = kind === "command" ? commands : level.flags
+    const suggestion = nearestCandidate(word, candidates)
+    if (suggestion) {
+      const display = kind === "command" ? `${levelPath} ${suggestion}` : suggestion
+      lines.push(`hint: did you mean \`${display}\`?`)
+    }
+  }
   return lines.join("\n")
 }
 

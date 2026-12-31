@@ -1,11 +1,14 @@
 /**
- * The checkout guard: what a write targeting the primary checkout of a repository deserves.
+ * The checkout guard: what a write or uncertain-effect command targeting the primary checkout of
+ * a repository deserves.
  *
  * The rule of the harness is that every session that changes files works in a worktree of its
  * own, because one checkout shares the git index, the bytes of the files and the one approval
- * token of the checkout. The main-branch guard asks a different question - whether the write
- * lands on `main` - and misses the session that works in the primary checkout on a branch of
- * its own: it is isolated in the branch, but not in the checkout.
+ * token of the checkout. Three shell command classes are enforced:
+ * - Proven reads pass in the primary checkout.
+ * - Known mutations (`"write"`) are refused as primary-checkout writes.
+ * - Uncertain/opaque commands (`"uncertain"`) are refused as a distinct class, pointing to an
+ *   isolated diagnostic path where one exists (never calling a worktree or post-run diff isolation).
  *
  * The rule is pure and lives here; the git plumbing that fills the facts and reads the switch
  * lives in `hooks/git.ts` and `adapters/primary-checkout-guard.ts`.
@@ -20,12 +23,15 @@ import {
   shellWords,
   unwrapInvocation,
 } from "@cmoniq/cmoniq-ide-adapter"
-import { shellEffects } from "./checkout-effects.js"
+import { shellEffects, type CheckoutEffectClass } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 
 /** The modes of the checkout guard; they are the modes of the main guard. */
 export type CheckoutGuardMode = GuardMode
+
+/** Non-read effect class refused or warned by the primary-checkout guard. */
+export type PrimaryCheckoutEffectClass = CheckoutEffectClass
 
 /** The mode in force when nothing says otherwise and no worktree discipline is declared. */
 export const DEFAULT_CHECKOUT_GUARD_MODE: CheckoutGuardMode = "warn"
@@ -59,9 +65,11 @@ export function resolveCheckoutGuardMode(sources: {
   )
 }
 
-/** The verdict of the checkout guard for one write. */
+/** The verdict of the checkout guard for one tool call. */
 export interface CheckoutGuardVerdict {
   action: GuardAction
+  /** Distinct effect class when blocked or warned (`"write"` vs `"uncertain"`). */
+  classification?: PrimaryCheckoutEffectClass
   /** The text of the notice (warn) or of the refusal (block). */
   reason?: string
 }
@@ -70,23 +78,34 @@ export interface CheckoutGuardVerdict {
 export interface CheckoutGuardOptions {
   /** Existing linked worktree path owned by the current session, if known. */
   readonly sessionWorktree?: string | undefined
-  /** The write that the verdict is about, so the text can name it. */
+  /** The write or uncertain command that the verdict is about, so the text can name it. */
   readonly write?: PrimaryCheckoutWrite | undefined
+  /** Optional isolated diagnostic path (e.g. a read-only sandbox/container command) when one exists. */
+  readonly isolatedDiagnosticPath?: string | undefined
 }
 
 /** The longest piece of a command a refusal quotes. */
 const QUOTED_PART_LENGTH = 80
 
+function effectiveClassification(write: PrimaryCheckoutWrite | undefined): PrimaryCheckoutEffectClass {
+  if (write?.classification) return write.classification
+  return write?.opaque ? "uncertain" : "write"
+}
+
 /** The sentence that names the part of a command that tripped the guard. */
-function describeWrite(write: PrimaryCheckoutWrite | undefined, sessionWorktree: string | undefined): string {
+function describeWrite(
+  write: PrimaryCheckoutWrite | undefined,
+  sessionWorktree: string | undefined,
+  isolatedDiagnosticPath: string | undefined,
+): string {
   if (!write?.part) return ""
   const line = write.part.replace(/\s+/g, " ")
   const quoted = line.length > QUOTED_PART_LENGTH ? `${line.slice(0, QUOTED_PART_LENGTH)}…` : line
-  if (!write.opaque) return ` The part that writes there: \`${quoted}\`.`
-  return (
-    ` The guard cannot see what \`${quoted}\` writes, and it runs in the primary checkout. If it only reads, ` +
-    `run the same command from another directory: \`cd ${sessionWorktree ?? "<your worktree>"} && …\`.`
-  )
+  if (effectiveClassification(write) === "write") return ` The part that writes there: \`${quoted}\`.`
+  const diagnosticHint = isolatedDiagnosticPath
+    ? ` For read-only diagnostics, use the isolated diagnostic path: ${isolatedDiagnosticPath}; otherwise run it from another directory: \`cd ${sessionWorktree ?? "<your worktree>"} && …\`.`
+    : ` If it only reads, use a proven read-only command or run it from another directory: \`cd ${sessionWorktree ?? "<your worktree>"} && …\`.`
+  return ` The guard cannot see what \`${quoted}\` writes, and it runs in the primary checkout (uncertain effect).` + diagnosticHint
 }
 
 /** Whether the shell command part that tripped the primary-checkout guard runs `git reset`. */
@@ -97,7 +116,8 @@ function isGitResetPart(part: string | undefined): boolean {
 }
 
 /**
- * Decide what a write targeting the primary checkout deserves under the given mode.
+ * Decide what a write or uncertain-effect command targeting the primary checkout deserves under
+ * the given mode.
  *
  * The checkout decides, not the branch: a session targeting the primary checkout shares the
  * index, the bytes and the approval token with every other session there, whatever branch it
@@ -110,30 +130,33 @@ export function checkoutGuardVerdict(
 ): CheckoutGuardVerdict {
   if (mode === "off") return { action: "allow" }
   if (!facts.isPrimaryCheckout) return { action: "allow" }
+  const classification = effectiveClassification(options?.write)
   const whereToWork = options?.sessionWorktree
     ? `Work in your session worktree: ${options.sessionWorktree}.`
     : "Create a session worktree first (`create_session_worktree`, or `rattorney worktree create <branch>`)."
   const realignHint = isGitResetPart(options?.write?.part)
     ? " To realign the primary checkout's base branch, run `rattorney primary realign` (never `git reset`)."
     : ""
+  const lead =
+    classification === "uncertain"
+      ? "This command has an uncertain effect and runs in the primary checkout of the repository. "
+      : "This write targets the primary checkout of the repository. "
   const shared =
-    "This write targets the primary checkout of the repository. Every session in this " +
-    "checkout shares the git index, the bytes of the files and the one approval token of the " +
-    "checkout, so a second session here interferes with the first. " +
+    lead +
+    "Every session in this checkout shares the git index, the bytes of the files and the one " +
+    "approval token of the checkout, so a second session here interferes with the first. " +
     whereToWork +
     " The landing of a finished branch (`rattorney land --request <request-id>`) stays allowed." +
     realignHint +
-    describeWrite(options?.write, options?.sessionWorktree)
+    describeWrite(options?.write, options?.sessionWorktree, options?.isolatedDiagnosticPath)
   if (mode === "block") {
-    return {
-      action: "block",
-      reason:
-        shared +
-        " The guard of the request contract refuses the write; lift the guard for this " +
-        "session (RATTORNEY_GUARD_CHECKOUT=off) if the write belongs here.",
-    }
+    const tail =
+      classification === "uncertain"
+        ? " The guard of the request contract refuses commands with uncertain effect in the primary checkout; lift the guard for this session (RATTORNEY_GUARD_CHECKOUT=off) if the command belongs here."
+        : " The guard of the request contract refuses the write; lift the guard for this session (RATTORNEY_GUARD_CHECKOUT=off) if the write belongs here."
+    return { action: "block", classification, reason: shared + tail }
   }
-  return { action: "warn", reason: shared }
+  return { action: "warn", classification, reason: shared }
 }
 
 /** Whether `targetPath` lies at or beneath `root`. */
@@ -198,19 +221,21 @@ function hitsPrimary(
   )
 }
 
-/** The write that targets a primary checkout. */
+/** The write or uncertain-effect command that targets a primary checkout. */
 export interface PrimaryCheckoutWrite {
   /** The part of a shell command that writes there; undefined for a file tool. */
   readonly part?: string
-  /** Whether the check cannot see what the part writes: it runs in the checkout, no more is known. */
+  /** Explicit 3-class effect kind (`"write"` vs `"uncertain"`). */
+  readonly classification?: PrimaryCheckoutEffectClass
+  /** Whether the check cannot see what the part writes (`classification === "uncertain"`). */
   readonly opaque: boolean
 }
 
 /**
- * The first write that targets `primaryRoot` outside any exempt `linkDirs`, `exemptPaths`, or `safeCommands`.
+ * The primary-checkout effect that targets `primaryRoot` outside any exempt `linkDirs`,
+ * `exemptPaths`, or `safeCommands`.
  *
- * A file tool is judged by the paths it names (including cross-checkout absolute paths), a shell
- * command by the places its parts write to.
+ * Known writes dominate uncertain effects when both appear in one shell command.
  */
 export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): PrimaryCheckoutWrite | undefined {
   const { tool, input, cwd, primaryRoot, linkDirs, exemptPaths = [], rawWrittenPaths, isNestedGitRepo } = params
@@ -218,18 +243,23 @@ export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): Pr
   const normalizedPrimary = normalizeWindowsPath(primaryRoot)
   const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, exemptPaths, isNestedGitRepo)
   if (isShellTool(tool)) {
-    const effect = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).find((candidate) => {
+    const hitting = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).filter((candidate) => {
       const path = candidate.path ?? normalizedCwd
       return hits(path) || (candidate.beginning && isInsideDir(normalizedPrimary, path))
     })
-    return effect && { part: effect.part, opaque: effect.opaque }
+    const effect = hitting.find((candidate) => candidate.classification === "write") ?? hitting[0]
+    return effect && { part: effect.part, classification: effect.classification, opaque: effect.opaque }
   }
-  if (rawWrittenPaths.some((raw) => hits(resolveNormalizedPath(normalizedCwd, raw)))) return { opaque: false }
+  if (rawWrittenPaths.some((raw) => hits(resolveNormalizedPath(normalizedCwd, raw)))) {
+    return { classification: "write", opaque: false }
+  }
 
   // File-write tool without an extractable path argument (for example `apply_patch`): judge
   // by the session directory. Non-filesystem MCP/UI tools (such as `update_task`, `create_task`,
   // or `update_steps`) carry no file path and do not modify the checkout.
-  if (rawWrittenPaths.length === 0 && isWritingTool(tool) && hits(normalizedCwd)) return { opaque: true }
+  if (rawWrittenPaths.length === 0 && isWritingTool(tool) && hits(normalizedCwd)) {
+    return { classification: "uncertain", opaque: true }
+  }
   return undefined
 }
 

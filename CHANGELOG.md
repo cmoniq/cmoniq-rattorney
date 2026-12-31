@@ -4,6 +4,120 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.19.0 - 2026-12-31
+
+### added
+
+- move deferred-task matching and wake-up policy into rattorney via contribution contract (SRQ-RAT-197, SRQ-RIZ-040, SRQ-RIZ-084)
+- move board outage and offline-mode guidance into rattorney via contribution contract (SRQ-RAT-139, SRQ-RAT-155, SRQ-RIZ-040)
+- move post-edit-mirror guidance into rattorney and resolve contribution adherence generically (SRQ-RAT-139, SRQ-RIZ-040, SRQ-RIZ-086)
+- move request-reading and accountability-card guidance into rattorney via contribution contract (SRQ-RAT-139, SRQ-RAT-155, SRQ-RIZ-040)
+- implement blockedPaths-scoped blocking-question gating (SRQ-RAT-002, SRQ-RAT-052)
+- carry safe project context and soften optional focus gate to advisory (SRQ-RAT-175, SRQ-RAT-182, SRQ-RAT-193)
+- implement request holds across reading, handoff, and reply contents (SRQ-RAT-226, SRQ-RAT-209)
+- consolidate write-time hook refusals into one actionable answer (SRQ-RAT-002, SRQ-RAT-075, SRQ-RAT-175)
+- wire 3-class shell command classifier into primary-checkout guard (SRQ-RAT-075)
+- log structured refusal and success events for 6 IDE hook gates (SRQ-RAT-002, SRQ-RAT-075, SRQ-RAT-140, SRQ-RAT-175, SRQ-RAT-188)
+- tell agents to claim before they work and how to handle conflicting tasks (SRQ-RAT-220, SRQ-RAT-221, SRQ-RAT-222, SRQ-RAT-223, SRQ-RAT-224, SRQ-RAT-225)
+- reserve free tasks, claim named tasks and keep conflicting tasks apart (SRQ-RAT-208, SRQ-RAT-220, SRQ-RAT-221, SRQ-RAT-222, SRQ-RAT-223, SRQ-RAT-224, SRQ-RAT-225)
+- quiet progressive disclosure for rattorney --help and local MCP schemas (SRQ-HRN-093, SRQ-RAT-148)
+- quiet progressive disclosure for rattorney --help and local MCP schemas (SRQ-RAT-175)
+- implement passive no-reply defaults and opt-in request/incident triage projections (SRQ-RAT-209, SRQ-RAT-217, SRQ-RAT-218, SRQ-RAT-219)
+- add ide-adapter live local session focus/messaging and rename Live spotlight to Needs you (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214, SRQ-RAT-216)
+- add Overview triage, streamlined interactive/supervisor launcher, Live task correlation, and in-UI Needs you now resolution actions (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214)
+- accept --json switches, add CLI hints, diff changed trees, and add --staged (SRQ-RAT-004, SRQ-RAT-023, SRQ-RAT-025)
+- push claimedOnly and excludeChains task filters into CouchDB (SRQ-RAT-003, SRQ-RAT-150, SRQ-RAT-152)
+- keep the lease with the work and end answered handoffs (SRQ-RAT-010, SRQ-RAT-011, SRQ-RAT-210, SRQ-RAT-215)
+- improve cockpit triage, handoff parity, and narrow CSRF-guarded handoff actions (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214)
+
+### changed
+
+- update SRQ verification cells after deferred-wakeup migration (SRQ-RAT-197, SRQ-RIZ-084)
+- decouple task steps from abilities catalog and report missing capabilities (SRQ-RAT-181, SRQ-RAT-182, SRQ-TKB-015)
+- default read budget to limit 0 and require confirmed warning delivery (SRQ-RAT-140)
+- mark SRQ-RAT-226, SRQ-RAT-209, and hold input rules verified (SRQ-RAT-226, SRQ-RAT-209)
+- add opt-in ui.launch.dispatcher seam and simplify solo local Refresh chrome (SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214)
+- run land.before hooks outside rattorney-land.lock (SRQ-RAT-153, SRQ-RAT-161)
+
+### fixed
+
+- align compiled rattorney rizzplay with rizzler compile default context (SRQ-RAT-197)
+- use relative sourceRizzdeck path in compiled rattorney rizzplay (SRQ-RAT-197)
+- align consolidated blocking refusal test with advisory optional focus (SRQ-RAT-002, SRQ-RAT-175)
+- use synthetic target name in consolidated refusal test for public leak scan (SRQ-RAT-002, SRQ-RAT-075, SRQ-RAT-175)
+- prevent concurrent conflictsWith claim races and park colliding offline replays (SRQ-RAT-224)
+- unify session-aware task eligibility and add reservation telemetry (SRQ-RAT-208, SRQ-RAT-220)
+- build synthetic redaction fixtures dynamically for public leak scan (SRQ-RAT-002, SRQ-RAT-075, SRQ-RAT-140, SRQ-RAT-175, SRQ-RAT-188)
+- eliminate full-table task scans in delivery/supervision views and log HTTP 500/503 store errors (SRQ-RAT-200, SRQ-RAT-205)
+- build the page outside the workspace when tests import page modules (SRQ-HRN-044)
+- use test@localhost in request-triage git fixture (SRQ-RAT-218)
+- generalize supervisor session pattern and copy in public UI package (SRQ-RAT-212, SRQ-RAT-213)
+- reference full-access veto clear endpoint instead of nonexistent unveto CLI subcommand (SRQ-RAT-214)
+- log MCP refusals accurately, add event fields, and reject blank ids (SRQ-RAT-147, SRQ-RAT-175)
+- use neutral host names in UI test fixtures for public leak scan (SRQ-RAT-213, SRQ-RAT-214)
+- refresh rattorney tool-previews manifest hash (SRQ-RAT-195, SRQ-CLG-005)
+- decouple /api/quotapus from CLI model discovery and coalesce launches (SRQ-RAT-195, SRQ-CLG-005)
+
+### quality
+
+- rename test HTTP key fixture for public-leak-scan hygiene (SRQ-RAT-148)
+
+### Documentation
+
+- document deferred-wakeup native policy, private task state, and updated boundary (SRQ-RAT-197, SRQ-RIZ-040, SRQ-RIZ-084)
+- document owner-only outage facts and enforced denials vs guidance (SRQ-RAT-139, SRQ-RAT-155, SRQ-RIZ-040)
+- record native decision for post-edit-mirror guidance and generic adherence (SRQ-RAT-139, SRQ-RIZ-040, SRQ-RIZ-086)
+- record native decision for request-reading and accountability-card guidance (SRQ-RAT-139, SRQ-RAT-155, SRQ-RIZ-040)
+- document blockedPaths blocking-question scoping and charter clause (SRQ-RAT-002, SRQ-RAT-052)
+- regenerate request-contract charter doc for Row 6 focus policy (SRQ-RAT-175)
+- document default limit 0 and confirmed pre-refusal warning (SRQ-RAT-140)
+- document request hold CLI commands and MCP tools (SRQ-RAT-226, SRQ-RAT-209)
+- document session-aware reservation readiness and telemetry (SRQ-RAT-208, SRQ-RAT-220)
+- document RATTORNEY_STORE_TIMEOUT_MS, HTTP 503 mapping, and supervise-active-projects module (SRQ-RAT-200, SRQ-RAT-205)
+- describe the reservation of a task and conflicting tasks (SRQ-RAT-208, SRQ-RAT-220, SRQ-RAT-221, SRQ-RAT-222, SRQ-RAT-223, SRQ-RAT-224, SRQ-RAT-225)
+- document compact --help --all and solo local MCP schema filtering (SRQ-HRN-093, SRQ-RAT-148)
+- document ui.launch.dispatcher seam and solo local Refresh chrome (SRQ-RAT-212, SRQ-RAT-213)
+- document passive no-reply defaults and opt-in triage projections (SRQ-RAT-209, SRQ-RAT-217, SRQ-RAT-218, SRQ-RAT-219)
+- document Live Needs you spotlight and ide-adapter local session focus/messaging (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-216)
+- document full-access DELETE veto endpoint instead of nonexistent unveto CLI command (SRQ-RAT-214)
+- document Overview landing, Live triage and task correlation, interactive/supervisor launch, and narrow UI resolution endpoints (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214)
+- document lease renewal by activity, landed tasks and answered handoffs (SRQ-RAT-010, SRQ-RAT-011, SRQ-RAT-210, SRQ-RAT-215)
+- document operations cockpit triage, handoff parity, and narrow UI handoff actions (SRQ-RAT-195, SRQ-RAT-212, SRQ-RAT-213, SRQ-RAT-214)
+
+## 0.18.0 - 2026-12-30
+
+### Added
+
+- Reserve a task when a session opens it: opening an `open` task that nobody has claimed (`get_task`, or `rattorney task show <id> --session <id>`) holds it for that session for 5 minutes. Until then no other session can claim it, and `task ready` does not offer it.
+- Claim a task as soon as a request names it: a request with the `taskId` of an `open`, unclaimed task claims that task for the session. A request with `taskId: null` claims nothing.
+- Keep tasks apart that must not be worked on at the same time: tasks name each other in `conflictsWith` (`--conflicts-with`). While one of them is `ongoing`, the other one waits and its claim is refused. With the user's consent, a session can still claim it with `parallel: true` (`--parallel`); then both sessions are told about the other task and who has to merge.
+- Renew the lease of a claimed task while its session is working. An expired lease comes back as long as no other session has claimed the task.
+- Set an optional default for questions and judgements that get no reply (`onNoReply`, `--on-no-reply`): the request is then concluded as `accepted` or `superseded` when the session ends or after a number of hours.
+- Show how old and how relevant open requests and incidents are with `rattorney request open --triage` and `rattorney incident list --triage` (`triage: true` over MCP).
+- Approve exactly the staged files with `rattorney commit approve --staged`, and accept `--json` as a switch for JSON output.
+- Start `rattorney ui` with an Overview that lists what needs you now, and answer questions, handoffs and sync conflicts there.
+- Bring a live IDE session on this computer to the front, or send it a message, from `rattorney ui`.
+- Offer an external dispatcher as a launch target in `rattorney ui` through the optional setting `ui.launch.dispatcher`. It is off by default.
+
+### Changed
+
+- Print a short overview with `rattorney --help`; `rattorney --help --all` prints every command. The local MCP server leaves out fields that need a companion tool or a remote store; they still work when they are sent.
+- Name the two sides of a sync conflict `remote` and `local` in `rattorney conflict resolve --keep`. The old names `board` and `client` still work.
+- Run the `land.before` hooks before `rattorney land` takes its lock, so a slow check does not hold up other landings.
+- Leave a landed task out of `task ready` when all its checks are passed or skipped, except for batch tasks.
+- End a handoff to a human when an approved decision sets the status of the task.
+- Filter task lists in the database, so that CouchDB sends fewer documents.
+- Require `@cmoniq/cmoniq-logging` `^0.8.0` and `@cmoniq/cmoniq-ide-adapter` `^0.17.0`.
+
+### Fixed
+
+- Refuse an empty task or memory id over MCP, and log refused calls as refusals.
+- Show the quota in `rattorney ui` without waiting for the list of models.
+
+### Documentation
+
+- Describe reservations, automatic claims and conflicting tasks, the `rattorney ui` Overview, optional CouchDB storage, and the offline cache.
+
 ## 0.17.0 - 2026-12-30
 
 ### Added

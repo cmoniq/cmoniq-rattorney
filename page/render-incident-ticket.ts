@@ -8,6 +8,7 @@ import {
   makeTelemetryTag,
   truncateText,
 } from "./element.js"
+import { appendIncidentTriageSignalChips } from "./triage-badges.js"
 import type { RequirementRefs, SiblingCockpits, TaskFacetCount } from "./types.js"
 
 export type IncidentSeverity = "low" | "medium" | "high" | "critical"
@@ -23,7 +24,14 @@ export interface IncidentOverviewItem {
   readonly tags: readonly string[]
   readonly evidence?: string
   readonly rootCause?: string
-  readonly remediationTasks: readonly { readonly id: string; readonly shortId: string }[]
+  readonly remediationTasks: readonly {
+    readonly id: string
+    readonly shortId: string
+    readonly status?: string
+    readonly effectiveStatus?: string
+    readonly missing?: boolean
+  }[]
+  readonly triageSignals?: readonly string[]
   readonly commits: readonly string[]
   readonly requestIds: readonly string[]
   readonly requirements?: readonly RequirementRefs[]
@@ -127,8 +135,10 @@ export function renderIncidentTicket(
   body.appendChild(el("div", "lc-card-prose ticket-title", inc.title))
 
   const chips = el("div", "chip-row")
+  appendIncidentTriageSignalChips(chips, inc.triageSignals)
   for (const task of inc.remediationTasks) {
-    const btn = el("button", "lc-button lc-button-small", `Task ${task.shortId}`)
+    const label = task.missing ? `Task ${task.shortId} (missing)` : task.status ? `Task ${task.shortId} · ${task.status}` : `Task ${task.shortId}`
+    const btn = el("button", "lc-button lc-button-small", label)
     btn.type = "button"
     btn.addEventListener("click", (event) => {
       event.stopPropagation()

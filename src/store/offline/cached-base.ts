@@ -160,7 +160,7 @@ export abstract class CachedStoreBase {
       const cached = this.cache.readDoc<T>(db, recordId)
       if (!cached) {
         throw new StoreUnavailableError(
-          `The board ${this.endpoint} is unreachable and the offline cache holds no ${db} document ${recordId}.`,
+          `The remote server ${this.endpoint} is unreachable and the offline cache holds no ${db} document ${recordId}.`,
         )
       }
       return cached
@@ -168,6 +168,21 @@ export abstract class CachedStoreBase {
     if (res.value) this.snapshot.putDoc(db as DocumentDb, recordId, res.value.value, res.value.rev)
     else this.snapshot.removeDoc(db as DocumentDb, recordId)
     return this.cache.overlayDoc(db, recordId, res.value)
+  }
+
+  /** One write of one document through the board, or not at all: nothing waits in the outbox. */
+  protected async writeOnline<T>(
+    db: OfflineDb,
+    recordId: string,
+    send: () => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false }> {
+    const res = await this.call(send, false)
+    if (res.ok) {
+      this.cache.clearPendingIfUnsent(db, recordId)
+      await this.cache.learnRevision(this.remote, db, recordId)
+      this.onBoardAnswered()
+    }
+    return res
   }
 
   /** One write of one document: through the board, or into the outbox (keeps base rev, §10.1). */
@@ -179,13 +194,8 @@ export abstract class CachedStoreBase {
     value: unknown,
     send: () => Promise<T>,
   ): Promise<T | undefined> {
-    const res = await this.call(send, false)
-    if (res.ok) {
-      this.cache.clearPendingIfUnsent(db, recordId)
-      await this.cache.learnRevision(this.remote, db, recordId)
-      this.onBoardAnswered()
-      return res.value
-    }
+    const res = await this.writeOnline(db, recordId, send)
+    if (res.ok) return res.value
     this.cache.queue(db, recordId, op, base, value, this.now().toISOString())
     return undefined
   }
@@ -201,7 +211,7 @@ export abstract class CachedStoreBase {
       ok: false,
       backend: "remote-cache",
       endpoint: this.endpoint,
-      detail: `The board ${this.endpoint} is unreachable - the offline cache answers (${offline.pendingWrites} queued write(s), ${offline.parkedConflicts} parked conflict(s)).`,
+      detail: `The remote server ${this.endpoint} is unreachable - the offline cache answers (${offline.pendingWrites} queued write(s), ${offline.parkedConflicts} parked conflict(s)).`,
       offline,
     }
   }

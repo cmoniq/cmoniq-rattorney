@@ -73,6 +73,7 @@ export function renderFilterGroups(
   }
 
   const toggleEffectiveStatus = (status: EffectiveTaskStatus): void => {
+    state.excludeHumanHandoff = false
     if (state.effectiveStatuses.has(status)) {
       state.effectiveStatuses.delete(status)
     } else {
@@ -83,6 +84,7 @@ export function renderFilterGroups(
   }
 
   const toggleStatus = (status: TaskStatus): void => {
+    state.excludeHumanHandoff = false
     if (state.statuses.has(status)) {
       state.statuses.delete(status)
     } else {
@@ -102,6 +104,7 @@ export function renderFilterGroups(
     )
     statusGroup.options.appendChild(
       makeToggleChip("Active only", state.activeOnly, activeCount, "", () => {
+        state.excludeHumanHandoff = false
         state.activeOnly = !state.activeOnly
         if (state.activeOnly) {
           for (const st of [...state.statuses]) {
@@ -266,6 +269,65 @@ export function renderFilterGroups(
         },
       ),
     )
+  }
+
+  if (state.view !== "changes") {
+    const handoffGroup = makeFilterGroup("Handoff & Host")
+    handoffGroup.options.appendChild(
+      makeToggleChip(
+        "Needs human",
+        state.handoffTo === "human",
+        countMatching(allItems, state, { ...baseOverride, handoffTo: "human", excludeHumanHandoff: false }, nowMs),
+        "chip-drifted",
+        () => {
+          state.excludeHumanHandoff = false
+          state.handoffTo = state.handoffTo === "human" ? "" : "human"
+          bump()
+        },
+      ),
+    )
+    handoffGroup.options.appendChild(
+      makeToggleChip(
+        "Agent handoff",
+        state.handoffTo === "agent",
+        countMatching(allItems, state, { ...baseOverride, handoffTo: "agent", excludeHumanHandoff: false }, nowMs),
+        "chip-stale",
+        () => {
+          state.excludeHumanHandoff = false
+          state.handoffTo = state.handoffTo === "agent" ? "" : "agent"
+          bump()
+        },
+      ),
+    )
+    handoffGroup.options.appendChild(
+      makeToggleChip(
+        "Has handoff",
+        state.handoffTo === "any",
+        countMatching(allItems, state, { ...baseOverride, handoffTo: "any", excludeHumanHandoff: false }, nowMs),
+        "",
+        () => {
+          state.excludeHumanHandoff = false
+          state.handoffTo = state.handoffTo === "any" ? "" : "any"
+          bump()
+        },
+      ),
+    )
+    const localHost = callbacks.localHost?.trim()
+    if (localHost) {
+      handoffGroup.options.appendChild(
+        makeToggleChip(
+          `This host (${localHost})`,
+          state.host === localHost,
+          countMatching(allItems, state, { ...baseOverride, host: localHost }, nowMs),
+          "chip-aligned",
+          () => {
+            state.host = state.host === localHost ? "" : localHost
+            bump()
+          },
+        ),
+      )
+    }
+    container.appendChild(handoffGroup.fieldset)
   }
 
   workGroup.options.appendChild(

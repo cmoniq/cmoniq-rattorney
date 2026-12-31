@@ -21,16 +21,57 @@ export function askedQuestionsOf(request: RequestEntry): AskedQuestion[] {
  *
  * The question joins the open ones and the history: the order of the history is the order
  * in which the questions were asked, and an answered question keeps its place in it.
+ * When `blockedPaths` is supplied, the scope travels with the question; if every open question
+ * on the request carries `blockedPaths`, the union is mirrored on `request.blockedPaths` for
+ * direct inspection, otherwise `request.blockedPaths` is cleared so unscoped stops stay fail-closed.
  */
-export function recordAskedQuestion(request: RequestEntry, question: string, at: string): void {
+export function recordAskedQuestion(
+  request: RequestEntry,
+  question: string,
+  at: string,
+  blockedPaths?: readonly string[],
+): void {
   const open = questionsOfRequest(request)
   if (!open.includes(question)) open.push(question)
   request.awaiting = open
   const history = request.questions ? [...request.questions] : []
-  if (!history.some((entry) => entry.question === question)) {
-    history.push({ question, askedAt: at })
+  const existing = history.find((entry) => entry.question === question && !entry.resolvedAt)
+  if (existing) {
+    if (blockedPaths && blockedPaths.length > 0) {
+      existing.blockedPaths = [...blockedPaths]
+    } else if (blockedPaths === undefined) {
+      delete existing.blockedPaths
+    }
+  } else {
+    history.push({
+      question,
+      askedAt: at,
+      ...(blockedPaths && blockedPaths.length > 0 ? { blockedPaths: [...blockedPaths] } : {}),
+    })
   }
   request.questions = history
+  syncRequestBlockedPaths(request)
+}
+
+/** Keep `request.blockedPaths` equal to the union of open question scopes when every open question is scoped. */
+function syncRequestBlockedPaths(request: RequestEntry): void {
+  const open = askedQuestionsOf(request).filter((entry) => !entry.resolvedAt)
+  if (open.length === 0 || open.some((entry) => !entry.blockedPaths || entry.blockedPaths.length === 0)) {
+    delete request.blockedPaths
+    return
+  }
+  const merged: string[] = []
+  const seen = new Set<string>()
+  for (const entry of open) {
+    for (const path of entry.blockedPaths ?? []) {
+      const key = path.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "")
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(path)
+      }
+    }
+  }
+  request.blockedPaths = merged
 }
 
 /**
@@ -58,6 +99,7 @@ export function resolveOpenQuestions(
   }
   request.questions = history
   delete request.awaiting
+  delete request.blockedPaths
   return true
 }
 

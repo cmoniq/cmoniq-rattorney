@@ -22,7 +22,7 @@ import { readActiveSessionTargets } from "./session-focus-gate.js"
 import { FOCUS_REFUSED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
 import { reportRepairedRequestId } from "../logging/repaired-request-id.js"
-import { textResult } from "./mcp-results.js"
+import { refusalResult, textResult } from "./mcp-results.js"
 import { publishContractState, resolveSession, SESSION_PROPERTY } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 
@@ -124,7 +124,7 @@ export function pruneReadRequestFocusSchema(
   const props = focusSchema.properties as Record<string, unknown> | undefined
   if (props) delete props.profile
   focusSchema.description =
-    "Optional session focus applied atomically with raised requests (abilities or none: true for trivial edits)."
+    "Optional session focus applied atomically with raised requests (abilities or none: true for trivial edits). If you already know which project you will change, name it as `target:<name>`."
 }
 
 /**
@@ -170,8 +170,8 @@ export function runLockedFocusWork(
 
 /** Log a refused `focus_work` call and answer it with a text that names the refusal first. */
 function refuseFocusWork(session: string, kind: string, text: string): JsonRpcResponse["result"] {
-  getLogger().warn(FOCUS_REFUSED, { session_id: session, kind })
-  return textResult(text.startsWith("REFUSED:") ? text : `REFUSED: the focus did not change. ${text}`)
+  getLogger().warn("focus_work refused", { event: FOCUS_REFUSED, session_id: session, kind })
+  return refusalResult(text.startsWith("REFUSED:") ? text : `REFUSED: the focus did not change. ${text}`)
 }
 
 /**

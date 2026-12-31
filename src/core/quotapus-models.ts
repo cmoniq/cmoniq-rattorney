@@ -15,6 +15,7 @@ import {
   readCmoniqToolsRegistry,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import {
   QUOTAPUS_BASE_URL,
   buildQuotapusRequestHeaders,
@@ -98,6 +99,7 @@ export async function readServedModels(options?: {
   const doFetch = options?.fetchImpl ?? fetch
   let answer: unknown
   try {
+    connectTo("quotapus", "http")
     const response = await doFetch(url, {
       ...(headers !== undefined ? { headers } : {}),
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),

@@ -1,21 +1,19 @@
 /**
- * Where a shell command writes.
+ * Where a shell command writes, distinguishing known mutations (`"write"`) from opaque or
+ * unrecognized commands (`"uncertain"`) while letting proven reads pass (`[]`).
  *
  * The checkout guard asks a narrower question than the request gate: not "does this change
  * something?", but "does this change files of the primary checkout?". Stopping a process or
  * reading a web page changes something, and no checkout is touched.
- *
- * Every part of a command answers with the places it writes to. A program the check cannot see
- * into answers with the directory it runs in, because that is where it may write.
  */
 
 import { isAbsolute } from "node:path"
 import {
-  commandWrites,
+  classifyCommand,
+  classifySed,
   gitSubCommand,
   innerCommands,
   readShellText,
-  sedWrites,
   shellWords,
   SUBSTITUTION_WORD,
   takeRedirections,
@@ -26,12 +24,23 @@ import {
   type ShellText,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { partsWithDirectory, type ShellPart } from "./command-scope.js"
-import { curlOutputs, isReadingLinter, isReadingNpm, isReadingPython, REMOTE_NAME } from "./file-outputs.js"
+import {
+  classifySshForCheckout,
+  curlOutputs,
+  isReadingJsPackageQuery,
+  isReadingLinter,
+  isReadingPython,
+  isVersionOrHelpProbe,
+  REMOTE_NAME,
+} from "./file-outputs.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 import { ShellVariables, temporaryPath } from "./shell-variables.js"
 import { COMMANDS_WITH_ALL_PATHS, COMMANDS_WITH_LAST_PATH, COMMANDS_WITH_LEADING_MODE, extractWrittenPaths } from "./write-detect.js"
 
-/** One place a command writes to. */
+/** Non-read effect class emitted for a checkout-targeting command part. */
+export type CheckoutEffectClass = "write" | "uncertain"
+
+/** One place a command writes to (or may write to when `classification === "uncertain"`). */
 export interface CheckoutEffect {
   /** The part of the command that writes there. */
   readonly part: string
@@ -39,7 +48,9 @@ export interface CheckoutEffect {
   readonly path: string | undefined
   /** Whether the path is only the known beginning of the place: `/tmp/$name` lies below `/tmp`. */
   readonly beginning: boolean
-  /** Whether the check cannot see what the part writes and names its directory instead. */
+  /** Explicit 3-class effect kind (`"write"` for known mutations, `"uncertain"` for opaque/unknown). */
+  readonly classification: CheckoutEffectClass
+  /** Whether the check cannot see what the part writes and names its directory instead (`classification === "uncertain"`). */
   readonly opaque: boolean
 }
 
@@ -60,10 +71,10 @@ interface Reading {
   readonly functions: Map<string, string | undefined>
 }
 
-/** The places a shell command writes to. */
+/** The places a shell command writes to (empty when strictly proven read-only for the checkout). */
 export function shellEffects(command: string, cwd: string, safeCommands: readonly string[] = []): CheckoutEffect[] {
   const read = readShellText(command)
-  if (!read) return [opaqueEffect(command, cwd)]
+  if (!read) return [uncertainEffect(command, cwd)]
   return effectsOf(read, cwd, { variables: new ShellVariables(), safeCommands, functions: new Map() })
 }
 
@@ -88,7 +99,7 @@ function effectsOf(read: ShellText, dir: string | undefined, reading: Reading): 
 function partEffects({ text, dir, shellDir, heredocs }: ShellPart, reading: Reading): CheckoutEffect[] {
   const taken = takeRedirections(text)
   if (!taken) {
-    return dir === shellDir ? [opaqueEffect(text, shellDir)] : [opaqueEffect(text, shellDir), opaqueEffect(text, dir)]
+    return dir === shellDir ? [uncertainEffect(text, shellDir)] : [uncertainEffect(text, shellDir), uncertainEffect(text, dir)]
   }
   const redirected = taken.targets.flatMap((target) => placeEffect(text, target, shellDir))
   const invocation = unwrapInvocation(shellWords(taken.command))
@@ -116,7 +127,7 @@ function invocationEffects(
   }
   if (name === "mktemp") {
     const temporary = temporaryPath(command)
-    return temporary === undefined ? [opaqueEffect(command, dir)] : place([temporary])
+    return temporary === undefined ? [uncertainEffect(command, dir)] : place([temporary])
   }
   if (name === "dd" || name === "sort") {
     const outputs = extractWrittenPaths("shell", { command })
@@ -124,17 +135,26 @@ function invocationEffects(
   }
   if (name === "curl") {
     const outputs = curlOutputs(args)
-    return outputs ? outputs.flatMap((out) => (out === REMOTE_NAME ? [opaqueEffect(command, dir)] : place([out]))) : [opaqueEffect(command, dir)]
+    if (!outputs) return [uncertainEffect(command, dir)]
+    return outputs.flatMap((out) => (out === REMOTE_NAME ? [knownWriteEffect(command, dir)] : place([out])))
   }
-  if (name === "sed" && sedWrites(args) && !args.some((arg) => /^(?:-\w*[ef]|--expression|--file)/.test(arg)) && operands.length > 1) {
+  if (name === "ssh") {
+    const sshClass = classifySshForCheckout(args)
+    if (sshClass === "read") return []
+    return sshClass === "write" ? [knownWriteEffect(command, dir)] : [uncertainEffect(command, dir)]
+  }
+  if (name === "sed" && classifySed(args) === "write" && !args.some((arg) => /^(?:-\w*[ef]|--expression|--file)/.test(arg)) && operands.length > 1) {
     return place(operands.slice(1))
   }
   if (name === "xargs") return xargsEffects(command, args, dir, safeCommands)
-  if (name === "npm" && isReadingNpm(args)) return []
+  if (isVersionOrHelpProbe(name, args)) return []
+  if (isReadingJsPackageQuery(name, args)) return []
   if (isReadingLinter(name, args)) return []
   if ((name === "python" || name === "python3") && isReadingPython(command, args, heredoc)) return []
   if (name === "git" && isCheckoutNeutralGit(args)) return []
-  return commandWrites(command) ? [opaqueEffect(command, dir)] : []
+  const commandClass = classifyCommand(command)
+  if (commandClass === "read") return []
+  return commandClass === "write" ? [knownWriteEffect(command, dir)] : [uncertainEffect(command, dir)]
 }
 
 /** `git fetch` moves only remote branches, which all worktrees share; `clean -n` only lists. */
@@ -145,21 +165,26 @@ function isCheckoutNeutralGit(args: string[]): boolean {
   return sub === "clean" && rest.some((arg) => arg === "--dry-run" || /^-[a-z]*n/.test(arg))
 }
 
-/** `xargs` runs a command on words nobody sees here: a command that writes files is opaque. */
+/** `xargs` runs a command on words nobody sees here: known write commands stay `"write"`, others delegate. */
 function xargsEffects(command: string, args: string[], dir: string | undefined, safeCommands: readonly string[]): CheckoutEffect[] {
   let i = 0
   while (i < args.length && args[i].startsWith("-")) i += /^-[nPILsdEa]$/.test(args[i]) ? 2 : 1
   const inner = args.slice(i)
   if (inner.length === 0) return []
   const invocation = unwrapInvocation(inner)
-  if (!invocation || COMMANDS_WITH_ALL_PATHS.has(invocation.name) || COMMANDS_WITH_LAST_PATH.has(invocation.name)) {
-    return [opaqueEffect(command, dir)]
+  if (!invocation) return [uncertainEffect(command, dir)]
+  if (COMMANDS_WITH_ALL_PATHS.has(invocation.name) || COMMANDS_WITH_LAST_PATH.has(invocation.name)) {
+    return [knownWriteEffect(command, dir)]
   }
   return invocationEffects(inner.join(" "), invocation, dir, safeCommands)
 }
 
-function opaqueEffect(part: string, dir: string | undefined): CheckoutEffect {
-  return { part, path: dir, beginning: false, opaque: true }
+function knownWriteEffect(part: string, dir: string | undefined): CheckoutEffect {
+  return { part, path: dir, beginning: false, classification: "write", opaque: false }
+}
+
+function uncertainEffect(part: string, dir: string | undefined): CheckoutEffect {
+  return { part, path: dir, beginning: false, classification: "uncertain", opaque: true }
 }
 
 /** What the check cannot turn into a path: a variable, a pattern, or the output of a command. */
@@ -173,7 +198,7 @@ function placeEffect(part: string, word: string, dir: string | undefined): Check
   const unknownAt = expanded.search(UNKNOWN_PIECE)
   const known = unknownAt < 0 ? expanded : expanded.slice(0, expanded.lastIndexOf("/", unknownAt) + 1)
   // Behind an unknown piece, `..` can lead out of the beginning that is known.
-  if (unknownAt >= 0 && (known === "" || expanded.slice(unknownAt).includes(".."))) return [opaqueEffect(part, dir)]
-  if (!isAbsolute(known) && dir === undefined) return [opaqueEffect(part, dir)]
-  return [{ part, path: resolveNormalizedPath(dir ?? "/", known), beginning: unknownAt >= 0, opaque: false }]
+  if (unknownAt >= 0 && (known === "" || expanded.slice(unknownAt).includes(".."))) return [uncertainEffect(part, dir)]
+  if (!isAbsolute(known) && dir === undefined) return [uncertainEffect(part, dir)]
+  return [{ part, path: resolveNormalizedPath(dir ?? "/", known), beginning: unknownAt >= 0, classification: "write", opaque: false }]
 }

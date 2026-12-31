@@ -24,7 +24,8 @@ import { runCommitCommand } from "./commit-commands.js"
 import { runConfigCommand } from "./config-commands.js"
 import { runCommitMsgCommand, runHookCommand } from "./hook-commands.js"
 import { runOfflineCommand } from "./offline-commands.js"
-import { printHelp, VERSION } from "./help.js"
+import { VERSION } from "./help.js"
+import { printRootHelp } from "./help-compact.js"
 import { runIncidentCommand } from "./incident-commands.js"
 import { runLandCommand } from "./land-commands.js"
 import { runLifecycleCommand } from "./lifecycle-commands.js"
@@ -145,7 +146,8 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
     return 2
   }
   if (asksForUsage(tokens)) {
-    printResult(levelUsage("rattorney", path, level))
+    if (path.length === 0) printRootHelp(tokens)
+    else printResult(levelUsage("rattorney", path, level))
     return 0
   }
   const unknownFlag = unknownFlagOf(level, tokens)
@@ -155,7 +157,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
   }
   const [group, sub, ...rest] = argv
   if (!group || group === "help") {
-    printHelp()
+    printRootHelp(tokens)
     return 0
   }
   if (group === "--version" || group === "-v") {
@@ -319,7 +321,7 @@ async function runCliInSession(argv: string[], storeOverride?: Store): Promise<n
 
   if (group === "incident") {
     if (!features.incidents) return refuseDisabledFeature("incident", "incidents")
-    return await runIncidentCommand(sub, rest, { engine: work })
+    return await runIncidentCommand(sub, rest, { engine: work, store })
   }
 
   if (group === "memory") {

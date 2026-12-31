@@ -5,9 +5,15 @@
  * command group decides what happens to a task, this module decides how a
  * task is read - on the terminal and in the exported file.
  */
+import type { OpenHoldSummary } from "../core/model.js"
 import { changedStateFields } from "../core/task-history.js"
 import type { TaskClassification } from "../core/task-classification.js"
 import type { TaskDiff } from "../core/task-diff.js"
+import {
+  formatMissingStepSummary,
+  formatStepCapabilitiesLabel,
+  type TaskCapabilityAssessment,
+} from "../core/task-focus.js"
 import type { Task, TaskBatch, TaskHistory, TaskState, TaskVerificationItem, TaskVersion } from "../core/work-model.js"
 
 /** The checklist of a state of a task, as the Markdown list of its checks. */
@@ -28,6 +34,7 @@ function renderState(state: TaskState, changed: string[]): string[] {
   if (state.chain) lines.push(`- chain: ${state.chain}`)
   if (state.tags && state.tags.length > 0) lines.push(`- tags: ${state.tags.join(", ")}`)
   lines.push(state.blockedBy.length > 0 ? `- blocked by: ${state.blockedBy.join(", ")}` : "- blocked by: none")
+  if (state.conflictsWith?.length) lines.push(`- conflicts with: ${state.conflictsWith.join(", ")}`)
   if (state.handoff) {
     const parts = [`to=${state.handoff.to}`]
     if (state.handoff.host) parts.push(`host=${state.handoff.host}`)
@@ -125,6 +132,8 @@ export function renderTaskMarkdown(
   task: Task,
   currentSince?: string,
   classification?: TaskClassification,
+  openHolds?: readonly OpenHoldSummary[],
+  capabilityAssessment?: TaskCapabilityAssessment,
 ): string {
   const lines: string[] = [`# ${task.title}`, ""]
   lines.push(`- id: ${task.id}`)
@@ -139,6 +148,7 @@ export function renderTaskMarkdown(
   if (task.chain) lines.push(`- chain: ${task.chain}`)
   if (task.tags && task.tags.length > 0) lines.push(`- tags: ${task.tags.join(", ")}`)
   if (task.blockedBy.length > 0) lines.push(`- blocked by: ${task.blockedBy.join(", ")}`)
+  if (task.conflictsWith?.length) lines.push(`- conflicts with: ${task.conflictsWith.join(", ")}`)
   if (task.claim) {
     lines.push(
       `- claim: session ${task.claim.sessionId} until ${task.claim.leaseExpiresAt} (attempt ${task.claim.attempt})`,
@@ -170,6 +180,13 @@ export function renderTaskMarkdown(
     if (task.handoff.fromSession) lines.push(`- from session: ${task.handoff.fromSession}`)
   }
 
+  if (openHolds && openHolds.length > 0) {
+    lines.push("", "## Open holds", "")
+    for (const hold of openHolds) {
+      lines.push(`- ${hold.operation} (${hold.requestId}, opened ${hold.createdAt})`)
+    }
+  }
+
   if (task.wakeUp) {
     lines.push("", "## Wake-up trigger", "")
     if (task.wakeUp.after) lines.push(`- after: ${task.wakeUp.after}`)
@@ -187,8 +204,20 @@ export function renderTaskMarkdown(
     for (let i = 0; i < task.taskFocus.length; i += 1) {
       const step = task.taskFocus[i]
       const mark = step.status === "completed" ? "x" : step.status === "active" ? ">" : step.status === "skipped" ? "-" : " "
+      const caps = formatStepCapabilitiesLabel(step)
+      const capBlock = caps ? ` [${caps}]` : ""
+      const reqEv = step.requiredEvidence ? ` (required evidence: ${step.requiredEvidence})` : ""
       const note = step.evidence ? ` — ${step.evidence}` : step.skipReason ? ` — skipped: ${step.skipReason}` : ""
-      lines.push(`- [${mark}] #${i + 1} ${step.label} (${step.status}) [${step.resolvedAbilities.join(", ")}]${note}`)
+      lines.push(`- [${mark}] #${i + 1} ${step.label} (${step.status})${capBlock}${reqEv}${note}`)
+    }
+    if (capabilityAssessment && !capabilityAssessment.available) {
+      lines.push("")
+      for (const entry of capabilityAssessment.missing) {
+        lines.push(`- WARNING: ${formatMissingStepSummary(entry)}`)
+      }
+      if (capabilityAssessment.reassignmentHint) {
+        lines.push(`- ${capabilityAssessment.reassignmentHint}`)
+      }
     }
   }
 
@@ -252,6 +281,9 @@ function renderDiffValues(diff: TaskDiff): string[] {
   }
   if (current.blockedBy !== undefined) {
     lines.push(current.blockedBy.length > 0 ? `- blocked by: ${current.blockedBy.join(", ")}` : "- blocked by: none")
+  }
+  if (current.conflictsWith !== undefined) {
+    lines.push(current.conflictsWith.length > 0 ? `- conflicts with: ${current.conflictsWith.join(", ")}` : "- conflicts with: none")
   }
   if (diff.changedFields.includes("handoff")) {
     if (current.handoff) {

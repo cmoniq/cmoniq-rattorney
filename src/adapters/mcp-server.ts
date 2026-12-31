@@ -7,7 +7,7 @@ import { ConflictError } from "../store/types.js"
 import { causeOf } from "../logging/output.js"
 import { endCallLine, endFailedCallLine, openCallLine } from "../logging/outcome-line.js"
 import { featureForTool } from "./opencode-tool-names.js"
-import { textResult } from "./mcp-results.js"
+import { isToolErrorResult, refusalResult } from "./mcp-results.js"
 import { REQUEST_TOOL_HANDLERS, withMcpSessionCheckout } from "./mcp-request-handlers.js"
 import { publishContractState, resolveSession } from "./mcp-session.js"
 import { filterMcpTools } from "./mcp-tool-filter.js"
@@ -42,6 +42,8 @@ const MUTATING_REQUEST_TOOLS = new Set([
   "read_request",
   "clarify_request",
   "validate_request",
+  "add_request_hold",
+  "lift_request_hold",
   "close_requests",
 ])
 
@@ -117,8 +119,10 @@ export async function handleRattorneyMcpRequest(
     const call = openCallLine(toolNameOf(msg), "mcp")
     try {
       const response = await answerToolCall(msg, deps, features)
-      // The error code is the code the call ended with; a call that answered carries none.
-      endCallLine(call, response.error?.code ?? 0)
+      // The error code is the code the call ended with; a refused tool result (`isError: true`)
+      // logs non-zero exit code 1 so `rattorney.call.refused` tracks MCP refusals too (SRQ-RAT-147).
+      const exitCode = response.error?.code ?? (isToolErrorResult(response.result) ? 1 : 0)
+      endCallLine(call, exitCode)
       return response
     } catch (err) {
       endFailedCallLine(call, causeOf(err))
@@ -244,7 +248,7 @@ async function answerToolCall(
     // warning names what did not happen.
     const notice = `[rattorney] WARNING (${toolName}, fail-open): ${message}`
     deps.warn?.(notice)
-    return { jsonrpc: "2.0", id, result: textResult(notice) }
+    return { jsonrpc: "2.0", id, result: refusalResult(notice) }
   }
 }
 

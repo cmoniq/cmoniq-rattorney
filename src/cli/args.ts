@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs"
 import { reportRefusal } from "../logging/output.js"
 import { CLI_REFUSED } from "../logging/events.js"
 import { MESSAGE_VIEW_OPTIONS } from "../core/message-view.js"
+import { isJsonValueCommand, splitJsonFlag } from "./json-flag.js"
 
 /** Flags that take no value. Every other flag consumes the next argument. */
 export const BOOLEAN_FLAGS = new Set([
@@ -28,6 +29,7 @@ export const BOOLEAN_FLAGS = new Set([
   // `approve --allow-unvalidated file.txt` would approve the whole index.
   "allow-unvalidated",
   "all",
+  "staged",
   // The switches of the memory group: they stand on their own.
   "dry-run",
   "include-readme",
@@ -37,11 +39,13 @@ export const BOOLEAN_FLAGS = new Set([
   "clear-chain",
   // The same for the predecessors, tags, and wake-up triggers: the switches stand on their own.
   "clear-blocked-by",
+  "clear-conflicts-with",
   "clear-tags",
   "clear-wake-up",
   "clear-handoff",
   "clear",
   "ignore-handoff",
+  "parallel",
   // `task show --diff <id>` would take the id as the value of the switch.
   "diff",
   // The switches of the worktree group and of the landing: they stand on their own.
@@ -130,10 +134,13 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
  * whose first argument may already be a flag (`mcp`, `serve`).
  */
 const POSITIONAL_ARGUMENTS: Record<string, Record<string, readonly string[]>> = {
-  request: Object.fromEntries(
-    ["prompt", "reading", "clarify", "question", "validation", "response", "status", "session", "thread", "open", "close"]
-      .map((sub) => [sub, []]),
-  ),
+  request: {
+    ...Object.fromEntries(
+      ["prompt", "reading", "clarify", "question", "validation", "response", "status", "session", "open", "close"]
+        .map((sub) => [sub, []]),
+    ),
+    thread: ["<id>"],
+  },
   task: {
     ...Object.fromEntries(["create", "list", "ready", "export"].map((sub) => [sub, []])),
     ...Object.fromEntries(
@@ -157,7 +164,8 @@ const SHOWN_STRAYS = 5
 export function strayArgumentsMessage(group: string | undefined, sub: string | undefined, argv: string[]): string | undefined {
   const names = POSITIONAL_ARGUMENTS[group ?? ""]?.[sub ?? ""]
   if (!names) return undefined
-  const { positional, follows } = parseArgs(argv)
+  const effectiveArgv = isJsonValueCommand(group, sub) ? argv : splitJsonFlag(argv).argv
+  const { positional, follows } = parseArgs(effectiveArgv)
   if (positional.length <= names.length) return undefined
   const strays = positional.slice(names.length)
   const takes =

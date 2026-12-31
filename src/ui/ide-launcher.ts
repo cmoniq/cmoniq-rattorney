@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import type { Task } from "../core/work-model.js"
 import {
@@ -53,10 +54,18 @@ export interface LaunchIdeInfo {
   readonly available: boolean
 }
 
+export interface LaunchDispatcherInfo {
+  readonly enabled: boolean
+  readonly label: string
+  readonly sessionPattern?: string
+  readonly defaultSummary?: string
+}
+
 export interface LauncherInfo {
   readonly enabled: boolean
   readonly terminal?: string
   readonly ides: readonly LaunchIdeInfo[]
+  readonly dispatcher?: LaunchDispatcherInfo
 }
 
 export interface SpawnSpec {
@@ -79,6 +88,7 @@ export interface IdeLauncherOptions {
   readonly resolveBinary?: (command: string, env: NodeJS.ProcessEnv) => string | undefined
   readonly now?: () => number
   readonly allTasksById?: ReadonlyMap<string, Task>
+  readonly localHost?: string
 }
 
 export type LaunchTaskResult =
@@ -108,6 +118,7 @@ export type LaunchTaskResult =
     }
 
 export function defaultSpawnDetached(spec: SpawnSpec): { readonly pid?: number } {
+  connectTo("agents", "cli")
   const child = spawn(spec.binary, [...spec.args], {
     cwd: spec.cwd,
     env: spec.env,
@@ -143,10 +154,20 @@ export function inspectLauncher(options: IdeLauncherOptions = {}): LauncherInfo 
     }
   })
 
+  const dispatcher: LaunchDispatcherInfo | undefined = config.dispatcher?.enabled
+    ? {
+        enabled: true,
+        label: config.dispatcher.label,
+        ...(config.dispatcher.session_pattern ? { sessionPattern: config.dispatcher.session_pattern } : {}),
+        ...(config.dispatcher.default_summary ? { defaultSummary: config.dispatcher.default_summary } : {}),
+      }
+    : undefined
+
   return {
     enabled: true,
     ...(terminal ? { terminal: terminal.name } : {}),
     ides,
+    ...(dispatcher ? { dispatcher } : {}),
   }
 }
 
@@ -261,7 +282,12 @@ export function launchTasksInIde(
     })
     const taskIds = tasks.map((task) => task.id)
     const shortIds = tasks.map((task) => deriveShortTaskId(task.id))
-    const warnings = collectLaunchTaskWarnings(tasks, (options.now ?? Date.now)(), options.allTasksById)
+    const warnings = collectLaunchTaskWarnings(
+      tasks,
+      (options.now ?? Date.now)(),
+      options.allTasksById,
+      options.localHost,
+    )
     return {
       ok: true,
       ide: spec.id,

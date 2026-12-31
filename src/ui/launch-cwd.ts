@@ -13,6 +13,18 @@ export interface LaunchIdeOverride {
   readonly models?: readonly string[]
 }
 
+/** Optional opt-in external autonomous runner / dispatcher seam (`ui.launch.dispatcher`). */
+export interface UiLaunchDispatcherConfig {
+  readonly enabled: boolean
+  readonly label: string
+  readonly session_pattern?: string
+  readonly default_summary?: string
+}
+
+const DEFAULT_DISPATCHER_LABEL = "Autonomous runner"
+const MAX_DISPATCHER_LABEL_LENGTH = 48
+const MAX_DISPATCHER_SUMMARY_LENGTH = 240
+
 /** Optional `ui.launch` section in `~/.config/rattorney/config.json`. */
 export interface UiLaunchConfig {
   readonly enabled?: boolean
@@ -21,6 +33,7 @@ export interface UiLaunchConfig {
   readonly default_cwd?: string
   readonly projects?: Readonly<Record<string, string>>
   readonly ides?: Readonly<Record<string, LaunchIdeOverride>>
+  readonly dispatcher?: UiLaunchDispatcherConfig
 }
 
 export type WorkingDirSource = "worktree" | "project" | "config"
@@ -41,6 +54,32 @@ function isExistingDir(dirPath: string | undefined): dirPath is string {
 function asPlainRecord(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   return value as Record<string, unknown>
+}
+
+function parseDispatcherConfig(rawDispatcher: unknown): UiLaunchDispatcherConfig | undefined {
+  const entry = asPlainRecord(rawDispatcher)
+  if (!entry || entry.enabled !== true) return undefined
+  const rawLabel = typeof entry.label === "string" ? entry.label.trim() : ""
+  const label = rawLabel ? rawLabel.slice(0, MAX_DISPATCHER_LABEL_LENGTH) : DEFAULT_DISPATCHER_LABEL
+  let sessionPattern: string | undefined
+  if (typeof entry.session_pattern === "string" && entry.session_pattern.trim()) {
+    const candidate = entry.session_pattern.trim()
+    try {
+      // Validate regex syntax eagerly so browser renderers never throw on bad config.
+      new RegExp(candidate, "i")
+      sessionPattern = candidate
+    } catch {
+      sessionPattern = undefined
+    }
+  }
+  const rawSummary = typeof entry.default_summary === "string" ? entry.default_summary.trim() : ""
+  const defaultSummary = rawSummary ? rawSummary.slice(0, MAX_DISPATCHER_SUMMARY_LENGTH) : undefined
+  return {
+    enabled: true,
+    label,
+    ...(sessionPattern ? { session_pattern: sessionPattern } : {}),
+    ...(defaultSummary ? { default_summary: defaultSummary } : {}),
+  }
 }
 
 /** Read optional `ui.launch` settings from `~/.config/rattorney/config.json` without failing standalone hosts. */
@@ -84,6 +123,8 @@ export function readUiLaunchConfig(env: NodeJS.ProcessEnv = process.env): UiLaun
       }
     }
 
+    const dispatcher = parseDispatcherConfig(launch.dispatcher)
+
     return {
       ...(typeof launch.enabled === "boolean" ? { enabled: launch.enabled } : {}),
       ...(typeof launch.terminal === "string" && launch.terminal.trim() ? { terminal: launch.terminal.trim() } : {}),
@@ -95,6 +136,7 @@ export function readUiLaunchConfig(env: NodeJS.ProcessEnv = process.env): UiLaun
         : {}),
       ...(Object.keys(projects).length > 0 ? { projects } : {}),
       ...(Object.keys(ides).length > 0 ? { ides } : {}),
+      ...(dispatcher ? { dispatcher } : {}),
     }
   } catch {
     return {}

@@ -6,7 +6,7 @@ import { sendJson, sendStoreUnavailable } from "./http-helpers.js"
 import { launchTasksInIde, type IdeLauncherOptions } from "./ide-launcher.js"
 import { isLaunchEffort, isLaunchIdeId, isLaunchMode } from "./launch-args.js"
 import { readLaunchJsonBody, validateLaunchRequest } from "./launch-guard.js"
-import type { LaunchOptionsResponse } from "./launch-quotapus.js"
+import type { LaunchOptionsResponse, LaunchQuotapusSummary } from "./launch-quotapus.js"
 import { normalizeSessionIdeId, readResumeSessionBody, resumeSessionInIde } from "./launch-session.js"
 
 export interface LaunchRouteDeps {
@@ -18,6 +18,7 @@ export interface LaunchRouteDeps {
   readonly getSessionMessages?: (sessionId: string) => Promise<readonly MessageRecord[]>
   readonly now?: () => number
   readonly inspectLaunchOptions: (forceRefresh: boolean) => Promise<LaunchOptionsResponse>
+  readonly inspectQuotapus?: (forceRefresh: boolean) => Promise<LaunchQuotapusSummary>
 }
 
 /** Handle `GET /api/launch/options` and `POST /api/launch` cleanly outside `server.ts`. */
@@ -37,8 +38,10 @@ export async function handleLaunchRoute(
       return true
     }
     const forceRefresh = parsedUrl.searchParams.get("refresh") === "1"
-    const payload = await deps.inspectLaunchOptions(forceRefresh)
-    sendJson(res, 200, { readOnly: true, quotapus: payload.quotapus }, headOnly, {}, req.headers["accept-encoding"])
+    const quotapus = deps.inspectQuotapus
+      ? await deps.inspectQuotapus(forceRefresh)
+      : (await deps.inspectLaunchOptions(forceRefresh)).quotapus
+    sendJson(res, 200, { readOnly: true, quotapus }, headOnly, {}, req.headers["accept-encoding"])
     return true
   }
 
@@ -87,7 +90,12 @@ export async function handleLaunchRoute(
         return true
       }
       const outcome = resumeSessionInIde(
-        { sessionId: body.sessionId, ideId, ...(latestWithMeta?.repo ? { repoDir: latestWithMeta.repo } : {}) },
+        {
+          sessionId: body.sessionId,
+          ideId,
+          ...(latestWithMeta?.repo ? { repoDir: latestWithMeta.repo } : {}),
+          ...(body.prompt ? { prompt: body.prompt } : {}),
+        },
         deps.launcherOptions,
       )
       sendJson(res, outcome.ok ? 200 : outcome.status, outcome, false)

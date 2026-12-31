@@ -1,6 +1,6 @@
 /** The programs that mostly read, and the options with which they write a file after all. */
 
-import { SUBSTITUTION_WORD, type HeredocBody } from "@cmoniq/cmoniq-ide-adapter"
+import { classifyShellCommand, SUBSTITUTION_WORD, type HeredocBody, type ShellCommandClass } from "@cmoniq/cmoniq-ide-adapter"
 import { pythonOnlyReads } from "./python-reads.js"
 
 /** The output of `curl -O`: a file in the directory of the command, named by the address. */
@@ -37,12 +37,99 @@ export function curlOutputs(args: readonly string[]): (string | typeof REMOTE_NA
   return outputs
 }
 
-const READING_NPM = new Set(["ls", "list", "view", "info", "show", "outdated", "root", "prefix", "search", "whoami", "ping"])
+const READING_JS_PKG_VERBS = new Set([
+  "ls", "list", "view", "info", "show", "outdated", "root", "prefix", "search", "whoami", "ping",
+  "why", "explain", "licenses",
+])
+const JS_PKG_VALUE_FLAGS = new Set(["--prefix", "-C", "--dir", "--workspace", "-w"])
+
+/** Whether an `npm` / `pnpm` / `yarn` command only queries package metadata without mutating files. */
+export function isReadingJsPackageQuery(name: string, args: readonly string[]): boolean {
+  if (name !== "npm" && name !== "pnpm" && name !== "yarn") return false
+  const verbs: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (JS_PKG_VALUE_FLAGS.has(arg)) {
+      i += 1
+      continue
+    }
+    if (arg.startsWith("-")) continue
+    verbs.push(arg)
+    if (verbs.length >= 2) break
+  }
+  return READING_JS_PKG_VERBS.has(verbs[0] ?? "") || (verbs[0] === "config" && ["get", "list", "ls"].includes(verbs[1] ?? ""))
+}
 
 /** Whether an npm command only asks. */
 export function isReadingNpm(args: readonly string[]): boolean {
-  const verbs = args.filter((arg) => !arg.startsWith("-"))
-  return READING_NPM.has(verbs[0] ?? "") || (verbs[0] === "config" && ["get", "list", "ls"].includes(verbs[1] ?? ""))
+  return isReadingJsPackageQuery("npm", args)
+}
+
+const VERSION_PROBE_COMMANDS = new Set(["node", "nodejs", "python", "python3", "bash", "sh", "npm", "pnpm", "yarn"])
+const SOLO_VERSION_OR_HELP_FLAGS = new Set(["--version", "-v", "-V", "--help", "-h"])
+
+/** Whether a command is strictly a single-flag version/help probe that never writes checkout files. */
+export function isVersionOrHelpProbe(name: string, args: readonly string[]): boolean {
+  return VERSION_PROBE_COMMANDS.has(name) && args.length === 1 && SOLO_VERSION_OR_HELP_FLAGS.has(args[0])
+}
+
+const SSH_SAFE_BOOL_FLAGS = new Set(["n", "T", "t", "q", "v", "4", "6", "C", "x"])
+const SSH_SAFE_VALUE_FLAGS = new Set(["p", "l", "i", "J"])
+const SSH_SAFE_OPTIONS = new Set([
+  "batchmode", "connecttimeout", "stricthostkeychecking", "loglevel", "serveraliveinterval",
+  "serveralivecountmax", "identitiesonly", "preferredauthentications", "connectionattempts",
+  "addressfamily", "compression",
+])
+
+function isSafeSshOption(raw: string | undefined): boolean {
+  if (!raw) return false
+  const sep = raw.search(/[=\s]/)
+  if (sep <= 0) return false
+  const key = raw.slice(0, sep).trim().toLowerCase()
+  const value = raw.slice(sep + 1).trim()
+  if (key === "userknownhostsfile") return value === "/dev/null"
+  return SSH_SAFE_OPTIONS.has(key)
+}
+
+/**
+ * Classify an `ssh` invocation for checkout safety:
+ * - `"read"` when only safe connection flags are used and the remote command is strictly `"read"`.
+ * - `"write"` when a local file-writing flag (`-E`) is used or the remote command is `"write"`.
+ * - `"uncertain"` for interactive ssh, tunneling/proxy/config flags, or opaque remote commands.
+ */
+export function classifySshForCheckout(args: readonly string[]): ShellCommandClass {
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg === "--") {
+      i += 1
+      break
+    }
+    if (!arg.startsWith("-") || arg === "-") break
+    if (arg.startsWith("--")) return "uncertain"
+    const chars = arg.slice(1)
+    if (chars.length === 0) return "uncertain"
+    for (let c = 0; c < chars.length; c += 1) {
+      const ch = chars[c]
+      if (ch === "E") return "write"
+      if (ch === "o") {
+        const option = chars.slice(c + 1) || args[++i]
+        if (!isSafeSshOption(option)) return "uncertain"
+        break
+      }
+      if (SSH_SAFE_VALUE_FLAGS.has(ch)) {
+        if (c === chars.length - 1) i += 1
+        break
+      }
+      if (!SSH_SAFE_BOOL_FLAGS.has(ch)) return "uncertain"
+    }
+    i += 1
+  }
+  // Destination host followed by at least one remote command token.
+  if (i + 1 >= args.length) return "uncertain"
+  const remoteCommand = args.slice(i + 1).join(" ").trim()
+  if (!remoteCommand) return "uncertain"
+  return classifyShellCommand(remoteCommand)
 }
 
 const BIOME_READ_SUBCOMMANDS = new Set(["check", "lint", "format"])

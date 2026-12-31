@@ -2,7 +2,7 @@ import { MemoryEngine, memorySearchOmittedNote } from "../core/memory-engine.js"
 import { InvalidMemoryKindError, parseMemoryKind, type MemoryKind } from "../core/memory-model.js"
 import { summarizeMemory } from "../core/memory-summary.js"
 import { coerceJsonArray } from "./json-array.js"
-import { jsonResult, textResult } from "./mcp-results.js"
+import { jsonResult, refusalResult } from "./mcp-results.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 
 /** The memory engine of the call - the deps may carry one, otherwise it is built from the store. */
@@ -45,7 +45,7 @@ async function runAddMemory(
 ): Promise<JsonRpcResponse["result"]> {
   const body = typeof args.body === "string" ? args.body : ""
   if (!body.trim()) {
-    return textResult("A memory needs a body: it is the Markdown that is kept, verbatim.")
+    return refusalResult("A memory needs a body: it is the Markdown that is kept, verbatim.")
   }
   const kind = kindOf(args)
   const rawTags = rawWriteTagsOf(args)
@@ -87,9 +87,10 @@ async function runGetMemory(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const id = typeof args.id === "string" ? args.id : ""
+  const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return refusalResult("REFUSED: a memory id is required.")
   const doc = await memoryEngine(deps).get(id)
-  if (!doc) return textResult(`No memory with the id ${id}.`)
+  if (!doc) return refusalResult(`No memory with the id ${id}.`)
   // The full memory: the body is what the caller came for.
   return jsonResult(doc.value)
 }

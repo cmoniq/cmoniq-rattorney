@@ -1,5 +1,6 @@
 import { withTaskContext } from "../logging/context.js"
 import { listFlag, parseArgs } from "./args.js"
+import { isJsonValueCommand, splitJsonFlag } from "./json-flag.js"
 import { resolveTaskId, resolveTaskIds } from "../core/task-short-id.js"
 import { reportRefusal, causeOf } from "../logging/output.js"
 import { failedRefusal } from "../logging/refusal-message.js"
@@ -23,14 +24,17 @@ export async function runTaskCommand(
   argv: string[],
   deps: TaskCommandDeps,
 ): Promise<number> {
-  const { flags, multi, positional } = parseArgs(argv)
+  const effectiveArgv = isJsonValueCommand("task", sub) ? argv : splitJsonFlag(argv).argv
+  const { flags, multi, positional } = parseArgs(effectiveArgv)
 
   // A task may be named by its short id; the resolution happens once, here, so that every
   // subcommand accepts it the same way.
   try {
     if (positional[0]) positional[0] = await resolveTaskId(deps.store, positional[0])
-    const blockers = listFlag(flags, "blocked-by")
-    if (blockers.length > 0) flags["blocked-by"] = (await resolveTaskIds(deps.store, blockers)).join(",")
+    for (const flag of ["blocked-by", "conflicts-with"]) {
+      const named = listFlag(flags, flag)
+      if (named.length > 0) flags[flag] = (await resolveTaskIds(deps.store, named)).join(",")
+    }
   } catch (err) {
     reportRefusal(failedRefusal("resolving the task id", err instanceof Error ? err.message : String(err)), TASK_REFUSED, causeOf(err))
     return 1

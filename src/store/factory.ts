@@ -78,7 +78,7 @@ export function createStoreFromConfig(cfg: AttorneyConfig): Store {
 }
 
 /**
- * The two lines of an outage of the board: its start as a WARN, its end as an INFO.
+ * The two lines of an outage of the remote server: its start as a WARN, its end as an INFO.
  *
  * Between them every run answers from the cache without a line of its own, so the
  * archives of a long outage stay plain, and `grep rattorney.store.` shows the window.
@@ -87,7 +87,7 @@ function outageLogOf(endpoint: string): OutageListener {
   return {
     started: (since, cause) =>
       getLogger().warn(
-        `The board ${endpoint} is unreachable (${cause.operation}: ${cause.reason}) - the offline cache answers until it is back.`,
+        `The remote server ${endpoint} is unreachable (${cause.operation}: ${cause.reason}) - the offline cache answers until it is back.`,
         {
           event: STORE_UNREACHABLE,
           endpoint,
@@ -97,7 +97,7 @@ function outageLogOf(endpoint: string): OutageListener {
         },
       ),
     ended: (since) =>
-      getLogger().info(`The board ${endpoint} answers again.`, {
+      getLogger().info(`The remote server ${endpoint} answers again.`, {
         event: STORE_REACHABLE,
         endpoint,
         offline_since: since,

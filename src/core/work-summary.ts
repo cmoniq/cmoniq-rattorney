@@ -11,7 +11,16 @@ import { cloneTaskWakeUp, type TaskWakeUp } from "./task-wakeup.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
 import type { RoomPlan } from "./room-plan.js"
-import type { Incident, Task, TaskFocusStep, TaskVerificationItem, TaskVeto } from "./work-model.js"
+import type { MissingStepCapabilities, TaskCapabilityAssessment } from "./task-focus.js"
+import {
+  isReservationActive,
+  type Incident,
+  type Task,
+  type TaskFocusStep,
+  type TaskReservation,
+  type TaskVerificationItem,
+  type TaskVeto,
+} from "./work-model.js"
 
 /**
  * The compact view of a task: what a listing may show.
@@ -87,10 +96,15 @@ export interface TaskSummary {
   effectiveStatus?: EffectiveTaskStatus
   /** Structured reasons explaining why a task is blocked, waiting, stale-leased, or wake-up gated. */
   holdReasons?: TaskHoldReason[]
+  /** Whether the task is ready for the caller session under the canonical eligibility rule. */
+  isReady?: boolean
   project: string
   chain?: string
   tags?: string[]
   blockedBy: string[]
+  conflictsWith?: string[]
+  /** Active 5-minute reservation, omitted once expired (`SRQ-RAT-220`). */
+  reservation?: TaskReservation
   claim?: TaskClaimSummary
   /** The batch marking - only for a task that quotapus runs. */
   batch?: TaskBatchSummary
@@ -98,6 +112,10 @@ export interface TaskSummary {
   delivery?: TaskDelivery
   /** Compact summary of ordered focus steps, when present. */
   taskFocusSummary?: TaskFocusSummary
+  /** Required step capabilities unavailable in this machine's ability catalog (derived locally; SRQ-RAT-182). */
+  missingRequiredCapabilities?: readonly MissingStepCapabilities[]
+  /** Actionable reassignment guidance when `missingRequiredCapabilities` is non-empty. */
+  reassignmentHint?: string
   /** Optional wake-up trigger on a waiting task. */
   wakeUp?: TaskWakeUp
   /** Compact structured handoff when present (`SRQ-RAT-211`). */
@@ -161,10 +179,13 @@ export function summarizeTask(
   task: Task,
   classification?: TaskClassification,
   nowMs: number = Date.now(),
+  capabilityAssessment?: TaskCapabilityAssessment,
 ): TaskSummary {
   const derived =
     classification ??
-    (task.blockedBy.length === 0 ? classifyTask(task, new Map([[task.id, task]]), nowMs) : undefined)
+    (task.blockedBy.length === 0 && !task.conflictsWith?.length
+      ? classifyTask(task, new Map([[task.id, task]]), nowMs)
+      : undefined)
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
@@ -174,12 +195,15 @@ export function summarizeTask(
       ? {
           effectiveStatus: derived.effectiveStatus,
           holdReasons: [...derived.holdReasons],
+          isReady: derived.isReady,
         }
       : {}),
     project: task.project,
     ...(task.chain ? { chain: task.chain } : {}),
     ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
     blockedBy: [...task.blockedBy],
+    ...(task.conflictsWith?.length ? { conflictsWith: [...task.conflictsWith] } : {}),
+    ...(isReservationActive(task.reservation, nowMs) ? { reservation: { ...task.reservation } } : {}),
     ...(task.claim
       ? {
           claim: {
@@ -208,6 +232,14 @@ export function summarizeTask(
     ...(task.delivery ? { delivery: cloneTaskDelivery(task.delivery) } : {}),
     ...(task.taskFocus && task.taskFocus.length > 0
       ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) }
+      : {}),
+    ...(capabilityAssessment && !capabilityAssessment.available
+      ? {
+          missingRequiredCapabilities: capabilityAssessment.missing,
+          ...(capabilityAssessment.reassignmentHint
+            ? { reassignmentHint: capabilityAssessment.reassignmentHint }
+            : {}),
+        }
       : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),

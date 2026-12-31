@@ -15,15 +15,18 @@ import { printJsonWithMarks } from "./context-output.js"
 import { readBatchFlags, reportBatchWarning } from "./task-batch.js"
 import { readTaskFocusFlag } from "./task-focus-step.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
-import { reportRefusal } from "../logging/output.js"
+import { reportRefusal, reportWarning } from "../logging/output.js"
 import {
   usageRefusal,
   failedRefusal,
   missingFlagRefusal,
   refusalMessage,
   unknownValueRefusal,
+  warningMessage,
 } from "../logging/refusal-message.js"
-import { TASK_REFUSED } from "../logging/events.js"
+import { TASK_REFUSED, TASK_WARNED } from "../logging/events.js"
+import { claimHintOf } from "../core/task-reservation.js"
+import type { Store } from "../store/types.js"
 
 /**
  * The command that moves a task: another project, another chain, another status, other
@@ -44,6 +47,8 @@ const UPDATABLE_TASK_STATUSES: readonly TaskStatus[] = UNFINISHED_STATUSES
 /** What the command needs. */
 export interface TaskUpdateDeps {
   engine: WorkEngine
+  /** The store the tasks live in: the claim hint reads the conflicting tasks from it. */
+  store: Store
   /** The session that owns a claim; the writes are fenced by it. */
   session: string
   /** Optional repeatable flags parsed by the CLI dispatcher. */
@@ -89,41 +94,44 @@ function readUpdateStatus(
 }
 
 /**
- * The predecessors the flags name.
+ * The whole set of tasks that one pair of switches names.
  *
- * `--blocked-by` names the whole set of predecessors, `--clear-blocked-by` empties it. Both
- * at once are two answers to one question, and they are refused. A `--blocked-by` without a
- * usable id is a mistake: emptying the predecessors has its own switch, so a list that
- * carries no id never slips in as one.
+ * `--blocked-by` names the whole set of predecessors, `--clear-blocked-by` empties it, and
+ * `--conflicts-with` and `--clear-conflicts-with` do the same for the conflicting tasks. Both
+ * switches of a pair at once are two answers to one question, and they are refused. A list
+ * without a usable id is a mistake: emptying the set has its own switch, so a list that carries
+ * no id never slips in as one.
  *
- * Whether the predecessors exist is not asked here: the engine holds that rule, so every
- * interface - the command line, the MCP tool, the OpenCode tool - refuses alike.
+ * Whether the tasks exist is not asked here: the engine holds that rule, so every interface -
+ * the command line, the MCP tool, the OpenCode tool - refuses alike.
  */
-function readPredecessors(
+function readTaskSet(
   flags: Record<string, string | boolean>,
-): { blockedBy?: string[]; error?: string } {
-  const clear = boolFlag(flags, "clear-blocked-by")
-  const named = flags["blocked-by"] !== undefined
+  flag: "blocked-by" | "conflicts-with",
+  noun: string,
+): { ids?: string[]; error?: string } {
+  const clear = boolFlag(flags, `clear-${flag}`)
+  const named = flags[flag] !== undefined
   if (named && clear) {
     return {
       error: refusalMessage({
-        verdict: "REFUSED: rattorney task update needs one way to change the predecessors.",
-        cause: "--blocked-by <id1,id2> sets them, --clear-blocked-by removes them.",
+        verdict: `REFUSED: rattorney task update needs one way to change the ${noun}.`,
+        cause: `--${flag} <id1,id2> sets them, --clear-${flag} removes them.`,
       }),
     }
   }
-  if (clear) return { blockedBy: [] }
+  if (clear) return { ids: [] }
   if (!named) return {}
-  const ids = listFlag(flags, "blocked-by")
+  const ids = listFlag(flags, flag)
   if (ids.length === 0) {
     return {
       error: refusalMessage({
-        verdict: "REFUSED: rattorney task update needs the predecessors it sets.",
-        cause: "Name the predecessors: --blocked-by <id1,id2>.",
+        verdict: `REFUSED: rattorney task update needs the ${noun} it sets.`,
+        cause: `Name the ${noun}: --${flag} <id1,id2>.`,
       }),
     }
   }
-  return { blockedBy: ids }
+  return { ids }
 }
 
 /**
@@ -189,7 +197,7 @@ export async function runTaskUpdate(
   deps: TaskUpdateDeps,
 ): Promise<number> {
   if (!id) {
-    reportRefusal(usageRefusal("task update", "rattorney task update <id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task update", "rattorney task update <id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--blocked-by <id1,id2> | --clear-blocked-by] [--conflicts-with <id1,id2> | --clear-conflicts-with] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>]"), TASK_REFUSED)
     return 2
   }
   const title = strFlag(flags, "title")
@@ -203,12 +211,15 @@ export async function runTaskUpdate(
     return 2
   }
   const status = statusFlag.status
-  const predecessors = readPredecessors(flags)
-  if (predecessors.error) {
-    reportRefusal(predecessors.error, TASK_REFUSED)
+  const predecessors = readTaskSet(flags, "blocked-by", "predecessors")
+  const conflicts = readTaskSet(flags, "conflicts-with", "conflicting tasks")
+  const setError = predecessors.error ?? conflicts.error
+  if (setError) {
+    reportRefusal(setError, TASK_REFUSED)
     return 2
   }
-  const blockedBy = predecessors.blockedBy
+  const blockedBy = predecessors.ids
+  const conflictsWith = conflicts.ids
   const expected = readExpectedPredecessors(flags)
   if (expected.error) {
     reportRefusal(expected.error, TASK_REFUSED)
@@ -265,6 +276,7 @@ export async function runTaskUpdate(
     !clearChain &&
     status === undefined &&
     blockedBy === undefined &&
+    conflictsWith === undefined &&
     batch === undefined &&
     !taskFocusFlag.provided &&
     !wakeUpFlag.provided &&
@@ -273,7 +285,7 @@ export async function runTaskUpdate(
     requirements.length === 0
   ) {
     reportRefusal(
-      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --tags <t1,t2>, --clear-tags, --add-tag <t1,t2>, --remove-tag <t1,t2>, --blocked-by <id1,id2>, --clear-blocked-by, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, --handoff-to/--handoff-summary/--handoff-host/--handoff-after/--clear-handoff, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
+      missingFlagRefusal("task update", "a change to name", "Name what changes: --title, --body/--body-file/--stdin, --project <id>, --chain <name>, --clear-chain, --tags <t1,t2>, --clear-tags, --add-tag <t1,t2>, --remove-tag <t1,t2>, --blocked-by <id1,id2>, --clear-blocked-by, --conflicts-with <id1,id2>, --clear-conflicts-with, --requirements <id1,id2>, --status backlog|open|ongoing|blocked, --task-focus <json>, --wake-after/--wake-cue/--clear-wake-up, --handoff-to/--handoff-summary/--handoff-host/--handoff-after/--clear-handoff, or --batch-model <model> --room-estimate <share>."), TASK_REFUSED)
     return 2
   }
   const res = await applyTaskUpdateArguments(
@@ -290,6 +302,7 @@ export async function runTaskUpdate(
       ...(tagFlags.provided && tagFlags.removeTags !== undefined ? { removeTags: tagFlags.removeTags } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(blockedBy !== undefined ? { blockedBy } : {}),
+      ...(conflictsWith !== undefined ? { conflictsWith } : {}),
       ...(expectBlockedBy !== undefined ? { expectBlockedBy } : {}),
       ...(batch !== undefined ? { batch } : {}),
       ...(taskFocusFlag.provided && taskFocusFlag.ok ? { taskFocus: taskFocusFlag.steps } : {}),
@@ -304,6 +317,11 @@ export async function runTaskUpdate(
     reportRefusal(failedRefusal(`updating the task ${id}`, res.detail ?? "The store did not accept the change."), TASK_REFUSED)
     return 1
   }
-  printJsonWithMarks(taskPlan(res.value), summarizeTask(res.value))
+  if (res.warning) {
+    const subject = res.warning.includes("focus-step") ? "the task focus" : "the conflicting tasks"
+    reportWarning(warningMessage(subject, res.warning), TASK_WARNED)
+  }
+  const claimHint = await claimHintOf(deps.store, res.value, new Date(), "cli")
+  printJsonWithMarks(taskPlan(res.value), { ...(claimHint ? { claimHint } : {}), ...summarizeTask(res.value) })
   return 0
 }

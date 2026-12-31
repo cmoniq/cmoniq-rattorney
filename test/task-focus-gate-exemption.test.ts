@@ -51,7 +51,7 @@ async function callMcp(deps: RattorneyMcpDeps, name: string, args: Record<string
   return result?.content?.[0]?.text ?? ""
 }
 
-test("t-a57b35 / SRQ-RAT-175: rattorney task writes via MCP and CLI pass focus gate after focus step unload while file writes stay refused", async (t) => {
+test("t-a57b35 / SRQ-RAT-175: rattorney task writes via MCP and CLI pass focus check without advisory while file writes receive a one-time advisory", async (t) => {
   const session = "ses-multi-task-unload"
   const { env, cwd, store, engine, work, hook, mcpDeps } = makeFocusHarness(t, session)
 
@@ -146,33 +146,30 @@ test("t-a57b35 / SRQ-RAT-175: rattorney task writes via MCP and CLI pass focus g
     assert.deepEqual(actions, [], `CLI "${cmd}" must pass focus gate without focus_work`)
   }
 
-  // File writes and shell commands writing files (even chained with rattorney task) remain refused.
-  const fileEdit = await hook.handle({
-    kind: "tool.before",
-    ide: "claude-code",
-    sessionId: session,
-    tool: "edit_file",
-    path: "src/app.ts",
-  })
-  assert.equal(fileEdit[0]?.kind, "refuse", "file edit must still be refused without focus")
-
-  const redirectedTask = await hook.handle({
-    kind: "tool.before",
-    ide: "claude-code",
-    sessionId: session,
-    tool: "Bash",
-    command: `rattorney task note ${second.value.id} --text "hi" > leaked.txt`,
-  })
-  assert.equal(redirectedTask[0]?.kind, "refuse", "redirected rattorney command must still be refused")
-
-  const chainedWrite = await hook.handle({
-    kind: "tool.before",
-    ide: "claude-code",
-    sessionId: session,
-    tool: "Bash",
-    command: `rattorney task note ${second.value.id} --text "hi" && touch src/file.ts`,
-  })
-  assert.equal(chainedWrite[0]?.kind, "refuse", "chained file write must still be refused")
+  // File writes and shell commands writing files receive a one-time advisory (never a hard focus refusal);
+  // fresh hook instances prove each non-exempt write shape is recognized as a write needing advisory.
+  for (const writeCall of [
+    { tool: "edit_file", path: "src/app.ts" },
+    { tool: "Bash", command: `rattorney task note ${second.value.id} --text "hi" > leaked.txt` },
+    { tool: "Bash", command: `rattorney task note ${second.value.id} --text "hi" && touch src/file.ts` },
+  ]) {
+    const freshHook = createSessionContractTool({
+      engine,
+      store,
+      defaultCwd: cwd,
+      focusEnv: env,
+      guardMode: () => "off",
+      checkoutGuardMode: () => "off",
+    })
+    const res = await freshHook.handle({
+      kind: "tool.before",
+      ide: "claude-code",
+      sessionId: session,
+      ...writeCall,
+    })
+    assert.equal(res.length, 1, `expected advisory for ${writeCall.tool}`)
+    assert.equal(res[0]?.kind, "say", `expected non-blocking advisory for ${writeCall.tool}`)
+  }
 
   // Store-only CLI task commands also bypass the primary-checkout guard (like MCP WORK_TOOLS).
   const strictHook = createSessionContractTool({

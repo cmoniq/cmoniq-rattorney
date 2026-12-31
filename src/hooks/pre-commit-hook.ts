@@ -12,6 +12,24 @@ import { formatNoApprovalRefusal, formatPreCommitOutageRefusal } from "./offline
 import { formatStoreUnavailableRefusal } from "./refusal-text.js"
 import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
+/** Maximum number of changed paths shown on an `approved_content_changed` refusal. */
+const MAX_CHANGED_TREE_PATHS = 20
+
+/** Best-effort `git diff-tree` listing between the approved tree and staged tree. */
+function diffTreePaths(cwd: string, approvedTree: string, commitTree: string): string[] {
+  try {
+    const out = git(cwd, ["diff-tree", "--no-commit-id", "--name-status", "-r", approvedTree, commitTree])
+    const lines = out
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (lines.length <= MAX_CHANGED_TREE_PATHS) return lines
+    return [...lines.slice(0, MAX_CHANGED_TREE_PATHS), `... (${lines.length - MAX_CHANGED_TREE_PATHS} more)`]
+  } catch {
+    return []
+  }
+}
+
 /**
  * `pre-commit` hook (P1 + P3 fusion, D14):
  * - Approval check fails CLOSED (no approval or unreachable store -> refuse commit).
@@ -113,6 +131,7 @@ export async function runPreCommitHook(
         }
       }
     }
+    const changedPaths = diffTreePaths(cwd, approvalToken.tree, commitTree)
     return {
       exitCode: 1,
       stderr: [
@@ -122,6 +141,9 @@ export async function runPreCommitHook(
         "The approved content changed after the approval.",
         `  approved tree: ${approvalToken.tree}`,
         `  commit tree:   ${commitTree}`,
+        ...(changedPaths.length > 0
+          ? ["", "Changed paths between approved tree and staged tree:", ...changedPaths.map((line) => `  ${line}`)]
+          : []),
         "",
         "Show the diff again and approve it again.",
         "",

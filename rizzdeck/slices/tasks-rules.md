@@ -2,6 +2,13 @@
   pending or failed; `--force` overrides that only when the developer says so.
 - **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`
   note.
+- **Claim before you work.** Opening an unclaimed `open` task (`get_task`, `task show <id> --session <id>`) reserves it for
+  your session for 5 minutes; after that, another session or a worker can claim it. A request that names the task in
+  `taskId` claims it for you.
+- **Conflicting tasks** (`--conflicts-with`, `conflictsWith`) may be worked on in any order, but not at the same time. While
+  one is `ongoing`, the other one is `waiting` (`conflicting-task`), and its claim is refused. Claim with `--parallel` /
+  `parallel: true` only after the user has agreed to parallel work: both sessions then get a notice, and the session that
+  lands second merges.
 - **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does
   not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a
   change never overwrites one that nobody looked at.
@@ -27,7 +34,10 @@
   without leaving expired `ongoing` claims behind. Recording a handoff atomically saves `task.handoff`, appends a `handoff` note, and
   releases any active claim held by the caller. Future `after` classifies `open` tasks as `waiting` (`handoff-wait`), due `to: "human"`
   classifies as `blocked` (`human-handoff`), both stay out of ready listings and require `--ignore-handoff` / `ignoreHandoff` to claim,
-  and claiming or closing clears the active `handoff` while keeping `notes[]` and version history.
+  and claiming or closing clears the active `handoff` while keeping `notes[]` and version history; an approved decision that sets the
+  status also clears a handoff to a human, because the decision is the answer.
+- **The lease follows the work**: your prompts and tool calls renew the lease of your claimed task, so `task renew` is only needed
+  for a longer lease. After a long pause, check that the task still names your session before you go on.
 - **The history** keeps every earlier state; a note changes no state and adds no version.
 - **A note that repeats the last note** of the task - the same kind and the same text - counts on
   that note instead of joining it: the note carries the count of the writings and the moment of

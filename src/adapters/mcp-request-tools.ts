@@ -48,6 +48,18 @@ export const REQUEST_TOOL_DEFINITIONS = [
     annotations: MUTATING,
   },
   {
+    name: "add_request_hold",
+    description: REQUEST_TOOL_DESCRIPTIONS.add_request_hold,
+    inputSchema: schemaOf("add_request_hold"),
+    annotations: MUTATING,
+  },
+  {
+    name: "lift_request_hold",
+    description: REQUEST_TOOL_DESCRIPTIONS.lift_request_hold,
+    inputSchema: schemaOf("lift_request_hold"),
+    annotations: MUTATING,
+  },
+  {
     name: "list_session_requests",
     description: REQUEST_TOOL_DESCRIPTIONS.list_session_requests,
     inputSchema: schemaOf("list_session_requests"),

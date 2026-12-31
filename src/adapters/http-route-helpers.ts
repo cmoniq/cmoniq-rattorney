@@ -91,6 +91,7 @@ export function statusForWorkRefusal(reason: WorkRefusal | undefined): number {
     reason === "conflict" ||
     reason === "verification-incomplete" ||
     reason === "focus-incomplete" ||
+    reason === "missing-capabilities" ||
     reason === "unlanded"
   ) {
     return 409

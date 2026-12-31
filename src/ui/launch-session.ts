@@ -18,7 +18,8 @@ import {
   terminalNotFoundDetail,
 } from "./launch-terminal.js"
 
-const MAX_RESUME_BODY_BYTES = 8 * 1024
+const MAX_RESUME_BODY_BYTES = 16 * 1024
+const MAX_RESUME_PROMPT_CHARS = 8_000
 const SAFE_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/
 
 export type ResumeSessionResult =
@@ -49,17 +50,23 @@ export function normalizeSessionIdeId(raw: string | undefined): LaunchIdeId | un
   return undefined
 }
 
-/** Build argv-only resume flags for attaching an agentic IDE to an existing session id. */
-export function buildResumeSessionArgs(ideId: LaunchIdeId, sessionId: string, cwd: string): readonly string[] {
+/** Build argv-only resume flags for attaching an agentic IDE to an existing session id (with optional reply prompt). */
+export function buildResumeSessionArgs(
+  ideId: LaunchIdeId,
+  sessionId: string,
+  cwd: string,
+  prompt?: string,
+): readonly string[] {
+  const cleanPrompt = prompt?.trim() || undefined
   switch (ideId) {
     case "opencode":
-      return ["--session", sessionId, cwd]
+      return cleanPrompt ? ["--session", sessionId, "--prompt", cleanPrompt, cwd] : ["--session", sessionId, cwd]
     case "claude-code":
-      return ["--resume", sessionId]
+      return cleanPrompt ? ["--resume", sessionId, cleanPrompt] : ["--resume", sessionId]
     case "antigravity":
-      return ["--conversation", sessionId]
+      return cleanPrompt ? ["--conversation", sessionId, "--prompt-interactive", cleanPrompt] : ["--conversation", sessionId]
     case "codex":
-      return ["resume", sessionId]
+      return cleanPrompt ? ["resume", sessionId, cleanPrompt] : ["resume", sessionId]
   }
 }
 
@@ -72,11 +79,11 @@ function isExistingDir(path: string | undefined): path is string {
   }
 }
 
-/** Read and validate a `POST /api/launch/session` JSON payload (`{ sessionId, ide? }`). */
+/** Read and validate a `POST /api/launch/session` JSON payload (`{ sessionId, ide?, prompt? }`). */
 export async function readResumeSessionBody(
   req: IncomingMessage,
 ): Promise<
-  | { readonly ok: true; readonly sessionId: string; readonly ide?: string }
+  | { readonly ok: true; readonly sessionId: string; readonly ide?: string; readonly prompt?: string }
   | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
 > {
   const chunks: Buffer[] = []
@@ -85,7 +92,7 @@ export async function readResumeSessionBody(
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     total += buf.length
     if (total > MAX_RESUME_BODY_BYTES) {
-      return { ok: false, status: 413, error: "payload_too_large", detail: "Resume request body exceeds 8 KB." }
+      return { ok: false, status: 413, error: "payload_too_large", detail: "Resume request body exceeds 16 KB." }
     }
     chunks.push(buf)
   }
@@ -109,7 +116,26 @@ export async function readResumeSessionBody(
     }
   }
   const ide = typeof obj.ide === "string" && obj.ide.trim() ? obj.ide.trim() : undefined
-  return { ok: true, sessionId, ...(ide ? { ide } : {}) }
+  let prompt: string | undefined
+  if (obj.prompt !== undefined) {
+    if (typeof obj.prompt !== "string") {
+      return { ok: false, status: 400, error: "invalid_prompt", detail: "Field `prompt` must be a string." }
+    }
+    if (obj.prompt.includes("\0")) {
+      return { ok: false, status: 400, error: "invalid_prompt", detail: "Field `prompt` cannot contain NUL bytes." }
+    }
+    const trimmedPrompt = obj.prompt.trim()
+    if (trimmedPrompt.length > MAX_RESUME_PROMPT_CHARS) {
+      return {
+        ok: false,
+        status: 400,
+        error: "invalid_prompt",
+        detail: `Field \`prompt\` exceeds ${MAX_RESUME_PROMPT_CHARS} characters.`,
+      }
+    }
+    if (trimmedPrompt) prompt = trimmedPrompt
+  }
+  return { ok: true, sessionId, ...(ide ? { ide } : {}), ...(prompt ? { prompt } : {}) }
 }
 
 /** Spawn a detached interactive terminal attaching the target IDE to an existing rattorney session. */
@@ -118,6 +144,7 @@ export function resumeSessionInIde(
     readonly sessionId: string
     readonly ideId: LaunchIdeId
     readonly repoDir?: string
+    readonly prompt?: string
   },
   options: IdeLauncherOptions = {},
 ): ResumeSessionResult {
@@ -190,7 +217,7 @@ export function resumeSessionInIde(
 
   const ideArgs = [
     ...(override?.extra_args ?? []),
-    ...buildResumeSessionArgs(spec.id, input.sessionId, cwd),
+    ...buildResumeSessionArgs(spec.id, input.sessionId, cwd, input.prompt),
   ]
   const prepared = prepareTerminalLaunch({
     terminal,

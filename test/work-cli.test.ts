@@ -270,6 +270,7 @@ test("the two-tier tools keep the body and the notes out of the listings", async
 		"effectiveStatus",
 		"holdReasons",
 		"id",
+		"isReady",
 		"project",
 		"shortId",
 		"status",

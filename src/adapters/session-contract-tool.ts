@@ -6,34 +6,33 @@
  * so OpenCode, Claude Code, and Antigravity share one implementation (SRQ-RAT-002, 017, 072, 075, 139).
  */
 
-import { resolve } from "node:path"
-import { isShellTool, shellCommandOf, type Action, type AgenticIde, type Event, type Tool, type ToolHost } from "@cmoniq/cmoniq-ide-adapter"
+import type { Action, AgenticIde, Event, Tool, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import type { FeaturesConfig } from "../charter/features.js"
 import { resolveCheckoutGuardMode, type CheckoutGuardMode } from "../core/checkout-guard.js"
-import { isScratchTempOnlyShellWrite } from "../core/focus-gate.js"
 import { RequestContractEngine } from "../core/engine.js"
-import { guardVerdict, resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
+import { resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
-import { extractWrittenPaths, isRattorneyWorkCommand, toolChangesSomething } from "../core/write-detect.js"
+import { toolChangesSomething } from "../core/write-detect.js"
 import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
 import type { Store } from "../store/types.js"
-import type { ContractPublicationInput } from "./contract-publisher.js"
+import type { ContractPublicationInput, ContractWakeupSignals } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
 import { requirementFactsOf } from "./contract-requirement-facts.js"
+import { evaluateWriteGates } from "./evaluate-write-gates.js"
 import { handlePromptEvent } from "./handle-prompt-event.js"
-import { handleSessionEnd } from "./handle-session-end.js"
+import { endsOnlyTheTurn, handleSessionEnd } from "./handle-session-end.js"
 import { handleToolAfter } from "./handle-tool-after.js"
+import { clearDeferredWakeupState } from "../guidance/deferred-wakeup-policy.js"
 import { keepSignOfLife } from "./keep-sign-of-life.js"
-import { toRepoRelative } from "./opencode-format.js"
-import { evaluatePrimaryCheckoutGuard } from "./primary-checkout-guard.js"
-import { evaluateWriteScopeAndOverlaps } from "./session-contract-scope.js"
-import { evaluateSessionFocusWriteGate } from "./session-focus-gate.js"
-import { evaluateRequirementWriteGate, recordSessionRequirementLookup } from "./session-requirement-gate.js"
+import { readSessionIdleMs } from "../worktree/session-activity.js"
+import { LeaseKeeper } from "./lease-keeper.js"
+import { takeParallelWorkNotices } from "./parallel-work-notices.js"
+import { recordSessionRequirementLookup } from "./session-requirement-gate.js"
 import { createSessionWarningStore } from "./session-warning-store.js"
 import { unrecordedShellCommand } from "./shell-command-message.js"
-import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, WORK_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
+import { CONTAINER_TOOLS, FOCUS_TOOLS, MEMORY_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 
 /** Resolved checkout directory, repository root, and git worktree facts for one session step. */
 export interface ResolvedSessionCheckout {
@@ -64,6 +63,7 @@ export interface SessionContractToolDeps {
   readonly guardMode?: (repoRoot: string) => GuardMode
   readonly checkoutGuardMode?: (facts: WorktreeFacts | undefined, worktreeDeclared?: boolean) => CheckoutGuardMode
   readonly publishContract?: (ide: AgenticIde, sessionId: string, input?: ContractPublicationInput) => Promise<void>
+  readonly publishWakeups?: (ide: AgenticIde, sessionId: string, signals?: ContractWakeupSignals) => Promise<void>
   readonly recoverRecordIfMissing?: (sessionId: string) => Promise<MessageRecord | undefined>
   readonly onPromptRecorded?: (sessionId: string, saved: MessageRecord, hadPriorRecords: boolean) => Promise<void> | void
   readonly onFailOpen?: (where: string, err: unknown) => void
@@ -75,8 +75,15 @@ export interface SessionContractToolDeps {
 export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
   const sessionCwd = new Map<string, string>()
   const warnings = createSessionWarningStore(deps.warningStateDir)
+  /** Nothing else of a step waits for these notices: a store that does not answer costs only them. */
+  const parallelWorkNotices = (sessionId: string): Promise<Action[]> =>
+    takeParallelWorkNotices(deps.store, sessionId, warnings).catch((err) => {
+      deps.onFailOpen?.("parallel-work", err)
+      return []
+    })
   const warnedOverlaps = new Set<string>()
   const repairedRecords = new Set<string>()
+  const leaseKeeper = new LeaseKeeper(deps.store)
   // The host of the agentic IDE: the interface hands it to the tool, and it knows where the
   // session works.
   let host: ToolHost | undefined
@@ -139,11 +146,47 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
     },
 
     async handle(event: Event): Promise<readonly Action[]> {
-      if (deps.enabled === false) return []
+      if (deps.enabled === false) {
+        if (deps.features?.tasks !== false && deps.publishWakeups) {
+          try {
+            if (event.kind === "prompt" && event.origin !== "program") {
+              const prompt = event.prompt.trim()
+              if (prompt) await deps.publishWakeups(event.ide, event.sessionId, { prompt, advanceTurn: true })
+            } else if (event.kind === "tool.after") {
+              const paths = [
+                ...(event.path ? [event.path] : []),
+                ...(Array.isArray(event.changedPaths) ? event.changedPaths : []),
+              ]
+              if (event.command || paths.length > 0) {
+                await deps.publishWakeups(event.ide, event.sessionId, {
+                  ...(event.command ? { command: event.command } : {}),
+                  ...(paths.length > 0 ? { paths } : {}),
+                })
+              }
+            } else if (event.kind === "session.end" && !endsOnlyTheTurn(event.ide, event.reason)) {
+              clearDeferredWakeupState(event.ide, event.sessionId, deps.focusEnv)
+            }
+          } catch (err) {
+            deps.onFailOpen?.("deferred-wakeup", err)
+          }
+        }
+        return []
+      }
+      let priorIdleMs: number | undefined
       try {
-        if (deps.activityStateDir) keepSignOfLife(deps.activityStateDir, event)
+        if (deps.activityStateDir) {
+          if (event.kind === "prompt" && event.origin !== "program") {
+            priorIdleMs = readSessionIdleMs(deps.activityStateDir, event.sessionId, Date.now())
+          }
+          keepSignOfLife(deps.activityStateDir, event)
+        }
       } catch (err) {
         deps.onFailOpen?.("session-activity", err)
+      }
+      try {
+        await leaseKeeper.onEvent(event)
+      } catch (err) {
+        deps.onFailOpen?.("lease-renewal", err)
       }
 
       if (event.kind === "session.start") {
@@ -158,10 +201,12 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           features: deps.features,
           standaloneContractCue: deps.standaloneContractCue,
           warnedOverlaps,
+          priorIdleMs,
           checkoutOf,
           requirementFacts,
           onPromptRecorded: deps.onPromptRecorded,
           publishContract: deps.publishContract,
+          takeParallelWorkNotices: parallelWorkNotices,
           onFailOpen: deps.onFailOpen,
         })
       }
@@ -197,87 +242,33 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
         }
         if (!toolChangesSomething(tool, input)) return []
 
-        const actions: Action[] = []
         try {
           const checkout = await checkoutOf(event.sessionId, event.cwd)
-          await deps.engine.reopenUnconfirmed(event.sessionId)
-          if (deps.recoverRecordIfMissing && !(await deps.engine.governingRecord(event.sessionId))) {
-            await deps.recoverRecordIfMissing(event.sessionId)
-          }
-          const gate = await deps.engine.checkGate({ session: event.sessionId, tool, input, toolStyle: "tools" })
-          if (!gate.allowed) {
-            deps.log?.(`rattorney: gate denied session_id=${event.sessionId} state=${gate.state ?? "none"} tool=${tool}`)
-            const baseReason = gate.reason ?? "Request contract gate denied this write."
-            // Every IDE names the session: the tools of the contract are called over MCP,
-            // and the call has to land in the session that the gate holds.
-            const reason = `${baseReason}\nSession id for MCP/CLI calls: ${event.sessionId}`
-            return [{ kind: "refuse", reason }]
-          }
-
-          const { dir, repoRoot, facts } = checkout
-          const rawWritten = extractWrittenPaths(tool, input, dir)
-          const written = rawWritten.map((p) => toRepoRelative(p, dir, repoRoot))
-          // Store-only rattorney work tools and CLI commands never touch repository files (SRQ-RAT-175).
-          const isRattorneyWorkTool =
-            WORK_TOOLS.has(bareTool) || (isShellTool(tool) && isRattorneyWorkCommand(shellCommandOf(input)))
-
-          if (!isRattorneyWorkTool) {
-            const mode = guardModeOf(repoRoot, facts?.repoCommon)
-            const guardFacts = mode !== "off" ? (facts && resolve(facts.repoRoot) === resolve(repoRoot) ? facts : (resolveFacts(repoRoot) ?? facts)) : undefined
-            if (guardFacts) {
-              const verdict = guardVerdict(guardFacts, mode)
-              if (verdict.action === "block") {
-                deps.log?.(`rattorney: main guard denied session_id=${event.sessionId} mode=${mode}`)
-                return [{ kind: "refuse", reason: verdict.reason ?? "The main-branch guard refuses this write." }]
-              }
-              if (verdict.action === "warn" && verdict.reason && !warnings.has(event.sessionId, "main")) {
-                warnings.mark(event.sessionId, "main")
-                actions.push({ kind: "say", text: verdict.reason })
-              }
-            }
-            const checkoutVerdict = evaluatePrimaryCheckoutGuard({
-              sessionId: event.sessionId, dir, facts, tool, input, rawWrittenPaths: rawWritten, resolveFacts, checkoutGuardModeOf,
-            })
-            if (checkoutVerdict.action === "block") {
-              deps.log?.(`rattorney: checkout guard denied session_id=${event.sessionId}`)
-              return [{ kind: "refuse", reason: checkoutVerdict.reason ?? "The checkout guard refuses this write." }]
-            }
-            if (checkoutVerdict.action === "warn" && checkoutVerdict.reason && !warnings.has(event.sessionId, "checkout")) {
-              warnings.mark(event.sessionId, "checkout")
-              actions.push({ kind: "say", text: checkoutVerdict.reason })
-            }
-          }
-
-          const scope = await evaluateWriteScopeAndOverlaps({
+          return await evaluateWriteGates({
             engine: deps.engine,
+            ide: event.ide,
             sessionId: event.sessionId,
-            repoRoot,
-            facts,
-            written,
+            tool,
+            bareTool,
+            input,
+            checkout,
+            features: deps.features,
+            focusEnv: deps.focusEnv,
+            warnings,
             warnedOverlaps,
+            resolveFacts,
+            guardModeOf,
+            checkoutGuardModeOf,
+            recoverRecordIfMissing: deps.recoverRecordIfMissing,
+            parallelWorkNotices,
+            onFailOpen: deps.onFailOpen,
             log: deps.log,
           })
-          if (scope.refused) return [scope.refused]
-          actions.push(...scope.notices)
-
-          const reqGate = await evaluateRequirementWriteGate({
-            engine: deps.engine, sessionId: event.sessionId, repoRoot, written, features: deps.features, env: deps.focusEnv, log: deps.log,
-          })
-          if (!reqGate.allowed) return [{ kind: "refuse", reason: reqGate.reason }]
-
-          const isScratchTempWrite = isShellTool(tool) && isScratchTempOnlyShellWrite(shellCommandOf(input), dir, repoRoot)
-          if (!isRattorneyWorkTool && !isScratchTempWrite) {
-            const focusGate = await evaluateSessionFocusWriteGate({
-              engine: deps.engine, sessionId: event.sessionId, features: deps.features, env: deps.focusEnv, log: deps.log,
-            })
-            if (!focusGate.allowed) return [{ kind: "refuse", reason: focusGate.reason }]
-          }
         } catch (err) {
           // Store unreachable: fail open (SRQ-RAT-017).
           deps.onFailOpen?.("execute.before", err)
           return []
         }
-        return actions
       }
 
       if (event.kind === "tool.after") {
@@ -286,6 +277,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           checkoutOf,
           requirementFacts,
           publishContract: deps.publishContract,
+          publishWakeups: deps.publishWakeups,
           onFailOpen: deps.onFailOpen,
         })
       }
@@ -304,6 +296,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
             host,
             repairedRecords,
             publish: async () => { await deps.publishContract?.(event.ide, event.sessionId, { requirements: await requirementFacts(event.sessionId, checkout) }) },
+            env: deps.focusEnv,
             log: deps.log,
             findProcessInside: deps.findProcessInside,
           })

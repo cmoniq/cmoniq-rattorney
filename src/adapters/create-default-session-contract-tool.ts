@@ -36,6 +36,14 @@ export function createDefaultSessionContractTool(): Tool {
     reqcoonActive ? createRequirementLookup({ root: process.cwd() }) : undefined,
   )
   const publishers = new Map<AgenticIde, ReturnType<typeof createContractPublisher>>()
+  const publisherFor = (ide: AgenticIde) => {
+    let pub = publishers.get(ide)
+    if (!pub) {
+      pub = createContractPublisher({ engine, store, program: ide, features })
+      publishers.set(ide, pub)
+    }
+    return pub
+  }
   return createSessionContractTool({
     engine,
     store,
@@ -45,12 +53,10 @@ export function createDefaultSessionContractTool(): Tool {
     activityStateDir: defaultSessionActivityDir(),
     standaloneContractCue: () => !isRizzstructionsActive(),
     publishContract: async (ide, sessionId, input) => {
-      let pub = publishers.get(ide)
-      if (!pub) {
-        pub = createContractPublisher({ engine, store, program: ide })
-        publishers.set(ide, pub)
-      }
-      await pub.publish(sessionId, input)
+      await publisherFor(ide).publish(sessionId, input)
+    },
+    publishWakeups: async (ide, sessionId, signals) => {
+      await publisherFor(ide).publishWakeups(sessionId, signals)
     },
   })
 }

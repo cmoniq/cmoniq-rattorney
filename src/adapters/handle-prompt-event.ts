@@ -2,6 +2,7 @@ import type { Action, AgenticIde, PromptEvent, ToolHost } from "@cmoniq/cmoniq-i
 import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { MessageRecord } from "../core/model.js"
+import { formatPassiveExpiryNotice } from "../core/no-reply-expiry.js"
 import { refreshCleanSessionWorktree } from "../worktree/refresh-session-worktree.js"
 import { promptDriftAdvisory } from "../worktree/worktree-overlaps.js"
 import { standaloneContractCueText, type ContractPublicationInput } from "./contract-publisher.js"
@@ -29,10 +30,13 @@ export interface HandlePromptEventDeps {
   readonly features?: FeaturesConfig
   readonly standaloneContractCue?: boolean | (() => boolean)
   readonly warnedOverlaps: Set<string>
+  readonly priorIdleMs?: number
   readonly checkoutOf: (sessionId: string, explicit?: string) => Promise<ResolvedSessionCheckout>
   readonly requirementFacts: (sessionId: string, checkout: ResolvedSessionCheckout) => Promise<ContractRequirementFacts>
   readonly onPromptRecorded?: (sessionId: string, saved: MessageRecord, hadPriorRecords: boolean) => Promise<void> | void
   readonly publishContract?: (ide: AgenticIde, sessionId: string, input?: ContractPublicationInput) => Promise<void>
+  /** Take the notices about a conflicting task that another session has claimed (`SRQ-RAT-225`). */
+  readonly takeParallelWorkNotices?: (sessionId: string) => Promise<readonly Action[]>
   readonly onFailOpen?: (where: string, err: unknown) => void
 }
 
@@ -69,13 +73,21 @@ export async function handlePromptEvent(
       branch: checkout.facts?.branch,
       repoCommon: checkout.facts?.repoCommon,
       ...messageFieldsOf(event, deps.features?.promptProvenance ?? DEFAULT_FEATURES.promptProvenance),
+      ...(deps.priorIdleMs !== undefined
+        ? { expireOptions: { readSessionIdleMs: () => deps.priorIdleMs } }
+        : {}),
     })
     if (fromProgram) return []
     recordedUserPrompt = true
+    const noticed = await deps.engine.consumeNoReplyNotices(event.sessionId, saved.received)
+    const expiryNotice = formatPassiveExpiryNotice(noticed)
+    if (expiryNotice) promptActions.push({ kind: "say", text: expiryNotice })
+    promptActions.push(...((await deps.takeParallelWorkNotices?.(event.sessionId)) ?? []))
     await deps.onPromptRecorded?.(event.sessionId, saved, hadPrior)
     await deps.publishContract?.(event.ide, event.sessionId, {
       current: saved,
       requirements: await deps.requirementFacts(event.sessionId, checkout),
+      wakeupSignals: { prompt, turnKey: saved.id },
     })
   } catch (err) {
     deps.onFailOpen?.("prompt", err)

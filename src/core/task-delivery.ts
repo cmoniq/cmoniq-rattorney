@@ -1,5 +1,5 @@
 import type { Store } from "../store/types.js"
-import { isShortTaskId, resolveShortTaskId } from "./task-short-id.js"
+import { isShortTaskId, resolveTaskId, ShortTaskIdError } from "./task-short-id.js"
 import { nowIso } from "./work-clock.js"
 import { isClaimActive, type Task } from "./work-model.js"
 import type { WorkOutcome, WriteOptions } from "./work-outcome.js"
@@ -150,15 +150,14 @@ export async function recordMergedPrDelivery(
 
   let stored = await store.getTask(input.taskId)
   if (!stored && isShortTaskId(input.taskId)) {
-    const docs = await store.listTasks()
-    const resolved = resolveShortTaskId(
-      docs.map((doc) => doc.value),
-      input.taskId,
-    )
-    if (resolved.ok && resolved.id) {
-      stored = await store.getTask(resolved.id)
-    } else if (!resolved.ok && resolved.message?.includes("names ")) {
-      return { ok: false, reason: "conflict", detail: resolved.message }
+    try {
+      const targetId = await resolveTaskId(store, input.taskId)
+      stored = await store.getTask(targetId)
+    } catch (err) {
+      if (!(err instanceof ShortTaskIdError)) throw err
+      if (err.message.includes(" names ")) {
+        return { ok: false, reason: "conflict", detail: err.message }
+      }
     }
   }
   if (!stored) {

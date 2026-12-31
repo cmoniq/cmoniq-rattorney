@@ -9,7 +9,7 @@
  *
  * Usage: `node scripts/build_page.mjs`
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
@@ -51,11 +51,17 @@ function compilePageModule(filePath) {
   return outputText
 }
 
+/** What `tsc` writes beside the `.js` file of a page module that a test imports. */
+const COMPILER_BY_PRODUCTS = [".d.ts", ".js.map"]
+
 const files = new Map()
+const byProducts = new Set()
 for (const name of readdirSync(SOURCE)) {
   const fullPath = join(SOURCE, name)
-  if (name.endsWith(".ts")) files.set(name.replace(/\.ts$/, ".js"), compilePageModule(fullPath))
-  else files.set(name, readFileSync(fullPath))
+  if (name.endsWith(".ts")) {
+    files.set(name.replace(/\.ts$/, ".js"), compilePageModule(fullPath))
+    for (const suffix of COMPILER_BY_PRODUCTS) byProducts.add(name.replace(/\.ts$/, suffix))
+  } else files.set(name, readFileSync(fullPath))
 }
 
 for (const name of DESIGN_STYLESHEETS) files.set(name, readFileSync(join(STYLESHEETS, name)))
@@ -106,6 +112,9 @@ for (const [name, content] of files) {
   writeFileSync(staged, content)
   renameSync(staged, join(TARGET, name))
 }
+
+// The workspace build prunes these files; a build with plain `tsc` leaves them here.
+for (const name of byProducts) rmSync(join(TARGET, name), { force: true })
 
 const leftovers = readdirSync(TARGET).filter((name) => !files.has(name) && !name.endsWith(".tmp"))
 if (leftovers.length > 0) {

@@ -19,6 +19,7 @@ export const ALLOWED_PATCH_KEYS = new Set([
   "addTags",
   "removeTags",
   "blockedBy",
+  "conflictsWith",
   "batch",
   "taskFocus",
   "wakeUp",

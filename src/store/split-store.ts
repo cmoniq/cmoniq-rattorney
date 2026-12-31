@@ -214,6 +214,12 @@ export class SplitStore implements Store {
     await this.shared.putTaskIfMatch(task, expectedRev)
   }
 
+  async putTaskIfOnline(task: Task, expectedRev: string | undefined): Promise<boolean> {
+    if (this.shared.putTaskIfOnline) return await this.shared.putTaskIfOnline(task, expectedRev)
+    await this.shared.putTaskIfMatch(task, expectedRev)
+    return true
+  }
+
   async putTasksIfMatch(
     entries: ReadonlyArray<{ readonly task: Task; readonly expectedRev: string | undefined }>,
   ): Promise<

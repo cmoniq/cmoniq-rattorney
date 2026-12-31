@@ -1,21 +1,14 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import {
-  abilityCatalogFile,
-  focusStateDir,
-  unknownAbilities,
-} from "@cmoniq/cmoniq-ide-adapter"
-import type { TaskFocusStep, TaskFocusStepInput } from "./work-model.js"
+import { abilityCatalogFile, focusStateDir } from "@cmoniq/cmoniq-ide-adapter"
+import type { TaskFocusStep } from "./work-model.js"
 
 /**
- * Task focus validation, profile resolution, and session lower-bound lock management
+ * Task focus catalog loading, step-index queries, and session lower-bound lock management
  * (SRQ-RAT-181, SRQ-RAT-182).
  *
- * A task focus is an ordered sequence of 1+ focus steps. Each step names a focus profile,
- * inline abilities, or both, resolved against the machine ability catalog (`abilities.json`).
- * While a step is active in a session, a sibling lock file in the focus state directory holds
- * the mandatory lower bound so `focus_work` can add abilities on top without dropping required
- * abilities of the active step.
+ * Validation lives in `task-focus-validation.ts` and capability availability assessment lives in
+ * `task-focus-capabilities.ts`; both are re-exported here for callers.
  */
 
 /** The machine ability catalog, including optional named focus profiles. */
@@ -63,10 +56,27 @@ export {
   type FocusUnloadReason,
 } from "./focus-unload.js"
 
-/** Result of validating and resolving a taskFocus step list. */
-export type TaskFocusValidation =
-  | { readonly ok: true; readonly steps: readonly TaskFocusStep[] }
-  | { readonly ok: false; readonly detail: string }
+export {
+  assessTaskCapabilities,
+  buildCapabilityReassignmentHint,
+  effectiveRecommendedCapabilities,
+  effectiveRequiredCapabilities,
+  formatCapabilityRef,
+  formatMissingCapabilitiesClaimRefusal,
+  formatMissingStepSummary,
+  formatStepCapabilitiesLabel,
+  resolveCapabilityRef,
+  type MissingStepCapabilities,
+  type ResolvedCapabilityRef,
+  type TaskCapabilityAssessment,
+} from "./task-focus-capabilities.js"
+
+export {
+  taskRequiresFocus,
+  validateFocusStepActionEnvelope,
+  validateTaskFocusSteps,
+  type TaskFocusValidation,
+} from "./task-focus-validation.js"
 
 /**
  * Read the machine ability catalog (`abilities.json`), including `focusProfiles` when present.
@@ -101,131 +111,6 @@ export function readAbilityCatalogData(
     }
   }
   return { abilities, focusProfiles }
-}
-
-/** Whether creating a task with these attributes requires a non-empty `taskFocus` (SRQ-RAT-181). */
-export function taskRequiresFocus(input: { batch?: unknown; chain?: string }): boolean {
-  return input.batch !== undefined || input.chain === "audit-plans"
-}
-
-/**
- * Validate and resolve an ordered sequence of task focus steps against the machine ability catalog.
- *
- * Refuses:
- * - missing ability catalog
- * - empty step list
- * - missing/empty step label
- * - step with neither focus profile nor abilities
- * - unknown focus profile (listing valid profile names from the catalog)
- * - unknown abilities (listing valid ability names from the catalog)
- */
-export function validateTaskFocusSteps(
-  rawSteps: readonly TaskFocusStepInput[] | unknown,
-  catalog: AbilityCatalogData | undefined,
-): TaskFocusValidation {
-  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
-    return {
-      ok: false,
-      detail: "A task focus needs at least one focus step with a label and a focus profile or abilities.",
-    }
-  }
-  if (!catalog) {
-    return {
-      ok: false,
-      detail:
-        "The ability catalog of the machine is not available: rizzstructions writes it from the target registry. " +
-        "Let rizzstructions publish the ability catalog before setting a task focus.",
-    }
-  }
-
-  const validProfiles = Object.keys(catalog.focusProfiles).sort()
-  const resolvedSteps: TaskFocusStep[] = []
-
-  for (let i = 0; i < rawSteps.length; i += 1) {
-    const stepNum = i + 1
-    const entry = rawSteps[i]
-    if (typeof entry !== "object" || entry === null) {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} must be an object with a non-empty label and a focus profile or abilities.`,
-      }
-    }
-    const raw = entry as { label?: unknown; profile?: unknown; abilities?: unknown }
-    const label = typeof raw.label === "string" ? raw.label.trim() : ""
-    if (!label) {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} is missing a non-empty label.`,
-      }
-    }
-
-    const profile = typeof raw.profile === "string" ? raw.profile.trim() : undefined
-    if (raw.profile !== undefined && typeof raw.profile !== "string") {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} (${label}) has an invalid profile value; expected a profile name string.`,
-      }
-    }
-
-    let inlineAbilities: string[] | undefined
-    if (raw.abilities !== undefined) {
-      if (!Array.isArray(raw.abilities)) {
-        return {
-          ok: false,
-          detail: `Focus step #${stepNum} (${label}) has an invalid abilities field; expected a list of ability names.`,
-        }
-      }
-      inlineAbilities = raw.abilities
-        .filter((a): a is string => typeof a === "string" && a.trim() !== "")
-        .map((a) => a.trim())
-    }
-
-    if (!profile && (!inlineAbilities || inlineAbilities.length === 0)) {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} (${label}) needs a focus profile, at least one ability, or both.`,
-      }
-    }
-
-    let profileAbilities: readonly string[] = []
-    if (profile) {
-      if (!Object.prototype.hasOwnProperty.call(catalog.focusProfiles, profile)) {
-        const available = validProfiles.length > 0 ? validProfiles.join(", ") : "(none)"
-        return {
-          ok: false,
-          detail: `Focus step #${stepNum} (${label}) names unknown focus profile "${profile}". Valid focus profiles: ${available}.`,
-        }
-      }
-      profileAbilities = catalog.focusProfiles[profile]
-    }
-
-    const combined = [...profileAbilities, ...(inlineAbilities ?? [])]
-    const unknown = unknownAbilities(combined, catalog.abilities)
-    if (unknown.length > 0) {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} (${label}) names unknown abilities: ${unknown.join(", ")}. Valid abilities: ${catalog.abilities.join(", ")}.`,
-      }
-    }
-
-    const resolvedAbilities = [...new Set(combined)]
-    if (resolvedAbilities.length === 0) {
-      return {
-        ok: false,
-        detail: `Focus step #${stepNum} (${label}) resolved to no abilities.`,
-      }
-    }
-
-    resolvedSteps.push({
-      label,
-      ...(profile ? { profile } : {}),
-      ...(inlineAbilities && inlineAbilities.length > 0 ? { abilities: inlineAbilities } : {}),
-      resolvedAbilities,
-      status: "pending",
-    })
-  }
-
-  return { ok: true, steps: resolvedSteps }
 }
 
 /** 0-based index of the first unfinished focus step (`pending` or `active`), or `-1` if all finished. */

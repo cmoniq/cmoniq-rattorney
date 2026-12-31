@@ -59,10 +59,15 @@ export function renderMessageView(
   session: string,
   records: readonly MessageRecord[],
   parts: ReadonlySet<MessageViewPart>,
+  asJson = false,
 ): string {
   const governing = governingOf(records)
-  if (!governing) return noMessageText(session)
-  if (parts.size === 0) return governing.prompt
+  if (!governing) return asJson ? JSON.stringify({ session, messages: [] }, null, 2) : noMessageText(session)
+  if (parts.size === 0) {
+    return asJson
+      ? JSON.stringify({ session, messages: [viewOf(governing, false, false, false)] }, null, 2)
+      : governing.prompt
+  }
 
   // History begins at the first user or unknown prompt. In a program-only
   // session the last prompt governs, but earlier programs are never user history.

@@ -1,7 +1,7 @@
 /**
  * Lightweight per-session warning store that survives `cli-daemon` and hook-per-process
- * respawns so one-time guard advisories (`main` branch, primary checkout) never repeat
- * mid-session (`SRQ-RAT-002`).
+ * respawns so one-time guard advisories (`main` branch, primary checkout; `SRQ-RAT-002`) and the
+ * notices about parallel work (`SRQ-RAT-225`) never repeat mid-session.
  *
  * Keeps an in-memory map for long-lived hosts and mirrors markers to `stateDir` when wired,
  * failing open on any filesystem or parse error.
@@ -12,8 +12,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-/** One-time per-session guard warning categories tracked across hook invocations. */
-export type SessionWarningKind = "main" | "checkout"
+/** One-time per-session warnings tracked across hook invocations: guards, parallel claims, and focus advisories. */
+export type SessionWarningKind =
+  | "main"
+  | "checkout"
+  | `${typeof PARALLEL_PREFIX}${string}`
+  | `${typeof FOCUS_PREFIX}${string}`
+
+const PARALLEL_PREFIX = "parallel:"
+const FOCUS_PREFIX = "focus:"
 
 const SESSION_DIGEST_HEX_LEN = 20
 
@@ -38,6 +45,9 @@ function readPersistedKinds(stateDir: string, sessionId: string): Set<SessionWar
     const out = new Set<SessionWarningKind>()
     for (const item of parsed.kinds) {
       if (item === "main" || item === "checkout") out.add(item)
+      else if (typeof item === "string" && (item.startsWith(PARALLEL_PREFIX) || item.startsWith(FOCUS_PREFIX))) {
+        out.add(item as SessionWarningKind)
+      }
     }
     return out
   } catch {

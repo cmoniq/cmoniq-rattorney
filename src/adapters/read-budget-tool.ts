@@ -1,17 +1,24 @@
 /**
  * The read budget as a tool of the agentic IDE adapter interface.
  *
- * The budget counts the reads of a session while the rattorney reading is missing: the warning
- * rides on the result of the read (the action attach), and a read past the limit is refused
- * (the action refuse).
+ * Default charters ship `limit: 0` (no budget). When the active charter configures a positive
+ * limit, the budget counts reads while the rattorney reading is missing, attaches a warning on
+ * `tool.after`, records confirmed warning delivery via `onHandoff`, and refuses reads past the
+ * limit only after at least one warning reached a confirmed host boundary (SRQ-RAT-140).
  */
 
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { xdgStateHome } from "@cmoniq/cmoniq-config"
-import { isShellTool, shellCommandOf, type Action, type Event, type Tool } from "@cmoniq/cmoniq-ide-adapter"
+import {
+  isShellTool,
+  shellCommandOf,
+  type Action,
+  type Event,
+  type Tool,
+  type ToolHandoffOutcome,
+} from "@cmoniq/cmoniq-ide-adapter"
 import { evidenceState } from "../core/model.js"
 import { STATE_READING } from "../core/states.js"
 import {
@@ -34,6 +41,7 @@ import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
 import { WorkEngine } from "../core/work-engine.js"
+import { recordHookGateEvent } from "../logging/gate-telemetry.js"
 import { resolveDefaultStore } from "../store/default-store.js"
 
 /** What the budget needs from the caller. */
@@ -47,6 +55,8 @@ export interface ReadBudgetToolDeps {
    * (Antigravity, Claude Code). Omit for in-memory tracking inside long-lived hosts (OpenCode).
    */
   stateDir?: string
+  /** Optional environment override for telemetry mode detection (tests). */
+  env?: NodeJS.ProcessEnv
   /** Write a line to the log of the tool. */
   log?: (line: string) => void
 }
@@ -55,6 +65,8 @@ interface SessionBudgetState {
   recordId: string
   used: number
   pending?: string
+  /** True once at least one warning `attach` reached a confirmed host boundary for `recordId`. */
+  notified?: boolean
 }
 
 /** Default directory where subprocess hooks persist per-session read-budget counts. */
@@ -127,6 +139,7 @@ function createStateAccessor(stateDir?: string) {
           recordId: parsed.recordId,
           used: parsed.used,
           ...(typeof parsed.pending === "string" ? { pending: parsed.pending } : {}),
+          ...(parsed.notified === true ? { notified: true } : {}),
         }
         memory.set(key, entry)
         return entry
@@ -202,19 +215,57 @@ export function createReadBudgetTool(deps: ReadBudgetToolDeps): Tool {
           return []
         }
         const current = state.read(event.ide, event.sessionId)
-        const priorUsed = current && current.recordId === recordId ? current.used : 0
+        const sameRecord = current !== undefined && current.recordId === recordId
+        const priorUsed = sameRecord ? current.used : 0
+        const priorNotified = sameRecord && current.notified === true
         const spent = priorUsed + 1
         if (spent > deps.limit) {
-          state.write(event.ide, event.sessionId, { recordId, used: spent })
-          deps.log?.(
-            `rattorney: read refused session_id=${event.sessionId} record=${recordId} reads=${spent} limit=${deps.limit}`,
-          )
-          return [{ kind: "refuse", reason: readBudgetRefusal(deps.limit, recordId) }]
+          if (priorNotified) {
+            state.write(event.ide, event.sessionId, { recordId, used: spent, notified: true })
+            recordHookGateEvent({
+              gate: "read_limit",
+              outcome: "refused",
+              reason: "read_limit_exceeded",
+              origin: event.ide,
+              workKey: recordId,
+              env: deps.env,
+            })
+            deps.log?.(
+              `rattorney: read refused session_id=${event.sessionId} record=${recordId} reads=${spent} limit=${deps.limit}`,
+            )
+            return [{ kind: "refuse", reason: readBudgetRefusal(deps.limit, recordId) }]
+          }
+          // Never refuse a read before a warning notice reached a confirmed host boundary
+          // (hosts without `attach` such as Antigravity, unattachable tool results, or parallel
+          // reads before `tool.after` completes — SRQ-RAT-140).
+          recordHookGateEvent({
+            gate: "read_limit",
+            outcome: "allowed",
+            reason: "no_confirmed_warning",
+            origin: event.ide,
+            workKey: recordId,
+            env: deps.env,
+          })
+          state.write(event.ide, event.sessionId, {
+            recordId,
+            used: spent,
+            pending: readBudgetWarning(deps.limit, spent, recordId),
+          })
+          return []
         }
+        recordHookGateEvent({
+          gate: "read_limit",
+          outcome: "allowed",
+          reason: "within_read_limit",
+          origin: event.ide,
+          workKey: recordId,
+          env: deps.env,
+        })
         state.write(event.ide, event.sessionId, {
           recordId,
           used: spent,
           pending: readBudgetWarning(deps.limit, spent, recordId),
+          ...(priorNotified ? { notified: true } : {}),
         })
         return []
       }
@@ -223,11 +274,32 @@ export function createReadBudgetTool(deps: ReadBudgetToolDeps): Tool {
         const current = state.read(event.ide, event.sessionId)
         if (!current?.pending) return []
         const warning = current.pending
-        state.write(event.ide, event.sessionId, { recordId: current.recordId, used: current.used })
+        state.write(event.ide, event.sessionId, {
+          recordId: current.recordId,
+          used: current.used,
+          ...(current.notified === true ? { notified: true } : {}),
+        })
         return [{ kind: "attach", text: warning }]
       }
 
       return []
+    },
+
+    onHandoff(outcome: ToolHandoffOutcome): void {
+      if (deps.limit <= 0) return
+      if (outcome.event.kind !== "tool.after") return
+      const delivered = outcome.actions.some(
+        (entry) =>
+          entry.action.kind === "attach" &&
+          (entry.status === "emitted" || entry.status === "replaced"),
+      )
+      if (!delivered) return
+      const current = state.read(outcome.ide, outcome.event.sessionId)
+      if (!current || current.notified === true) return
+      state.write(outcome.ide, outcome.event.sessionId, {
+        ...current,
+        notified: true,
+      })
     },
   }
 }

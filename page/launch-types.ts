@@ -3,6 +3,8 @@
 export type LaunchIdeId = "opencode" | "claude-code" | "antigravity" | "codex"
 export type LaunchEffort = "low" | "medium" | "high" | "xhigh" | "max"
 export type LaunchMode = "default" | "accept-edits" | "auto" | "plan"
+export type LaunchTarget = "interactive" | "supervisor"
+export type HumanHandoverResolution = "hand-back" | "ignore-handoff"
 
 export interface LaunchIdeInfo {
   readonly id: LaunchIdeId
@@ -11,10 +13,23 @@ export interface LaunchIdeInfo {
   readonly available: boolean
 }
 
+export interface LaunchDispatcherInfo {
+  readonly enabled: boolean
+  readonly label: string
+  readonly sessionPattern?: string
+  readonly defaultSummary?: string
+}
+
 export interface LauncherInfo {
   readonly enabled: boolean
   readonly terminal?: string
   readonly ides: readonly LaunchIdeInfo[]
+  readonly dispatcher?: LaunchDispatcherInfo
+}
+
+/** Return the configured external dispatcher seam when explicitly enabled (`ui.launch.dispatcher.enabled === true`). */
+export function getActiveDispatcher(launcher: LauncherInfo | undefined): LaunchDispatcherInfo | undefined {
+  return launcher?.dispatcher?.enabled ? launcher.dispatcher : undefined
 }
 
 export interface LaunchIdeCapabilities {
@@ -121,7 +136,16 @@ export interface LaunchTaskResponse {
   readonly warnings?: readonly string[]
 }
 
-export type LaunchTaskWarningKind = "backlog" | "blocked" | "predecessors" | "claimed" | "batch-race"
+export type LaunchTaskWarningKind =
+  | "backlog"
+  | "blocked"
+  | "vetoed"
+  | "human-handoff"
+  | "handoff-wait"
+  | "host-mismatch"
+  | "predecessors"
+  | "claimed"
+  | "batch-race"
 
 export interface LaunchTaskWarning {
   readonly taskId: string
@@ -145,4 +169,13 @@ export interface QueuedLaunchTask {
   readonly claimSessionId?: string
   readonly claimLeaseExpiresAt?: string
   readonly unresolvedBlockersCount?: number
+  readonly vetoed?: boolean
+  readonly vetoReason?: string
+  readonly handoff?: {
+    readonly to: "agent" | "human"
+    readonly summary: string
+    readonly host?: string
+    readonly after?: string
+  }
+  readonly deliveryHost?: string
 }

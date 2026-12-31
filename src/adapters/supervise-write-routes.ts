@@ -15,6 +15,7 @@ import {
 import type { WorkOutcome } from "../core/work-outcome.js"
 import type { Store } from "../store/types.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
+import { readConflictsWith } from "./conflicts-with-argument.js"
 import type { HttpAccess } from "./http-auth.js"
 import {
   decodePathSegment,
@@ -58,7 +59,7 @@ function respondTaskOutcome(
     respond(statusForWorkRefusal(res.reason), { error: { kind: res.reason ?? "invalid_request", message: res.detail ?? fallback } })
     return true
   }
-  respond(successStatus, { task: projectSuperviseTask(res.value) })
+  respond(successStatus, { task: projectSuperviseTask(res.value), ...(res.warning ? { warning: res.warning } : {}) })
   return true
 }
 
@@ -110,6 +111,7 @@ export async function handleSuperviseWriteRoute(
       if (!parsed.ok) return invalidRequest(respond, parsed.message)
       verification = parsed.items
     }
+    const conflictsWith = readConflictsWith(body.conflictsWith)
     const res = await work.createTask({
       title,
       project,
@@ -118,6 +120,7 @@ export async function handleSuperviseWriteRoute(
       ...(typeof body.chain === "string" ? { chain: body.chain } : {}),
       ...(Array.isArray(body.tags) ? { tags: body.tags } : {}),
       ...(Array.isArray(body.blockedBy) ? { blockedBy: body.blockedBy.filter((b): b is string => typeof b === "string") } : {}),
+      ...(conflictsWith ? { conflictsWith } : {}),
       ...(verification ? { verification } : {}),
       ...(batch ? { batch } : {}),
       ...(Array.isArray(body.taskFocus) ? { taskFocus: body.taskFocus as readonly TaskFocusStepInput[] } : {}),
@@ -182,6 +185,8 @@ export async function handleSuperviseWriteRoute(
     if (body.addTags !== undefined) patch.addTags = Array.isArray(body.addTags) ? body.addTags : [body.addTags]
     if (body.removeTags !== undefined) patch.removeTags = Array.isArray(body.removeTags) ? body.removeTags : [body.removeTags]
     if (Array.isArray(body.blockedBy)) patch.blockedBy = body.blockedBy.filter((b): b is string => typeof b === "string")
+    const conflictsWith = readConflictsWith(body.conflictsWith)
+    if (conflictsWith) patch.conflictsWith = conflictsWith
     if (body.taskFocus !== undefined) {
       if (!Array.isArray(body.taskFocus)) return invalidRequest(respond, "taskFocus must be an array.")
       patch.taskFocus = body.taskFocus as readonly TaskFocusStepInput[]
@@ -235,6 +240,7 @@ export async function handleSuperviseWriteRoute(
       ...(lease.leaseMs !== undefined ? { leaseMs: lease.leaseMs } : {}),
       ...(body.ignoreDependencies === true ? { ignoreDependencies: true } : {}),
       ...(body.ignoreHandoff === true ? { ignoreHandoff: true } : {}),
+      origin: "http",
       now: now(),
     })
     return respondTaskOutcome(res, respond, "Task could not be claimed.")

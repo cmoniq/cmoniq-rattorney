@@ -13,6 +13,7 @@
  */
 
 import { isShellTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
+import { validateAmbiguity } from "./reading-input.js"
 import { REQUEST_OPEN } from "./states.js"
 import type { MessageRecord, RequestEntry, RequestReading } from "./model.js"
 
@@ -151,10 +152,24 @@ export function recordAfterRequest(chain: RequestChain, record: MessageRecord | 
   const reading = readingOf(chain.words)
   if (!reading) return record
   if (reading.requests.length === 0) return { ...record, message: { ...(record.message ?? {}), chat: reading.chat } }
-  const raised: RequestEntry[] = reading.requests.map((request, index) => ({
-    id: `${record.stamp}_r${index + 1}`,
-    reading: request,
-    state: REQUEST_OPEN,
-  }))
+  const raised: RequestEntry[] = reading.requests.map((request, index) => {
+    // Only validated `blockedPaths` may narrow the gate in a chained shell reading; malformed
+    // `blockedPaths` falls back to an unscoped blocking ambiguity (fail-closed).
+    let sanitized: RequestReading = request
+    if (request && typeof request === "object" && request.ambiguity !== undefined) {
+      const checked = validateAmbiguity(request.ambiguity)
+      if (checked.ambiguity) {
+        sanitized = { ...request, ambiguity: checked.ambiguity }
+      } else if (typeof request.ambiguity === "object" && request.ambiguity !== null) {
+        const { blockedPaths: _ignored, ...restAmb } = request.ambiguity as unknown as Record<string, unknown>
+        sanitized = { ...request, ambiguity: restAmb as unknown as RequestReading["ambiguity"] }
+      }
+    }
+    return {
+      id: `${record.stamp}_r${index + 1}`,
+      reading: sanitized,
+      state: REQUEST_OPEN,
+    }
+  })
   return { ...record, requests: raised }
 }

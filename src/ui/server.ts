@@ -1,58 +1,41 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { dirname, extname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { hostname } from "node:os"
+import type { LocalLiveSessionsDeps } from "@cmoniq/cmoniq-ide-adapter"
 import { ShortTaskIdError } from "../core/task-short-id.js"
 import type { Store } from "../store/types.js"
+import { handleActionRoute } from "./action-routes.js"
 import { inspectBackendTopology, type BackendTopologyStatus } from "./backend-status.js"
-import {
-  createRattorneyCockpitDiscovery,
-  resolveSiblingCockpits,
-  type SiblingCockpits,
-} from "./cockpit-links.js"
-import { createGenMemo, formatHostUrl, loadAssetIndex, MIME_BY_EXTENSION, SECURITY_HEADERS, sendBytes, sendJson, sendStoreUnavailable } from "./http-helpers.js"
+import { createRattorneyCockpitDiscovery, resolveSiblingCockpits, type SiblingCockpits } from "./cockpit-links.js"
+import { handleHandoffRoute } from "./handoff-routes.js"
+import { createGenMemo, formatHostUrl, sendJson, sendStoreUnavailable } from "./http-helpers.js"
 import { inspectLauncher, type IdeLauncherOptions } from "./ide-launcher.js"
-import { injectCsrfMeta } from "./launch-guard.js"
 import { createLaunchOptionsInspector, type LaunchOptionsInspectorDeps } from "./launch-quotapus.js"
 import { handleLaunchRoute } from "./launch-routes.js"
+import { createLiveSessionControl } from "./live-session-control.js"
 import { parseAnalyticsFilter, parseOverviewFilter } from "./query-filters.js"
 import { createRequestsRouteController, makeTagMapReaders } from "./requests-routes.js"
+import { resolveUiPageDir, serveUiStaticAsset } from "./static-assets.js"
 import { buildTaskAnalytics, type TaskAnalyticsResponse } from "./task-analytics.js"
 import { createUiTaskCache } from "./task-cache.js"
 import { buildTaskDetail, buildTaskOverview, type TaskOverviewResponse } from "./task-overview-model.js"
 import { buildIncidentOverview, buildMemoryOverview, createWorkRecordsReader } from "./work-records-model.js"
 
-/** Default loopback host for rattorney's read-only task overview UI. */
+export { resolveUiPageDir }
+
+/** Default loopback host for rattorney's operations cockpit UI. */
 export const DEFAULT_UI_HOST = "127.0.0.1"
 
-/** Default loopback port for rattorney's read-only task overview UI. */
+/** Default loopback port for rattorney's operations cockpit UI. */
 export const DEFAULT_UI_PORT = 4175
 
 const ALLOWED_METHODS = "GET, HEAD"
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"])
-const MAX_DIST_SEARCH_LEVELS = 5
 const BACKEND_STATUS_TTL_MS = 10_000
 
 /** Whether a bind address is strictly loopback-only. */
 export function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOSTS.has(host.trim().toLowerCase())
-}
-
-/** Locate the built `dist/page` directory relative to this module (works across `dist/src` and `dist/build-*`). */
-export function resolveUiPageDir(override?: string): string {
-  if (override) return override
-  let cursor = dirname(fileURLToPath(import.meta.url))
-  for (let level = 0; level <= MAX_DIST_SEARCH_LEVELS; level += 1) {
-    const candidate = join(cursor, "page")
-    if (existsSync(join(candidate, "index.html"))) return candidate
-    const distCandidate = join(cursor, "dist", "page")
-    if (existsSync(join(distCandidate, "index.html"))) return distCandidate
-    const parent = dirname(cursor)
-    if (parent === cursor) break
-    cursor = parent
-  }
-  return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "page")
 }
 
 export interface RattorneyUiServerOptions {
@@ -78,6 +61,10 @@ export interface RattorneyUiServerOptions {
   readonly cacheTasks?: boolean
   /** Optional custom fetch used when probing sibling cockpit health on `GET /api/cockpits`. */
   readonly probeFetch?: typeof fetch
+  /** Optional local host identifier override (defaults to `os.hostname()`, `SRQ-RAT-213`). */
+  readonly localHost?: string
+  /** Optional local live-session discovery/control dependency overrides (used by deterministic tests, `SRQ-RAT-216`). */
+  readonly liveSessionDeps?: LocalLiveSessionsDeps
 }
 
 export interface RattorneyUiServer {
@@ -106,8 +93,10 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
   }
   const pageDir = resolveUiPageDir(options.pageDir)
   const now = options.now ?? (() => Date.now())
+  const localHost = options.localHost?.trim() || hostname()
   const csrfToken = randomBytes(24).toString("hex")
   const launcherOptions: IdeLauncherOptions = {
+    localHost,
     ...(options.env ? { env: options.env } : {}),
     ...options.launcher,
   }
@@ -140,16 +129,30 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
   const overviewMemo = createGenMemo<TaskOverviewResponse>()
   const analyticsMemo = createGenMemo<TaskAnalyticsResponse>()
+  let boundPort = port
+  const liveSessionControl = createLiveSessionControl({
+    getBoundPort: () => boundPort,
+    csrfToken,
+    launcherOptions,
+    listOpenMessages: () => options.store.listAllMessages({ openOnly: true }),
+    getSessionMessages: (sessionId) => options.store.listMessagesBySession(sessionId),
+    getTasksSnapshot: async () => (await taskCache.getSnapshot()).tasks,
+    now,
+    ...(options.liveSessionDeps ? { liveDeps: options.liveSessionDeps } : {}),
+  })
   const requestsRoutes = createRequestsRouteController(
     options.store,
     now,
-    makeTagMapReaders(
-      async () => (await taskCache.getSnapshot()).tasks,
-      () => workRecords.listIncidents(),
-    ),
+    {
+      ...makeTagMapReaders(
+        async () => (await taskCache.getSnapshot()).tasks,
+        () => workRecords.listIncidents(),
+      ),
+      enrichLiveRequests: (payload, messages) => liveSessionControl.enrichLiveRequests(payload, messages),
+      enrichSessionTimeline: (payload, messages) => liveSessionControl.enrichSessionTimeline(payload, messages),
+    },
   )
 
-  let boundPort = port
   let resolveClosed!: () => void
   const closed = new Promise<void>((resolve) => {
     resolveClosed = resolve
@@ -160,31 +163,35 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     const parsedUrl = new URL(req.url ?? "/", `http://${DEFAULT_UI_HOST}`)
     const pathname = parsedUrl.pathname
 
-    if (
-      await handleLaunchRoute(req, res, pathname, parsedUrl, {
-        getBoundPort: () => boundPort,
-        csrfToken,
-        launcherOptions,
-        getTaskForLaunch: (id) => taskCache.getTaskForLaunch(id),
-        getAllTasksForLaunch: async () => (await taskCache.getSnapshot()).tasks,
-        getSessionMessages: (sessionId) => options.store.listMessagesBySession(sessionId),
-        now,
-        inspectLaunchOptions: (forceRefresh) => launchOptionsInspector.inspect(forceRefresh),
-      })
-    ) {
-      return
+    if (await handleLaunchRoute(req, res, pathname, parsedUrl, {
+      getBoundPort: () => boundPort, csrfToken, launcherOptions,
+      getTaskForLaunch: (id) => taskCache.getTaskForLaunch(id),
+      getAllTasksForLaunch: async () => (await taskCache.getSnapshot()).tasks,
+      getSessionMessages: (sessionId) => options.store.listMessagesBySession(sessionId),
+      now,
+      inspectLaunchOptions: (forceRefresh) => launchOptionsInspector.inspect(forceRefresh),
+      inspectQuotapus: (forceRefresh) => launchOptionsInspector.inspectQuotapus(forceRefresh),
+    })) return
+
+    const sharedMutationDeps = {
+      store: options.store, taskCache, getBoundPort: () => boundPort, csrfToken, now, localHost,
+      readCockpits, readLauncherInfo, ...(options.env ? { env: options.env } : {}),
     }
+    if (await handleHandoffRoute(req, res, pathname, sharedMutationDeps)) return
+    if (await handleActionRoute(req, res, pathname, { ...sharedMutationDeps, readBackendStatus })) return
+    if (await liveSessionControl.handleRoute(req, res, pathname, parsedUrl)) return
 
     const headOnly = method === "HEAD"
     if (method !== "GET" && method !== "HEAD") {
-      sendJson(res, 405, { error: "method_not_allowed", allow: ["GET", "HEAD"] }, false, {
-        Allow: ALLOWED_METHODS,
-      })
+      sendJson(res, 405, { error: "method_not_allowed", allow: ["GET", "HEAD"] }, false, { Allow: ALLOWED_METHODS })
       return
     }
 
     if (pathname === "/healthz") {
-      sendJson(res, 200, { ok: true, service: "rattorney", readOnly: true }, headOnly)
+      sendJson(res, 200, {
+        ok: true, service: "rattorney", readOnly: false,
+        narrowActions: ["handoff", "request-close", "verification", "conflict-resolve"],
+      }, headOnly)
       return
     }
 
@@ -210,8 +217,12 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
 
     if (pathname === "/api/incidents") {
       try {
-        const items = await workRecords.listIncidents(parsedUrl.searchParams.get("refresh") === "1")
-        sendJson(res, 200, buildIncidentOverview(items, now()), headOnly, {}, req.headers["accept-encoding"])
+        const forceRefresh = parsedUrl.searchParams.get("refresh") === "1"
+        const [items, triageOptions] = await Promise.all([
+          workRecords.listIncidents(forceRefresh),
+          taskCache.getSnapshot({ forceRefresh }).then((s) => ({ tasks: s.tasks }), () => ({ taskLookupFailed: true })),
+        ])
+        sendJson(res, 200, buildIncidentOverview(items, now(), triageOptions), headOnly, {}, req.headers["accept-encoding"])
       } catch (err) {
         sendStoreUnavailable(res, err, headOnly)
       }
@@ -270,7 +281,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
           taskCache.enabled,
           snapshot.generation,
           JSON.stringify(parsedFilter.filter),
-          () => buildTaskOverview(snapshot.tasks, parsedFilter.filter, now()),
+          () => buildTaskOverview(snapshot.tasks, parsedFilter.filter, now(), localHost),
         )
         sendJson(
           res,
@@ -308,7 +319,12 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
         sendJson(
           res,
           200,
-          { ...buildTaskDetail(ctx.task, ctx.allTasks, now()), cockpits: readCockpits(), launcher: readLauncherInfo() },
+          {
+            ...buildTaskDetail(ctx.task, ctx.allTasks, now()),
+            localHost,
+            cockpits: readCockpits(),
+            launcher: readLauncherInfo(),
+          },
           headOnly,
           {},
           req.headers["accept-encoding"],
@@ -329,25 +345,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
       return
     }
 
-    const assetName = pathname === "/" ? "index.html" : pathname === "/favicon.ico" ? "icon.svg" : pathname.slice(1)
-    if (!assetName || assetName.includes("/") || assetName.includes("\\") || assetName.startsWith(".")) {
-      sendJson(res, 404, { error: "not_found" }, headOnly)
-      return
-    }
-    const assets = loadAssetIndex(pageDir)
-    if (!assets.has(assetName)) {
-      if (pathname === "/favicon.ico") {
-        res.writeHead(204, SECURITY_HEADERS)
-        res.end()
-        return
-      }
-      sendJson(res, 404, { error: "not_found" }, headOnly)
-      return
-    }
-    const contentType = MIME_BY_EXTENSION[extname(assetName).toLowerCase()] ?? "application/octet-stream"
-    const rawAsset = readFileSync(join(pageDir, assetName))
-    const body = assetName === "index.html" ? injectCsrfMeta(rawAsset.toString("utf8"), csrfToken) : rawAsset
-    sendBytes(res, 200, contentType, body, headOnly)
+    serveUiStaticAsset(res, pathname, pageDir, csrfToken, headOnly)
   }
 
   const server = createServer((req, res) => {

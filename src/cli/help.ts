@@ -5,36 +5,12 @@
  * with them - the dispatcher stays the dispatcher.
  */
 
-import { existsSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { AGENTIC_IDES } from "@cmoniq/cmoniq-ide-adapter"
 import { MESSAGE_VIEW_USAGE } from "../core/message-view.js"
 import { printResult } from "../logging/output.js"
+import { VERSION } from "../version.js"
 
-/** How far above this module package.json may lie (source, dist/src, or dist/build-<id>/src). */
-const MAX_PACKAGE_LEVELS_UP = 5
-
-/** Read the package version from the nearest package.json above this module. */
-function readPackageVersion(start: string = dirname(fileURLToPath(import.meta.url))): string {
-  let current = start
-  for (let level = 0; level <= MAX_PACKAGE_LEVELS_UP; level += 1) {
-    const candidate = join(current, "package.json")
-    if (existsSync(candidate)) {
-      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { version?: unknown }
-      if (typeof parsed.version === "string" && parsed.version.length > 0) {
-        return parsed.version
-      }
-    }
-    const parent = dirname(current)
-    if (parent === current) break
-    current = parent
-  }
-  throw new Error(`ERROR: package.json with a version field was not found above ${start}.`)
-}
-
-/** The version of rattorney, read from package.json so one file holds it. */
-export const VERSION: string = readPackageVersion()
+export { VERSION }
 
 /**
  * The help of the tool.
@@ -75,21 +51,21 @@ Usage:
                    Serves GET/HEAD only (/healthz, /api/tasks, /api/tasks/<id>) and rejects
                    mutating HTTP methods with 405.
 
-  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
+  rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--conflicts-with <id1,id2>] [--requirements <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
   rattorney task list     [--project <id>] [--status <s1,s2>] [--effective <e1,e2>] [--chain <name>] [--tags <t1,t2>] [--handoff-to agent|human] [--host <name>] [--all] (compact summaries; omits audit-plans unless --chain or --all)
   rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
   rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>] [--host <name>] [--ignore-room-plan]    (unblocked ready queue)
-  rattorney task show     <id> [--md] [--diff --since <time>]                      (full record / Markdown / the changes after a time)
+  rattorney task show     <id> [--session <id>] [--md] [--diff --since <time>]     (full record / Markdown / the changes after a time)
   rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
   rattorney task supersede-attempt <id> --commit <sha> --by <sha> --reason <text> --session <id>
   rattorney task delivery <id> --session <id> --attempt <n> --record <json>
   rattorney task confirm-delivery <id> --reason <text> --session <id>   (the post-landing steps of a landed task were repaired by hand)
   rattorney task record-merge <id> --commits <sha1,sha2,...> [--landed-sha <sha>] [--pr <n>] [--branch <name>] [--head-sha <sha>] [--session <id>]
-  rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]
+  rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff] [--parallel]
   rattorney task renew    <id> [--session <id>] [--lease-min <n>]
   rattorney task release  <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]
   rattorney task handoff  <id> --to agent|human --summary "<text>" [--host <name>] [--after <YYYY-MM-DD|ISO-TZ>] [--note "<md>"] [--status open|backlog|blocked] [--session <id>] [--force]
-  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t1,t2> | --remove-tag <t1,t2>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
+  rattorney task update  <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t1,t2> | --remove-tag <t1,t2>] [--blocked-by <id1,id2> | --clear-blocked-by] [--conflicts-with <id1,id2> | --clear-conflicts-with] [--expect <old1,old2|none>] [--requirements <id1,id2>] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
   rattorney task snooze  <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
   rattorney task plan    <id> --json '<room plan>' | --batch [--json '<array>']       (room plan(s) of batch tasks, written by quotapus)
   rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<text>"] [--reason "<text>"]
@@ -156,9 +132,9 @@ Usage:
                                                            the rows that govern it are named on stderr
   rattorney reqflect feedback <SRQ-ID> --kind requirement|alignment|proposal
 
-  rattorney sync [--dry-run] [--as-json]                   pull the board, replay the queued writes
-  rattorney conflict list [--as-json]                       the writes the board refused
-  rattorney conflict resolve --id <db/document> --keep board|client
+  rattorney sync [--dry-run] [--as-json]                   pull the remote server, replay queued writes
+  rattorney conflict list [--as-json]                       the writes the remote server refused
+  rattorney conflict resolve --id <db/document> --keep remote|local
 
   rattorney init [--yes] [--json]                          install rattorney on the machine
                                                           (without --yes it names what it would change)

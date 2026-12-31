@@ -124,6 +124,7 @@ export function superviseTaskToTask(view: SuperviseTaskView): Task {
     ...(view.chain !== undefined ? { chain: view.chain } : {}),
     ...(view.tags !== undefined ? { tags: [...view.tags] } : {}),
     blockedBy: [...view.blockedBy],
+    ...(view.conflictsWith !== undefined ? { conflictsWith: [...view.conflictsWith] } : {}),
     verification: view.verification.map((item) => ({ ...item })),
     notes: view.notes.map((note) => ({ ...note })),
     ...(view.claim !== undefined ? { claim: { ...view.claim } } : {}),
@@ -202,6 +203,7 @@ export function createWorkHttpClient(options: WorkHttpClientOptions): WorkHttpCl
 
     let res: Response
     try {
+      // connection: outside — the service of rattorney itself
       res = await fetchImpl(endpoint, {
         method,
         headers,

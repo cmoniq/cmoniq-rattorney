@@ -44,6 +44,10 @@ export function bindFilterInputListeners(
     state.model = dom.modelSelect.value
     onFilterInputChange()
   })
+  dom.hostSelect.addEventListener("change", () => {
+    state.host = dom.hostSelect.value
+    onFilterInputChange()
+  })
   dom.updatedSelect.addEventListener("change", () => {
     state.updatedWindow = dom.updatedSelect.value as UpdatedWindow
     onFilterInputChange()

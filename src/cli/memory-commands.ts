@@ -17,6 +17,7 @@ import { summarizeMemory } from "../core/memory-summary.js"
 import { MEMORY_KINDS, parseMemoryKind, type Memory, type MemoryKind } from "../core/memory-model.js"
 import { InvalidTagError } from "../core/tags.js"
 import { boolFlag, listFlag, parseArgs, readStdin, strFlag } from "./args.js"
+import { splitJsonFlag } from "./json-flag.js"
 import { readCreateTagsFlag, readFilterTagsFlag } from "./tag-flags.js"
 import { printResult, reportNote, reportRefusal, causeOf } from "../logging/output.js"
 import { usageRefusal, unknownValueRefusal, notFoundRefusal, failedRefusal, nearestId } from "../logging/refusal-message.js"
@@ -100,7 +101,9 @@ export async function runMemoryCommand(
   deps: MemoryCommandDeps,
 ): Promise<number> {
   const extracted = extractBodyArg(argv)
-  const { flags, multi, positional } = parseArgs(extracted.rest)
+  const { json, argv: withoutJson } = splitJsonFlag(extracted.rest)
+  const { flags, multi, positional } = parseArgs(withoutJson)
+  const asJson = json || boolFlag(flags, "as-json")
   const engine = deps.engine
 
   if (!sub) {
@@ -156,7 +159,7 @@ export async function runMemoryCommand(
     })
     const limit = Number(strFlag(flags, "limit") ?? "")
     const shown = Number.isFinite(limit) && limit > 0 ? docs.slice(0, limit) : docs
-    if (boolFlag(flags, "as-json")) {
+    if (asJson) {
       printResult(JSON.stringify(shown.map((doc) => summarizeMemory(doc.value)), null, 2))
       return 0
     }
@@ -187,7 +190,7 @@ export async function runMemoryCommand(
       )
       return 1
     }
-    if (boolFlag(flags, "as-json")) {
+    if (asJson) {
       printResult(JSON.stringify(doc.value, null, 2))
       return 0
     }
@@ -218,7 +221,7 @@ export async function runMemoryCommand(
       ...(boolFlag(flags, "include-superseded") ? { includeSuperseded: true } : {}),
       ...(limit !== undefined ? { limit } : {}),
     })
-    if (boolFlag(flags, "as-json")) {
+    if (asJson) {
       printResult(JSON.stringify(result.memories.map((doc) => summarizeMemory(doc.value)), null, 2))
       if (result.omitted > 0) {
         reportNote(memorySearchOmittedNote(result), MEMORY_NOTED, {

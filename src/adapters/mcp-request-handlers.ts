@@ -6,10 +6,10 @@ import { requirementProjectsFor } from "../core/requirement-projects.js"
 import { governingOf } from "../core/target-record.js"
 import { readWorktreeFacts } from "../hooks/git-context.js"
 import { findSessionWorktree } from "../worktree/find-session-worktree.js"
-import { textResult } from "./mcp-results.js"
+import { refusalResult, textResult } from "./mcp-results.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import {
-  runRequestTool,
+  runRequestToolWithStatus,
   sessionWorktreeNoteFor,
   type RequestToolHost,
   type RequestToolName,
@@ -284,8 +284,8 @@ export async function runMcpRequestTool(
   deps: RattorneyMcpDeps,
   session: string,
 ): Promise<JsonRpcResponse["result"]> {
-  const text = await runRequestTool(name, args, hostOf(deps, session, args))
-  return textResult(text)
+  const res = await runRequestToolWithStatus(name, args, hostOf(deps, session, args))
+  return res.ok ? textResult(res.text) : refusalResult(res.text)
 }
 
 /** The handler of a request tool: the session of the call is resolved by the server. */
@@ -299,6 +299,8 @@ export const REQUEST_TOOL_HANDLERS: Record<string, McpRequestHandler> = {
   read_request: (args, deps, session) => runMcpRequestTool("read_request", args, deps, session),
   clarify_request: (args, deps, session) => runMcpRequestTool("clarify_request", args, deps, session),
   validate_request: (args, deps, session) => runMcpRequestTool("validate_request", args, deps, session),
+  add_request_hold: (args, deps, session) => runMcpRequestTool("add_request_hold", args, deps, session),
+  lift_request_hold: (args, deps, session) => runMcpRequestTool("lift_request_hold", args, deps, session),
   list_session_requests: (args, deps, session) =>
     runMcpRequestTool("list_session_requests", args, deps, session),
   get_request_thread: (args, deps, session) => runMcpRequestTool("get_request_thread", args, deps, session),

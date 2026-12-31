@@ -1,13 +1,15 @@
 import { makeAbilityChip, makeCockpitLink, makeRequirementBadge, sessionStudioUrl } from "./cockpit-urls.js"
 import {
   el,
+  formatPercent,
   formatTimestamp,
   makeMetaChip,
   makeStatusTag,
   telemetryClassForFocusStep,
-  telemetryClassForVerification,
   toneForNoteKind,
 } from "./element.js"
+import { isTerminalTaskStatus } from "./filters.js"
+import { makeCliCopyRow } from "./handoff-client.js"
 import type { SiblingCockpits, TaskDetail } from "./types.js"
 
 export function makeDrawerSection(title: string, countText?: string): { section: HTMLElement; head: HTMLElement } {
@@ -58,40 +60,111 @@ export function renderFocusSection(task: TaskDetail, cockpits: SiblingCockpits):
   return section
 }
 
-export function renderVerificationSection(task: TaskDetail): HTMLElement {
-  const sum = task.verificationSummary
-  const { section } = makeDrawerSection("Verification Checklist", `${sum.passed}/${sum.total}`)
-  if (task.verification.length === 0) {
-    section.appendChild(el("p", "lc-small-print", "No verification checks recorded."))
-    return section
+export function renderVetoSection(
+  task: TaskDetail,
+  onToast?: (message: string, tone?: "good" | "bad" | "accent") => void,
+): HTMLElement | undefined {
+  if (!task.veto) return undefined
+  const { section } = makeDrawerSection("Developer Veto")
+  const card = el("div", "lc-card is-compact lc-attn-primary")
+  card.dataset.tone = "bad"
+  const dl = el("dl", "lc-fact-list")
+  addDrawerFact(dl, "Recorded", formatTimestamp(task.veto.at), true)
+  if (task.veto.by) addDrawerFact(dl, "By", task.veto.by)
+  if (task.veto.reason) addDrawerFact(dl, "Reason", task.veto.reason)
+  card.appendChild(dl)
+  if (!isTerminalTaskStatus(task.status)) {
+    const cli = el("div", "handoff-action-area")
+    cli.appendChild(
+      el(
+        "p",
+        "lc-small-print launch-hint",
+        `Vetoes stay fenced from the browser UI. Clear via full-access API: DELETE /supervise/tasks/${task.shortId}/veto`,
+      ),
+    )
+    cli.appendChild(makeCliCopyRow("Inspect task in CLI", `rattorney task show ${task.shortId}`, onToast))
+    card.appendChild(cli)
   }
-  const progress = el("div", "lc-progress")
-  progress.dataset.tone = sum.failed > 0 ? "bad" : sum.passed === sum.total ? "good" : "accent"
-  const bar = el("span")
-  bar.style.width = `${Math.round((sum.passed / sum.total) * 100)}%`
-  progress.appendChild(bar)
-  section.appendChild(progress)
+  section.appendChild(card)
+  return section
+}
 
-  const ul = el("ul", "lc-row-list")
-  task.verification.forEach((item, idx) => {
-    const li = el("li", "lc-row")
-    const main = el("div", "lc-row-main")
-    main.appendChild(el("span", "lc-row-name", `${idx + 1}. ${item.check}`))
-    if (item.comment) main.appendChild(el("span", "lc-small-print", item.comment))
-    if (item.revision || item.updatedAt) {
-      const meta = el("div", "check-meta")
-      if (item.revision) meta.appendChild(makeMetaChip(item.revision.slice(0, 12), undefined, "Rev"))
-      if (item.updatedAt) meta.appendChild(el("span", "lc-row-detail", formatTimestamp(item.updatedAt)))
-      main.appendChild(meta)
+export function renderWakeUpSection(
+  task: TaskDetail,
+  onToast?: (message: string, tone?: "good" | "bad" | "accent") => void,
+): HTMLElement | undefined {
+  if (!task.wakeUp) return undefined
+  const { section } = makeDrawerSection("Wake-up Trigger")
+  const dl = el("dl", "lc-fact-list")
+  if (task.wakeUp.after) addDrawerFact(dl, "After", task.wakeUp.after, true)
+  if (task.wakeUp.snoozedUntil) addDrawerFact(dl, "Snoozed until", task.wakeUp.snoozedUntil, true)
+  const cue = task.wakeUp.cue
+  if (cue?.projects?.length) addDrawerFact(dl, "Cue projects", cue.projects.join(", "), true)
+  if (cue?.paths?.length) addDrawerFact(dl, "Cue paths", cue.paths.join(", "), true)
+  if (cue?.commands?.length) addDrawerFact(dl, "Cue commands", cue.commands.join(", "), true)
+  if (cue?.keywords?.length) addDrawerFact(dl, "Cue keywords", cue.keywords.join(", "))
+  section.appendChild(dl)
+  if (!isTerminalTaskStatus(task.status)) {
+    const cli = el("details", "lc-disclosure")
+    cli.appendChild(el("summary", "", "Snooze via CLI"))
+    const cliBody = el("div", "lc-disclosure-body cli-copy-list")
+    cliBody.appendChild(
+      makeCliCopyRow("Snooze wake-up", `rattorney task snooze ${task.shortId} --until YYYY-MM-DD`, onToast),
+    )
+    if (task.wakeUp.snoozedUntil) {
+      cliBody.appendChild(makeCliCopyRow("Clear snooze", `rattorney task snooze ${task.shortId} --clear`, onToast))
     }
-    li.appendChild(main)
-    const tag = el("span", `lc-telemetry-tag ${telemetryClassForVerification(item.status)}`)
-    tag.appendChild(el("span", "lc-telemetry-led"))
-    tag.appendChild(document.createTextNode(item.status))
-    li.appendChild(tag)
-    ul.appendChild(li)
-  })
-  section.appendChild(ul)
+    cli.appendChild(cliBody)
+    section.appendChild(cli)
+  }
+  return section
+}
+
+export function renderBatchSection(task: TaskDetail): HTMLElement | undefined {
+  if (!task.batch) return undefined
+  const { section } = makeDrawerSection("Batch & Room Plan")
+  const dl = el("dl", "lc-fact-list")
+  addDrawerFact(dl, "Model", task.batch.model, true)
+  addDrawerFact(dl, "Weekly estimate", formatPercent(task.batch.roomEstimate), true)
+  addDrawerFact(dl, "Window ready", task.batchReadyNow ? "Yes (current 5h window)" : "No")
+  if (task.batch.roomPlan) {
+    addDrawerFact(dl, "Plan kind", task.batch.roomPlan.kind, true)
+    if (task.batch.roomPlan.reason) addDrawerFact(dl, "Plan note", task.batch.roomPlan.reason)
+    if (task.batch.roomPlan.windows && task.batch.roomPlan.windows.length > 0) {
+      const windowsText = task.batch.roomPlan.windows
+        .map((win) => `${formatTimestamp(win.start)} → ${formatTimestamp(win.end)}`)
+        .join("\n")
+      addDrawerFact(dl, "Windows", windowsText, true)
+    }
+  }
+  if (task.batch.shareLeftAtClaim) {
+    addDrawerFact(dl, "Share at claim", formatPercent(task.batch.shareLeftAtClaim.shareLeft), true)
+  }
+  if (task.batch.shareLeftAtClose) {
+    addDrawerFact(dl, "Share at close", formatPercent(task.batch.shareLeftAtClose.shareLeft), true)
+  }
+  if (task.batch.measuredUse) {
+    addDrawerFact(dl, "Measured use", formatPercent(task.batch.measuredUse.shareLeft), true)
+  }
+  section.appendChild(dl)
+  return section
+}
+
+export function renderDeliverySection(task: TaskDetail): HTMLElement | undefined {
+  if (!task.delivery) return undefined
+  const { section } = makeDrawerSection("Delivery Checkpoint")
+  const card = el("div", "lc-card is-compact")
+  if (task.delivery.unknown) card.dataset.tone = "bad"
+  else if (task.delivery.retryRefresh) card.dataset.tone = "warn"
+  const dl = el("dl", "lc-fact-list")
+  addDrawerFact(dl, "Next step", task.delivery.next, true)
+  if (task.delivery.host) addDrawerFact(dl, "Host", task.delivery.host, true)
+  if (task.delivery.headSha) addDrawerFact(dl, "Head SHA", task.delivery.headSha, true)
+  if (task.delivery.landedSha) addDrawerFact(dl, "Landed SHA", task.delivery.landedSha, true)
+  if (task.delivery.retryRefresh) addDrawerFact(dl, "Refresh retry", "Waiting for Wotter refresh")
+  if (task.delivery.unknown) addDrawerFact(dl, "Publication", "Uncertain — verify remote before retry")
+  card.appendChild(dl)
+  section.appendChild(card)
   return section
 }
 

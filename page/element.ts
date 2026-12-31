@@ -67,6 +67,8 @@ export function labelForHoldReason(reason: TaskHoldReason): string {
       return "Handoff scheduled"
     case "human-handoff":
       return "Human handoff"
+    case "conflicting-task":
+      return "Conflicting task in progress"
   }
 }
 
@@ -84,6 +86,7 @@ export function toneForHoldReason(reason: TaskHoldReason): string {
     case "predecessors":
     case "quota-window":
     case "handoff-wait":
+    case "conflicting-task":
       return "open"
     case "wake-up":
       return "other"
@@ -316,4 +319,55 @@ export function formatWindowRange(startIso: string, endIso: string): string {
   const fmtTime = (d: Date) =>
     d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
   return `${day} · ${fmtTime(startDate)}–${fmtTime(endDate)}`
+}
+
+/** Parse a `handoff.after` UTC date (`YYYY-MM-DD`) or ISO-8601 timestamp into epoch ms. */
+export function parseHandoffAfterEpochMs(after: string | undefined): number | undefined {
+  if (!after) return undefined
+  const trimmed = after.trim()
+  if (!trimmed) return undefined
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00.000Z` : trimmed
+  const parsed = Date.parse(iso)
+  return Number.isNaN(parsed) ? undefined : parsed
+}
+
+export interface FormattedHandoffAfter {
+  readonly due: boolean
+  readonly short: string
+  readonly full: string
+}
+
+/** Format `handoff.after` with relative countdown plus explicit local and UTC time (`SRQ-RAT-213`). */
+export function formatHandoffAfter(
+  after: string | undefined,
+  nowMs: number = Date.now(),
+): FormattedHandoffAfter | undefined {
+  const ms = parseHandoffAfterEpochMs(after)
+  if (ms === undefined) return undefined
+  const date = new Date(ms)
+  const utcText = `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`
+  const localDay = date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  const localTime = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
+  const localText = `${localDay} ${localTime} local`
+  if (ms <= nowMs) {
+    return {
+      due: true,
+      short: "Due now",
+      full: `Due now (${localText} · ${utcText})`,
+    }
+  }
+  const diffSec = Math.round((ms - nowMs) / 1000)
+  const short =
+    diffSec < 60
+      ? "in <1m"
+      : diffSec < 3600
+        ? `in ${Math.round(diffSec / 60)}m`
+        : diffSec < 86_400
+          ? `in ${Math.round(diffSec / 3600)}h`
+          : `in ${Math.round(diffSec / 86_400)}d`
+  return {
+    due: false,
+    short,
+    full: `${short} · ${localText} (${utcText})`,
+  }
 }

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
+  applyApprovedDecision,
   buildSuperviseTasks,
   buildTaskDetail,
   buildTaskOverview,
@@ -481,5 +482,44 @@ describe("TST-RAT-211 & TST-RAT-208: classification, readiness, claim gating, fi
     assert.deepEqual(buildTaskOverview(await work.listTasks(), { host: "workstation-b" }, clock.now.getTime()).tasks.map((t) => t.id), [createdSummary.id])
     assert.equal(buildTaskDetail((await work.getTask(createdSummary.id))!, await work.listTasks(), clock.now.getTime()).task.handoff?.to, "agent")
     assert.ok((await buildSuperviseTasks(store, { host: "workstation-b", readyOnly: true, now: clock.now })).tasks.some((t) => t.id === createdSummary.id))
+  })
+})
+
+describe("an approved decision answers a handoff to a human (SRQ-RAT-210)", () => {
+  const DECIDED_AT = new Date("2026-12-30T10:00:00.000Z")
+
+  async function decide(to: "agent" | "human", changes: Record<string, unknown>) {
+    const store = new MemoryStore()
+    const work = new WorkEngine(store)
+    const created = await work.createTask({ title: "Decide", project: "p", now: DECIDED_AT })
+    const id = created.value!.id
+    await work.releaseTask({ taskId: id, status: "blocked", handoff: { to, summary: "A or B?" }, now: DECIDED_AT })
+    const outcome = await applyApprovedDecision(store, {
+      taskId: id, approvalId: "approval-1", contentHash: "a".repeat(64), noteText: "Take A", changes, now: DECIDED_AT,
+    })
+    assert.equal(outcome.ok, true, outcome.detail)
+    return { work, task: (await store.getTask(id))!.value }
+  }
+
+  for (const status of ["open", "blocked", "backlog"]) {
+    it(`setting the status to ${status} ends the handoff and keeps its note`, async () => {
+      const { work, task } = await decide("human", { status })
+      assert.equal(task.handoff, undefined)
+      assert.deepEqual(task.notes.map((note) => note.kind), ["handoff", "decision"])
+      if (status === "open") assert.equal((await work.claimTask({ taskId: task.id, sessionId: "s1", now: DECIDED_AT })).ok, true)
+    })
+  }
+
+  for (const changes of [{}, { body: "New text" }, { addTags: ["later"] }, { verification: ["one check"] }]) {
+    it(`a decision on ${Object.keys(changes)[0] ?? "nothing"} leaves the question open`, async () => {
+      assert.equal((await decide("human", changes)).task.handoff?.summary, "A or B?")
+    })
+  }
+
+  it("a handoff to an agent outlives a status decision, but not the end of the task", async () => {
+    assert.equal((await decide("agent", { status: "open" })).task.handoff?.to, "agent")
+    for (const status of ["dropped", "declined"]) {
+      assert.equal((await decide("agent", { status })).task.handoff, undefined, status)
+    }
   })
 })

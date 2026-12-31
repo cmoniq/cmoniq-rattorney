@@ -10,7 +10,8 @@ import {
   verdictPlan,
 } from "../core/context-plans.js"
 import type { Store } from "../store/types.js"
-import { listFlag, parseArgs, readStdin, strFlag } from "./args.js"
+import { boolFlag, listFlag, parseArgs, readStdin, strFlag } from "./args.js"
+import { isJsonValueCommand, splitJsonFlag } from "./json-flag.js"
 import { printJsonWithMarks } from "./context-output.js"
 import {
   commitReadingFocus,
@@ -18,14 +19,18 @@ import {
   validateReadingFocus,
 } from "../adapters/session-focus-gate.js"
 import { carryFocusToReading } from "../adapters/carry-focus.js"
+import { claimNamedTasks } from "../adapters/claim-named-tasks.js"
 import { askForCurrentRequest, moveFocusAfterValidation } from "../adapters/current-request.js"
 import { withReplyContents } from "../adapters/reply-contents.js"
+import { parseNoReplyJsonFlag } from "../core/no-reply-default.js"
+import { buildOpenRequestTriageViews } from "../core/request-triage.js"
 import { acknowledgeMessage, partsOfOptions, renderMessageView } from "../core/message-view.js"
 import { printResult, reportRefusal } from "../logging/output.js"
 import { usageRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
 import { REQUEST_REFUSED } from "../logging/events.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
+import { runRequestHoldSubcommand } from "./request-hold-commands.js"
 
 /**
  * The request group of the CLI: the commands that write to the contract of a session.
@@ -71,6 +76,8 @@ async function publishContractState(session: string, deps: RequestCommandDeps): 
 interface RequestCommandArgs {
   flags: Record<string, string | boolean>
   multi: Record<string, string[]>
+  positional: string[]
+  json: boolean
 }
 
 export async function runRequestCommand(
@@ -78,10 +85,13 @@ export async function runRequestCommand(
   rest: string[],
   deps: RequestCommandDeps,
 ): Promise<number> {
-  const { flags, multi } = parseArgs(rest)
+  const split = isJsonValueCommand("request", sub) ? { json: false, argv: rest } : splitJsonFlag(rest)
+  const { flags, multi, positional } = parseArgs(split.argv)
 
   // The request of the command names the lines that the command writes.
-  return withRequestIdContext(strFlag(flags, "request"), () => runRequestSubcommand(sub, { flags, multi }, deps))
+  return withRequestIdContext(strFlag(flags, "request"), () =>
+    runRequestSubcommand(sub, { flags, multi, positional, json: split.json }, deps),
+  )
 }
 
 /** The subcommand of the request group, inside the context of the request it belongs to. */
@@ -90,11 +100,15 @@ async function runRequestSubcommand(
   args: RequestCommandArgs,
   deps: RequestCommandDeps,
 ): Promise<number> {
-  const { flags, multi } = args
+  const { flags, multi, positional, json } = args
   const session = strFlag(flags, "session") || agentSessionOf()
   if (sub === undefined) {
-    reportRefusal(usageRefusal("request", "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close> [options]"), REQUEST_REFUSED)
+    reportRefusal(usageRefusal("request", "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close|hold> [options]"), REQUEST_REFUSED)
     return 2
+  }
+
+  if (sub === "hold") {
+    return await runRequestHoldSubcommand(args, deps)
   }
 
   if (sub === "prompt") {
@@ -137,6 +151,8 @@ async function runRequestSubcommand(
     }
     const res = await deps.engine.recordReading(payload)
     if (res.violations?.length) reportInputRefusals(res.violations)
+    // The claim comes first: it ends the focus of the task before it.
+    const taskClaims = res.ok ? await claimNamedTasks(deps.store, session, payload.requests) : undefined
     if (res.ok && focusCheck.pending) {
       commitReadingFocus(session, focusCheck.pending, res.raisedIds ?? [])
     }
@@ -160,6 +176,7 @@ async function runRequestSubcommand(
         {
           ...res,
           ...(res.ok ? { message: await withReplyContents(res.message, deps.engine, session, []) } : {}),
+          ...(taskClaims ? { taskClaims } : {}),
           ...(carriedFocus ? { carriedFocus } : {}),
           ...(focusReminder ? { focusReminder } : {}),
           ...(currentRequestQuestion ? { currentRequestQuestion } : {}),
@@ -174,27 +191,60 @@ async function runRequestSubcommand(
   if (sub === "clarify" || sub === "question") {
     const rawJson = strFlag(flags, "json") || (flags.stdin ? readStdin() : undefined)
     let questions: string[] = [...(multi.question ?? [])]
+    let blockedPaths: unknown =
+      (multi["blocked-path"]?.length ?? 0) > 0 ? [...(multi["blocked-path"] ?? [])] : undefined
+    let onNoReply: unknown
     if (rawJson) {
-      const parsed = JSON.parse(rawJson) as { question?: string; questions?: string[] }
+      const parsed = JSON.parse(rawJson) as {
+        question?: string
+        questions?: string[]
+        blockedPaths?: unknown
+        onNoReply?: unknown
+      }
       if (Array.isArray(parsed.questions)) questions.push(...parsed.questions)
       if (typeof parsed.question === "string") questions.push(parsed.question)
+      if (parsed.blockedPaths !== undefined) {
+        if (Array.isArray(parsed.blockedPaths) && Array.isArray(blockedPaths)) {
+          blockedPaths = [...blockedPaths, ...parsed.blockedPaths]
+        } else {
+          blockedPaths = parsed.blockedPaths
+        }
+      }
+      if (parsed.onNoReply !== undefined) onNoReply = parsed.onNoReply
+    }
+    const rawNoReply = strFlag(flags, "on-no-reply")
+    if (rawNoReply !== undefined) {
+      const parsed = parseNoReplyJsonFlag(rawNoReply)
+      if (!parsed.ok) {
+        reportRefusal(usageRefusal(sub === "question" ? "request question" : "request clarify", parsed.message), REQUEST_REFUSED)
+        return 2
+      }
+      onNoReply = parsed.value
     }
     if (!session || questions.length === 0) {
       // The refusal names the command that was called: `request question` is its own command.
       const name = sub === "question" ? "request question" : "request clarify"
       reportRefusal(
-        usageRefusal(name, `rattorney ${name} --session <id> [--request <id>] --question "<q1>" [--question "<q2>"]`),
+        usageRefusal(name, `rattorney ${name} --session <id> [--request <id>] --question "<q1>" [--question "<q2>"] [--blocked-path "<path>"]`),
         REQUEST_REFUSED,
       )
       return 2
     }
-    const res = await deps.engine.recordQuestion({ session, questions, requestId: strFlag(flags, "request") })
+    const res = await deps.engine.recordQuestion({
+      session,
+      questions,
+      requestId: strFlag(flags, "request"),
+      ...(blockedPaths !== undefined ? { blockedPaths } : {}),
+      ...(onNoReply !== undefined ? { onNoReply } : {}),
+    })
+    if (res.violations?.length) reportInputRefusals(res.violations)
     printJsonWithMarks(
       questionPlan({ requestId: res.requestId, questions: res.questions ?? [] }),
       {
         ok: res.ok,
         message: await withReplyContents(res.message, deps.engine, session, res.ok && res.requestId ? [res.requestId] : []),
         requestId: res.requestId,
+        ...(res.blockedPaths ? { blockedPaths: res.blockedPaths } : {}),
         ...(res.record ? { record: acknowledgeMessage(res.record) } : {}),
       },
     )
@@ -209,6 +259,16 @@ async function runRequestSubcommand(
       return 2
     }
     const requestId = strFlag(flags, "request")
+    const rawNoReply = strFlag(flags, "on-no-reply")
+    let onNoReply: unknown
+    if (rawNoReply !== undefined) {
+      const parsed = parseNoReplyJsonFlag(rawNoReply)
+      if (!parsed.ok) {
+        reportRefusal(usageRefusal("request validation", parsed.message), REQUEST_REFUSED)
+        return 2
+      }
+      onNoReply = parsed.value
+    }
     // The validation is the approval: it covers the tree and the paths of the commit that
     // follows. The paths come from the session's record, or from the caller that knows them.
     const res = await validateAndApproveRequest(deps.engine, deps.store, {
@@ -222,6 +282,7 @@ async function runRequestSubcommand(
       // that worktree reads the approval from its own slot.
       repoRoot: strFlag(flags, "repo") || checkoutOfCwd(),
       paths: listFlag(flags, "paths"),
+      ...(onNoReply !== undefined ? { onNoReply } : {}),
     })
     await moveFocusAfterValidation(deps.engine, session)
     const currentRequestQuestion = res.ok ? await askForCurrentRequest(deps.engine, session) : undefined
@@ -268,14 +329,14 @@ async function runRequestSubcommand(
     }
     // SRQ-RAT-178: the full text of the governing message; each option adds the part it names.
     const parts = partsOfOptions((option) => flags[option] === true)
-    printResult(renderMessageView(session, await deps.engine.viewSession(session), parts))
+    printResult(renderMessageView(session, await deps.engine.viewSession(session), parts, json || boolFlag(flags, "as-json")))
     return 0
   }
 
   if (sub === "thread") {
-    const requestId = strFlag(flags, "request")
+    const requestId = strFlag(flags, "request") || positional[0]
     if (!requestId) {
-      reportRefusal(usageRefusal("request thread", "rattorney request thread --request <id>"), REQUEST_REFUSED)
+      reportRefusal(usageRefusal("request thread", "rattorney request thread (<id> | --request <id>)"), REQUEST_REFUSED)
       return 2
     }
     printResult(JSON.stringify({ request: requestId, chain: await deps.engine.viewThread(requestId) }, null, 2))
@@ -283,7 +344,9 @@ async function runRequestSubcommand(
   }
 
   if (sub === "open") {
-    const open = await deps.engine.viewOpen(session || undefined)
+    const open = boolFlag(flags, "triage")
+      ? await buildOpenRequestTriageViews(deps.store, session || undefined)
+      : await deps.engine.viewOpen(session || undefined)
     printResult(JSON.stringify({ open }, null, 2))
     return 0
   }

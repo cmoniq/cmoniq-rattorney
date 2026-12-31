@@ -337,3 +337,147 @@ test("TST-RAT-147: the outcome line of a call names exactly the fields of the ro
   // The library measures the duration itself; the code does not name it.
   assert.deepEqual([...CALL_FIELDS, "duration_ms"].sort(), [...named].sort())
 })
+
+test("worktree clean and focus refusals emit structured event= fields instead of bare messages", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-events-"))
+  const repo = join(dir, "repo")
+  const logDir = join(dir, "logs")
+  const capture = captureStreams()
+  const before = process.cwd()
+  try {
+    mkdirSync(repo, { recursive: true })
+    const git = (args: string[], cwd = repo): void => {
+      const res = spawnSync("git", args, { cwd, encoding: "utf8" })
+      assert.equal(res.status, 0, res.stderr)
+    }
+    git(["init", "-q", "-b", "main"])
+    git(["config", "user.email", "test@localhost"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "hello\n")
+    git(["add", "README.md"])
+    git(["commit", "-q", "-m", "init"])
+
+    process.chdir(repo)
+    setLogger(createRattorneyLogger({ dir: logDir, env: {} }))
+    const code = await runCli(["worktree", "clean", "--json"], new MemoryStore())
+    assert.equal(code, 0)
+
+    const store = new MemoryStore()
+    const deps: RattorneyMcpDeps = {
+      engine: new RequestContractEngine(store),
+      store,
+      work: new WorkEngine(store),
+      defaultSession: "ses_focus_ev",
+      env: {},
+      warn: () => {},
+    }
+    await handleRattorneyMcpRequest(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "focus_work", arguments: { profile: "nonexistent-profile" } },
+      },
+      deps,
+    )
+    closeLogger()
+
+    const lines = archiveLines(logDir)
+    assert.ok(
+      lines.some((l) => l.includes("event=rattorney.worktree.cleaned")),
+      `expected event=rattorney.worktree.cleaned in archive:\n${lines.join("\n")}`,
+    )
+    assert.ok(
+      lines.some((l) => l.includes("event=rattorney.focus.refused")),
+      `expected event=rattorney.focus.refused in archive:\n${lines.join("\n")}`,
+    )
+  } finally {
+    process.chdir(before)
+    capture.restore()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("refused MCP tool calls return isError=true and log rattorney.call.refused with non-zero exit_code", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rattorney-mcp-refused-"))
+  const capture = captureStreams()
+  try {
+    setLogger(createRattorneyLogger({ dir, env: {} }))
+    const store = new MemoryStore()
+    const deps: RattorneyMcpDeps = {
+      engine: new RequestContractEngine(store),
+      store,
+      work: new WorkEngine(store),
+      defaultSession: "ses_mcp_ref",
+      warn: () => {},
+    }
+
+    const res = await handleRattorneyMcpRequest(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "read_request",
+          arguments: {
+            prompt: "Do something",
+            requests: [{ title: "x".repeat(80), "requested-action": "Do", "expected-result": "Done" }],
+          },
+        },
+      },
+      deps,
+    )
+    assert.equal(res?.error, undefined)
+    assert.equal((res?.result as { isError?: boolean })?.isError, true)
+    closeLogger()
+
+    const lines = callLines(dir)
+    assert.equal(lines.length, 1)
+    assert.match(lines[0] ?? "", /event=rattorney\.call\.refused/)
+    assert.match(lines[0] ?? "", /command=read_request/)
+    assert.match(lines[0] ?? "", /interface=mcp/)
+    assert.match(lines[0] ?? "", /exit_code=1/)
+  } finally {
+    capture.restore()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("MCP task tools reject missing or blank id without querying the store or emitting board-unreachable warnings", async () => {
+  const warnings: string[] = []
+  let storeCalls = 0
+  class GuardedStore extends MemoryStore {
+    override async getTask(id: string): Promise<never> {
+      storeCalls += 1
+      throw new StoreUnavailableError(`The board http://127.0.0.1:8787 is unreachable and the offline cache holds no tasks document ${id}.`)
+    }
+  }
+  const store = new GuardedStore()
+  const deps: RattorneyMcpDeps = {
+    engine: new RequestContractEngine(store),
+    store,
+    work: new WorkEngine(store),
+    defaultSession: "ses_empty_id",
+    warn: (msg) => warnings.push(msg),
+  }
+
+  for (const [name, args] of [
+    ["get_task", {}],
+    ["get_task", { id: "   " }],
+    ["update_task", { title: "oops" }],
+    ["get_task_history", {}],
+    ["claim_task", {}],
+    ["close_task", {}],
+    ["release_task", {}],
+  ] as const) {
+    const res = await handleRattorneyMcpRequest(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { ...args } } },
+      deps,
+    )
+    const result = res?.result as { content?: { text: string }[]; isError?: boolean } | undefined
+    assert.equal(result?.isError, true, `${name} should set isError=true for blank id`)
+    assert.match(result?.content?.[0]?.text ?? "", /task id is required/i, name)
+  }
+  assert.equal(storeCalls, 0, "store.getTask must never be called for an empty id")
+  assert.deepEqual(warnings, [], "empty id must never trigger a board-unreachable fail-open warning")
+})

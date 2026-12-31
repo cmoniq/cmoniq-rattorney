@@ -1,4 +1,5 @@
 import { spawnSyncCommand } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import { causeOf, reportNote, reportRefusal } from "../logging/output.js"
 import {
   usageRefusal,
@@ -85,6 +86,7 @@ function delegateFeedback(args: readonly string[]): number {
   const invocation = reqflectInvocation(binary, ["feedback", ...withRoot])
   let result
   try {
+    connectTo("reqflect", "cli")
     result = spawnSyncCommand(invocation.command, invocation.args, { stdio: "inherit" })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

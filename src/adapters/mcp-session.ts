@@ -69,6 +69,18 @@ function waitsForReading(record: MessageRecord): boolean {
 }
 
 /**
+ * The session that a tool call or its environment names, or nothing.
+ *
+ * A reservation needs this one: a session that is only guessed from the checkout could be another
+ * one, and the reservation would then keep out the very session that opened the task.
+ */
+export function namedSession(args: Record<string, unknown>, env?: NodeJS.ProcessEnv): string | undefined {
+  const raw = args.session
+  if (typeof raw === "string" && raw.trim()) return raw.trim()
+  return sessionFromEnv(env)
+}
+
+/**
  * The session a tool call works on.
  *
  * The chain, from the strongest to the weakest:
@@ -83,10 +95,8 @@ export async function resolveSession(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<string> {
-  const raw = args.session
-  if (typeof raw === "string" && raw.trim()) return raw.trim()
-  const fromEnv = sessionFromEnv()
-  if (fromEnv) return fromEnv
+  const named = namedSession(args, deps.env)
+  if (named) return named
   const fromWorkspace = await sessionOfWorkspace(deps)
   if (fromWorkspace) return fromWorkspace
   return deps.defaultSession

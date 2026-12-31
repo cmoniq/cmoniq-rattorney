@@ -39,6 +39,7 @@ export interface ReleaseStatusReport {
  * @returns the answer of the command, or the refusal that stopped it.
  */
 export function runReleaseStatus(repoRoot: string, config: ReleaseStatusConfig): ReleaseStatusRun {
+  // connection: outside — a command that the repository names
   const result = spawnSync("/bin/sh", ["-c", config.command], {
     cwd: repoRoot,
     encoding: "utf8",

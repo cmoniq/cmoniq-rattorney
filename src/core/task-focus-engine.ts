@@ -1,5 +1,7 @@
 import { clearFocus, readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import type { Store } from "../store/types.js"
+import { extractCarriedProjectTargets, readActiveSessionTargets } from "./focus-gate.js"
+import type { InputViolation } from "./input-patterns.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
 import {
   isClaimActive,
@@ -12,17 +14,27 @@ import {
 import { checkFence, type WorkOutcome, type WriteGuard } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
 import {
+  assessTaskCapabilities,
+  buildCapabilityReassignmentHint,
   clearFocusUnloadReason,
   clearTaskFocusLock,
+  effectiveRecommendedCapabilities,
+  effectiveRequiredCapabilities,
+  formatMissingCapabilitiesClaimRefusal,
+  formatMissingStepSummary,
   readAbilityCatalogData,
   readTaskFocusLock,
+  resolveCapabilityRef,
   taskRequiresFocus,
+  validateFocusStepActionEnvelope,
   validateTaskFocusSteps,
   writeFocusUnloadReason,
   writeTaskFocusLock,
   type AbilityCatalogData,
   type FocusStatePublisher,
+  type MissingStepCapabilities,
   type PublishedFocusState,
+  type TaskCapabilityAssessment,
   type TaskFocusValidation,
   type WorkEngineFocusOptions,
 } from "./task-focus.js"
@@ -38,30 +50,23 @@ export interface UpdateFocusStepParams extends FocusStepActionInput, WriteGuard 
 /** Context passed when a task is released or closed so focus unloading touches only affected sessions. */
 export interface ReleaseOrCloseFocusContext {
   readonly callerSessionId?: string
-  /** Task state immediately before the release or close transition. */
   readonly before?: Task
-  /** Clock timestamp (ms) used to evaluate whether a claim lease was active. */
   readonly nowMs: number
 }
 
-/**
- * Return the session that actively held the task's claim immediately before a release or close,
- * or `undefined` when the task had no claim, was already released with an expired lease, or
- * was already closed.
- */
 function activeClaimSessionBeforeTransition(before: Task | undefined, nowMs: number): string | undefined {
   if (!before?.claim || isTerminalStatus(before.status)) return undefined
-  if (before.status === "ongoing" || isClaimActive(before.claim, nowMs)) {
-    return before.claim.sessionId
-  }
-  return undefined
+  return before.status === "ongoing" || isClaimActive(before.claim, nowMs)
+    ? before.claim.sessionId
+    : undefined
 }
 
 /**
  * Deterministic focus-step lifecycle controller for `WorkEngine` (SRQ-RAT-181, SRQ-RAT-182).
  *
- * Mirrors `TaskLease` and `TaskChecklist`: owns catalog validation, focus-step progression,
- * session lower-bound locking, and rizzstructions focus publication.
+ * Owns catalog-independent step validation, pre-claim capability availability assessment,
+ * focus-step progression, required-only session lower-bound locking, and rizzstructions
+ * focus publication.
  */
 export class TaskFocusController {
   constructor(
@@ -86,9 +91,27 @@ export class TaskFocusController {
     await publisher(sessionId, focus)
   }
 
-  /** Validate and resolve taskFocus steps against the machine ability catalog. */
+  /** Validate and normalize taskFocus steps (catalog-independent; warns on local catalog mismatch). */
   validateSteps(steps: readonly TaskFocusStepInput[]): TaskFocusValidation {
     return validateTaskFocusSteps(steps, this.readCatalog())
+  }
+
+  /** Assess whether all required capabilities of unfinished steps exist in this machine's catalog. */
+  assessTaskCapabilities(task: Pick<Task, "id" | "taskFocus">): TaskCapabilityAssessment {
+    return assessTaskCapabilities(task, this.readCatalog())
+  }
+
+  /** Refuse claiming when any unfinished focus step declares an unavailable required capability. */
+  checkClaimCapabilities(task: Task): WorkOutcome<Task> | undefined {
+    const assessment = this.assessTaskCapabilities(task)
+    if (assessment.available) return undefined
+    return {
+      ok: false,
+      reason: "missing-capabilities",
+      detail: formatMissingCapabilitiesClaimRefusal(task, assessment),
+      missingRequiredCapabilities: assessment.missing,
+      ...(assessment.reassignmentHint ? { reassignmentHint: assessment.reassignmentHint } : {}),
+    }
   }
 
   /** Validate taskFocus on task creation, enforcing the mandatory gate on batch and audit-plans tasks. */
@@ -96,94 +119,127 @@ export class TaskFocusController {
     taskFocus?: readonly TaskFocusStepInput[]
     batch?: unknown
     chain?: string
-  }): { ok: true; steps?: readonly TaskFocusStep[] } | { ok: false; detail: string } {
+  }):
+    | { readonly ok: true; readonly steps?: readonly TaskFocusStep[]; readonly warning?: string }
+    | { readonly ok: false; readonly detail: string; readonly violations?: readonly InputViolation[] } {
     if (input.taskFocus !== undefined) {
       const validated = this.validateSteps(input.taskFocus)
-      return validated.ok ? { ok: true, steps: validated.steps } : validated
+      return validated.ok
+        ? { ok: true, steps: validated.steps, ...(validated.warning ? { warning: validated.warning } : {}) }
+        : validated
     }
     if (taskRequiresFocus(input)) {
       return {
         ok: false,
         detail:
-          "Creating a batch task or an audit-plans task requires a taskFocus: specify at least one focus step with a label and a focus profile or abilities.",
+          "Creating a batch task or an audit-plans task requires a taskFocus: specify at least one focus step with a non-empty label.",
       }
     }
     return { ok: true }
   }
 
-  /** Apply the claimed task's active focus step (or clear any earlier focus when claiming a task without taskFocus). */
+  /** Install session focus and required-only lower-bound lock for one active step. */
+  private async activateStepForSession(
+    task: Task,
+    step: TaskFocusStep,
+    stepIndex1Based: number,
+    sessionId: string,
+    nowMs: number,
+  ): Promise<{ missing?: MissingStepCapabilities; reassignmentHint?: string; warning?: string }> {
+    const env = this.env()
+    const catalog = this.readCatalog()
+    const reqRes = resolveCapabilityRef(effectiveRequiredCapabilities(step), catalog)
+    const recRes = resolveCapabilityRef(effectiveRecommendedCapabilities(step), catalog)
+
+    clearTaskFocusLock(sessionId, env)
+    clearFocus(sessionId, env)
+
+    if (reqRes.missingProfiles.length > 0 || reqRes.missingAbilities.length > 0) {
+      const missing: MissingStepCapabilities = {
+        step: stepIndex1Based,
+        label: step.label,
+        catalogAbsent: reqRes.catalogAbsent,
+        missingProfiles: reqRes.missingProfiles,
+        missingAbilities: reqRes.missingAbilities,
+      }
+      const reassignmentHint = buildCapabilityReassignmentHint(task.id)
+      const warning =
+        `Subsequent focus step #${stepIndex1Based} (${step.label}) cannot lock its required capabilities on this machine: ` +
+        `${formatMissingStepSummary(missing)}. Session left unlocked. ${reassignmentHint}`
+      await this.publish(sessionId, { abilities: [], unloaded: true })
+      return { missing, reassignmentHint, warning }
+    }
+
+    const requiredAbilities = [...reqRes.resolved]
+    const combinedAbilities = [...new Set([...requiredAbilities, ...recRes.resolved])]
+    if (requiredAbilities.length > 0) {
+      writeTaskFocusLock(
+        sessionId,
+        { taskId: task.id, stepIndex: stepIndex1Based, stepLabel: step.label, requiredAbilities },
+        env,
+      )
+    }
+    clearFocusUnloadReason(sessionId, env)
+    if (combinedAbilities.length > 0) {
+      writeFocus(sessionId, { requests: [], abilities: combinedAbilities, setAt: nowMs, toolCalls: 0 }, env)
+      await this.publish(sessionId, { abilities: combinedAbilities })
+    } else {
+      await this.publish(sessionId, { abilities: [], unloaded: true })
+    }
+    return {}
+  }
+
+  /** Apply the claimed task's active focus step, or carry safe project context on non-taskFocus claims. */
   async onClaim(task: Task, sessionId: string, nowMs: number): Promise<void> {
     const env = this.env()
     const stamp = new Date(nowMs).toISOString()
     if (!task.taskFocus || task.taskFocus.length === 0) {
-      const hadPrior = readFocus(sessionId, env) !== undefined || readTaskFocusLock(sessionId, env) !== undefined
-      if (!hadPrior) return
+      const priorFocus = readFocus(sessionId, env)
+      if (priorFocus === undefined && readTaskFocusLock(sessionId, env) === undefined) return
       clearTaskFocusLock(sessionId, env)
+      const catalog = this.readCatalog()
+      const candidateAbilities = [...(priorFocus?.abilities ?? []), ...readActiveSessionTargets(sessionId, env)]
+      const carriedTargets = extractCarriedProjectTargets(candidateAbilities, catalog?.abilities, task.project)
+      if (carriedTargets.length > 0) {
+        clearFocusUnloadReason(sessionId, env)
+        writeFocus(
+          sessionId,
+          { requests: [...(priorFocus?.requests ?? [])], abilities: carriedTargets, setAt: nowMs, toolCalls: 0 },
+          env,
+        )
+        await this.publish(sessionId, { abilities: carriedTargets })
+        return
+      }
       clearFocus(sessionId, env)
-      writeFocusUnloadReason(
-        sessionId,
-        { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp },
-        env,
-      )
+      writeFocusUnloadReason(sessionId, { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp }, env)
       await this.publish(sessionId, { abilities: [], unloaded: true })
       return
     }
-    clearTaskFocusLock(sessionId, env)
-    clearFocus(sessionId, env)
     const activeIndex = task.taskFocus.findIndex((step) => step.status === "active")
     if (activeIndex === -1) {
-      writeFocusUnloadReason(
-        sessionId,
-        { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp },
-        env,
-      )
+      clearTaskFocusLock(sessionId, env)
+      clearFocus(sessionId, env)
+      writeFocusUnloadReason(sessionId, { kind: "task-claimed", taskId: task.id, shortId: deriveShortTaskId(task.id), at: stamp }, env)
       await this.publish(sessionId, { abilities: [], unloaded: true })
       return
     }
-    const step = task.taskFocus[activeIndex]
-    clearFocusUnloadReason(sessionId, env)
-    writeFocus(
-      sessionId,
-      { requests: [], abilities: [...step.resolvedAbilities], setAt: nowMs, toolCalls: 0 },
-      env,
-    )
-    writeTaskFocusLock(
-      sessionId,
-      {
-        taskId: task.id,
-        stepIndex: activeIndex + 1,
-        stepLabel: step.label,
-        requiredAbilities: [...step.resolvedAbilities],
-      },
-      env,
-    )
-    await this.publish(sessionId, { abilities: [...step.resolvedAbilities] })
+    await this.activateStepForSession(task, task.taskFocus[activeIndex], activeIndex + 1, sessionId, nowMs)
   }
 
-  /**
-   * Unload task focus and remove lower-bound lock when a task is released or closed.
-   *
-   * Touches a session's focus only when that session held the claim of this task (and has not
-   * switched its task-focus lock to another task) or holds the lower-bound lock of this very task
-   * (SRQ-RAT-182).
-   */
+  /** Unload task focus and remove lower-bound lock when a task is released or closed. */
   async onReleaseOrClose(task: Task, context: ReleaseOrCloseFocusContext): Promise<void> {
     if (!task.taskFocus || task.taskFocus.length === 0) return
     const env = this.env()
     const sessions = new Set<string>()
-
     const claimHolder = activeClaimSessionBeforeTransition(context.before, context.nowMs)
     if (claimHolder) {
       const lock = readTaskFocusLock(claimHolder, env)
       if (!lock || lock.taskId === task.id) sessions.add(claimHolder)
     }
-
     for (const candidate of [context.callerSessionId, task.claim?.sessionId]) {
       if (!candidate || sessions.has(candidate)) continue
-      const lock = readTaskFocusLock(candidate, env)
-      if (lock?.taskId === task.id) sessions.add(candidate)
+      if (readTaskFocusLock(candidate, env)?.taskId === task.id) sessions.add(candidate)
     }
-
     const activeStepIdx = context.before?.taskFocus?.findIndex((step) => step.status === "active") ?? -1
     const activeStepBefore = activeStepIdx >= 0 ? context.before?.taskFocus?.[activeStepIdx] : undefined
     const unloadKind = isTerminalStatus(task.status) ? "task-closed" : "task-released"
@@ -209,11 +265,12 @@ export class TaskFocusController {
 
   /** Conclude or skip the active focus step of a task in strict declared order. */
   async updateStep(params: UpdateFocusStepParams): Promise<WorkOutcome<Task>> {
+    const envelopeRefusal = validateFocusStepActionEnvelope(params as unknown as Record<string, unknown>)
+    if (envelopeRefusal) return envelopeRefusal
+
     const nowMs = clockMs(params.now)
     const stored = await this.store.getTask(params.taskId)
-    if (!stored) {
-      return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
-    }
+    if (!stored) return { ok: false, reason: "not-found", detail: `Task ${params.taskId} does not exist.` }
     const task = stored.value
     const fence = checkFence(task, params, nowMs)
     if (fence) return { ok: false, reason: "fenced", detail: fence }
@@ -222,7 +279,6 @@ export class TaskFocusController {
     if (!steps || steps.length === 0) {
       return { ok: false, reason: "invalid-target", detail: `Task ${task.id} carries no task focus steps.` }
     }
-
     const activeIndex = steps.findIndex((step) => step.status === "active")
     if (activeIndex === -1) {
       const allFinished = steps.every((step) => step.status === "completed" || step.status === "skipped")
@@ -234,16 +290,11 @@ export class TaskFocusController {
           : `Task ${task.id} has no active focus step. Claim the task first to activate step #1.`,
       }
     }
-
     const activeStep = steps[activeIndex]
     const activeNumber = activeIndex + 1
     if (params.step !== undefined) {
       if (!Number.isInteger(params.step) || params.step < 1 || params.step > steps.length) {
-        return {
-          ok: false,
-          reason: "invalid-target",
-          detail: `Focus step #${params.step} is out of range for task ${task.id} (1..${steps.length}).`,
-        }
+        return { ok: false, reason: "invalid-target", detail: `Focus step #${params.step} is out of range for task ${task.id} (1..${steps.length}).` }
       }
       if (params.step !== activeNumber) {
         return {
@@ -253,80 +304,49 @@ export class TaskFocusController {
         }
       }
     }
-
     if (params.action !== "conclude" && params.action !== "skip") {
-      return {
-        ok: false,
-        reason: "invalid-target",
-        detail: `Unknown focusStep action "${String(params.action)}": expected "conclude" or "skip".`,
-      }
+      return { ok: false, reason: "invalid-target", detail: `Unknown focusStep action "${String(params.action)}": expected "conclude" or "skip".` }
     }
-
     const evidence = typeof params.evidence === "string" ? params.evidence.trim() : ""
     const reason = typeof params.reason === "string" ? params.reason.trim() : ""
     if (params.action === "conclude" && !evidence) {
-      return {
-        ok: false,
-        reason: "invalid-target",
-        detail: `Concluding focus step #${activeNumber} (${activeStep.label}) requires a non-empty evidence note.`,
-      }
+      return { ok: false, reason: "invalid-target", detail: `Concluding focus step #${activeNumber} (${activeStep.label}) requires a non-empty evidence note.` }
     }
     if (params.action === "skip" && !reason) {
-      return {
-        ok: false,
-        reason: "invalid-target",
-        detail: `Skipping focus step #${activeNumber} (${activeStep.label}) requires a non-empty skip reason.`,
-      }
+      return { ok: false, reason: "invalid-target", detail: `Skipping focus step #${activeNumber} (${activeStep.label}) requires a non-empty skip reason.` }
     }
 
     const stamp = nowIso(params.now)
-    const nextIndex = steps.findIndex(
-      (step, index) => index > activeIndex && step.status === "pending",
-    )
+    const nextIndex = steps.findIndex((step, index) => index > activeIndex && step.status === "pending")
     const updatedSteps: TaskFocusStep[] = steps.map((step, index) => {
       if (index === activeIndex) {
         return params.action === "conclude"
           ? { ...step, status: "completed", evidence, updatedAt: stamp }
           : { ...step, status: "skipped", skipReason: reason, updatedAt: stamp }
       }
-      if (index === nextIndex) {
-        return { ...step, status: "active", updatedAt: stamp }
-      }
-      return { ...step }
+      return index === nextIndex ? { ...step, status: "active", updatedAt: stamp } : { ...step }
     })
 
-    const nextTask: Task = { ...task, taskFocus: updatedSteps, updatedAt: stamp }
-    const written = await writeTask(this.store, nextTask, stored.rev, {
+    const written = await writeTask(this.store, { ...task, taskFocus: updatedSteps, updatedAt: stamp }, stored.rev, {
       before: task,
       sessionId: params.sessionId,
     })
     if (!written.ok || !written.value) return written
 
     const sessionId = params.sessionId ?? task.claim?.sessionId
+    let missingNext: MissingStepCapabilities | undefined
+    let reassignmentHint: string | undefined
+    let warning: string | undefined
     if (sessionId) {
       const env = this.env()
-      clearTaskFocusLock(sessionId, env)
-      clearFocus(sessionId, env)
       if (nextIndex !== -1) {
-        const nextStep = updatedSteps[nextIndex]
-        clearFocusUnloadReason(sessionId, env)
-        writeFocus(
-          sessionId,
-          { requests: [], abilities: [...nextStep.resolvedAbilities], setAt: nowMs, toolCalls: 0 },
-          env,
-        )
-        writeTaskFocusLock(
-          sessionId,
-          {
-            taskId: task.id,
-            stepIndex: nextIndex + 1,
-            stepLabel: nextStep.label,
-            requiredAbilities: [...nextStep.resolvedAbilities],
-          },
-          env,
-        )
-        await this.publish(sessionId, { abilities: [...nextStep.resolvedAbilities] })
+        const activation = await this.activateStepForSession(written.value, updatedSteps[nextIndex], nextIndex + 1, sessionId, nowMs)
+        missingNext = activation.missing
+        reassignmentHint = activation.reassignmentHint
+        warning = activation.warning
       } else {
+        clearTaskFocusLock(sessionId, env)
+        clearFocus(sessionId, env)
         writeFocusUnloadReason(
           sessionId,
           {
@@ -343,6 +363,11 @@ export class TaskFocusController {
       }
     }
 
-    return written
+    return {
+      ...written,
+      ...(warning ? { warning } : {}),
+      ...(missingNext ? { missingRequiredCapabilities: [missingNext] } : {}),
+      ...(reassignmentHint ? { reassignmentHint } : {}),
+    }
   }
 }

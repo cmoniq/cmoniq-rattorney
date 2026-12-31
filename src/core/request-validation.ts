@@ -5,6 +5,7 @@ import {
   type RequestEntry,
   type Validation,
 } from "./model.js"
+import { parseNoReplyDefault, type NoReplyDefault } from "./no-reply-default.js"
 import { REQUEST_ACCEPTED, REQUEST_OPEN } from "./states.js"
 import { carriedRefusal } from "./request-decisions.js"
 import { findTargetRecord } from "./target-record.js"
@@ -40,10 +41,24 @@ export async function recordValidation(params: {
   evidence?: string
   validatedTree?: string
   validatedPaths?: string[]
+  onNoReply?: unknown
 }): Promise<{ ok: boolean; message: string; record?: MessageRecord; requestId?: string }> {
   const normalized = normalizeValidationVerdict(params.verdict)
   if (!normalized) {
     return { ok: false, message: 'Verdict must be "completed" or "judgement-needed".' }
+  }
+
+  let noReplyDefault: NoReplyDefault | undefined
+  if (params.onNoReply !== undefined) {
+    if (normalized !== "judgement-needed") {
+      return {
+        ok: false,
+        message: 'Validation rejected: "onNoReply" is only allowed when verdict is "judgement-needed".',
+      }
+    }
+    const parsed = parseNoReplyDefault(params.onNoReply, new Date().toISOString())
+    if (!parsed.ok) return { ok: false, message: `Validation rejected: ${parsed.message}` }
+    noReplyDefault = parsed.value
   }
 
   const lookup = { session: params.session, requestId: params.requestId, purpose: "validation" as const }
@@ -75,6 +90,8 @@ export async function recordValidation(params: {
       return false
     }
     matched.validation = validation
+    if (noReplyDefault) matched.noReplyDefault = noReplyDefault
+    else if (normalized === "completed") delete matched.noReplyDefault
     // A judgement-needed validation leaves the request open until it has a decision (D13, SRQ-RAT-126).
     matched.state =
       matched.decision?.kind ?? (normalized === "judgement-needed" ? REQUEST_OPEN : REQUEST_ACCEPTED)

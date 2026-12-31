@@ -48,6 +48,7 @@ export class CouchDbClient {
     const headers = storeHeaders(this.authHeader, body !== undefined ? "application/json" : undefined)
 
     try {
+      // connection: outside — CouchDB
       const res = await fetch(`${this.url}${path}`, {
         method,
         headers,

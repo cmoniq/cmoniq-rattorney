@@ -1,121 +1,96 @@
-# The store of the agent's records
+# Optional CouchDB and Remote Storage
 
-The records of the agent's sessions live in **Apache CouchDB**, and CouchDB lives on the
-**board**. The workstation holds no database of its own: its client talks to the
-`rattorney` service on the board, and the service is the only one that speaks to the
-database.
+By default, `rattorney` runs locally with an embedded SQLite database
+(`~/.local/state/rattorney/rattorney.db`) and requires no server or external database (see
+[Quickstart](quickstart.md)).
 
-Five databases hold the records:
+When you want to share `tasks`, `incidents`, and `memories` across multiple machines, you can run
+`rattorney serve` in front of **Apache CouchDB** and configure workstations with
+`store.backend = "remote"`. In remote mode (`SplitStore`), each workstation still stores session
+request contracts, tree-bound commit approval tokens, and the commit ledger in its own local SQLite
+database, while shared work items synchronize through the remote service.
+
+Five databases hold the records when running against CouchDB:
 
 | Database | What it holds |
 | --- | --- |
-| `rattorney_requests` | the readings of the messages and their state |
-| `rattorney_approvals` | the approval tokens and the ledger of approved commits |
-| `rattorney_tasks` | the tasks of the chains, with their checklist |
-| `rattorney_incidents` | the incidents and their root causes |
-| `rattorney_memories` | the shared memory of the sessions |
+| `rattorney_requests` | Session message readings and request-contract state |
+| `rattorney_approvals` | Approval tokens and the ledger of approved commits |
+| `rattorney_tasks` | Tasks, dependency chains, and verification checklists |
+| `rattorney_incidents` | Incidents and root-cause records |
+| `rattorney_memories` | Shared immutable session memories |
 
-No custom daemon is required on the workstation: the CLI and the harness adapters speak
-HTTP+JSON to the service with Node's native `fetch`.
+No custom client daemon is required on workstations: the CLI and IDE adapters speak HTTP+JSON to
+`rattorney serve` using Node's native `fetch`.
 
-## 1. The stack on the board
+## 1. Recommended server topology
 
-The `rattorney-stack` of your board deployment holds both
-halves:
+Run `couchdb` and `rattorney serve` together on a private network:
 
-- `couchdb` - CouchDB 3.5.3, pinned by digest, on the stack's private network. It has
-  **no published port**: neither the host, nor the LAN, nor the VPN can reach it.
-- `rattorney` - the service, pinned by digest, published on the loopback and on the VPN
-  address only. It carries the API token and speaks to the database over the private
-  network.
+- `couchdb` — Apache CouchDB 3.x on a private internal network with **no published host port**, so
+  only `rattorney serve` can reach it.
+- `rattorney` — `rattorney serve` exposed on loopback or a private tunnel (such as WireGuard or an
+  SSH port forward), holding the CouchDB credentials and authenticating clients with bearer tokens
+  (see [Remote Service and Remote Store](remote-service.md)).
 
-The board's OpenCode instance reaches the service on `http://127.0.0.1:8787`. The
-workstations reach it by their own route:
-
-| Host | Route | Address |
-|---|---|---|
-| the board's own OpenCode instance | the loopback of the board | `http://127.0.0.1:8787` |
-| a workstation with a VPN peer (for example WireGuard) | the tunnel of its peer | `http://<board-vpn-address>:8787` |
-
-A workstation that holds its own VPN peer reaches the rattorney service directly at
-`http://<board-vpn-address>:8787`, the address of the board inside the tunnel, without needing a
-persistent `ssh -N -f -L` port-forward tunnel.
-
-If a machine without a WireGuard peer needs temporary access on the LAN, it can still forward the
-board's loopback over SSH:
+If a workstation does not have direct tunnel access, it can forward the server's loopback port over
+SSH:
 
 ```bash
-ssh -N -f -L 127.0.0.1:8787:127.0.0.1:8787 <user>@<board-lan-address>
+ssh -N -f -L 127.0.0.1:8787:127.0.0.1:8787 <user>@<server-address>
 ```
 
-## 2. The client configuration (`~/.config/rattorney/config.json`)
+## 2. Workstation client configuration (`~/.config/rattorney/config.json`)
 
 ```json
 {
   "store": {
     "backend": "remote",
-    "remote_url": "http://<board-vpn-address>:8787",
-    "api_token": "<the token of the board's service>",
+    "remote_url": "http://<server-address>:8787",
+    "api_token": "<bearer token for rattorney serve>",
+    "offline_cache": true,
     "timeout_ms": 5000
   }
 }
 ```
 
-Workstations with a VPN peer use `remote_url = "http://<board-vpn-address>:8787"`; the board's own
-instance (or a temporary SSH tunnel) uses
-`http://127.0.0.1:8787`.
-
-The client carries **no database credential** - it never speaks to the database. The API
-token is a credential of the service: keep it in your host secret store or service
-environment file outside git, never in a repository.
+The workstation carries **no CouchDB credentials** — it never connects to CouchDB directly. Keep the
+API token in your host secret store or a user-readable environment/config file outside git, never in
+a repository.
 
 Environment variable overrides (useful for CI or isolated tests):
 
-- `RATTORNEY_STORE_BACKEND` - `couchdb` (the database itself) or `remote` (the service)
-- `RATTORNEY_REMOTE_URL`, `RATTORNEY_API_TOKEN` - the service's address and token
-- `RATTORNEY_COUCHDB_URL`, `RATTORNEY_COUCHDB_USER`, `RATTORNEY_COUCHDB_PASSWORD` - the
-  database, for a client that speaks to it directly (the service on the board does)
+- `RATTORNEY_STORE_BACKEND` — `local` (default SQLite), `remote` (split SQLite + remote HTTP
+  service), or `couchdb` (direct CouchDB connection, typically used by `rattorney serve` itself)
+- `RATTORNEY_REMOTE_URL`, `RATTORNEY_API_TOKEN` — remote service URL and bearer token
+- `RATTORNEY_OFFLINE_CACHE` — `true` to enable the local snapshot and outbox for shared work items
+- `RATTORNEY_COUCHDB_URL`, `RATTORNEY_COUCHDB_USER`, `RATTORNEY_COUCHDB_PASSWORD` — direct CouchDB
+  connection settings for `rattorney serve` or `backend = "couchdb"`
 - `RATTORNEY_REQUESTS_DB`, `RATTORNEY_APPROVALS_DB`, `RATTORNEY_TASKS_DB`,
-  `RATTORNEY_INCIDENTS_DB`, `RATTORNEY_MEMORIES_DB` - the names of the databases
-- `RATTORNEY_STORE_TIMEOUT_MS`
+  `RATTORNEY_INCIDENTS_DB`, `RATTORNEY_MEMORIES_DB` — database name overrides
+- `RATTORNEY_STORE_TIMEOUT_MS` — HTTP timeout in milliseconds
 
-## 3. The local store was removed on 2026-11-29
+## 3. Logical export and verification
 
-The workstation ran its own CouchDB until 2026-11-29. The records were migrated to the board
-first, and the migration was proven: every document id the local store held is on the board
-(0 missing in all five databases). After the cut-over the installation was removed completely -
-the `couchdb` package with its tree under `/opt/couchdb`, the systemd unit, the SysV script
-with its `rc*.d` links, the data under `/var/lib/couchdb`, the log, the retired credential files
-and the system account. The workstation holds no database of its own and has no way to bring
-one back.
+`scripts/export_verify_couchdb.mjs` exports the five databases, imports them into another CouchDB
+instance, and verifies content parity using a canonical representation:
 
-Nothing on the workstation needs a database credential: the client carries only the token of
-the board's service, and the service is the only one that speaks to the database.
+- documents are ordered by id as UTF-8 bytes
+- `_design` documents are excluded (instance-specific)
+- canonical JSON uses sorted keys, no whitespace, and omits `_rev`
+- `docs_sha256` hashes `<id>\n<canonical json>\n` for every document
+- `body_sha256` hashes `<body>\n` for every document
 
-## 4. The logical export and its proof
+## 4. Failure semantics
 
-`scripts/export_verify_couchdb.mjs` exports the five databases, imports them into another
-CouchDB and compares the result. The board's own tool is
-`tools/export-couchdb-databases.sh` in the board repository.
-
-The comparison uses one canonical form, so that two databases holding the same records
-produce the same numbers:
-
-- the documents are ordered by their id, compared as UTF-8 bytes
-- the `_design` documents are left out: their salt belongs to one database instance
-- the canonical JSON of a document has sorted keys, no whitespace and no `_rev`
-- `docs_sha256` hashes `<id>\n<canonical json>\n` of every document
-- `body_sha256` hashes `<body>\n` of every document
-
-## 5. Failure semantics (D14)
-
-- **Git approval gate (`pre-commit`, `pre-merge-commit`, `pre-push`):** **fail-closed** -
-  refuses commits and pushes whenever the store cannot be reached. The refusal names the
-  unreachable endpoint and the emergency procedure of the board's documentation
-  (`docs/board-down.md` in the board repository). **The owner's own commit is the
-  exception:** it needs no token - the owner reviews his own work - so it goes through
-  with a warning while the store is unreachable. The commit of an agent still fails
-  closed: its approval lives in the store, and a gate that cannot read the approval
-  cannot know that the work was validated.
-- **Request contract & scope checks:** **fail-open with a warning** - logs a clear warning
-  and allows work to continue if the store is temporarily offline.
+- **Local SQLite (`SplitStore` local leg):** session request contracts, commit approval tokens, and
+  the commit ledger stay local on the workstation. Commits and `rattorney land` never block on
+  remote server availability.
+- **Git approval gate (`pre-commit`, `pre-merge-commit`, `pre-push`):** **fail-closed** whenever
+  the active approval store cannot be read. When an emergency recovery procedure is configured via
+  `RATTORNEY_OFFLINE_PROCEDURE`, the refusal points to it.
+- **Request contract & scope checks:** **fail-open with a warning** if the store is temporarily
+  unavailable, logging a clear warning instead of halting local work.
+- **Shared work items (`tasks`, `incidents`, `memories`):** with `store.offline_cache = true`,
+  outages degrade cleanly to the local snapshot and durable outbox (see
+  [Offline Cache and Sync](offline-mode.md)).

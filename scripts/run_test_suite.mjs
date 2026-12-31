@@ -46,6 +46,7 @@ let cachedIsolationFlag
 function resolveTestIsolationFlag() {
   if (cachedIsolationFlag !== undefined) return cachedIsolationFlag
   for (const candidate of ["--test-isolation", "--experimental-test-isolation"]) {
+    // connection: outside — Node
     const probe = spawnSync(process.execPath, [`${candidate}=none`, "-e", ""], { stdio: "ignore" })
     if (!probe.error && probe.status === 0) {
       cachedIsolationFlag = candidate
@@ -135,6 +136,7 @@ function runTier(label, nodeTestFlags, importFlags, files) {
     : ["--test", ...nodeTestFlags, ...fallbackConcurrency, ...importFlags, ...files]
 
   process.stderr.write(`[rattorney:test] ${label}: ${files.length} file(s)\n`)
+  // connection: outside — the test runner of Node
   const result = spawnSync(process.execPath, args, { cwd: PKG_ROOT, stdio: "inherit" })
   if (result.error) {
     console.error(`[rattorney:test] failed to spawn ${label}: ${result.error.message}`)

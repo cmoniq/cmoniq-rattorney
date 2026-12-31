@@ -8,6 +8,8 @@ import { SplitStore } from "../src/store/split-store.js"
 import { SqliteStore } from "../src/store/sqlite/sqlite-store.js"
 import type { Store, StoreHealth } from "../src/store/types.js"
 import { inspectBackendTopology, sanitizeEndpoint, type BackendTopologyStatus } from "../src/ui/backend-status.js"
+import { inspectLauncher } from "../src/ui/ide-launcher.js"
+import { readUiLaunchConfig } from "../src/ui/launch-cwd.js"
 import { startRattorneyUiServer } from "../src/ui/server.js"
 
 const tempDirs: string[] = []
@@ -40,7 +42,7 @@ describe("rattorney UI backend topology & live status indicator", () => {
     assert.equal(sanitizeEndpoint("   "), undefined)
   })
 
-  it("reports SplitStore with Local SQLite + Remote Board + Offline Cache states accurately", async () => {
+  it("reports SplitStore with Local SQLite + Remote Server + Offline Cache states accurately", async () => {
     const cfgDir = makeTempDir("rattorney-cfg-")
     const dbPath = join(cfgDir, "local.db")
     const cacheDir = join(cfgDir, "cache")
@@ -81,7 +83,7 @@ describe("rattorney UI backend topology & live status indicator", () => {
     const healthyStatus = await inspectBackendTopology(splitHealthy, { env })
     assert.equal(healthyStatus.mode, "split")
     assert.equal(healthyStatus.state, "healthy")
-    assert.equal(healthyStatus.badgeLabel, "Split · SQLite + Board")
+    assert.equal(healthyStatus.badgeLabel, "Split · SQLite + Remote")
     assert.equal(healthyStatus.legs.length, 3)
     assert.deepEqual(
       healthyStatus.legs.map((l) => [l.id, l.state]),
@@ -185,6 +187,126 @@ describe("rattorney UI backend topology & live status indicator", () => {
       assert.equal(postBackend.headers.get("allow"), "GET, HEAD")
     } finally {
       await server.close()
+    }
+  })
+
+  it("parses opt-in ui.launch.dispatcher seam cleanly and keeps it off by default (SRQ-RAT-213)", () => {
+    const dir = makeTempDir("rattorney-dispatcher-cfg-")
+    const env = { RATTORNEY_CONFIG_DIR: dir }
+    const stubResolve = () => undefined
+
+    // Absent config -> dispatcher omitted
+    assert.equal(readUiLaunchConfig(env).dispatcher, undefined)
+    assert.equal(inspectLauncher({ env, resolveBinary: stubResolve }).dispatcher, undefined)
+
+    // Explicitly disabled -> dispatcher omitted
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({ ui: { launch: { dispatcher: { enabled: false, label: "Supervisor" } } } }),
+    )
+    assert.equal(readUiLaunchConfig(env).dispatcher, undefined)
+    assert.equal(inspectLauncher({ env, resolveBinary: stubResolve }).dispatcher, undefined)
+
+    // Enabled with custom label, pattern, and default summary
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({
+        ui: {
+          launch: {
+            dispatcher: {
+              enabled: true,
+              label: "Supervisor",
+              session_pattern: "(?:^|[-_])supervisor(?:$|[-_])",
+              default_summary: "Ready for unattended execution",
+            },
+          },
+        },
+      }),
+    )
+    const info = inspectLauncher({ env, resolveBinary: stubResolve })
+    assert.deepEqual(info.dispatcher, {
+      enabled: true,
+      label: "Supervisor",
+      sessionPattern: "(?:^|[-_])supervisor(?:$|[-_])",
+      defaultSummary: "Ready for unattended execution",
+    })
+
+    // Invalid regex session_pattern is safely dropped while preserving enabled dispatcher
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({ ui: { launch: { dispatcher: { enabled: true, session_pattern: "[broken(" } } } }),
+    )
+    const fallbackInfo = inspectLauncher({ env, resolveBinary: stubResolve })
+    assert.deepEqual(fallbackInfo.dispatcher, {
+      enabled: true,
+      label: "Autonomous runner",
+    })
+  })
+
+  it("simplifies top-bar Sync chrome to Refresh on healthy solo local SQLite and restores Sync on split/offline stores (SRQ-RAT-212)", async () => {
+    const makeEl = () => ({
+      hidden: false,
+      textContent: "",
+      title: "",
+      dataset: {} as Record<string, string>,
+      attributes: {} as Record<string, string>,
+      setAttribute(k: string, v: string) { this.attributes[k] = v },
+      removeAttribute(k: string) { delete this.attributes[k]; if (k === "data-tone") delete this.dataset.tone },
+      addEventListener() {},
+      replaceChildren() {},
+      contains() { return false },
+      querySelector: () => popoverTitle,
+    })
+    const popoverTitle = { textContent: "Sync & storage" }
+    const dom = {
+      syncMenuBtn: makeEl(),
+      syncBtnDot: makeEl(),
+      syncBtnLabel: makeEl(),
+      syncPopover: makeEl(),
+      backendBtn: makeEl(),
+      backendBtnDot: makeEl(),
+      backendBtnLabel: makeEl(),
+      backendPanel: makeEl(),
+    }
+    const prevDoc = (globalThis as { document?: unknown }).document
+    const prevWin = (globalThis as { window?: unknown }).window
+    ;(globalThis as { document?: unknown }).document = { addEventListener() {} }
+    ;(globalThis as { window?: unknown }).window = { addEventListener() {} }
+    try {
+      const mod = await import(new URL("../page/render-backend.js", import.meta.url).href)
+      const ctrl = mod.createBackendStatusController(dom as never)
+      ctrl.update({
+        checkedAt: "2026-12-30T10:00:00Z",
+        mode: "local",
+        state: "healthy",
+        badgeLabel: "Local · SQLite",
+        headline: "Local SQLite (single backend)",
+        summary: "Local",
+        legs: [],
+        config: { source: "default", envOverrides: [], configuredBackend: "local", offlineCacheEnabled: false },
+      })
+      assert.equal(dom.backendBtn.hidden, true)
+      assert.equal(dom.syncBtnDot.hidden, true)
+      assert.equal(dom.syncBtnLabel.textContent, "Refresh")
+      assert.equal(popoverTitle.textContent, "Refresh")
+
+      ctrl.update({
+        checkedAt: "2026-12-30T10:01:00Z",
+        mode: "split",
+        state: "healthy",
+        badgeLabel: "Split · SQLite + Remote",
+        headline: "Split mode: Local SQLite + Remote Server",
+        summary: "Split",
+        legs: [],
+        config: { source: "config-file", envOverrides: [], configuredBackend: "remote", offlineCacheEnabled: true },
+      })
+      assert.equal(dom.backendBtn.hidden, false)
+      assert.equal(dom.syncBtnDot.hidden, false)
+      assert.equal(dom.syncBtnLabel.textContent, "Sync")
+      assert.equal(popoverTitle.textContent, "Sync & storage")
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDoc
+      ;(globalThis as { window?: unknown }).window = prevWin
     }
   })
 })

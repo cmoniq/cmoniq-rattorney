@@ -38,13 +38,14 @@ export interface TaskDetailContext {
   readonly allTasks: readonly Task[]
 }
 
-/** Read-only task cache facade used by `rattorney ui` HTTP handlers. */
+/** Task cache facade used by `rattorney ui` HTTP handlers. */
 export interface UiTaskCache {
   readonly enabled: boolean
   warmUp(): void
   getSnapshot(options?: { readonly forceRefresh?: boolean }): Promise<TaskSnapshot>
   getTaskWithContext(taskKey: string): Promise<TaskDetailContext | undefined>
   getTaskForLaunch(taskKey: string): Promise<Task | undefined>
+  upsertLocalTask(task: Task): void
   stop(): void
 }
 
@@ -81,6 +82,7 @@ function createDirectTaskCache(store: Store): UiTaskCache {
       const resolvedId = await resolveTaskId(store, taskKey)
       return (await store.getTask(resolvedId))?.value
     },
+    upsertLocalTask() {},
     stop() {},
   }
 }
@@ -295,6 +297,9 @@ export function createUiTaskCache(options: UiTaskCacheOptions): UiTaskCache {
     },
     async getTaskForLaunch(taskKey: string): Promise<Task | undefined> {
       return (await this.getTaskWithContext(taskKey))?.task
+    },
+    upsertLocalTask(task: Task): void {
+      if (index.upsertTask(task)) index.touchMutation()
     },
     stop() {
       if (timer) clearInterval(timer)

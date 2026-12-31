@@ -6,7 +6,14 @@
  * the MCP server - declare the same arguments, so the schema lives here and neither face
  * holds its own.
  */
-import { REQUIREMENT_ID_RULE, TITLE_RULE } from "../core/input-patterns.js"
+import {
+  BLOCKED_PATH_MAX_LENGTH,
+  HOLD_ANSWER_MAX_LENGTH,
+  HOLD_OPERATION_MAX_LENGTH,
+  REQUIREMENT_ID_RULE,
+  TITLE_RULE,
+} from "../core/input-patterns.js"
+import { NO_REPLY_AFTER_HOURS_MAX, NO_REPLY_AFTER_HOURS_MIN, NO_REPLY_REASON_MAX_LENGTH } from "../core/no-reply-default.js"
 import type { FeaturesConfig } from "../charter/features.js"
 import { MESSAGE_VIEW_OPTIONS } from "../core/message-view.js"
 
@@ -15,6 +22,8 @@ export const REQUEST_TOOL_NAMES = [
   "read_request",
   "clarify_request",
   "validate_request",
+  "add_request_hold",
+  "lift_request_hold",
   "list_session_requests",
   "get_request_thread",
   "list_open_requests",
@@ -40,9 +49,12 @@ export const SESSION_PROPERTY = {
 export const REQUEST_TOOL_DESCRIPTIONS: Record<RequestToolName, string> = {
   read_request:
     "Record non-overlapping four-ears reading (no duplicate info across ears; keep concise) and decisions on earlier open requests.",
-  clarify_request: "Ask blocking question(s). Stops all changes of the message; do independent work first.",
+  clarify_request:
+    "Ask blocking question(s). Stops all changes of the message unless blockedPaths scopes independent work.",
   validate_request:
     'Validate one request or batch multiple via validations: [{"request","verdict","evidence"}]. Omit expected-result unless refining it.',
+  add_request_hold: "Record an open request hold (fact awaiting developer answer; never a write gate).",
+  lift_request_hold: "Lift an open request hold with developer answer and verified provenance.",
   list_session_requests:
     "Read session messages (governing message by default; boolean flags add fields/sources/reading/history/all-origins/full).",
   get_request_thread: "Read a request and its continuation chain.",
@@ -120,16 +132,34 @@ function requestItemProperties(features?: FeaturesConfig): Record<string, unknow
     ambiguity: {
       type: "object",
       description:
-        'Ambiguity/misconception. "blocking" stops all changes of the message; with independent work, omit and clarify_request later.',
+        '"blocking" stops all changes of the message unless blockedPaths scopes independent work.',
       properties: {
         text: { type: "string" },
         verdict: { type: "string", enum: ["blocking", "unimportant"] },
+        blockedPaths: BLOCKED_PATHS_SCHEMA,
       },
       required: ["text", "verdict"],
       additionalProperties: false,
     },
+    holds: {
+      type: "array",
+      description: 'Operations waiting on developer answer (e.g. ["run the migration"]). Fact, not a gate.',
+      items: {
+        type: "string",
+        minLength: 1,
+        maxLength: HOLD_OPERATION_MAX_LENGTH,
+      },
+    },
   }
 }
+
+/** Optional repo-relative path scope for blocking ambiguities and questions (`SRQ-RAT-002`, `SRQ-RAT-052`). */
+const BLOCKED_PATHS_SCHEMA = {
+  type: "array",
+  minItems: 1,
+  description: "Blocked paths.",
+  items: { type: "string", minLength: 1, maxLength: BLOCKED_PATH_MAX_LENGTH },
+} as const
 
 /** The item of a mood: a target and a sentiment. */
 const MOOD_ITEM_SCHEMA = {
@@ -154,6 +184,38 @@ const DECISION_ITEM_SCHEMA = {
   },
   required: ["request", "kind"],
   additionalProperties: false,
+} as const
+
+/** One reading-time hold lift (`SRQ-RAT-226`). */
+const LIFT_HOLD_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    request: { type: "string" },
+    operation: { type: "string", minLength: 1, maxLength: HOLD_OPERATION_MAX_LENGTH },
+    answer: { type: "string", minLength: 1, maxLength: HOLD_ANSWER_MAX_LENGTH },
+  },
+  required: ["request", "operation", "answer"],
+  additionalProperties: false,
+} as const
+
+/** Opt-in passive dead-man switch schema (`SRQ-RAT-217`). */
+const ON_NO_REPLY_SCHEMA = {
+  type: "object",
+  description: "Passive no-reply default.",
+  properties: {
+    kind: { type: "string", enum: ["accepted", "superseded"] },
+    reason: { type: "string", maxLength: NO_REPLY_REASON_MAX_LENGTH },
+    onSessionEnd: { type: "boolean" },
+    afterHours: { type: "integer", minimum: NO_REPLY_AFTER_HOURS_MIN, maximum: NO_REPLY_AFTER_HOURS_MAX },
+  },
+  required: ["kind", "reason"],
+  additionalProperties: false,
+} as const
+
+/** Compact batch-item pointer avoiding duplicate inline `ON_NO_REPLY_SCHEMA` bytes. */
+const ON_NO_REPLY_BATCH_REF = {
+  type: "object",
+  description: "Same as onNoReply.",
 } as const
 
 /**
@@ -204,13 +266,18 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
             description: "Decisions concluding earlier open requests.",
             items: DECISION_ITEM_SCHEMA,
           },
+          liftHolds: {
+            type: "array",
+            description: 'Open holds lifted by the governing message (refused on origin "program").',
+            items: LIFT_HOLD_ITEM_SCHEMA,
+          },
           focus: {
             type: "object",
             description:
-              "Optional session focus applied atomically with raised requests (profile, abilities, or none: true for trivial edits).",
+              "Optional session focus applied atomically with raised requests (profile, abilities, or none: true for trivial edits). If you already know which project you will change, name it as `target:<name>`.",
             properties: {
               profile: { type: "string", description: "Named focus profile from the ability catalog." },
-              abilities: { type: "array", items: { type: "string" }, description: "Abilities as `<kind>:<id>`." },
+              abilities: { type: "array", items: { type: "string" }, description: "Abilities as `<kind>:<id>` (e.g. `target:<project>`, `domain:<craft>`)." },
               none: { type: "boolean", description: "True for trivial edits needing no optional craft domain or skill." },
             },
             additionalProperties: false,
@@ -224,6 +291,8 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
         properties: {
           request: { type: "string" },
           questions: { type: "array", items: { type: "string" } },
+          blockedPaths: BLOCKED_PATHS_SCHEMA,
+          onNoReply: ON_NO_REPLY_SCHEMA,
         },
         additionalProperties: false,
       }
@@ -235,6 +304,7 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
           "expected-result": { type: "string", description: "Optional; omit unless refining the recorded expected-result." },
           evidence: { type: "string", description: "Observed verification evidence." },
           verdict: { type: "string", enum: ["completed", "judgement-needed"] },
+          onNoReply: ON_NO_REPLY_SCHEMA,
           validations: {
             type: "array",
             minItems: 1,
@@ -246,12 +316,37 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
                 "expected-result": { type: "string" },
                 evidence: { type: "string" },
                 verdict: { type: "string", enum: ["completed", "judgement-needed"] },
+                onNoReply: ON_NO_REPLY_BATCH_REF,
               },
               required: ["request", "verdict"],
               additionalProperties: false,
             },
           },
         },
+        additionalProperties: false,
+      }
+    case "add_request_hold":
+      return {
+        type: "object",
+        properties: {
+          request: { type: "string", description: "Target request id (defaults to single open request)." },
+          operation: { type: "string", minLength: 1, maxLength: HOLD_OPERATION_MAX_LENGTH, description: "Held operation." },
+        },
+        required: ["operation"],
+        additionalProperties: false,
+      }
+    case "lift_request_hold":
+      return {
+        type: "object",
+        properties: {
+          request: { type: "string", description: "Target request id (cross-session allowed)." },
+          operation: { type: "string", minLength: 1, maxLength: HOLD_OPERATION_MAX_LENGTH },
+          answer: { type: "string", minLength: 1, maxLength: HOLD_ANSWER_MAX_LENGTH },
+          messageId: { type: "string", description: "Non-program message id (default: governing message)." },
+          approvalId: { type: "string", description: "Decision-note approvalId (mutually exclusive with messageId)." },
+          taskId: { type: "string", description: "Task id for approvalId (default: request taskId)." },
+        },
+        required: ["request", "operation", "answer"],
         additionalProperties: false,
       }
     case "list_session_requests":
@@ -273,7 +368,13 @@ export function requestToolSchema(name: RequestToolName, features?: FeaturesConf
     case "list_open_requests":
       return {
         type: "object",
-        properties: { session: { type: "string" } },
+        properties: {
+          session: { type: "string" },
+          triage: {
+            type: "boolean",
+            description: "Include read-only staleness signals.",
+          },
+        },
         additionalProperties: false,
       }
     case "close_requests":

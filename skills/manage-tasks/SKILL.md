@@ -12,22 +12,22 @@ A task is a piece of work with a done-when checklist. A claim holds a lease, and
 writes of another session.
 
 ```bash
-rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] \
+rattorney task create --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--conflicts-with <id1,id2>] \
   [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] \
   [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
 rattorney task ready [--project <id>] [--chain <name>] [--tags <t1,t2>] [--host <name>]   # what can be worked on now
 rattorney task list  [--project <id>] [--status <s1,s2>] [--effective <e1,e2>] [--chain <name>] [--tags <t1,t2>] [--handoff-to agent|human] [--host <name>] [--all]   # omits audit-plans unless --chain or --all is passed
-rattorney task show <id> [--md] [--diff --since <time>]
+rattorney task show <id> [--session <id>] [--md] [--diff --since <time>]
 rattorney task history <id> [--md]
 
-rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]
+rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff] [--parallel]
 rattorney task renew <id> [--session <id>] [--lease-min <n>]
 rattorney task verify <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task note <id> --text "<md>" [--kind handoff|problem|info]
 rattorney task update <id> [--title "<title>"] [--body "<md>" | --body-file <path> | --stdin] \
   [--project <id>] [--chain <name> | --clear-chain] \
   [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] \
-  [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \
+  [--blocked-by <id1,id2> | --clear-blocked-by] [--conflicts-with <id1,id2> | --clear-conflicts-with] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] \
   [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] \
   [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
 rattorney task snooze <id> (--until <YYYY-MM-DD> | --clear)     # snooze or unsnooze a waiting task's wake-up trigger
@@ -53,6 +53,13 @@ and refuses with an instruction when none matches. Use one session id for the wh
   pending or failed; `--force` overrides that only when the developer says so.
 - **Never mark a check `passed` that you did not run.** Leave it `pending` and say why in a `handoff`
   note.
+- **Claim before you work.** Opening an unclaimed `open` task (`get_task`, `task show <id> --session <id>`) reserves it for
+  your session for 5 minutes; after that, another session or a worker can claim it. A request that names the task in
+  `taskId` claims it for you.
+- **Conflicting tasks** (`--conflicts-with`, `conflictsWith`) may be worked on in any order, but not at the same time. While
+  one is `ongoing`, the other one is `waiting` (`conflicting-task`), and its claim is refused. Claim with `--parallel` /
+  `parallel: true` only after the user has agreed to parallel work: both sessions then get a notice, and the session that
+  lands second merges.
 - **The predecessors** (`--blocked-by`) name the whole set the task waits for. A predecessor that does
   not exist and a cycle are refused, so the graph stays acyclic. `--expect` names the set you saw, so a
   change never overwrites one that nobody looked at.
@@ -78,7 +85,10 @@ and refuses with an instruction when none matches. Use one session id for the wh
   without leaving expired `ongoing` claims behind. Recording a handoff atomically saves `task.handoff`, appends a `handoff` note, and
   releases any active claim held by the caller. Future `after` classifies `open` tasks as `waiting` (`handoff-wait`), due `to: "human"`
   classifies as `blocked` (`human-handoff`), both stay out of ready listings and require `--ignore-handoff` / `ignoreHandoff` to claim,
-  and claiming or closing clears the active `handoff` while keeping `notes[]` and version history.
+  and claiming or closing clears the active `handoff` while keeping `notes[]` and version history; an approved decision that sets the
+  status also clears a handoff to a human, because the decision is the answer.
+- **The lease follows the work**: your prompts and tool calls renew the lease of your claimed task, so `task renew` is only needed
+  for a longer lease. After a long pause, check that the task still names your session before you go on.
 - **The history** keeps every earlier state; a note changes no state and adds no version.
 - **A note that repeats the last note** of the task - the same kind and the same text - counts on
   that note instead of joining it: the note carries the count of the writings and the moment of

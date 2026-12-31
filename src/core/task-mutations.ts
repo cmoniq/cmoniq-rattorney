@@ -5,6 +5,7 @@ import { requirementContextFields, type TaskRequirementContext } from "./require
 import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
 import type { Store } from "../store/types.js"
 import { detectCycle, missingPredecessorDetail, refusedPredecessorChange } from "./work-dependencies.js"
+import { linkConflictingTasks, refusedConflictEntries } from "./task-conflict-links.js"
 import { applyBatchMarking, type BatchMarking } from "./work-batch.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
 import { checkFence, type WorkOutcome, type WriteOptions } from "./work-outcome.js"
@@ -42,6 +43,8 @@ export interface CreateTaskInput extends TaskRequirementContext {
   /** Optional cross-cutting grouping tags. */
   tags?: readonly unknown[]
   blockedBy?: string[]
+  /** Tasks that must not be worked on at the same time as this one, in no order (`SRQ-RAT-223`). */
+  conflictsWith?: string[]
   requirements?: RequirementRefs[]
   verification?: Array<{ check: string; status?: VerificationStatus }>
   worktree?: string
@@ -94,7 +97,14 @@ export async function createTaskRecord(
   const brokenBody = brokenBodyRule(input.body)
   if (brokenBody) return { ok: false, reason: "invalid-target", detail: brokenBody }
   const focusCheck = focus.resolveForCreate(input)
-  if (!focusCheck.ok) return { ok: false, reason: "invalid-target", detail: focusCheck.detail }
+  if (!focusCheck.ok) {
+    return {
+      ok: false,
+      reason: "invalid-target",
+      detail: focusCheck.detail,
+      ...(focusCheck.violations ? { violations: [...focusCheck.violations] } : {}),
+    }
+  }
   const status = input.status ?? "open"
   const wakeUpCheck = input.wakeUp !== undefined ? validateWakeUpForStatus(input.wakeUp, status, id) : undefined
   if (wakeUpCheck && !wakeUpCheck.ok) return { ok: false, reason: "invalid-target", detail: wakeUpCheck.detail }
@@ -112,6 +122,9 @@ export async function createTaskRecord(
   if (missing) return { ok: false, reason: "invalid-target", detail: missing }
   const cycle = await detectCycle(store, id, blockedBy)
   if (cycle) return { ok: false, reason: "blocked", detail: `The dependency cycle ${cycle.join(" -> ")} would close.` }
+  const conflictsWith = [...new Set(input.conflictsWith ?? [])]
+  const refusedConflicts = await refusedConflictEntries(store, id, conflictsWith)
+  if (refusedConflicts) return { ok: false, reason: "invalid-target", detail: refusedConflicts }
   const stamp = now.toISOString()
   const task: Task = {
     id,
@@ -125,6 +138,7 @@ export async function createTaskRecord(
     ...(input.chain ? { chain: input.chain } : {}),
     ...(tags ? { tags } : {}),
     blockedBy,
+    ...(conflictsWith.length > 0 ? { conflictsWith } : {}),
     verification: (input.verification ?? []).map((item) => ({ check: item.check, status: item.status ?? "pending" })),
     notes: [],
     ...(input.batch ? { batch: applyBatchMarking(undefined, input.batch) } : {}),
@@ -139,7 +153,10 @@ export async function createTaskRecord(
     createdAt: stamp,
     updatedAt: stamp,
   }
-  return await writeTask(store, task, undefined, { conflictDetail: `Task ${id} already exists.` })
+  const created = await writeTask(store, task, undefined, { conflictDetail: `Task ${id} already exists.` })
+  const linked = await linkConflictingTasks(store, created, [], { stamp, sessionId: input.sessionId })
+  const combinedWarning = [focusCheck.warning, linked.warning].filter(Boolean).join(" ") || undefined
+  return combinedWarning ? { ...linked, warning: combinedWarning } : linked
 }
 
 /**
@@ -233,10 +250,19 @@ export async function updateTaskRecord(
       next.batch = applyBatchMarking(task.batch, patch.batch)
     }
   }
+  let focusWarning: string | undefined
   if (patch.taskFocus !== undefined) {
     const validated = focus.validateSteps(patch.taskFocus)
-    if (!validated.ok) return { ok: false, reason: "invalid-target", detail: validated.detail }
+    if (!validated.ok) {
+      return {
+        ok: false,
+        reason: "invalid-target",
+        detail: validated.detail,
+        ...(validated.violations ? { violations: [...validated.violations] } : {}),
+      }
+    }
     next.taskFocus = validated.steps
+    focusWarning = validated.warning
   }
   const stamp = nowIso(opts?.now)
   if (patch.wakeUp !== undefined) {
@@ -259,6 +285,13 @@ export async function updateTaskRecord(
     if (cycle) return { ok: false, reason: "blocked", detail: `The dependency cycle ${cycle.join(" -> ")} would close.` }
     next.blockedBy = blockedBy
   }
+  if (patch.conflictsWith !== undefined) {
+    const conflictsWith = [...new Set(patch.conflictsWith)]
+    const refusedConflicts = await refusedConflictEntries(store, id, conflictsWith)
+    if (refusedConflicts) return { ok: false, reason: "invalid-target", detail: refusedConflicts }
+    if (conflictsWith.length > 0) next.conflictsWith = conflictsWith
+    else delete next.conflictsWith
+  }
   if (patch.status !== undefined && isTerminalStatus(patch.status)) {
     return { ok: false, reason: "invalid-target", detail: `Task ${id} is closed through closeTask - it checks the verification checklist.` }
   }
@@ -266,5 +299,11 @@ export async function updateTaskRecord(
     return { ok: false, reason: "invalid-target", detail: `Task ${id} moves to ongoing through claimTask (claim_task / rattorney task claim ${id}) - setting status to ongoing without an active claim leaves the task unleased.` }
   }
   next.updatedAt = stamp
-  return await writeTask(store, next, stored.rev, { before: task, sessionId: opts?.sessionId })
+  const written = await writeTask(store, next, stored.rev, { before: task, sessionId: opts?.sessionId })
+  const result =
+    patch.conflictsWith === undefined
+      ? written
+      : await linkConflictingTasks(store, written, task.conflictsWith ?? [], { stamp, sessionId: opts?.sessionId })
+  const combinedWarning = [focusWarning, result.warning].filter(Boolean).join(" ") || undefined
+  return combinedWarning ? { ...result, warning: combinedWarning } : result
 }

@@ -112,7 +112,7 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     })
     if (running.running) {
-      printResult(`[rattorney] task overview UI already running at ${running.url} (read-only)`)
+      printResult(`[rattorney] operations cockpit UI already running at ${running.url} (loopback; handoff actions)`)
       openBrowser(running.url)
       return 0
     }
@@ -138,7 +138,7 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
     ...(options.pageDir ? { pageDir: options.pageDir } : {}),
     ...(options.fetchImpl ? { probeFetch: options.fetchImpl } : {}),
   })
-  printResult(`[rattorney] task overview UI listening at ${server.url} (read-only)`)
+  printResult(`[rattorney] operations cockpit UI listening at ${server.url} (loopback; handoff actions)`)
 
   const shouldRegister = options.store === undefined || Boolean(options.env?.CMONIQ_TOOLS_FILE)
   const registration = shouldRegister

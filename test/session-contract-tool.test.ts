@@ -622,17 +622,56 @@ test("the hooks the registry names cover the gate, the refusals, the publication
   assert.match(refusal, /read_request/, "the refusal names the way out")
   assert.match(refusal, new RegExp(SESSION), "the refusal names the session of the call")
 
-  // 3. The read budget counts the reads of the turn and refuses the ones past the limit.
-  let readRefusal = ""
-  for (let attempt = 0; attempt < 12 && !readRefusal; attempt++) {
-    readRefusal = await refusalOf(() =>
+  // 3. Under the default charter (limit: 0), reads stay allowed before the reading while writes stay refused.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const defaultReadRefusal = await refusalOf(() =>
       runHook({
         adapter,
         tools: [readBudgetHook],
         payload: toolEvent("read", { filePath: join(process.cwd(), "notes.txt") }),
       }),
     )
+    assert.equal(defaultReadRefusal, "", `default charter read ${attempt + 1} stays allowed`)
   }
-  assert.match(readRefusal, /read is not allowed|REFUSED/, "the reads past the limit are refused")
+
+  // 4. With an explicit opt-in limit in the charter, the read budget warns on tool.after and refuses past the limit.
+  const configDir = join(tmp, "config")
+  mkdirSync(configDir, { recursive: true })
+  writeFileSync(
+    join(configDir, "charter.json"),
+    JSON.stringify({
+      schema_version: 1,
+      clauses: [{ id: "contract.reads-before-reading", limit: 2 }],
+    }),
+    "utf8",
+  )
+  const limitedBudgetHook = createDefaultReadBudgetTool()
+  let readRefusal = ""
+  for (let attempt = 0; attempt < 6 && !readRefusal; attempt++) {
+    readRefusal = await refusalOf(() =>
+      runHook({
+        adapter,
+        tools: [limitedBudgetHook],
+        payload: toolEvent("read", { filePath: join(process.cwd(), "notes.txt") }),
+      }),
+    )
+    if (!readRefusal) {
+      await runHook({
+        adapter,
+        tools: [limitedBudgetHook],
+        payload: {
+          kind: "tool.after",
+          payload: {
+            sessionID: SESSION,
+            tool: "read",
+            input: { filePath: join(process.cwd(), "notes.txt") },
+            status: "completed",
+            result: { content: [{ type: "text", text: "notes" }] },
+          },
+        },
+      })
+    }
+  }
+  assert.match(readRefusal, /read is not allowed|REFUSED/, "the reads past the opt-in limit are refused after warning")
 })
 }

@@ -1,5 +1,6 @@
 import { resolveTaskId, resolveTaskIds } from "../core/task-short-id.js"
 import type { Store } from "../store/types.js"
+import { readConflictsWith } from "./conflicts-with-argument.js"
 import { coerceJsonArray } from "./json-array.js"
 
 /**
@@ -29,5 +30,7 @@ export async function resolveWorkToolArgs(
     (value): value is string => typeof value === "string",
   )
   if (blockers) resolved.blockedBy = await resolveTaskIds(store, blockers)
+  const conflicts = readConflictsWith(args.conflictsWith)
+  if (conflicts) resolved.conflictsWith = await resolveTaskIds(store, conflicts)
   return { args: resolved, id: typeof resolved.id === "string" ? resolved.id : "" }
 }

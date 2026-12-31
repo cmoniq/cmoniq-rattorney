@@ -1,4 +1,3 @@
-import { basename } from "node:path"
 import {
   formatValidationVerdict,
   isChatOnlyRecord,
@@ -22,7 +21,8 @@ import {
   type MessageState,
 } from "../core/states.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
-import type { LiveRequestPhase } from "./requests-model.js"
+import type { LocalSessionControlSummary } from "./live-session-control.js"
+import { deriveRepoName, type LiveRequestPhase } from "./requests-model.js"
 
 const MAX_SESSION_PATHS = 40
 
@@ -92,12 +92,7 @@ export interface SessionTimelineResponse {
   }
   readonly touchedPaths: readonly string[]
   readonly messages: readonly SessionMessageTurn[]
-}
-
-function deriveRepoName(repo: string | undefined): string | undefined {
-  if (!repo) return undefined
-  const trimmed = repo.replace(/[\\/]+$/, "")
-  return trimmed ? basename(trimmed) : undefined
+  readonly localControl?: LocalSessionControlSummary
 }
 
 function deriveTurnRequestPhase(

@@ -84,6 +84,7 @@ test("initialize and tools/list expose the request-contract tools and the work t
     tools.map((t) => t.name).sort(),
     [
       "add_memory",
+      "add_request_hold",
       "claim_task",
       "clarify_request",
       "close_requests",
@@ -96,6 +97,7 @@ test("initialize and tools/list expose the request-contract tools and the work t
       "get_request_thread",
       "get_task",
       "get_task_history",
+      "lift_request_hold",
       "list_incidents",
       "list_memories",
       "list_open_requests",
@@ -111,7 +113,7 @@ test("initialize and tools/list expose the request-contract tools and the work t
       "validate_request",
     ],
   )
-  assert.equal(tools.length, 26)
+  assert.equal(tools.length, 28)
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} carries an object schema`)
   }
@@ -135,13 +137,13 @@ test("the tool list keeps the read-only hint on the read-only tool", () => {
   assert.ok(readRequest)
   assert.equal(readRequest.annotations.readOnlyHint, false)
 
-  // The work tools keep the same split: the listings read, the writes do not.
-  for (const name of ["list_tasks", "list_ready_tasks", "get_task", "get_task_history", "list_incidents", "get_incident"]) {
+  // The work tools keep the same split. `get_task` counts as a write, because it reserves a free task.
+  for (const name of ["list_tasks", "list_ready_tasks", "get_task_history", "list_incidents", "get_incident"]) {
     const tool = RATTORNEY_MCP_TOOLS.find((entry) => entry.name === name)
     assert.ok(tool, `${name} is registered`)
     assert.equal(tool.annotations.readOnlyHint, true, `${name} is a read tool`)
   }
-  for (const name of ["create_task", "claim_task", "release_task", "update_task", "close_task", "report_incident", "update_incident"]) {
+  for (const name of ["create_task", "get_task", "claim_task", "release_task", "update_task", "close_task", "report_incident", "update_incident"]) {
     const tool = RATTORNEY_MCP_TOOLS.find((entry) => entry.name === name)
     assert.ok(tool, `${name} is registered`)
     assert.equal(tool.annotations.readOnlyHint, false, `${name} is a write tool`)
@@ -298,7 +300,7 @@ test("the stdio server answers a tools/list frame with a single JSON-RPC respons
   const frame = parseMarkedJson(chunks[0])
   assert.equal(frame.jsonrpc, "2.0")
   assert.equal(frame.id, 1)
-  assert.equal(frame.result.tools.length, 26)
+  assert.equal(frame.result.tools.length, 28)
 })
 
 test("tools/list marks only secondary tools deferred via _meta and omits schema aliases while handlers still accept them", async (t) => {
@@ -335,9 +337,10 @@ test("tools/list marks only secondary tools deferred via _meta and omits schema 
     .filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === false)
     .map((tool) => tool.name)
     .sort()
-  assert.equal(deferred.length, 21)
+  assert.equal(deferred.length, 23)
   for (const deferredName of [
     "add_memory",
+    "add_request_hold",
     "claim_task",
     "clarify_request",
     "close_requests",
@@ -348,6 +351,7 @@ test("tools/list marks only secondary tools deferred via _meta and omits schema 
     "get_request_thread",
     "get_task",
     "get_task_history",
+    "lift_request_hold",
     "list_incidents",
     "list_memories",
     "list_open_requests",

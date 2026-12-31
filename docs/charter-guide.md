@@ -59,12 +59,16 @@ clause without one is unbounded, and its enforcer decides on its own what the nu
 }
 ```
 
-The default charter ships the clause `contract.reads-before-reading` with `limit = 4` and the
-enforcer `gate.read-budget`: the OpenCode adapter counts the reads that come before the reading
-of the message, warns on the reads that are still allowed, and refuses the reads past the limit
-until the reading is on record. A requirement search is part of the reading, not a read: it is
-never counted and never refused. A clause of the home charter with the same `id` replaces the
-wording and the limit of the shipped one; the clause keeps its identity either way.
+The default charter ships the clause `contract.reads-before-reading` with `limit = 0` (no
+pre-reading read limit by default; an actionable reading remains required before the first
+consequential change via `gate.reading`) and the enforcer `gate.read-budget`. A developer may
+override the clause in their home charter with a positive `limit` (for example `limit: 4`): when
+set, `ide-adapter` counts reads before the reading, attaches a warning on allowed reads, and
+refuses reads past the limit only after at least one warning notice reached a confirmed host
+handoff boundary (imposing no read limit on hosts that cannot carry `attach`, such as
+Antigravity). A requirement search is part of the reading, not a read: it is never counted and
+never refused. A clause of the home charter with the same `id` replaces the wording and the limit
+of the shipped one; the clause keeps its identity either way.
 
 ## 4. Validate, Audit, and Render
 

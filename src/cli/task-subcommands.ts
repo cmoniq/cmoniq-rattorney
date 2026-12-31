@@ -36,9 +36,9 @@ import { runTaskSnooze } from "./task-snooze.js"
 import { readTaskFocusFlag, runTaskFocusStep } from "./task-focus-step.js"
 import { runTaskRenameCheck, runTaskVerify } from "./task-verification.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
-import { printResult, reportRefusal } from "../logging/output.js"
-import { failedRefusal, unknownValueRefusal, usageRefusal } from "../logging/refusal-message.js"
-import { TASK_REFUSED } from "../logging/events.js"
+import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
+import { failedRefusal, unknownValueRefusal, usageRefusal, warningMessage } from "../logging/refusal-message.js"
+import { TASK_REFUSED, TASK_WARNED } from "../logging/events.js"
 
 export interface TaskCommandDeps {
   engine: WorkEngine
@@ -91,7 +91,7 @@ export async function runTaskSubcommand(
     const project = strFlag(flags, "project")
     const title = strFlag(flags, "title")
     if (!project || !title) {
-      reportRefusal(usageRefusal("task create", "rattorney task create --project <id> --title \"<title>\" [--chain <name>] [--blocked-by <id1,id2>] [--verify \"<check>\"]"), TASK_REFUSED)
+      reportRefusal(usageRefusal("task create", "rattorney task create --project <id> --title \"<title>\" [--chain <name>] [--blocked-by <id1,id2>] [--conflicts-with <id1,id2>] [--verify \"<check>\"]"), TASK_REFUSED)
       return 2
     }
     const checks = multi.verify ?? []
@@ -138,6 +138,7 @@ export async function runTaskSubcommand(
       ...(strFlag(flags, "chain") ? { chain: strFlag(flags, "chain") } : {}),
       ...(tagsFlag.provided ? { tags: tagsFlag.tags } : {}),
       blockedBy: listFlag(flags, "blocked-by"),
+      conflictsWith: listFlag(flags, "conflicts-with"),
       verification: checks,
       ...(requirements.length > 0 ? { requirements } : {}),
       ...(batch !== undefined ? { batch } : {}),
@@ -148,6 +149,10 @@ export async function runTaskSubcommand(
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal("creating the task", res.detail ?? "The store did not accept the task."), TASK_REFUSED)
       return 1
+    }
+    if (res.warning) {
+      const subject = res.warning.includes("focus-step") ? "the task focus" : "the conflicting tasks"
+      reportWarning(warningMessage(subject, res.warning), TASK_WARNED)
     }
     printJsonWithMarks(taskPlan(res.value), summarizeTask(res.value))
     return 0
@@ -163,11 +168,11 @@ export async function runTaskSubcommand(
   const delivered = await runDeliverySubcommand(sub, deps.store, engine, positional[0], flags, session)
   if (delivered !== undefined) return delivered
 
-  const leased = await runLeaseSubcommand(sub, engine, positional[0], flags, resolvedSession, sessionInstruction)
+  const leased = await runLeaseSubcommand(sub, engine, deps.store, positional[0], flags, resolvedSession, sessionInstruction)
   if (leased !== undefined) return leased
 
-  if (sub === "handoff") return await runTaskHandoff(positional[0], flags, { engine, resolvedSession })
-  if (sub === "update") return await runTaskUpdate(positional[0], flags, { engine, session, multi })
+  if (sub === "handoff") return await runTaskHandoff(positional[0], flags, { engine, store: deps.store, resolvedSession })
+  if (sub === "update") return await runTaskUpdate(positional[0], flags, { engine, store: deps.store, session, multi })
   if (sub === "snooze") return await runTaskSnooze(positional[0], flags, { engine, session })
   if (sub === "plan") return await runTaskPlan(positional[0], flags, { engine, store: deps.store, session })
   if (sub === "verify") return await runTaskVerify(positional[0], flags, { engine, session })
@@ -216,6 +221,7 @@ export async function runTaskSubcommand(
     try {
       writeFileSync(file, task.body, "utf8")
       // The editor may carry arguments of its own (`code --wait`), so it runs through a shell.
+      // connection: outside — the editor
       execFileSync(editor, [file], { stdio: "inherit", shell: true })
       const edited = readFileSync(file, "utf8")
       if (edited === task.body) {

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import { detectAgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import type { PublishedFocusState } from "./task-focus.js"
 
@@ -59,23 +60,62 @@ export async function publishFocusToRizzstructions(
   }
 }
 
-/** Locate the loopback URL of the running rizzstructions service, or `undefined` when absent. */
-export function rizzstructionsServiceUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const explicit = env.RIZZSTRUCTIONS_SERVICE_URL?.trim()
-  if (explicit) return explicit.replace(/\/$/, "")
+/** Resolved connection and capability metadata for the local rizzstructions service. */
+export interface RizzstructionsServiceInfo {
+  readonly url: string
+  readonly contributionContract?: number
+}
+
+function parseContributionContract(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1) return raw
+  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+    const parsed = Number(raw.trim())
+    return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined
+  }
+  return undefined
+}
+
+function readServiceFileInfo(env: NodeJS.ProcessEnv): RizzstructionsServiceInfo | undefined {
   const dir = serviceStateDir(env)
   if (!dir) return undefined
   try {
     const parsed = JSON.parse(readFileSync(join(dir, "service.json"), "utf8")) as {
       url?: string
       pid?: number
+      contributionContract?: unknown
     }
     if (typeof parsed.url !== "string" || !parsed.url) return undefined
     if (typeof parsed.pid === "number" && parsed.pid > 0 && !isProcessAlive(parsed.pid)) return undefined
-    return parsed.url.replace(/\/$/, "")
+    const contributionContract = parseContributionContract(parsed.contributionContract)
+    return {
+      url: parsed.url.replace(/\/$/, ""),
+      ...(contributionContract !== undefined ? { contributionContract } : {}),
+    }
   } catch {
     return undefined
   }
+}
+
+/** Locate the running rizzstructions service URL and advertised `contributionContract` version. */
+export function rizzstructionsServiceInfo(env: NodeJS.ProcessEnv = process.env): RizzstructionsServiceInfo | undefined {
+  const fileInfo = readServiceFileInfo(env)
+  const explicit = env.RIZZSTRUCTIONS_SERVICE_URL?.trim()
+  if (explicit) {
+    const url = explicit.replace(/\/$/, "")
+    const envContract = parseContributionContract(env.RIZZSTRUCTIONS_CONTRIBUTION_CONTRACT)
+    const contributionContract =
+      envContract ?? (fileInfo?.url === url ? fileInfo.contributionContract : undefined)
+    return {
+      url,
+      ...(contributionContract !== undefined ? { contributionContract } : {}),
+    }
+  }
+  return fileInfo
+}
+
+/** Locate the loopback URL of the running rizzstructions service, or `undefined` when absent. */
+export function rizzstructionsServiceUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return rizzstructionsServiceInfo(env)?.url
 }
 
 function serviceStateDir(env: NodeJS.ProcessEnv): string | undefined {
@@ -122,6 +162,7 @@ export async function fetchRizzstructionsWithTimeout(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
+    connectTo("rizzstructions", "http")
     return await fetch(url, {
       method: body ? "POST" : "GET",
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),

@@ -15,11 +15,19 @@ export interface ReadingRequestInput {
   requirements?: string[]
   /** The ids of the ontology concepts that govern this request, e.g. ["landing"]. */
   concepts?: string[]
+  /** Operations held back pending an explicit developer answer (`SRQ-RAT-226`). */
+  holds?: string[]
 }
 
 export interface DecisionInput {
   request: string
   kind: "accepted" | "superseded"
+}
+
+export interface LiftHoldInput {
+  request: string
+  operation: string
+  answer: string
 }
 
 export interface RecordReadingInput {
@@ -30,4 +38,5 @@ export interface RecordReadingInput {
   chat?: string
   requests?: ReadingRequestInput[]
   decisions?: DecisionInput[]
+  liftHolds?: LiftHoldInput[]
 }

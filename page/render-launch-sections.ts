@@ -49,6 +49,28 @@ export function quotaForIde(
   return { ...(rec ? { rec } : {}), ...(excl ? { excl } : {}) }
 }
 
+/** Build a distinct display label for a Quotapus recommendation, adding `pool` when non-generic or duplicated. */
+export function formatQuotaRecommendationLabel(
+  rec: LaunchQuotaRecommendation,
+  allRecommended: readonly LaunchQuotaRecommendation[],
+): string {
+  const duplicateLabel = allRecommended.filter((other) => other.label === rec.label).length > 1
+  const pool = rec.pool.trim()
+  if (pool && (duplicateLabel || pool.toLowerCase() !== "general")) {
+    return `${rec.label} · ${pool}`
+  }
+  return rec.label
+}
+
+/** Format explicit window-labeled quota room for an IDE card (never ambiguous `% left`). */
+export function formatIdeQuotaWindowLabel(rec: LaunchQuotaRecommendation): string {
+  const parts: string[] = []
+  if (rec.weekShareLeft !== undefined) parts.push(`Wk ${formatPercent(rec.weekShareLeft)}`)
+  if (rec.fiveHourShareLeft !== undefined) parts.push(`5h ${formatPercent(rec.fiveHourShareLeft)}`)
+  if (parts.length > 0) return parts.join(" · ")
+  return `Room ${formatPercent(rec.usableShareLeft)}`
+}
+
 /** Render the ordered Selected / Combined Tasks section inside the Launch Composer. */
 export function renderSelectedTasksSection(state: LaunchComposerState, controller: TaskLaunchController): HTMLElement {
   const section = el("section", "composer-section")
@@ -58,7 +80,7 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
     el("h3", "lc-group-label", count > 1 ? `Combined Tasks (${count})` : `Selected Tasks (${count})`),
   )
   const uniqueProjects = new Set(state.selectedTasks.map((t) => t.project))
-  if (uniqueProjects.size > 1) {
+  if (uniqueProjects.size > 1 && state.target === "interactive") {
     head.appendChild(makeMetaChip("Multi-project · cwd from #1", "warn"))
   }
   if (count > 0) {
@@ -75,16 +97,25 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
       el(
         "p",
         "lc-small-print composer-empty-note",
-        "No tasks selected yet. Click \"Select to launch\" on one or more task cards (or table rows) to combine them here.",
+        "No tasks selected yet. Click \"Launch\" or \"+ Queue\" on one or more task cards to start an interactive or supervisor run.",
       ),
     )
     section.appendChild(empty)
     return section
   }
 
-  const warnings = collectQueuedLaunchWarnings(state.selectedTasks)
+  const allWarnings = collectQueuedLaunchWarnings(state.selectedTasks, controller.getLocalHost())
+  // Supervisor dispatch resolves human-handoff/backlog/blocked/host-mismatch via handoff+open;
+  // interactive launch resolves human-handoff when `hand-back` is chosen. Keep every applicable warning visible.
+  const visibleWarnings =
+    state.target === "supervisor"
+      ? allWarnings.filter(
+          (w) => w.kind === "vetoed" || w.kind === "claimed" || w.kind === "predecessors",
+        )
+      : allWarnings
+
   const warningsByTask = new Map<string, LaunchTaskWarning[]>()
-  for (const warning of warnings) {
+  for (const warning of visibleWarnings) {
     const bucket = warningsByTask.get(warning.taskId)
     if (bucket) bucket.push(warning)
     else warningsByTask.set(warning.taskId, [warning])
@@ -95,17 +126,22 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
     const li = el("li", "lc-card is-compact composer-task-item")
     const main = el("div", "composer-task-main")
     const meta = el("div", "chip-row")
-    meta.appendChild(el("span", "lc-count", `#${idx + 1}`))
+    if (count > 1) meta.appendChild(el("span", "lc-count", `#${idx + 1}`))
     meta.appendChild(el("span", "lc-mono", task.shortId))
     const proj = el("span", "lc-kind-badge is-quiet", task.project)
     proj.dataset.kind = "system"
     meta.appendChild(proj)
-    if (task.batchModel) meta.appendChild(makeMetaChip(task.batchModel, "accent", "Batch"))
+    if (task.handoff?.to === "human") meta.appendChild(makeMetaChip("Needs human", "bad"))
+    else if (task.batchModel) meta.appendChild(makeMetaChip(task.batchModel, "accent", "Batch"))
     for (const warning of warningsByTask.get(task.id) ?? []) {
+      if (warning.kind === "human-handoff") continue
       meta.appendChild(makeMetaChip(warning.chipLabel, warning.tone))
     }
     main.appendChild(meta)
     main.appendChild(el("div", "lc-row-name", task.title))
+    if (task.handoff?.summary) {
+      main.appendChild(el("p", "lc-small-print composer-empty-note", `Handoff: ${task.handoff.summary}`))
+    }
     li.appendChild(main)
 
     const controls = el("div", "chip-row")
@@ -133,16 +169,21 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
   })
   section.appendChild(list)
 
-  if (warnings.length > 0) {
+  // Suppress repeating the verbose human-handoff warning prose when the interactive Human Handover
+  // resolution bar right underneath handles it directly; keep host-mismatch, veto, claimed, etc.
+  const proseWarnings = visibleWarnings.filter(
+    (w) => !(state.target === "interactive" && w.kind === "human-handoff" && state.handoverResolution === "hand-back"),
+  )
+  if (proseWarnings.length > 0) {
     const warnCard = el("div", "lc-card is-compact")
-    warnCard.dataset.tone = warnings.some((warning) => warning.tone === "bad") ? "bad" : "warn"
+    warnCard.dataset.tone = proseWarnings.some((warning) => warning.tone === "bad") ? "bad" : "warn"
     warnCard.dataset.launchWarnings = "true"
     const warnHead = el("div", "drawer-section-head")
     warnHead.appendChild(
-      el("strong", "", `Pre-launch warning${warnings.length === 1 ? "" : "s"} (${warnings.length})`),
+      el("strong", "", `Pre-launch warning${proseWarnings.length === 1 ? "" : "s"} (${proseWarnings.length})`),
     )
     warnCard.appendChild(warnHead)
-    for (const warning of warnings) {
+    for (const warning of proseWarnings) {
       warnCard.appendChild(el("p", "lc-small-print composer-empty-note", warning.message))
     }
     section.appendChild(warnCard)
@@ -151,7 +192,7 @@ export function renderSelectedTasksSection(state: LaunchComposerState, controlle
   return section
 }
 
-/** Render the live quotapus quota, burn-pace, and subscription recommendation strip. */
+/** Render a compact horizontal Quotapus recommendation strip with distinct pool labels so IDE options stay above the fold. */
 export function renderQuotapusSection(
   state: LaunchComposerState,
   controller: TaskLaunchController,
@@ -160,7 +201,7 @@ export function renderQuotapusSection(
   const section = el("section", "composer-section")
   const head = el("div", "drawer-section-head")
   const titleRow = el("div", "chip-row")
-  titleRow.appendChild(el("h3", "lc-group-label", "Quotapus Quota & Advice"))
+  titleRow.appendChild(el("h3", "lc-group-label", "Quotapus Advice"))
   if (state.optionsLoading) titleRow.appendChild(makeMetaChip("Refreshing…", "open"))
   else if (state.options?.quotapus.state === "online") titleRow.appendChild(makeMetaChip("Live", "good"))
   else if (state.options?.quotapus.state === "offline") titleRow.appendChild(makeMetaChip("Offline", "warn"))
@@ -173,7 +214,7 @@ export function renderQuotapusSection(
     advisorBtn.addEventListener("click", onOpenQuotapus)
     actionsRow.appendChild(advisorBtn)
   }
-  const refreshBtn = el("button", "lc-text-button", "Refresh quota")
+  const refreshBtn = el("button", "lc-text-button", "Refresh")
   refreshBtn.type = "button"
   refreshBtn.disabled = state.optionsLoading
   refreshBtn.addEventListener("click", () => void controller.refreshOptions(true))
@@ -191,7 +232,7 @@ export function renderQuotapusSection(
 
   const q = state.options?.quotapus
   if (state.optionsLoading || !q) {
-    section.appendChild(makeLoadingState("Loading IDE model catalogs and quotapus recommendations…", true))
+    section.appendChild(makeLoadingState("Loading IDE models and quotapus recommendations…", true))
     return section
   }
 
@@ -210,44 +251,43 @@ export function renderQuotapusSection(
 
   const strip = el("div", "composer-quota-strip")
   for (const rec of q.recommended) {
-    const card = el("div", "lc-card is-compact composer-quota-card")
+    const ideObj = rec.ide ? state.options?.ides.find((i) => i.id === rec.ide) : undefined
+    const card = el("button", "lc-card is-compact composer-quota-card")
+    card.type = "button"
+    card.disabled = !ideObj?.available
     if (rec.rank === 1) card.dataset.tone = toneForPace(rec.paceStatus) ?? "good"
+    const distinctLabel = formatQuotaRecommendationLabel(rec, q.recommended)
+    const resetHints = [
+      rec.weekResetHours ? `Wk reset ${formatResetShort(rec.weekResetHours)}` : "",
+      rec.fiveHourResetHours ? `5h reset ${formatResetShort(rec.fiveHourResetHours)}` : "",
+    ].filter(Boolean)
+    card.title = [
+      `#${rec.rank} ${distinctLabel}`,
+      rec.suggestedModel ? `Model: ${rec.suggestedModel}` : "",
+      ...resetHints,
+      rec.burnReason ?? rec.reason,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+    if (rec.ide) {
+      card.addEventListener("click", () => controller.applyRecommendation(rec.ide!, rec.suggestedModel))
+    }
 
-    const top = el("div", "drawer-section-head")
+    const top = el("div", "composer-quota-top")
     const labels = el("div", "chip-row")
     labels.appendChild(el("span", "lc-count", `#${rec.rank}`))
-    labels.appendChild(el("strong", "", rec.label))
-    if (rec.paceStatus) labels.appendChild(makeMetaChip(rec.paceStatus.replace("_", " "), toneForPace(rec.paceStatus)))
+    labels.appendChild(el("strong", "composer-quota-label", distinctLabel))
     top.appendChild(labels)
-
-    if (rec.ide) {
-      const ideObj = state.options?.ides.find((i) => i.id === rec.ide)
-      const applyBtn = el("button", "lc-button lc-button-small", `Use ${ideObj?.shortLabel ?? rec.ide}`)
-      applyBtn.type = "button"
-      applyBtn.disabled = !ideObj?.available
-      applyBtn.addEventListener("click", () => controller.applyRecommendation(rec.ide!, rec.suggestedModel))
-      top.appendChild(applyBtn)
+    if (rec.paceStatus) {
+      top.appendChild(makeMetaChip(rec.paceStatus.replace("_", " "), toneForPace(rec.paceStatus)))
     }
     card.appendChild(top)
 
-    const chips = el("div", "chip-row")
-    if (rec.weekShareLeft !== undefined) {
-      const rst = formatResetShort(rec.weekResetHours)
-      chips.appendChild(makeMetaChip(`${formatPercent(rec.weekShareLeft)}${rst ? ` · ${rst}` : ""}`, undefined, "Week"))
-    }
-    if (rec.fiveHourShareLeft !== undefined) {
-      const rst = formatResetShort(rec.fiveHourResetHours)
-      chips.appendChild(
-        makeMetaChip(
-          `${formatPercent(rec.fiveHourShareLeft)}${rst ? ` · ${rst}` : ""}`,
-          rec.fiveHourActive ? "accent" : undefined,
-          "5h",
-        ),
-      )
-    }
-    if (rec.suggestedModel) chips.appendChild(makeMetaChip(rec.suggestedModel, "open", "Model"))
-    card.appendChild(chips)
-    if (rec.burnReason) card.appendChild(el("p", "lc-small-print composer-empty-note", rec.burnReason))
+    const metrics: string[] = []
+    if (rec.weekShareLeft !== undefined) metrics.push(`Wk ${formatPercent(rec.weekShareLeft)}`)
+    if (rec.fiveHourShareLeft !== undefined) metrics.push(`5h ${formatPercent(rec.fiveHourShareLeft)}`)
+    if (ideObj) metrics.push(`→ ${ideObj.shortLabel}`)
+    card.appendChild(el("span", "lc-small-print composer-quota-metrics", metrics.join(" · ")))
     strip.appendChild(card)
   }
 

@@ -9,6 +9,8 @@
 import type { AgenticIde, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { hasAwaitingQuestions, isRequestInProgress } from "../core/model.js"
+import { clearDeferredWakeupState } from "../guidance/deferred-wakeup-policy.js"
+import { clearOfflineModeState } from "../guidance/offline-mode-policy.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
 import type { Store } from "../store/types.js"
 import { findSessionWorktree } from "../worktree/find-session-worktree.js"
@@ -71,15 +73,28 @@ export interface SessionEndContext {
   readonly host: ToolHost | undefined
   readonly repairedRecords: Set<string>
   readonly publish: () => Promise<void>
+  readonly env?: NodeJS.ProcessEnv
   readonly log?: (line: string) => void
   readonly findProcessInside?: (path: string) => string | undefined
 }
 
-/** Handle `session.end`: record final reply, run 1-shot compliance repair, mark unconfirmed, and reclaim unneeded worktrees. */
+/** Handle `session.end`: record final reply, run 1-shot compliance repair, expire `onSessionEnd` no-reply defaults, mark unconfirmed, and reclaim unneeded worktrees. */
 export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
   const { engine, host, sessionId, repairedRecords, publish, log } = ctx
+  const isRealSessionClose = !endsOnlyTheTurn(ctx.ide, ctx.reason)
+  if (isRealSessionClose) {
+    clearDeferredWakeupState(ctx.ide, sessionId, ctx.env)
+    clearOfflineModeState(ctx.ide, sessionId, ctx.env)
+  }
   const current = await engine.currentRecord(sessionId)
   if (!current) {
+    if (isRealSessionClose) {
+      const expired = await engine.expireSessionNoReplyDefaults(sessionId)
+      if (expired.length > 0) {
+        log?.(`rattorney: no-reply default expired ${expired.length} request(s) on session close session_id=${sessionId}`)
+        await publish()
+      }
+    }
     if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {
       await reclaimUnneededSessionWorktree({
         ide: ctx.ide,
@@ -142,6 +157,12 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
     }
   }
 
+  if (isRealSessionClose) {
+    const expired = await engine.expireSessionNoReplyDefaults(sessionId)
+    if (expired.length > 0) {
+      log?.(`rattorney: no-reply default expired ${expired.length} request(s) on session close session_id=${sessionId}`)
+    }
+  }
   await engine.markUnconfirmed(sessionId)
   await publish()
   if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {

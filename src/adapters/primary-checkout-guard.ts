@@ -13,6 +13,7 @@ import {
   isInsideDir,
   type CheckoutGuardMode,
   type CheckoutGuardVerdict,
+  type PrimaryCheckoutEffectClass,
 } from "../core/checkout-guard.js"
 import type { WorktreeFacts } from "../core/main-guard.js"
 import { canonical } from "../hooks/git-commands.js"
@@ -21,6 +22,7 @@ import { declaresWorktreeDiscipline, sessionBranch } from "../worktree/create-se
 import { listWorktrees } from "../worktree/list-worktrees.js"
 import { readWorktreeConfig } from "../worktree/worktree-config.js"
 import { readWorktreeSession } from "../worktree/worktree-session.js"
+import { recordHookGateEvent } from "../logging/gate-telemetry.js"
 
 /** Inputs needed to evaluate the primary-checkout guard for one write tool call. */
 export interface PrimaryCheckoutGuardContext {
@@ -32,6 +34,11 @@ export interface PrimaryCheckoutGuardContext {
   readonly rawWrittenPaths: readonly string[]
   readonly resolveFacts: (dir: string) => WorktreeFacts | undefined
   readonly checkoutGuardModeOf: (facts: WorktreeFacts | undefined, worktreeDeclared?: boolean) => CheckoutGuardMode
+  readonly origin?: string | undefined
+  readonly workKey?: string | undefined
+  readonly env?: NodeJS.ProcessEnv | undefined
+  /** Optional isolated diagnostic path (e.g. a read-only sandbox/container command) when one exists. */
+  readonly isolatedDiagnosticPath?: string | undefined
 }
 
 function primaryRootOf(facts: WorktreeFacts | undefined): string | undefined {
@@ -138,7 +145,7 @@ function evaluateForPrimaryRoot(
   ctx: PrimaryCheckoutGuardContext,
   primaryRoot: string,
   knownPrimaryFacts?: WorktreeFacts,
-): CheckoutGuardVerdict {
+): { readonly verdict: CheckoutGuardVerdict; readonly classification?: PrimaryCheckoutEffectClass } {
   const worktreeDeclared = declaresWorktreeDiscipline(primaryRoot)
   const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
   const ownWorktreeRoot = ctx.facts && !ctx.facts.isPrimaryCheckout ? resolve(ctx.facts.repoRoot) : undefined
@@ -160,7 +167,7 @@ function evaluateForPrimaryRoot(
       return isInsideNestedGitRepo(absPath, root)
     },
   })
-  if (!write) return { action: "allow" }
+  if (!write) return { verdict: { action: "allow" } }
 
   const primaryFacts: WorktreeFacts =
     knownPrimaryFacts ??
@@ -172,9 +179,45 @@ function evaluateForPrimaryRoot(
       isPrimaryCheckout: true,
     }
   const mode = ctx.checkoutGuardModeOf(primaryFacts, worktreeDeclared)
-  if (mode === "off") return { action: "allow" }
+  if (mode === "off") return { verdict: { action: "allow" } }
   const sessionWorktree = findSessionWorktree(primaryRoot, ctx.sessionId, ctx.facts)
-  return checkoutGuardVerdict(primaryFacts, mode, { sessionWorktree, write })
+  const classification: PrimaryCheckoutEffectClass = write.classification ?? (write.opaque ? "uncertain" : "write")
+  return {
+    verdict: checkoutGuardVerdict(primaryFacts, mode, {
+      sessionWorktree,
+      write,
+      isolatedDiagnosticPath: ctx.isolatedDiagnosticPath,
+    }),
+    classification,
+  }
+}
+
+function recordPrimaryCheckoutOutcome(
+  ctx: PrimaryCheckoutGuardContext,
+  verdict: CheckoutGuardVerdict,
+  classification?: PrimaryCheckoutEffectClass,
+): CheckoutGuardVerdict {
+  const workKey = ctx.workKey ?? `session:${ctx.sessionId}`
+  if (verdict.action === "block") {
+    recordHookGateEvent({
+      gate: "primary_checkout_guard",
+      outcome: "refused",
+      reason: classification === "uncertain" ? "primary_checkout_opaque" : "primary_checkout_write",
+      origin: ctx.origin,
+      workKey,
+      env: ctx.env,
+    })
+  } else {
+    recordHookGateEvent({
+      gate: "primary_checkout_guard",
+      outcome: "allowed",
+      reason: verdict.action === "warn" ? "primary_checkout_warn" : "allowed",
+      origin: ctx.origin,
+      workKey,
+      env: ctx.env,
+    })
+  }
+  return verdict
 }
 
 /**
@@ -189,8 +232,10 @@ export function evaluatePrimaryCheckoutGuard(ctx: PrimaryCheckoutGuardContext): 
     const absOwn = resolve(ownPrimary)
     checkedRoots.add(absOwn)
     const knownFacts = ctx.facts?.isPrimaryCheckout && resolve(ctx.facts.repoRoot) === absOwn ? ctx.facts : undefined
-    const verdict = evaluateForPrimaryRoot(ctx, absOwn, knownFacts)
-    if (verdict.action !== "allow") return verdict
+    const evaluated = evaluateForPrimaryRoot(ctx, absOwn, knownFacts)
+    if (evaluated.verdict.action !== "allow") {
+      return recordPrimaryCheckoutOutcome(ctx, evaluated.verdict, evaluated.classification)
+    }
   }
 
   const ownRepoRoot = ctx.facts ? resolve(ctx.facts.repoRoot) : undefined
@@ -213,9 +258,11 @@ export function evaluatePrimaryCheckoutGuard(ctx: PrimaryCheckoutGuardContext): 
     if (checkedRoots.has(absTarget)) continue
     checkedRoots.add(absTarget)
     const knownFacts = targetFacts?.isPrimaryCheckout && resolve(targetFacts.repoRoot) === absTarget ? targetFacts : undefined
-    const verdict = evaluateForPrimaryRoot(ctx, absTarget, knownFacts)
-    if (verdict.action !== "allow") return verdict
+    const evaluated = evaluateForPrimaryRoot(ctx, absTarget, knownFacts)
+    if (evaluated.verdict.action !== "allow") {
+      return recordPrimaryCheckoutOutcome(ctx, evaluated.verdict, evaluated.classification)
+    }
   }
 
-  return { action: "allow" }
+  return recordPrimaryCheckoutOutcome(ctx, { action: "allow" })
 }

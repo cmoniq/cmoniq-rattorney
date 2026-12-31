@@ -23,6 +23,7 @@ export interface QuotapusSliderController {
   close(): void
   isOpen(): boolean
   refresh(force?: boolean): Promise<void>
+  getSummary(): LaunchQuotapusSummary | null
 }
 
 function makeStatusSvg(kind: "route" | "warn" | "bad"): SVGSVGElement {
@@ -177,6 +178,7 @@ function renderQuotapusBody(
 export function createQuotapusSliderController(
   dom: PageElements,
   launcher: TaskLaunchController,
+  onUpdate?: (summary: LaunchQuotapusSummary | null) => void,
 ): QuotapusSliderController {
   let data: LaunchQuotapusSummary | null = null
   let loading = false
@@ -231,6 +233,7 @@ export function createQuotapusSliderController(
       loading = false
       dom.quotapusRefreshBtn.disabled = false
       draw()
+      onUpdate?.(data)
     }
   }
 
@@ -262,5 +265,5 @@ export function createQuotapusSliderController(
 
   void refresh(false)
 
-  return { open, close, isOpen, refresh }
+  return { open, close, isOpen, refresh, getSummary: () => data }
 }

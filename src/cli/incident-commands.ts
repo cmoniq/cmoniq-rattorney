@@ -1,8 +1,11 @@
 import type { WorkEngine } from "../core/work-engine.js"
+import { buildIncidentTriageSummaries } from "../core/incident-triage.js"
 import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import type { IncidentSeverity, IncidentStatus } from "../core/work-model.js"
 import { summarizeIncident } from "../core/work-summary.js"
-import { listFlag, parseArgs, strFlag } from "./args.js"
+import type { Store } from "../store/types.js"
+import { boolFlag, listFlag, parseArgs, strFlag } from "./args.js"
+import { splitJsonFlag } from "./json-flag.js"
 import { readCreateTagsFlag, readFilterTagsFlag, readUpdateTagFlags } from "./tag-flags.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { printResult, reportRefusal, reportWarning } from "../logging/output.js"
@@ -19,6 +22,7 @@ import { INCIDENT_REFUSED, INCIDENT_WARNED } from "../logging/events.js"
 
 export interface IncidentCommandDeps {
   engine: WorkEngine
+  store?: Store
 }
 
 const INCIDENT_SEVERITIES: IncidentSeverity[] = ["low", "medium", "high", "critical"]
@@ -30,7 +34,7 @@ export async function runIncidentCommand(
   argv: string[],
   deps: IncidentCommandDeps,
 ): Promise<number> {
-  const { flags, multi, positional } = parseArgs(argv)
+  const { flags, multi, positional } = parseArgs(splitJsonFlag(argv).argv)
   const engine = deps.engine
 
   if (!sub) {
@@ -87,7 +91,11 @@ export async function runIncidentCommand(
     const filtered = statuses.length
       ? incidents.filter((incident) => statuses.includes(incident.status))
       : incidents
-    printResult(JSON.stringify(filtered.map(summarizeIncident), null, 2))
+    const payload =
+      boolFlag(flags, "triage") && deps.store
+        ? await buildIncidentTriageSummaries(deps.store, filtered)
+        : filtered.map(summarizeIncident)
+    printResult(JSON.stringify(payload, null, 2))
     return 0
   }
 

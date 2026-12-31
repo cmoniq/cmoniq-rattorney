@@ -93,6 +93,7 @@ export async function askForgeSource(
   let body: unknown
   let ok = false
   try {
+    // connection: outside — the forge
     const response = await fetch(url, { headers, signal: controller.signal })
     ok = response.ok
     if (ok) body = await response.json()

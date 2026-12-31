@@ -23,3 +23,19 @@ export function racingStore(inner: MemoryStore, race: () => Promise<void>): Stor
 }
 export const AT = new Date("2026-11-27T10:00:00.000Z")
 export const MINUTE = 60 * 1000
+
+/** The inner store with its own way to write a task, for example one that fails. */
+export function storeWithTaskWrites(inner: MemoryStore, putTaskIfMatch: Store["putTaskIfMatch"]): Store {
+  return storeWith(inner, { putTaskIfMatch })
+}
+
+/** The inner store with some of its methods replaced. */
+export function storeWith(inner: MemoryStore, replaced: Partial<Store>): Store {
+  return new Proxy(inner, {
+    get(target, prop) {
+      if (prop in replaced) return Reflect.get(replaced, prop) as unknown
+      const value = Reflect.get(target, prop, target) as unknown
+      return typeof value === "function" ? (value.bind(target) as unknown) : value
+    },
+  })
+}

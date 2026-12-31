@@ -717,7 +717,7 @@ test("the history of a task keeps the predecessors it had before", async () => {
 test("the help and the usage of the command name the flags of the predecessors", async () => {
 	const store = new MemoryStore()
 
-	const help = await runCliCapture(["--help"], store)
+	const help = await runCliCapture(["--help", "--all"], store)
 	assert.equal(help.code, 0, help.err)
 	assert.match(help.out, /--blocked-by <id1,id2>/)
 	assert.match(help.out, /--clear-blocked-by/)

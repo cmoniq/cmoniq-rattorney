@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { randomUUID } from "node:crypto"
 import {
   readAbilityCatalogWithProfiles,
   readFocus,
-  readSessionTargets,
   resolveFocusInput,
   writeFocus,
   type FocusInputResolution,
@@ -16,6 +13,7 @@ import {
   buildFocusReadingReminder,
   evaluateFocusWriteGate,
   openInProgressRequestIds,
+  readActiveSessionTargets,
   type FocusGateVerdict,
 } from "../core/focus-gate.js"
 import type { MessageRecord } from "../core/model.js"
@@ -25,23 +23,37 @@ import {
   readFocusUnloadReason,
   readTaskFocusLock,
 } from "../core/task-focus.js"
-import { FOCUS_REFUSED } from "../logging/events.js"
+import { FOCUS_ADVISED } from "../logging/events.js"
+import { resolveTelemetryMode } from "../logging/gate-telemetry.js"
 import { getLogger } from "../logging/logger.js"
+import { VERSION } from "../version.js"
+import type { SessionWarningStore } from "./session-warning-store.js"
+
+export { readActiveSessionTargets } from "../core/focus-gate.js"
 
 /**
- * Adapter glue for the SRQ-RAT-175 write-time focus gate and atomic `read_request` focus support.
+ * Adapter glue for the SRQ-RAT-175 write-time focus advisory and atomic `read_request` focus support.
  */
 
-/** Parameters for evaluating the write-time session focus gate inside `session-contract-tool`. */
+/** Parameters for evaluating the write-time session focus advisory inside `session-contract-tool`. */
 export interface SessionFocusGateParams {
   readonly engine: RequestContractEngine
   readonly sessionId: string
   readonly features?: FeaturesConfig
   readonly env?: NodeJS.ProcessEnv
   readonly log?: (line: string) => void
+  /** Known caller origin (e.g. IDE name) for structured advisory telemetry. */
+  readonly origin?: string
+  /** Local work key (`recordId` or `session:<id>`) for structured advisory telemetry. */
+  readonly workKey?: string
+  /** Optional per-session warning store used to deduplicate advisories per work boundary. */
+  readonly warnings?: SessionWarningStore
 }
 
-/** Evaluate the write-time focus gate and log every refusal as a structured focus failure event. */
+/**
+ * Evaluate the write-time focus check, deduplicate advisories per work boundary, and log a
+ * structured `rattorney.focus.advised` event when optional focus is missing or stale (SRQ-RAT-175).
+ */
 export async function evaluateSessionFocusWriteGate(
   params: SessionFocusGateParams,
 ): Promise<FocusGateVerdict> {
@@ -63,43 +75,37 @@ export async function evaluateSessionFocusWriteGate(
     sessionId: params.sessionId,
     unloadReason: readFocusUnloadReason(params.sessionId, env),
   })
-  if (!verdict.allowed) {
-    params.log?.(
-      `rattorney: focus gate denied session_id=${params.sessionId} kind=${verdict.kind} open=${openRequestIds.join(",")}`,
-    )
-    getLogger().warn(FOCUS_REFUSED, {
+  if (!verdict.advisory) return verdict
+
+  if (params.warnings?.has(params.sessionId, verdict.boundaryKey)) {
+    return { allowed: true }
+  }
+  params.warnings?.mark(params.sessionId, verdict.boundaryKey)
+
+  params.log?.(
+    `rattorney: focus advisory session_id=${params.sessionId} kind=${verdict.kind} open=${openRequestIds.join(",")}`,
+  )
+  try {
+    const workKey = params.workKey ?? governing?.id ?? `session:${params.sessionId}`
+    getLogger().info("session focus advised", {
+      event: FOCUS_ADVISED,
+      utc_time: new Date().toISOString(),
+      dedup_id: randomUUID(),
+      tool_version: VERSION,
+      operation: "hook.focus_gate",
+      outcome: "allowed",
+      reason: "allowed_with_advisory",
+      ...(params.origin ? { origin: params.origin } : {}),
+      work_key: workKey,
+      mode: resolveTelemetryMode(env),
       session_id: params.sessionId,
       kind: verdict.kind,
       open_requests: openRequestIds,
     })
+  } catch {
+    // Fail-open: logging errors must never break an allowed write or advisory delivery.
   }
   return verdict
-}
-
-/**
- * Active `target:<id>` project handbooks already loaded for `sessionId` in the harness status file.
- *
- * Used by `focus_work` and `read_request.focus` so declaring craft domains or profiles without
- * repeating `target:<id>` keeps the session's active project handbook instead of dropping it.
- */
-export function readActiveSessionTargets(sessionId: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  const active = new Set<string>(readSessionTargets(sessionId, env))
-  const base = env.XDG_STATE_HOME?.trim() || join(env.HOME?.trim() || homedir(), ".local", "state")
-  try {
-    const raw = readFileSync(join(base, "opencode", "harness", `${sessionId}.json`), "utf8")
-    const parsed = JSON.parse(raw) as { target?: { handbooks?: unknown } }
-    const handbooks = parsed.target?.handbooks
-    if (Array.isArray(handbooks)) {
-      for (const id of handbooks) {
-        if (typeof id === "string" && id.trim().length > 0 && id.trim() !== "general") {
-          active.add(`target:${id.trim()}`)
-        }
-      }
-    }
-  } catch {
-    // Ignore absent or unreadable legacy OpenCode status file.
-  }
-  return [...active]
 }
 
 /** Validated pending focus ready to persist once `recordReading` succeeds. */
@@ -148,9 +154,11 @@ export function commitReadingFocus(
   env: NodeJS.ProcessEnv = process.env,
   now: () => number = () => Date.now(),
 ): WorkFocus {
+  // A task that the reading itself has claimed can bring a focus step: its abilities stay the lower bound.
+  const required = readTaskFocusLock(sessionId, env)?.requiredAbilities ?? []
   const focus: WorkFocus = {
     requests: [...raisedIds],
-    abilities: [...pending.abilities],
+    abilities: [...new Set([...required, ...pending.abilities])],
     setAt: now(),
     toolCalls: 0,
   }
@@ -180,5 +188,5 @@ export function readingFocusReminderIfNeeded(
     taskFocusLock: readTaskFocusLock(sessionId, env),
     sessionId,
   })
-  return verdict.allowed ? undefined : buildFocusReadingReminder(catalog, sessionId)
+  return verdict.advisory ? buildFocusReadingReminder(catalog, sessionId) : undefined
 }

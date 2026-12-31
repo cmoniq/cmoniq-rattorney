@@ -213,7 +213,7 @@
                 "name": "offlineCache"
               }
             },
-            "text": "While the board is unreachable, rattorney queues the writes and replays them with rattorney sync."
+            "text": "While the remote server is unreachable, rattorney queues the writes and replays them with rattorney sync."
           }
         ]
       },
@@ -354,7 +354,7 @@
         },
         {
           "id": "offline",
-          "heading": "While the board is unreachable",
+          "heading": "While the remote server is unreachable",
           "when": {
             "condition": {
               "name": "offlineCache"
@@ -633,8 +633,8 @@
           ]
         },
         {
-          "id": "board",
-          "heading": "When the board is unreachable",
+          "id": "remote-unreachable",
+          "heading": "When the remote server is unreachable",
           "when": {
             "condition": {
               "name": "storeRemote"
@@ -760,7 +760,7 @@
         },
         {
           "id": "offline",
-          "heading": "While the board is unreachable",
+          "heading": "While the remote server is unreachable",
           "when": {
             "condition": {
               "name": "offlineCache"
@@ -1539,6 +1539,184 @@
         "skill": "manage-tasks",
         "section": "rules",
         "callout": "important"
+      }
+    }
+  ],
+  "contributions": [
+    {
+      "id": "request-reading",
+      "label": "four-ears request reading",
+      "purpose": "Guides the agent to record a genuine four-ears reading (required action/result plus optional self-disclosure, mood, higher-goal, and ambiguity without filler) before acting.",
+      "wireId": "request-reading",
+      "supersedesLegacyRuleId": "request-reading",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "on": [
+        "prompt"
+      ],
+      "priority": "high",
+      "cadence": "per-turn",
+      "factKeys": [
+        "recordLine",
+        "focusLine",
+        "sessionHint",
+        "focusMenu"
+      ],
+      "followUpChecks": [
+        {
+          "tools": [
+            "read_request",
+            "mcp__rattorney__read_request",
+            "rattorney_read_request"
+          ]
+        },
+        {
+          "commandMatches": "\\brattorney\\s+request\\s+reading\\b"
+        }
+      ],
+      "forms": {
+        "fullFile": "files/contribution-request-reading.md",
+        "brief": "Record a four-ears reading (`read_request`{{sessionHint}} / `rattorney request reading`) before the first change with ZERO cross-field copying: `facts` = objective state/constraints only (NEVER \"user asks to...\" or expanded option checklists on bare picks like \"1A\" — omit `facts` and set `continues` instead); `self-disclosure` = speaker values/priorities only (never filler or \"User wants X\"/\"Wants to ...\", refused); `mood` = real attitude label (never \"neutral\"/\"wants X\"); `requests[]` = one request per task (concrete `requested-action` + distinct verifiable `expected-result` + optional broader `higher-goal` / `ambiguity`); or `chat` for read-only turns. Pass `focus` atomically on `read_request`{{focusMenu}} (or call `focus_work`) before editing. Finish independent work before a blocking question, then wait for the answer, and validate every request with observed evidence before the reply.",
+        "nudge": "Record a non-overlapping four-ears reading (`read_request`{{sessionHint}} / `rattorney request reading`) before the first change, with one request per task (pass `focus` or call `focus_work` before editing); finish independent work before a blocking question, then wait for the answer, and validate every request with observed evidence before the reply."
+      }
+    },
+    {
+      "id": "accountability-card",
+      "label": "active requests card",
+      "purpose": "Keeps all currently active requests and their expected results in front of the agent.",
+      "wireId": "accountability-card",
+      "supersedesLegacyRuleId": "accountability-card",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "on": [
+        "prompt",
+        "compaction.after"
+      ],
+      "priority": "high",
+      "cadence": "per-turn",
+      "factKeys": [
+        "activeCount",
+        "rows",
+        "briefRows",
+        "nudgeRows",
+        "contextBlock",
+        "contextBrief"
+      ],
+      "factJoin": {
+        "rows": "\n",
+        "briefRows": " | ",
+        "nudgeRows": " | "
+      },
+      "forms": {
+        "fullFile": "files/contribution-accountability-card.md",
+        "brief": "Active requests ({{activeCount}}): {{briefRows}}.{{contextBrief}} Validate with observed evidence before replying.",
+        "nudge": "Active requests ({{activeCount}}): {{nudgeRows}}. Call \"validate_request\" before replying."
+      }
+    },
+    {
+      "id": "post-edit-mirror",
+      "label": "post-edit accountability mirror",
+      "purpose": "Asks once for each new file of a repository whether an active request needs the change.",
+      "wireId": "post-edit-mirror",
+      "supersedesLegacyRuleId": "post-edit-mirror",
+      "when": {
+        "condition": {
+          "name": "requests"
+        }
+      },
+      "on": [
+        "tool.after",
+        "prompt"
+      ],
+      "priority": "high",
+      "cadence": "step",
+      "pace": {
+        "perRevision": true
+      },
+      "factKeys": [
+        "prefix",
+        "paths",
+        "question"
+      ],
+      "factJoin": {
+        "paths": ", "
+      },
+      "forms": {
+        "fullFile": "files/contribution-post-edit-mirror.md",
+        "brief": "Post-edit check — newly modified file(s): {{paths}}. {{question}}",
+        "nudge": "Post-edit check — newly modified file(s): {{paths}}. {{question}}"
+      }
+    },
+    {
+      "id": "offline-mode",
+      "label": "offline mode",
+      "purpose": "Guides the agent during sustained board outages (naming start time and health check) and announces recovery on the next prompt once the board answers again.",
+      "wireId": "offline-mode",
+      "supersedesLegacyRuleId": "offline-mode",
+      "on": [
+        "prompt"
+      ],
+      "priority": "high",
+      "cadence": "per-turn",
+      "factKeys": [
+        "headline",
+        "details",
+        "briefText",
+        "nudgeText"
+      ],
+      "factJoin": {
+        "details": "\n"
+      },
+      "forms": {
+        "fullFile": "files/contribution-offline-mode.md",
+        "brief": "{{briefText}}",
+        "nudge": "{{nudgeText}}"
+      }
+    },
+    {
+      "id": "deferred-wakeup",
+      "label": "deferred task wake-up",
+      "purpose": "Surfaces waiting (backlog/blocked) rattorney tasks once per session when their wake-up date and/or deterministic context cue matches, offering open, snooze, or drop commands without blocking current work.",
+      "wireId": "deferred-wakeup",
+      "supersedesLegacyRuleId": "deferred-wakeup",
+      "when": {
+        "condition": {
+          "name": "tasks"
+        }
+      },
+      "on": [
+        "prompt",
+        "tool.after"
+      ],
+      "priority": "low",
+      "cadence": "step",
+      "pace": {
+        "perRevision": true
+      },
+      "factKeys": [
+        "taskIds",
+        "fullLines",
+        "briefItems",
+        "nudgeItems",
+        "overflowLine",
+        "overflowNote",
+        "snoozeExample"
+      ],
+      "factJoin": {
+        "fullLines": "\n",
+        "briefItems": "; ",
+        "nudgeItems": "; "
+      },
+      "forms": {
+        "fullFile": "files/contribution-deferred-wakeup.md",
+        "brief": "Mention briefly (non-blocking): waiting task(s) woke up — {{briefItems}}.{{overflowNote}}",
+        "nudge": "Waiting task wake-up (non-blocking): {{nudgeItems}}. Offer open / `rattorney task snooze <id> --until {{snoozeExample}}` / drop.{{overflowNote}}"
       }
     }
   ]

@@ -19,6 +19,7 @@ import { CLI_REFUSED, MCP_WARNED, TASK_REFUSED } from "../logging/events.js"
 import { causeOf, printResult, reportRefusal, reportWarning } from "../logging/output.js"
 import { failedRefusal, refusalMessage, unknownValueRefusal, usageRefusal } from "../logging/refusal-message.js"
 import { boolFlag, parseArgs, strFlag } from "./args.js"
+import { splitJsonFlag } from "./json-flag.js"
 import { printJsonWithMarks, printWithMarks } from "./context-output.js"
 import { refuseDisabledFeature } from "./feature-refusal.js"
 import { renderTaskMarkdown } from "./task-render.js"
@@ -54,7 +55,7 @@ export async function runWorkTaskCommand(
     return 2
   }
 
-  const { flags, positional } = parseArgs(argv)
+  const { flags, positional } = parseArgs(splitJsonFlag(argv).argv)
   const id = positional[0]?.trim()
 
   if (sub === "show") {

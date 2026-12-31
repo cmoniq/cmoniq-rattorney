@@ -8,6 +8,7 @@ import {
 } from "../core/task-classification.js"
 import { validateHandoffToFilter, validateHostFilter } from "../core/task-handoff.js"
 import type { IncidentSeverity, IncidentStatus, TaskResolution, TaskStatus } from "../core/work-model.js"
+import { buildIncidentTriageSummaries } from "../core/incident-triage.js"
 import { summarizeIncidentWithWarnings } from "../core/incident-open-tasks.js"
 import { summarizeIncident, summarizeTask } from "../core/work-summary.js"
 import { WorkEngine } from "../core/work-engine.js"
@@ -15,12 +16,13 @@ import { nearestId } from "../logging/refusal-message.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { coerceJsonArray } from "./json-array.js"
 import { runFocusWorkTool } from "./mcp-focus-work.js"
+import { runClaimTask, runReleaseTask } from "./mcp-lease-handlers.js"
 import { MEMORY_TOOL_HANDLERS } from "./mcp-memory-handlers.js"
 import { withBatchWarning } from "./context-output.js"
 import { buildRattorneyIncidentUiLink, buildRattorneyTaskUiLink } from "./tool-ui-link.js"
-import { jsonResult, markedJsonResult, textResult } from "./mcp-results.js"
+import { jsonResult, markedJsonResult, refusalResult } from "./mcp-results.js"
 import { evaluateCloseTaskCheckIn } from "../lifecycle/telemetry.js"
-import { resolveSession } from "./mcp-session.js"
+import { namedSession, resolveSession } from "./mcp-session.js"
 import { runGetTaskHistory } from "./mcp-task-history.js"
 import { runGetTask } from "./mcp-task.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
@@ -33,12 +35,12 @@ import {
   readTaskCreateArguments,
   type TaskRequirementOptions,
 } from "./task-create-argument.js"
-import { readTaskHandoffArgument } from "./task-handoff-argument.js"
-import { inferClaimWorktree } from "../worktree/claimed-worktrees.js"
+import { AUDIT_PLANS_CHAIN } from "../store/types.js"
 import {
   applyTaskUpdateArguments,
   readTaskUpdateArguments,
 } from "./task-update-argument.js"
+import { claimHintOf } from "../core/task-reservation.js"
 
 /**
  * The work tools of the MCP server.
@@ -65,7 +67,6 @@ function requirementOptionsOf(
     session: typeof args.session === "string" ? args.session : undefined,
   }
 }
-const AUDIT_PLANS_CHAIN = "audit-plans"
 
 function filterTagsOf(args: Record<string, unknown>): string[] {
   return (coerceJsonArray<unknown>(args.tags) ?? [])
@@ -106,19 +107,20 @@ async function runListTasks(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
+  const work = deps.work ?? new WorkEngine(deps.store, undefined, { env: deps.env })
   const explicitChain = typeof args.chain === "string" && args.chain.length > 0 ? args.chain : undefined
   const includeAll = args.includeAll === true
   const tags = filterTagsOf(args)
   const parsedEffective = parseEffectiveStatusFilter(args.effectiveStatus)
-  if (!parsedEffective.ok) return textResult(parsedEffective.detail)
+  if (!parsedEffective.ok) return refusalResult(parsedEffective.detail)
   const parsedHandoffTo = validateHandoffToFilter(args.handoffTo)
-  if (!parsedHandoffTo.ok) return textResult(parsedHandoffTo.detail)
+  if (!parsedHandoffTo.ok) return refusalResult(parsedHandoffTo.detail)
   const parsedHost = validateHostFilter(args.host)
-  if (!parsedHost.ok) return textResult(parsedHost.detail)
+  if (!parsedHost.ok) return refusalResult(parsedHost.detail)
   const rawTasks = await work.listTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(explicitChain ? { chain: explicitChain } : {}),
+    ...(!explicitChain && !includeAll ? { excludeChains: [AUDIT_PLANS_CHAIN] } : {}),
     ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
     ...(tags.length > 0 ? { tags } : {}),
     ...(parsedHandoffTo.value ? { handoffTo: parsedHandoffTo.value } : {}),
@@ -126,33 +128,41 @@ async function runListTasks(
   })
   const scoped = explicitChain || includeAll ? rawTasks : rawTasks.filter((t) => t.chain !== AUDIT_PLANS_CHAIN)
   const nowMs = Date.now()
+  const sessionId = namedSession(args, deps.env)
   const closure = await loadPredecessorClosure(deps.store, scoped)
-  const classified = classifyTasks(scoped, closure, nowMs)
+  const classified = classifyTasks(scoped, closure, nowMs, { sessionId })
   const effectiveSet = parsedEffective.statuses.length > 0 ? new Set(parsedEffective.statuses) : undefined
   const tasks = effectiveSet
     ? scoped.filter((task) => effectiveSet.has(classified.get(task.id)!.effectiveStatus))
     : scoped
-  return jsonResult(tasks.map((task) => summarizeTask(task, classified.get(task.id), nowMs)))
+  return jsonResult(
+    tasks.map((task) => summarizeTask(task, classified.get(task.id), nowMs, work.assessTaskCapabilities(task))),
+  )
 }
 
 async function runListReadyTasks(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
+  const work = deps.work ?? new WorkEngine(deps.store, undefined, { env: deps.env })
   const tags = filterTagsOf(args)
   const parsedHost = validateHostFilter(args.host)
-  if (!parsedHost.ok) return textResult(parsedHost.detail)
+  if (!parsedHost.ok) return refusalResult(parsedHost.detail)
+  const sessionId = namedSession(args, deps.env)
   const tasks = await work.listReadyTasks({
     ...(typeof args.project === "string" ? { project: args.project } : {}),
     ...(typeof args.chain === "string" ? { chain: args.chain } : {}),
     ...(tags.length > 0 ? { tags } : {}),
     ...(parsedHost.value ? { host: parsedHost.value } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    origin: "mcp",
   })
   const nowMs = Date.now()
   const closure = await loadPredecessorClosure(deps.store, tasks)
-  const classified = classifyTasks(tasks, closure, nowMs)
-  return jsonResult(tasks.map((task) => summarizeTask(task, classified.get(task.id), nowMs)))
+  const classified = classifyTasks(tasks, closure, nowMs, { sessionId })
+  return jsonResult(
+    tasks.map((task) => summarizeTask(task, classified.get(task.id), nowMs, work.assessTaskCapabilities(task))),
+  )
 }
 
 async function runListIncidents(
@@ -169,7 +179,7 @@ async function runListIncidents(
     typeof args.status === "string"
       ? incidents.filter((incident) => incident.status === args.status)
       : incidents
-  return jsonResult(filtered.map(summarizeIncident))
+  return jsonResult(args.triage === true ? await buildIncidentTriageSummaries(deps.store, filtered) : filtered.map(summarizeIncident))
 }
 
 async function runGetIncident(
@@ -178,12 +188,12 @@ async function runGetIncident(
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
   const id = typeof args.id === "string" ? args.id.trim() : ""
-  if (!id) return textResult("An incident id is required.")
+  if (!id) return refusalResult("An incident id is required.")
   const incident = await work.getIncident(id)
   if (!incident) {
     const known = await work.listIncidents()
     const nearest = nearestId(id, known.map((entry) => entry.id))
-    return textResult(
+    return refusalResult(
       nearest === undefined
         ? `Incident ${id} does not exist.`
         : `Incident ${id} does not exist. Did you mean ${nearest}?`,
@@ -192,70 +202,33 @@ async function runGetIncident(
   return jsonResult(incident)
 }
 
+function joinWarnings(...warnings: Array<string | undefined>): string | undefined {
+  return warnings.filter(Boolean).join(" ") || undefined
+}
+
 async function runCreateTask(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
+  const work = deps.work ?? new WorkEngine(deps.store, undefined, { env: deps.env })
   const parsed = await readTaskCreateArguments(args)
   const reqOpts = requirementOptionsOf(args, deps)
   const session = reqOpts.session ?? (args.handoff !== undefined ? await resolveSession(args, deps) : undefined)
   const res = await applyTaskCreateArguments(work, parsed, session ? { ...reqOpts, session } : reqOpts)
-  const warning = parsed.batch?.warning
-  if (!res.ok || !res.value) return textResult(withBatchWarning(warning, res.detail ?? "The task could not be created."))
+  const warning = joinWarnings(parsed.batch?.warning, res.warning)
+  if (!res.ok || !res.value) return refusalResult(withBatchWarning(warning, res.detail ?? "The task could not be created."))
   const summary = summarizeTask(res.value)
   const uiLink = buildRattorneyTaskUiLink(summary, deps.env)
   return markedJsonResult(plans.taskPlan(res.value), uiLink ? { ...summary, uiLink } : summary, warning)
-}
-
-async function runClaimTask(args: Record<string, unknown>, deps: RattorneyMcpDeps): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
-  const id = typeof args.id === "string" ? args.id.trim() : ""
-  const sessionId = await resolveSession(args, deps)
-  const explicitWorktree = typeof args.worktree === "string" && args.worktree.trim() ? args.worktree : undefined
-  const explicitBranch = typeof args.branch === "string" && args.branch.trim() ? args.branch : undefined
-  const inferred = !explicitWorktree || !explicitBranch ? inferClaimWorktree(sessionId, deps.repoRoot) : {}
-  const worktree = explicitWorktree ?? inferred.worktree
-  const branch = explicitBranch ?? inferred.branch
-  const res = await work.claimTask({
-    taskId: id,
-    sessionId,
-    ...(worktree ? { worktree } : {}),
-    ...(branch ? { branch } : {}),
-    ...(typeof args.leaseMinutes === "number" ? { leaseMs: args.leaseMinutes * 60_000 } : {}),
-    ...(args.ignoreHandoff === true ? { ignoreHandoff: true } : {}),
-  })
-  if (!res.ok || !res.value) return textResult(res.detail ?? `Task ${id} could not be claimed.`)
-  return jsonResult(summarizeTask(res.value))
-}
-
-async function runReleaseTask(args: Record<string, unknown>, deps: RattorneyMcpDeps): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
-  const id = typeof args.id === "string" ? args.id.trim() : ""
-  const handoff = readTaskHandoffArgument(args.handoff, { allowNull: false })
-  if (handoff && !handoff.ok) {
-    if (handoff.violations?.length) reportInputRefusals(handoff.violations)
-    return textResult(handoff.detail)
-  }
-  const res = await work.releaseTask({
-    taskId: id,
-    sessionId: await resolveSession(args, deps),
-    force: args.force === true,
-    ...(handoff?.ok && handoff.value !== null ? { handoff: handoff.value } : {}),
-    ...(args.note !== undefined ? { note: args.note as string } : {}),
-    ...(typeof args.status === "string" ? { status: args.status as TaskStatus } : {}),
-  })
-  if (res.violations?.length) reportInputRefusals(res.violations)
-  if (!res.ok || !res.value) return textResult(res.detail ?? `Task ${id} could not be released.`)
-  return jsonResult(summarizeTask(res.value))
 }
 
 async function runUpdateTask(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
+  const work = deps.work ?? new WorkEngine(deps.store, undefined, { env: deps.env })
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return refusalResult("REFUSED: a task id is required.")
   // The project of the task decides the model of a marking that names none: it is the
   // project the task moves to, or the project it belongs to (SRQ-RAT-160).
   const stored = await work.getTask(id)
@@ -269,14 +242,24 @@ async function runUpdateTask(
     await resolveSession(args, deps),
     requirementOptionsOf(args, deps),
   )
-  const warning = parsed.batch?.warning
+  const warning = joinWarnings(parsed.batch?.warning, res.warning)
   if (!res.ok) {
-    return textResult(withBatchWarning(warning, res.detail ?? `Task ${id} could not be updated.`))
+    return refusalResult(withBatchWarning(warning, res.detail ?? `Task ${id} could not be updated.`))
   }
   const current = res.value ?? stored
+  const claimHint = current ? await claimHintOf(deps.store, current, new Date(), "mcp") : undefined
+  const missingFields =
+    res.missingRequiredCapabilities && res.missingRequiredCapabilities.length > 0
+      ? {
+          missingRequiredCapabilities: res.missingRequiredCapabilities,
+          ...(res.reassignmentHint ? { reassignmentHint: res.reassignmentHint } : {}),
+        }
+      : {}
   return markedJsonResult(
     current ? plans.taskPlan(current) : plans.taskPlan({ id }),
-    current ? summarizeTask(current) : { id },
+    current
+      ? { ...(claimHint ? { claimHint } : {}), ...summarizeTask(current), ...missingFields }
+      : { id, ...missingFields },
     warning,
   )
 }
@@ -285,8 +268,9 @@ async function runCloseTask(
   args: Record<string, unknown>,
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
-  const work = deps.work ?? new WorkEngine(deps.store)
+  const work = deps.work ?? new WorkEngine(deps.store, undefined, { env: deps.env })
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return refusalResult("REFUSED: a task id is required.")
   const resolution = (args.resolution ?? "completed") as TaskResolution
   const sessionId = await resolveSession(args, deps)
   const res = await work.closeTask({
@@ -298,7 +282,7 @@ async function runCloseTask(
   if (!res.ok || !res.value) {
     const blocking = (res.blocking ?? []).map((item) => `#${item.index} ${item.check} (${item.status})`)
     const detail = res.detail ?? `Task ${id} could not be closed.`
-    return textResult(blocking.length > 0 ? `${detail} Open checks: ${blocking.join(", ")}.` : detail)
+    return refusalResult(blocking.length > 0 ? `${detail} Open checks: ${blocking.join(", ")}.` : detail)
   }
   const advisory = evaluateCloseTaskCheckIn({ resolution, sessionId })
   if (advisory !== null) {
@@ -319,7 +303,7 @@ async function runReportIncident(
   const work = deps.work ?? new WorkEngine(deps.store)
   const title = typeof args.title === "string" ? args.title.trim() : ""
   const project = typeof args.project === "string" ? args.project.trim() : ""
-  if (!title || !project) return textResult("An incident needs a title and a project.")
+  if (!title || !project) return refusalResult("An incident needs a title and a project.")
   const tags = rawTagListOf(args, "tags")
   const res = await work.createIncident({
     title,
@@ -329,7 +313,7 @@ async function runReportIncident(
     ...(tags !== undefined ? { tags } : {}),
   })
   if (res.violations?.length) reportInputRefusals(res.violations)
-  if (!res.ok || !res.value) return textResult(res.detail ?? "The incident could not be opened.")
+  if (!res.ok || !res.value) return refusalResult(res.detail ?? "The incident could not be opened.")
   const summary = summarizeIncident(res.value)
   const uiLink = buildRattorneyIncidentUiLink(summary, deps.env)
   return jsonResult(uiLink ? { ...summary, uiLink } : summary)
@@ -341,6 +325,7 @@ async function runUpdateIncident(
 ): Promise<JsonRpcResponse["result"]> {
   const work = deps.work ?? new WorkEngine(deps.store)
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return refusalResult("An incident id is required.")
   const tags = rawTagListOf(args, "tags")
   const addTags = rawTagListOf(args, "addTags")
   const removeTags = rawTagListOf(args, "removeTags")
@@ -353,12 +338,12 @@ async function runUpdateIncident(
   })
   if (incident.violations?.length) reportInputRefusals(incident.violations)
   if (!incident.ok || !incident.value) {
-    return textResult(incident.detail ?? `Incident ${id} could not be updated.`)
+    return refusalResult(incident.detail ?? `Incident ${id} could not be updated.`)
   }
   if (typeof args.linkTask === "string" && args.linkTask.trim()) {
     const linked = await work.linkIncidentTask(id, args.linkTask.trim())
     if (!linked.ok || !linked.value) {
-      return textResult(linked.detail ?? `Incident ${id} could not link the task.`)
+      return refusalResult(linked.detail ?? `Incident ${id} could not link the task.`)
     }
     incident = linked
   }

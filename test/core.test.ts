@@ -4,6 +4,7 @@ import { commandChangesSomething, isRattorneySelfCommand, MemoryStore, RequestCo
 import { askedQuestionsOf } from "../src/core/questions.js"
 import { TEST_PROJECTS } from "./projects.js"
 import { REQUEST_OPEN, REQUEST_UNCONFIRMED } from "../src/core/states.js"
+import { createClaudeCodeAdapter, runHook } from "@cmoniq/cmoniq-ide-adapter"
 import { createReadBudgetTool } from "../src/adapters/read-budget-tool.js"
 import { splitRequestChain } from "../src/core/request-chain.js"
 
@@ -629,13 +630,37 @@ test("a reading the gate cannot read from the command leaves the further command
 test("the read budget charges nothing for the reading and judges the further commands after it (SRQ-RAT-140)", async () => {
   const engine = await unreadSession()
   const budget = createReadBudgetTool({ engine, limit: 1 })
-  const shell = (command: string) => ({ kind: "tool.before", ide: "claude-code", sessionId: SESSION, tool: "bash", command }) as const
-  const refused = async (command: string) => (await budget.handle(shell(command))).some((action) => action.kind === "refuse")
+  const adapter = createClaudeCodeAdapter()
+  const runShell = async (command: string): Promise<boolean> => {
+    const before = await runHook({
+      adapter,
+      tools: [budget],
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: SESSION,
+        tool_name: "Bash",
+        tool_input: { command },
+      },
+    })
+    if (JSON.stringify(before.answer ?? "").includes('"permissionDecision":"deny"')) return true
+    await runHook({
+      adapter,
+      tools: [budget],
+      payload: {
+        hook_event_name: "PostToolUse",
+        session_id: SESSION,
+        tool_name: "Bash",
+        tool_input: { command },
+        tool_response: { text: "ok" },
+      },
+    })
+    return false
+  }
 
-  for (let i = 0; i < 3; i++) assert.equal(await refused(`${READING} 2>&1 | grep ok`), false)
-  assert.equal(await refused(`rattorney request status --session ${SESSION} >/dev/null`), false, "a redirect reads nothing")
-  assert.equal(await refused(`rattorney request status --session ${SESSION} | head -3`), false, "the first read of the budget")
-  assert.equal(await refused(`rattorney request status --session ${SESSION} | head -3`), true, "the read past the limit")
+  for (let i = 0; i < 3; i++) assert.equal(await runShell(`${READING} 2>&1 | grep ok`), false)
+  assert.equal(await runShell(`rattorney request status --session ${SESSION} >/dev/null`), false, "a redirect reads nothing")
+  assert.equal(await runShell(`rattorney request status --session ${SESSION} | head -3`), false, "the first read of the budget")
+  assert.equal(await runShell(`rattorney request status --session ${SESSION} | head -3`), true, "the read past the limit")
 })
 
 test("the rattorney request command ends at the first operator or redirect outside its quotes", () => {

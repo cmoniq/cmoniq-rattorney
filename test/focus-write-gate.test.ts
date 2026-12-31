@@ -3,10 +3,11 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { describe, it } from "node:test"
-import { readFocus, readShellText, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { createLogger, type LogEvent, type LogSink } from "@cmoniq/cmoniq-logging"
+import { createClaudeCodeAdapter, readFocus, readShellText, runHook, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { createReadBudgetTool, createSessionContractTool, evaluateFocusWriteGate, handleRattorneyMcpRequest, type JsonRpcResponse, MemoryStore, RATTORNEY_MCP_SERVER, type RattorneyMcpDeps, RequestContractEngine, runPostCommitHook, runPreCommitHook, validateAndApproveRequest, WorkEngine } from "../src/index.js"
-import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
-import { readTaskFocusLock } from "../src/core/task-focus.js"
+import { FOCUS_ADVISED, FOCUS_REFUSED } from "../src/logging/events.js"
+import { closeLogger, setLogger } from "../src/logging/logger.js"
 import { targetsPrimaryCheckout } from "../src/core/checkout-guard.js"
 import { partsWithDirectory } from "../src/core/command-scope.js"
 import { splitRequestChain } from "../src/core/request-chain.js"
@@ -23,7 +24,7 @@ function makeFocusEnv(t: test.TestContext, seedCatalog = true): NodeJS.ProcessEn
   const machine = seedCatalog
     ? publishCatalog(
         dir,
-        ["domain:general-development", "domain:requirements-engineering", "skill:implement-features", "skill:req-house-style"],
+        ["target:demo-workspace", "target:other-app", "domain:general-development", "domain:requirements-engineering", "skill:implement-features", "skill:req-house-style"],
         {
           "audit-srq": ["domain:requirements-engineering", "skill:req-house-style"],
           "batch-implement": ["domain:general-development", "skill:implement-features"],
@@ -31,6 +32,23 @@ function makeFocusEnv(t: test.TestContext, seedCatalog = true): NodeJS.ProcessEn
       )
     : emptyFocusMachine(dir)
   return { ...process.env, ...machine, RATTORNEY_CONTRACT_PUBLISH: "off" }
+}
+
+async function withCapturedFocusEvents(fn: (events: LogEvent[]) => Promise<void>): Promise<void> {
+  const events: LogEvent[] = []
+  const sink: LogSink = {
+    name: "focus-gate-capture",
+    minLevel: "DEBUG",
+    write(event: LogEvent): void {
+      events.push(event)
+    },
+  }
+  setLogger(createLogger({ name: "rattorney", console: false, file: false, level: "DEBUG", sinks: [sink] }))
+  try {
+    await fn(events)
+  } finally {
+    closeLogger()
+  }
 }
 
 function makeHarness(t: test.TestContext, session: string, seedCatalog = true) {
@@ -97,131 +115,100 @@ test("SRQ-RAT-175: evaluateFocusWriteGate allows chat, disabled, missing catalog
   )
 })
 
-test("SRQ-RAT-175: reads stay ungated, unfocused write refuses with menu, focus_work auto-binds open requests", async (t) => {
+test("SRQ-RAT-175: reads stay ungated, unfocused write allows with one-time advisory and FOCUS_ADVISED telemetry, focus_work auto-binds open requests", async (t) => {
   const session = "ses-focus-auto"
   const { env, engine, hook, mcpDeps, logs } = makeHarness(t, session)
   const budget = createReadBudgetTool({ engine, limit: 2 })
 
-  await engine.recordPrompt({ session, prompt: "Implement helper" })
-  assert.deepEqual(
-    await budget.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "mcp__rattorney__focus_work" }),
-    [],
-  )
+  await withCapturedFocusEvents(async (events) => {
+    await engine.recordPrompt({ session, prompt: "Implement helper" })
+    assert.deepEqual(
+      await budget.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "mcp__rattorney__focus_work" }),
+      [],
+    )
 
-  const readOut = await callMcp(mcpDeps, "read_request", {
-    session,
-    requests: [{ title: "Add helper", "requested-action": "Add helper function", "expected-result": "Helper exists" }],
+    const readOut = await callMcp(mcpDeps, "read_request", {
+      session,
+      requests: [{ title: "Add helper", "requested-action": "Add helper function", "expected-result": "Helper exists" }],
+    })
+    assert.match(readOut, /Focus reminder: optional session focus is not set/)
+    assert.match(readOut, /Focus profiles: audit-srq, batch-implement\./)
+    assert.match(readOut, /Craft domains: domain:general-development/)
+
+    assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "read_file", path: "src/app.ts" }), [])
+
+    // First unfocused write is ALLOWED with a one-time advisory and structured FOCUS_ADVISED event (zero FOCUS_REFUSED).
+    const advised = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/app.ts" })
+    assert.equal(advised.length, 1)
+    assert.equal(advised[0].kind, "say")
+    if (advised[0].kind === "say") {
+      assert.match(advised[0].text, /Focus advisory:/)
+      assert.match(advised[0].text, /focus_work/)
+      assert.match(advised[0].text, /audit-srq, batch-implement/)
+      assert.match(advised[0].text, /none: true/)
+    }
+    assert.ok(logs.some((line) => line.includes("focus advisory") && line.includes("kind=missing")))
+    const advisedEvts = events.filter((e) => e.event === FOCUS_ADVISED)
+    assert.equal(advisedEvts.length, 1)
+    assert.equal(advisedEvts[0]?.fields?.outcome, "allowed")
+    assert.equal(advisedEvts[0]?.fields?.reason, "allowed_with_advisory")
+    assert.equal(advisedEvts[0]?.fields?.kind, "missing")
+    assert.equal(events.some((e) => e.event === FOCUS_REFUSED), false, "interactive unfocused write must not emit rattorney.focus.refused")
+
+    // Repeat unfocused write in the same work boundary stays silent (deduplicated).
+    assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/app.ts" }), [])
+    assert.equal(events.filter((e) => e.event === FOCUS_ADVISED).length, 1)
+
+    const commit = 'git commit -m "use \\`x\\`"'
+    const allowedCommit = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "bash", command: commit })
+    assert.equal(allowedCommit.some((a) => a.kind === "refuse"), false)
+
+    const focusOut = await callMcp(mcpDeps, "focus_work", { session, profile: "batch-implement" }, 2)
+    assert.match(focusOut, /domain:general-development/)
+    assert.equal(readFocus(session, env)?.requests.length, 1)
+
+    assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/app.ts" }), [])
   })
-  assert.match(readOut, /Focus reminder:/)
-  assert.match(readOut, /Focus profiles: audit-srq, batch-implement\./)
-  assert.match(readOut, /Craft domains: domain:general-development/)
-
-  assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "read_file", path: "src/app.ts" }), [])
-
-  const denied = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/app.ts" })
-  assert.equal(denied.length, 1)
-  assert.equal(denied[0].kind, "refuse")
-  if (denied[0].kind === "refuse") {
-    assert.match(denied[0].reason, /focus_work/)
-    assert.match(denied[0].reason, /audit-srq, batch-implement/)
-    assert.match(denied[0].reason, /none: true/)
-  }
-  assert.ok(logs.some((line) => line.includes("focus gate denied") && line.includes("kind=missing")))
-
-  const commit = 'git commit -m "use \\`x\\`"'
-  const deniedCommit = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "bash", command: commit })
-  assert.equal(deniedCommit[0]?.kind, "refuse", "an escaped backtick takes no command past the gate")
-
-  const focusOut = await callMcp(mcpDeps, "focus_work", { session, profile: "batch-implement" }, 2)
-  assert.match(focusOut, /domain:general-development/)
-  assert.equal(readFocus(session, env)?.requests.length, 1)
-
-  assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/app.ts" }), [])
 })
 
-test("SRQ-RAT-175: read_request focus applies atomically, refuses invalid focus before saving, and expires on rollover", async (t) => {
+test("SRQ-RAT-175: read_request focus applies atomically, refuses invalid focus before saving, and advises on rollover", async (t) => {
   const session = "ses-reading-focus"
   const { env, engine, hook, mcpDeps } = makeHarness(t, session)
-  await engine.recordPrompt({ session, prompt: "Two tasks" })
+  await withCapturedFocusEvents(async (events) => {
+    await engine.recordPrompt({ session, prompt: "Two tasks" })
 
-  const badOut = await callMcp(mcpDeps, "read_request", {
-    session,
-    focus: { profile: "nonexistent" },
-    requests: [{ title: "First", "requested-action": "Do first", "expected-result": "First done" }],
+    const badOut = await callMcp(mcpDeps, "read_request", {
+      session,
+      focus: { profile: "nonexistent" },
+      requests: [{ title: "First", "requested-action": "Do first", "expected-result": "First done" }],
+    })
+    assert.match(badOut, /Unknown focus profile "nonexistent"/)
+    assert.equal((await engine.governingRecord(session))?.requests.length, 0)
+    assert.ok(events.some((e) => e.event === FOCUS_REFUSED && e.fields?.kind === "invalid-reading-focus"))
+
+    const okOut = await callMcp(mcpDeps, "read_request", {
+      session,
+      focus: { none: true },
+      requests: [
+        { title: "First", "requested-action": "Do first", "expected-result": "First done" },
+        { title: "Second", "requested-action": "Do second", "expected-result": "Second done" },
+      ],
+    }, 2)
+    assert.doesNotMatch(okOut, /Focus reminder:/)
+    const [r1, r2] = (await engine.governingRecord(session))!.requests.map((r) => r.id)
+    assert.deepEqual(readFocus(session, env)?.abilities, [])
+    assert.deepEqual(readFocus(session, env)?.requests, [r1, r2])
+
+    // Narrow focus to r1 only, then validate r1 -> focus is stale for remaining open r2 (advisory, not refusal).
+    writeFocus(session, { requests: [r1], abilities: ["domain:general-development"], setAt: 1, toolCalls: 0 }, env)
+    await engine.recordValidation({ session, requestId: r1, verdict: "completed", evidence: "done" })
+
+    const stale = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/b.ts" })
+    assert.equal(stale.length, 1)
+    assert.equal(stale[0].kind, "say")
+    if (stale[0].kind === "say") assert.match(stale[0].text, /stale/)
+    assert.ok(r2)
   })
-  assert.match(badOut, /Unknown focus profile "nonexistent"/)
-  assert.equal((await engine.governingRecord(session))?.requests.length, 0)
-
-  const okOut = await callMcp(mcpDeps, "read_request", {
-    session,
-    focus: { none: true },
-    requests: [
-      { title: "First", "requested-action": "Do first", "expected-result": "First done" },
-      { title: "Second", "requested-action": "Do second", "expected-result": "Second done" },
-    ],
-  }, 2)
-  assert.doesNotMatch(okOut, /Focus reminder:/)
-  const [r1, r2] = (await engine.governingRecord(session))!.requests.map((r) => r.id)
-  assert.deepEqual(readFocus(session, env)?.abilities, [])
-  assert.deepEqual(readFocus(session, env)?.requests, [r1, r2])
-
-  // Narrow focus to r1 only, then validate r1 -> focus is stale for remaining open r2.
-  writeFocus(session, { requests: [r1], abilities: ["domain:general-development"], setAt: 1, toolCalls: 0 }, env)
-  await engine.recordValidation({ session, requestId: r1, verdict: "completed", evidence: "done" })
-
-  const stale = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/b.ts" })
-  assert.equal(stale.length, 1)
-  assert.equal(stale[0].kind, "refuse")
-  if (stale[0].kind === "refuse") assert.match(stale[0].reason, /stale/)
-  assert.ok(r2)
-})
-
-test("SRQ-RAT-175 + SRQ-RAT-182: non-taskFocus claim clears focus while taskFocus claim stays fresh and enforces lock", async (t) => {
-  const session = "ses-task-interop"
-  const { env, engine, work, hook, mcpDeps, published } = makeHarness(t, session)
-  await engine.recordPrompt({ session, prompt: "Work on task" })
-  const rec = await engine.recordReading({
-    session,
-    requests: [{ title: "Task work", "requested-action": "Do task", "expected-result": "Done" }],
-  })
-  writeFocus(session, { requests: [rec.raisedIds![0]], abilities: ["domain:general-development"], setAt: 1, toolCalls: 0 }, env)
-
-  const plainTask = await work.createTask({ title: "Plain task", project: "rattorney" })
-  assert.ok(plainTask.ok && plainTask.value)
-  await work.claimTask({ taskId: plainTask.value.id, sessionId: session })
-  assert.equal(readFocus(session, env), undefined)
-  assert.equal(published.at(-1)?.unloaded, true)
-
-  const blocked = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/x.ts" })
-  assert.equal(blocked[0]?.kind, "refuse")
-
-  const focusTask = await work.createTask({
-    title: "Focused task",
-    project: "rattorney",
-    taskFocus: [{ label: "Audit", profile: "audit-srq" }],
-  })
-  assert.ok(focusTask.ok && focusTask.value)
-  await work.claimTask({ taskId: focusTask.value.id, sessionId: session })
-  assert.ok(readTaskFocusLock(session, env))
-  assert.deepEqual(await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: session, tool: "edit_file", path: "src/x.ts" }), [])
-
-  const noneDenied = runLockedFocusWork({ none: true }, { session, env })
-  assert.equal(noneDenied.ok, false)
-  assert.match(noneDenied.text, /cannot drop mandatory abilities/)
-
-  await engine.recordPrompt({ session, prompt: "Follow-up on focused task" })
-  const dropOut = await callMcp(mcpDeps, "read_request", {
-    session,
-    focus: { abilities: ["domain:general-development"] },
-    requests: [{ title: "Continue", "requested-action": "Continue audit", "expected-result": "Audited" }],
-  }, 3)
-  assert.match(dropOut, /cannot drop mandatory abilities/)
-
-  const okOut = await callMcp(mcpDeps, "read_request", {
-    session,
-    requests: [{ title: "Continue", "requested-action": "Continue audit", "expected-result": "Audited" }],
-  }, 4)
-  assert.doesNotMatch(okOut, /Focus reminder:/)
 })
 
 test("SRQ-AIA-013 + Codex wiring: tools/list shows dynamic menu, hides focus without catalog, Codex includes focus_work", async (t) => {
@@ -232,7 +219,9 @@ test("SRQ-AIA-013 + Codex wiring: tools/list shows dynamic menu, hides focus wit
   assert.ok(focusTool)
   assert.match(focusTool.description ?? "", /Focus profiles: audit-srq, batch-implement\./)
   assert.match(focusTool.description ?? "", /Craft domains: domain:general-development/)
-  assert.ok(tools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus)
+  const readFocusProp = tools.find((item) => item.name === "read_request")?.inputSchema?.properties?.focus as { description?: string } | undefined
+  assert.ok(readFocusProp)
+  assert.match(readFocusProp.description ?? "", /target:<name>/)
 
   const emptyEnv = makeFocusEnv(t, false)
   const emptyList = await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { ...mcpDeps, env: emptyEnv })
@@ -306,16 +295,16 @@ test("session-ID typo & guessed-slug guard: refuses phantom prompt session when 
   assert.equal((await store.listMessagesBySession("preact-ref-cleanup")).length, 0)
 })
 
-test("SRQ-RAT-175: scratch /tmp Bash writes and read-only linters pass focus gate while workspace writes stay refused", async (t) => {
+test("SRQ-RAT-175: scratch /tmp Bash writes and read-only linters pass silently while workspace writes emit one-time advisory", async (t) => {
   const session = "ses-scratch-tmp"
-  const { engine, hook, mcpDeps } = makeHarness(t, session)
+  const { env, cwd, store, engine, hook, mcpDeps } = makeHarness(t, session)
   await engine.recordPrompt({ session, prompt: "Audit candidate hunks" })
   await callMcp(mcpDeps, "read_request", {
     session,
     requests: [{ title: "Audit hunks", "requested-action": "Inspect repo", "expected-result": "Report written" }],
   })
 
-  // Scratch /tmp snippet + read-only oxlint & biome check/format passes without focus.
+  // Scratch /tmp snippet + read-only oxlint & biome check/format passes without refusal or advisory.
   const scratchLint = [
     "mkdir -p /tmp/rat-hk && cat > /tmp/rat-hk/snippet.js <<'EOF'",
     "export let x = 1;",
@@ -327,19 +316,20 @@ test("SRQ-RAT-175: scratch /tmp Bash writes and read-only linters pass focus gat
     [],
   )
 
-  // Mixed /tmp + workspace write, mutating biome --write, relative cwd write (even though test cwd is under tmpdir), and kill stay refused.
-  for (const blockedCmd of [
+  // Mixed /tmp + workspace write, mutating biome --write, relative cwd write, and kill emit advisory (never hard-refuse).
+  for (const advisedCmd of [
     "mkdir -p /tmp/rat-hk && touch src/file.js",
     "npx biome format --write /tmp/rat-hk/snippet.js",
     "echo hi > relative-in-cwd.txt",
     "kill 12345",
   ]) {
-    const res = await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Bash", command: blockedCmd })
-    assert.equal(res[0]?.kind, "refuse", `expected focus gate to refuse: ${blockedCmd}`)
+    const freshHook = createSessionContractTool({ engine, store, defaultCwd: cwd, focusEnv: env, guardMode: () => "off", checkoutGuardMode: () => "off" })
+    const res = await freshHook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Bash", command: advisedCmd })
+    assert.equal(res[0]?.kind, "say", `expected focus advisory (not refusal) for: ${advisedCmd}`)
   }
 })
 
-test("SRQ-RAT-175: focus_work preserves active target:* from harness status and recorded focus, and refusal surfaces handbooks", async (t) => {
+test("SRQ-RAT-175: focus_work preserves active target:* from harness status and recorded focus, and advisory surfaces handbooks", async (t) => {
   const session = "ses-target-preserve"
   const dir = mkdtempSync(join(tmpdir(), "rattorney-target-preserve-"))
   const cwd = mkdtempSync(join(tmpdir(), "rattorney-target-cwd-"))
@@ -373,12 +363,12 @@ test("SRQ-RAT-175: focus_work preserves active target:* from harness status and 
   })
   assert.match(readOut, /Project handbooks: target:babel, target:preact\./)
 
-  const refused = await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Write", path: join(cwd, "audit-report.json") })
-  assert.equal(refused[0]?.kind, "refuse")
-  if (refused[0]?.kind === "refuse") {
-    assert.match(refused[0].reason, /Project handbooks: target:babel, target:preact\./)
-    assert.match(refused[0].reason, /abilities: \["target:\.\.\.", "domain:\.\.\."\]/)
-    assert.doesNotMatch(refused[0].reason, /profile: "<profile>"/, "omit profile hint when catalog defines no focus profiles")
+  const advised = await hook.handle({ kind: "tool.before", ide: "claude-code", sessionId: session, tool: "Write", path: join(cwd, "audit-report.json") })
+  assert.equal(advised[0]?.kind, "say")
+  if (advised[0]?.kind === "say") {
+    assert.match(advised[0].text, /Project handbooks: target:babel, target:preact\./)
+    assert.match(advised[0].text, /abilities: \["target:\.\.\.", "domain:\.\.\."\]/)
+    assert.doesNotMatch(advised[0].text, /profile: "<profile>"/, "omit profile hint when catalog defines no focus profiles")
   }
 
   // First focus_work naming only domain preserves active target:preact from harness status.
@@ -461,33 +451,54 @@ describe("reading/checkout guard deadlock regressions", () => {
     const engine = new RequestContractEngine(store, new WorkEngine(store))
     await engine.recordPrompt({ session: "s-budget", prompt: "investigate" })
     const tool = createReadBudgetTool({ engine, limit: 1 })
+    const adapter = createClaudeCodeAdapter()
 
-    const firstRead = await tool.handle({
-      kind: "tool.before",
-      ide: "claude-code",
-      sessionId: "s-budget",
-      tool: "Read",
-      path: "/tmp/a.txt",
+    const firstRead = await runHook({
+      adapter,
+      tools: [tool],
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: "s-budget",
+        tool_name: "Read",
+        tool_input: { file_path: "/tmp/a.txt" },
+      },
     })
-    assert.deepEqual(firstRead, [])
+    assert.equal(firstRead.answer, undefined)
+    await runHook({
+      adapter,
+      tools: [tool],
+      payload: {
+        hook_event_name: "PostToolUse",
+        session_id: "s-budget",
+        tool_name: "Read",
+        tool_input: { file_path: "/tmp/a.txt" },
+        tool_response: { text: "ok" },
+      },
+    })
 
-    const secondRead = await tool.handle({
-      kind: "tool.before",
-      ide: "claude-code",
-      sessionId: "s-budget",
-      tool: "Read",
-      path: "/tmp/b.txt",
+    const secondRead = await runHook({
+      adapter,
+      tools: [tool],
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: "s-budget",
+        tool_name: "Read",
+        tool_input: { file_path: "/tmp/b.txt" },
+      },
     })
-    assert.equal(secondRead[0]?.kind, "refuse")
+    assert.match(JSON.stringify(secondRead.answer), /"permissionDecision":"deny"/)
 
-    const toolSearch = await tool.handle({
-      kind: "tool.before",
-      ide: "claude-code",
-      sessionId: "s-budget",
-      tool: "ToolSearch",
-      input: { query: "read_request rattorney" },
+    const toolSearch = await runHook({
+      adapter,
+      tools: [tool],
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: "s-budget",
+        tool_name: "ToolSearch",
+        tool_input: { query: "read_request rattorney" },
+      },
     })
-    assert.deepEqual(toolSearch, [])
+    assert.equal(toolSearch.answer, undefined)
   })
 })
 }

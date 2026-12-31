@@ -7,6 +7,7 @@ import { checkRequirementWriteGate, contextCoversProject } from "../core/require
 import type { FeaturesConfig } from "../charter/features.js"
 import { isReqcoonActive } from "../charter/reqcoon-registry.js"
 import { REQUIREMENT_CONTEXT_UNCHECKED } from "../logging/events.js"
+import { recordHookGateEvent } from "../logging/gate-telemetry.js"
 import { getLogger } from "../logging/logger.js"
 import { createRequirementLookup } from "./requirement-lookup.js"
 import { recordRequirementSearch, requirementSearchesOfTurn } from "./requirement-turn.js"
@@ -70,6 +71,8 @@ export async function evaluateRequirementWriteGate(params: {
   readonly features?: FeaturesConfig
   readonly env?: NodeJS.ProcessEnv
   readonly log?: (line: string) => void
+  readonly origin?: string | undefined
+  readonly workKey?: string | undefined
 }): Promise<{ readonly allowed: true } | { readonly allowed: false; readonly reason: string }> {
   if (!isReqcoonActive(params.features, params.env)) return { allowed: true }
   if (params.written.length === 0) return { allowed: true }
@@ -126,6 +129,7 @@ export async function evaluateRequirementWriteGate(params: {
     textHashesOf: (ids) => lookup.textHashesOf(params.sessionId, ids),
   })
 
+  const localWorkKey = params.workKey ?? governing?.id ?? `session:${params.sessionId}`
   if (verdict.unchecked) {
     getLogger().warn(
       `The requirement context of write to ${targets.map((t) => t.repoRelativePath).join(", ")} was not checked - reqcoon did not answer the text hashes.`,
@@ -133,10 +137,29 @@ export async function evaluateRequirementWriteGate(params: {
     )
   }
   if (!verdict.allowed) {
+    recordHookGateEvent({
+      gate: "requirement_coverage",
+      outcome: "refused",
+      reason:
+        verdict.staleIds && verdict.staleIds.length > 0
+          ? "stale_requirement_context"
+          : "missing_requirement_coverage",
+      origin: params.origin,
+      workKey: localWorkKey,
+      env: params.env,
+    })
     params.log?.(
       `rattorney: requirement write gate denied session_id=${params.sessionId} targets=${targets.map((t) => `${t.projectId}:${t.fileRelToProject}`).join(",")}`,
     )
     return { allowed: false, reason: verdict.reason ?? "Write refused by requirement gate." }
   }
+  recordHookGateEvent({
+    gate: "requirement_coverage",
+    outcome: "allowed",
+    reason: verdict.unchecked ? "allowed_unchecked" : "allowed",
+    origin: params.origin,
+    workKey: localWorkKey,
+    env: params.env,
+  })
   return { allowed: true }
 }

@@ -380,7 +380,7 @@ test("the CLI runs the sync and names the conflicts that wait for a decision", a
   capture.stdout.length = 0
   const resolveHelpCode = await runCli(["conflict", "resolve", "--help"], store)
   assert.equal(resolveHelpCode, 0)
-  assert.match(capture.stdout.join(""), /conflict resolve --id <db\/document> --keep board\|client/)
+  assert.match(capture.stdout.join(""), /conflict resolve --id <db\/document> --keep remote\|local/)
 
   capture.stdout.length = 0
   const listCode = await runCli(["conflict", "list"], store)
@@ -390,9 +390,10 @@ test("the CLI runs the sync and names the conflicts that wait for a decision", a
     `the conflict list named the conflict:\n${capture.stdout.join("")}`,
   )
 
+  // Verify both the primary `--keep remote` spelling and the legacy `--keep board` alias work.
   capture.stdout.length = 0
   const resolveCode = await runCli(
-    ["conflict", "resolve", "--id", outboxKey("tasks", "task:conflict:1"), "--keep", "board"],
+    ["conflict", "resolve", "--id", outboxKey("tasks", "task:conflict:1"), "--keep", "remote"],
     store,
   )
   assert.equal(resolveCode, 0)

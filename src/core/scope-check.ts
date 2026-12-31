@@ -11,6 +11,8 @@ export interface ScopeConflict {
    * conflict is about the bytes of one file that two checkouts share.
    */
   realPath?: string
+  /** True when the conflicting claim belongs to the same checkout rather than another worktree sharing bytes. */
+  sameCheckout?: boolean
 }
 
 /**
@@ -151,6 +153,7 @@ export async function checkScopeOf(store: Store, params: ScopeCheckParams): Prom
           session: claim.session,
           request: claim.request,
           realPath: writeReal,
+          sameCheckout: !claim.repo || claim.repo === params.repo,
         })
         break
       }
@@ -160,7 +163,7 @@ export async function checkScopeOf(store: Store, params: ScopeCheckParams): Prom
         // The same checkout: two sessions in one directory would clobber each other -
         // unless the session has touched the path itself (D14: the safe direction).
         if (!own.has(path) && !ownRealPaths.has(writeReal)) {
-          hard.push({ path, session: claim.session, request: claim.request })
+          hard.push({ path, session: claim.session, request: claim.request, sameCheckout: true })
           break
         }
       } else {

@@ -5,12 +5,12 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { bindValidatedApproval, CouchDBStore, gitBuildApprovedTree, gitCommitApprove, gitIsCommitApproved, gitIsTreeApproved, gitRecordApprovedCommit, MemoryStore, type MessageRecord, RequestContractEngine, runCli, runPostCommitHook, runPreCommitHook, runPreMergeCommitHook, runPrePushHook, STATE_ACCEPTED, type Store, StoreUnavailableError } from "../src/index.js"
+import { bindValidatedApproval, CouchDBStore, gitBuildApprovedTree, gitCommitApprove, gitIsCommitApproved, gitIsTreeApproved, gitRecordApprovedCommit, MemoryEngine, MemoryStore, type MessageRecord, RequestContractEngine, runCli, runPostCommitHook, runPreCommitHook, runPreMergeCommitHook, runPrePushHook, STATE_ACCEPTED, type Store, StoreUnavailableError, WorkEngine } from "../src/index.js"
 import { gitCommitShow } from "../src/hooks/git.js"
 import { fileURLToPath } from "node:url"
 import { RATTORNEY_LEVELS } from "../src/cli/level-tree.js"
 import type { LevelNode } from "../src/cli/levels.js"
-import { runCliCapture } from "./work-cli-helpers.js"
+import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
 // --- cli.test.ts ---
 {
@@ -544,5 +544,91 @@ test("rattorney CLI runs when invoked through a renamed symlink", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("JSON-by-default CLI commands accept --json (including before positional ids) and positional request thread <id> works", async () => {
+  const store = new MemoryStore()
+  const work = new WorkEngine(store)
+  const mem = new MemoryEngine(store)
+  const reqEngine = new RequestContractEngine(store, work)
+
+  const created = await work.createTask({ project: "rattorney", title: "Json switch test" })
+  assert.ok(created.ok && created.value)
+  const taskId = created.value.id
+  const inc = await work.createIncident({ project: "rattorney", title: "Json incident", severity: "low" })
+  assert.ok(inc.ok && inc.value)
+  const incId = inc.value.id
+  const memory = await mem.add({ title: "Json memory", body: "Hello memory", kind: "decision" })
+
+  await reqEngine.recordPrompt({ session: "ses-json", prompt: "Inspect flags" })
+  const reading = await reqEngine.recordReading({
+    session: "ses-json",
+    requests: [{ "requested-action": "check flags", "expected-result": "flags accepted" }],
+  })
+  const reqId = reading.raisedIds?.[0]
+  assert.ok(reqId)
+
+  for (const argv of [
+    ["task", "list", "--json"],
+    ["task", "list", "--as-json"],
+    ["task", "ready", "--json"],
+    ["task", "show", "--json", taskId],
+    ["task", "show", taskId, "--json"],
+    ["task", "history", "--json", taskId],
+    ["task", "create", "--project", "rattorney", "--title", "Created with json", "--json"],
+    ["request", "status", "--session", "ses-json", "--json"],
+    ["request", "session", "--session", "ses-json", "--json"],
+    ["request", "open", "--session", "ses-json", "--json"],
+    ["request", "thread", reqId],
+    ["request", "thread", "--json", reqId],
+    ["request", "thread", reqId, "--json"],
+    ["incident", "list", "--json"],
+    ["incident", "show", "--json", incId],
+    ["memory", "list", "--json"],
+    ["memory", "show", "--json", memory.id],
+    ["memory", "search", "--json", "Hello"],
+  ]) {
+    const res = await runCliCapture(argv, store)
+    assert.equal(res.code, 0, `${argv.join(" ")} failed: ${res.err}`)
+    assert.doesNotThrow(() => parseMarkedJson(res.out), `${argv.join(" ")} should emit valid JSON, got: ${res.out}`)
+  }
+
+  // Value-taking --json '<payload>' on request reading still works without treating payload as stray.
+  await reqEngine.recordPrompt({ session: "ses-val", prompt: "Second prompt" })
+  const readRes = await runCliCapture(
+    ["request", "reading", "--session", "ses-val", "--json", JSON.stringify({ chat: "no task - read-only", facts: "ok" })],
+    store,
+  )
+  assert.equal(readRes.code, 0, readRes.err)
+
+  // Stray arguments after boolean --json are still caught.
+  const strayRes = await runCliCapture(["task", "list", "--json", "unexpected-arg"], store)
+  assert.equal(strayRes.code, 2)
+  assert.match(strayRes.err, /unexpected-arg/)
+})
+
+test("unknown commands and flags emit targeted nearest-match hints for common CLI guesses", async () => {
+  const store = new MemoryStore()
+
+  const reqList = await runCliCapture(["request", "list"], store)
+  assert.equal(reqList.code, 2)
+  assert.match(reqList.err, /request open/)
+  assert.match(reqList.err, /request session/)
+
+  const reqValidate = await runCliCapture(["request", "validate"], store)
+  assert.equal(reqValidate.code, 2)
+  assert.match(reqValidate.err, /request validation/)
+
+  const rootFocus = await runCliCapture(["focus"], store)
+  assert.equal(rootFocus.code, 2)
+  assert.match(rootFocus.err, /focus_work/)
+
+  const reqFocus = await runCliCapture(["request", "focus"], store)
+  assert.equal(reqFocus.code, 2)
+  assert.match(reqFocus.err, /focus_work/)
+
+  const badFlag = await runCliCapture(["commit", "check-ledger", "--commit", "HEAD"], store)
+  assert.equal(badFlag.code, 2)
+  assert.match(badFlag.err, /--sha/)
 })
 }

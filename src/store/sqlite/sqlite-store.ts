@@ -232,18 +232,13 @@ export class SqliteStore implements Store {
   async listTasks(filter?: TaskFilter): Promise<StoredDoc<Task>[]> {
     const where: string[] = []
     const params: (string | null)[] = []
-    if (filter?.project) {
-      where.push("project = ?")
-      params.push(filter.project)
+    if (filter?.project) { where.push("project = ?"); params.push(filter.project) }
+    if (filter?.chain) { where.push("chain = ?"); params.push(filter.chain) }
+    if (filter?.excludeChains?.length) {
+      where.push(`(chain IS NULL OR chain NOT IN (${filter.excludeChains.map(() => "?").join(", ")}))`)
+      params.push(...filter.excludeChains)
     }
-    if (filter?.chain) {
-      where.push("chain = ?")
-      params.push(filter.chain)
-    }
-    if (filter?.status) {
-      where.push("status = ?")
-      params.push(filter.status)
-    }
+    if (filter?.status) { where.push("status = ?"); params.push(filter.status) }
     for (const tag of filter?.tags ?? []) {
       where.push("tags IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
       params.push(tag)
@@ -258,16 +253,12 @@ export class SqliteStore implements Store {
       where.push(`id IN (${filter.ids.map(() => "?").join(", ")})`)
       params.push(...filter.ids)
     }
-    const docs = listRecords<Task>(
-      this.table,
-      KIND_TASK,
-      where.length > 0 ? where.join(" AND ") : "1 = 1",
-      params,
-      "created_at ASC, rowid ASC",
-    )
-    return filter?.claimSession
-      ? docs.filter((doc) => doc.value.claim?.sessionId === filter.claimSession)
-      : docs
+    const docs = listRecords<Task>(this.table, KIND_TASK, where.length > 0 ? where.join(" AND ") : "1 = 1", params, "created_at ASC, rowid ASC")
+    return docs.filter((doc) => {
+      if (filter?.claimSession && doc.value.claim?.sessionId !== filter.claimSession) return false
+      if (filter?.claimedOnly && !doc.value.claim?.sessionId) return false
+      return true
+    })
   }
 
   async listTaskIds(): Promise<string[]> {

@@ -447,21 +447,104 @@ describe("rattorney UI two-step multi-task Launch Composer and quotapus wiring",
       // Store remains strictly unmutated (SRQ-RAT-195).
       assert.equal(JSON.stringify((await store.listTasks()).map((d) => d.value)), beforeTasks)
 
+      // Handoff + veto + host-mismatch launch warnings and handoff.summary prompt seeding (SRQ-RAT-213).
+      const vetoed = await engine.createTask({ project: "demo-app", title: "Vetoed task", status: "open" })
+      assert.equal(vetoed.ok, true)
+      assert.equal(
+        (await engine.recordVeto({ taskId: vetoed.value!.id, reason: "Hold until legal review" })).ok,
+        true,
+      )
+      const humanHandoff = await engine.createTask({ project: "demo-app", title: "Human handoff task", status: "open" })
+      assert.equal(humanHandoff.ok, true)
+      assert.equal(
+        (
+          await engine.handoffTask({
+            taskId: humanHandoff.value!.id,
+            handoff: { to: "human", summary: "Verify production OAuth token on remote-box", host: "remote-box" },
+          })
+        ).ok,
+        true,
+      )
+      const futureHandoff = await engine.createTask({ project: "demo-app", title: "Scheduled agent handoff", status: "open" })
+      assert.equal(futureHandoff.ok, true)
+      assert.equal(
+        (
+          await engine.handoffTask({
+            taskId: futureHandoff.value!.id,
+            handoff: {
+              to: "agent",
+              summary: "Resume after nightly backup finishes",
+              host: "remote-box",
+              after: "2099-01-01T00:00:00Z",
+            },
+          })
+        ).ok,
+        true,
+      )
+
+      const updatedTasks = (await store.listTasks()).map((d) => d.value)
+      const latestHuman = updatedTasks.find((t) => t.id === humanHandoff.value!.id)!
+      const handoffPrompt = buildTaskLaunchPrompt(latestHuman)
+      assert.match(
+        handoffPrompt,
+        /Active structured handoff \(to: human @ remote-box\): "Verify production OAuth token on remote-box"/,
+      )
+
+      const handoffWarnRes = await fetch(`${server.url}api/launch`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          taskIds: [vetoed.value!.id, humanHandoff.value!.id, futureHandoff.value!.id],
+          ide: "claude-code",
+        }),
+      })
+      assert.equal(handoffWarnRes.status, 200)
+      const handoffWarnJson = (await handoffWarnRes.json()) as { ok: boolean; warnings?: string[] }
+      const handoffJoined = (handoffWarnJson.warnings ?? []).join("\n")
+      assert.match(handoffJoined, /developer veto/i)
+      assert.match(handoffJoined, /handed off to a human/i)
+      assert.match(handoffJoined, /scheduled for 2099-01-01T00:00:00Z/i)
+      assert.match(handoffJoined, /targets host "remote-box"/i)
+
       // Browser-side Launch Composer warning collector covers every eligibility condition cleanly.
       const pagePrompt = (await import(new URL("../page/launch-prompt.js", import.meta.url).href)) as {
         collectQueuedLaunchWarnings?: (
           tasks: ReadonlyArray<Record<string, unknown>>,
+          localHost?: string,
+          nowMs?: number,
         ) => ReadonlyArray<{ kind: string; tone: string; chipLabel: string; message: string }>
+        buildCombinedPromptPreview?: (tasks: ReadonlyArray<Record<string, unknown>>, extra?: string) => string
       }
       assert.equal(typeof pagePrompt.collectQueuedLaunchWarnings, "function")
-      const uiWarnings = pagePrompt.collectQueuedLaunchWarnings!([
-        { id: "task:1", shortId: "t-111111", title: "Ready", project: "demo", status: "open" },
-        { id: "task:2", shortId: "t-222222", title: "Backlog", project: "demo", status: "backlog" },
-        { id: "task:3", shortId: "t-333333", title: "Blocked", project: "demo", status: "blocked" },
-        { id: "task:4", shortId: "t-444444", title: "Waiting", project: "demo", status: "open", unresolvedBlockersCount: 2 },
-        { id: "task:5", shortId: "t-555555", title: "Claimed", project: "demo", status: "ongoing", claimActive: true, claimSessionId: "ses_live" },
-        { id: "task:6", shortId: "t-666666", title: "Batch", project: "demo", status: "open", batchModel: "MiniMax-M3.1" },
-      ])
+      const uiWarnings = pagePrompt.collectQueuedLaunchWarnings!(
+        [
+          { id: "task:1", shortId: "t-111111", title: "Ready", project: "demo", status: "open" },
+          { id: "task:2", shortId: "t-222222", title: "Backlog", project: "demo", status: "backlog" },
+          { id: "task:3", shortId: "t-333333", title: "Blocked", project: "demo", status: "blocked" },
+          { id: "task:4", shortId: "t-444444", title: "Waiting", project: "demo", status: "open", unresolvedBlockersCount: 2 },
+          { id: "task:5", shortId: "t-555555", title: "Claimed", project: "demo", status: "ongoing", claimActive: true, claimSessionId: "ses_live" },
+          { id: "task:6", shortId: "t-666666", title: "Batch", project: "demo", status: "open", batchModel: "MiniMax-M3.1" },
+          { id: "task:7", shortId: "t-777777", title: "Vetoed", project: "demo", status: "open", vetoed: true, vetoReason: "Hold" },
+          {
+            id: "task:8",
+            shortId: "t-888888",
+            title: "Human handoff",
+            project: "demo",
+            status: "open",
+            handoff: { to: "human", summary: "Approve DNS", host: "build-host", at: "2026-12-30T00:00:00Z" },
+          },
+          {
+            id: "task:9",
+            shortId: "t-999999",
+            title: "Future handoff",
+            project: "demo",
+            status: "open",
+            handoff: { to: "agent", summary: "Retry deploy", after: "2099-01-01T00:00:00Z", at: "2026-12-30T00:00:00Z" },
+          },
+        ],
+        "workstation-a",
+        Date.parse("2026-12-30T08:00:00Z"),
+      )
       assert.deepEqual(
         uiWarnings.map((w) => [w.kind, w.tone]),
         [
@@ -470,7 +553,25 @@ describe("rattorney UI two-step multi-task Launch Composer and quotapus wiring",
           ["predecessors", "warn"],
           ["claimed", "bad"],
           ["batch-race", "warn"],
+          ["vetoed", "bad"],
+          ["human-handoff", "bad"],
+          ["host-mismatch", "warn"],
+          ["handoff-wait", "warn"],
         ],
+      )
+      const clientPrompt = pagePrompt.buildCombinedPromptPreview!([
+        {
+          id: "task:8",
+          shortId: "t-888888",
+          title: "Human handoff",
+          project: "demo",
+          status: "open",
+          handoff: { to: "agent", summary: "Run smoke checks on workstation-a", host: "workstation-a", at: "2026-12-30T00:00:00Z" },
+        },
+      ])
+      assert.match(
+        clientPrompt,
+        /Active structured handoff \(to: agent @ workstation-a\): "Run smoke checks on workstation-a"/,
       )
     } finally {
       await server.close()

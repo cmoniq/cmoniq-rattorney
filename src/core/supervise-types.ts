@@ -1,3 +1,4 @@
+import type { ReservationTelemetryOrigin } from "./reservation-telemetry.js"
 import type { EffectiveTaskStatus, TaskHoldReason } from "./task-classification.js"
 import type { TaskDelivery } from "./task-delivery.js"
 import type { TaskHandoff, TaskHandoffActor } from "./task-handoff.js"
@@ -10,6 +11,7 @@ import type {
   TaskClaim,
   TaskFocusStep,
   TaskNote,
+  TaskReservation,
   TaskResolution,
   TaskStatus,
   TaskVerificationItem,
@@ -29,12 +31,15 @@ export interface SuperviseTaskView {
   readonly status: TaskStatus
   readonly effectiveStatus?: EffectiveTaskStatus
   readonly holdReasons?: readonly TaskHoldReason[]
+  readonly isReady?: boolean
   readonly project: string
   readonly chain?: string
   readonly tags?: readonly string[]
   readonly blockedBy: readonly string[]
+  readonly conflictsWith?: readonly string[]
   readonly verification: readonly TaskVerificationItem[]
   readonly notes: readonly TaskNote[]
+  readonly reservation?: TaskReservation
   readonly claim?: TaskClaim
   readonly batch?: TaskBatch
   readonly delivery?: TaskDelivery
@@ -129,6 +134,10 @@ export interface SuperviseTaskFilter extends TaskFilter {
   readonly handoffTo?: TaskHandoffActor
   /** Optional structured handoff target host filter (ready listings keep unset or matching host). */
   readonly host?: string
+  /** Optional caller session id for session-aware reservation eligibility (`SRQ-RAT-220`). */
+  readonly sessionId?: string
+  /** Caller surface for structured reservation telemetry. */
+  readonly origin?: ReservationTelemetryOrigin
   /** Only tasks updated at or after this moment (epoch milliseconds). */
   readonly updatedSinceMs?: number
   readonly now?: Date

@@ -5,7 +5,7 @@ import {
   writeJsonConfigAtomic,
 } from "@cmoniq/cmoniq-config"
 import { isReqcoonEnabledInRegistry } from "./reqcoon-registry.js"
-import { KNOWN_ENFORCERS, SIMONS_CHARTER } from "./default-charter.js"
+import { DEFAULT_CHARTER, KNOWN_ENFORCERS } from "./default-charter.js"
 import {
   assertNoLegacyToml,
   charterPath,
@@ -85,7 +85,7 @@ export function validateCharter(raw: Record<string, unknown>): { errors: string[
         }
         seen.add(id)
 
-        const isOverride = SIMONS_CHARTER.clauses.some((c) => c.id === id)
+        const isOverride = DEFAULT_CHARTER.clauses.some((c) => c.id === id)
         const section = entry.section as ClauseSection | undefined
         if (section !== undefined && !VALID_SECTIONS.has(section)) {
           errors.push(`Clause "${id}" has unknown section "${String(section)}".`)
@@ -203,7 +203,7 @@ export function loadCharter(env: NodeJS.ProcessEnv = process.env): Charter {
   }
   const configFeatures = loadConfig(env).features
   const effectiveFeatures = mergeFeatures(parsed?.features, configFeatures)
-  const merged = mergeCharter(SIMONS_CHARTER, parsed)
+  const merged = mergeCharter(DEFAULT_CHARTER, parsed)
   return applyFeaturesToCharter(merged, effectiveFeatures, {
     reqcoonRegistered: isReqcoonEnabledInRegistry(env),
   })
@@ -220,8 +220,8 @@ export function initCharter(env: NodeJS.ProcessEnv = process.env, force = false)
   if (existsSync(file) && !force) return { path: file, created: false }
   writeJsonConfigAtomic(file, {
     schema_version: CHARTER_SCHEMA_VERSION,
-    name: SIMONS_CHARTER.name,
-    author: SIMONS_CHARTER.author,
+    name: DEFAULT_CHARTER.name,
+    author: DEFAULT_CHARTER.author,
   })
   return { path: file, created: true }
 }

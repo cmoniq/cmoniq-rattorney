@@ -7,6 +7,8 @@
  * not understand on stderr.
  */
 import { resolve } from "node:path"
+import { readConnectionData, readMapExtension } from "@cmoniq/cmoniq-config"
+import { formatDoctorConnectionLines, inspectDoctorConnections } from "@cmoniq/cmoniq-map"
 import { runDoctor } from "../lifecycle/doctor.js"
 import { runInit } from "../lifecycle/init.js"
 import { maybeDispatchRattorneyUninstallPulse } from "../lifecycle/telemetry.js"
@@ -101,6 +103,11 @@ async function runDoctorCommand(
   json: boolean,
 ): Promise<number> {
   const result = await runDoctor({ env, repo: repoOf(flags) })
+  const connections = inspectDoctorConnections(
+    "rattorney",
+    () => readConnectionData(env),
+    () => readMapExtension(env),
+  )
   const payload = {
     command: "doctor",
     ok: result.ok,
@@ -111,6 +118,7 @@ async function runDoctorCommand(
       detail: check.detail,
       ...(check.remediation ? { remediation: check.remediation } : {}),
     })),
+    connections,
   }
   if (json) {
     printResult(JSON.stringify(payload, null, 2))
@@ -124,6 +132,7 @@ async function runDoctorCommand(
             : `  [fail] ${check.name}: ${check.detail} - run: ${check.remediation ?? "rattorney init --yes"}`,
         ),
         `  telemetry: dailyPulse=${result.telemetry.dailyPulse}, checkIns=${result.telemetry.checkIns}`,
+        ...formatDoctorConnectionLines(connections).map((line) => `  [map] ${line}`),
       ].join("\n"),
     )
   }

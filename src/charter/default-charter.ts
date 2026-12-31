@@ -21,10 +21,10 @@ export const KNOWN_ENFORCERS: ReadonlySet<string> = new Set([
 /**
  * Shipped default charter ("Default charter", D6 & D8: MIT license).
  */
-export const SIMONS_CHARTER: Charter = {
+export const DEFAULT_CHARTER: Charter = {
   schema_version: CHARTER_SCHEMA_VERSION,
   name: "Default charter",
-  author: "Simon",
+  author: "Cmoniq",
   license: "MIT",
   clauses: [
     {
@@ -35,7 +35,7 @@ export const SIMONS_CHARTER: Charter = {
       text: "Every change the agent makes is aimed at the execution of the user's request. Only changes are bound to the request; diagnosis (reading, searching, measuring) may stray as far as needed. Findings beyond the request are stated precisely and left to the user — never implemented without approval.",
       enforced_by: "gate.scope",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -46,30 +46,30 @@ export const SIMONS_CHARTER: Charter = {
       text: "Before mutating anything, record the structured reading of the message and every request it raises. Message fields (facts, self-disclosure, mood) are recorded once; request fields (requested-action, expected-result, higher-goal, ambiguity with verdict) are recorded per request. Confirmations, pure read-only questions, and chat use the one-line chat shortcut while keeping identified message fields.",
       enforced_by: "gate.reading",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
       id: "contract.reads-before-reading",
       section: "request-contract",
       title: "Reads Before The Reading",
-      short: "Record the reading before the reads: a read that comes first carries a warning, and the reads past the limit are refused. A requirement search is not a read.",
-      text: "Record the reading of the message before you read the repository. A requirement search is part of the reading and not a read: it is never counted and never refused. A read that comes first asks for the reading and names how many reads are left; the reads past the limit are refused until the reading is on record.",
+      short: "Reads before the reading are unlimited by default; an actionable reading is required before the first consequential change. A configured positive limit refuses only after a warning has reached the agent.",
+      text: "By default there is no limit on repository reads before recording the reading of the message (limit: 0), so diagnosis can inspect as much code as needed before committing; an actionable reading remains required before the first consequential change (contract.reading-before-work). A developer may set a positive limit in their charter: when set, requirement searches are never counted, allowed reads carry a warning naming the remaining budget, and reads past the limit are refused only when a warning notice has actually been delivered on a host that supports attach.",
       enforced_by: "gate.read-budget",
-      limit: 4,
+      limit: 0,
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
       id: "contract.ambiguity-gate",
       section: "request-contract",
       title: "Blocking Ambiguity Gate",
-      short: "Blocking ambiguity: finish the independent work, ask your clarifying question(s) and stop until answered.",
-      text: "If a request can be read two ways that lead to materially different results, judge the ambiguity as blocking, finish the work of the message that does not depend on the answer, record the clarifying question(s) for that request, and stop until the user answers. Clear requests are never confirmed — act on them immediately.",
+      short: "Blocking ambiguity: ask your clarifying question(s) (pass blockedPaths to keep independent edits moving; uncertain-scope and unscoped stops hold all writes).",
+      text: "If a request can be read two ways that lead to materially different results, judge the ambiguity as blocking and record the clarifying question(s). Omit blockedPaths to hold every write of the message, or pass repo-relative blockedPaths so writes whose resolved target paths are disjoint proceed while dependent paths and uncertain-scope writes wait until the user answers. Clear requests are never confirmed — act on them immediately.",
       enforced_by: "gate.ambiguity",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -80,7 +80,7 @@ export const SIMONS_CHARTER: Charter = {
       text: "Before responding, compare the result against each request's expected-result and record the validation (expected-result, verdict: completed or judgement-needed, and observed evidence or 'unverified').",
       enforced_by: "gate.validation",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -90,7 +90,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "One piece of information belongs in one ear only — never copy requests or option checklists into facts, refuse desire-led self-disclosure/mood, link continues on bare replies, and omit human ears on program prompts.",
       text: 'Each four-ears field holds strictly distinct information (never copy or paraphrase the same content across ears). Put ONLY objective situation, repo/system state, or constraints in facts — NEVER summarize what the user is asking for, and on bare commands or option picks (e.g. "1A", "yes", "continue") omit facts or state only prior objective state while setting continues to the earlier request id instead of expanding the chosen option\'s checklist into facts. Put ONLY speaker values, priorities, or mental model in self-disclosure — never filler or task-desire leads like "User wants ..." / "Wants to ..." (refused). Put ONLY real non-neutral attitude labels in mood[].sentiment (never "neutral" filler or desire phrases like "wants ..."). Every requests[] entry requires concrete requested-action and distinct, verifiable expected-result; use higher-goal only for broader purpose beyond expected-result and ambiguity for real underspecification or factual misconceptions. Optional fields stay out rather than guessing or writing filler, and self-disclosure/mood are refused on prompts with origin "program". Each field takes at most three sentences.',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -100,7 +100,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "One request per task or deliverable, with a short title beside the action and the expected result.",
       text: 'One "requests[]" entry per distinct task or deliverable - never merge two tasks with "then" or "and also" into a single entry. Every request carries a concise "title" (<= 65 chars) beside its full "requested-action" and "expected-result".',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -110,18 +110,18 @@ export const SIMONS_CHARTER: Charter = {
       short: "Check governing requirements before editing tracked project files, and record only the ones that govern the work.",
       text: 'In a workspace whose requirements are registered in Reqcoon, inspect governing requirements ("reqcoon show <ID> --chain --tests" or "reqcoon search --project <id> [--path <file>] <keywords>") before modifying tracked implementation or specification files of a project when no fresh requirement context already covers that project, and record only the governing ids in "requirements".',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
       id: "contract.focus-work",
       section: "request-contract",
       title: "Focus Before Edits",
-      short: "Declare the work focus (profile, abilities, or none) on read_request or focus_work before editing for an open request.",
-      text: 'When the machine ability catalog is available and no active task-focus lock holds, declare the session focus (`profile`, `abilities`, or explicit `none: true` for trivial edits) via `read_request` or `focus_work` before making detected writes for open requests. Reads, requirement lookups, and chat-only turns stay ungated.',
+      short: "Declare optional work focus (profile, abilities, or none) on read_request or focus_work; missing optional focus advises while task-focus locks stay enforced.",
+      text: 'When the machine ability catalog is available and no active task-focus lock holds, declare optional session focus (`profile`, `abilities`, or explicit `none: true`) via `read_request` or `focus_work`; valid project context carries across safe interactive transitions and missing optional craft guidance produces an advisory while rizzstructions selects guidance. Active task-focus locks stay strictly enforced.',
       enforced_by: "gate.focus",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -131,7 +131,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "The user's message concludes the earlier requests: decide about each one, accepted or superseded.",
       text: 'The user\'s message concludes the earlier requests: decide about every open request of an earlier message in "decisions" ("accepted" or "superseded"). A request that is not mentioned is accepted - unless it waits for the answer to a blocking question: it stays open until the agent records the resolution of the question.',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -141,7 +141,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "A blocking question is resolved only when the agent records how it was resolved.",
       text: 'A blocking question is resolved only when the agent records it: the reading that continues the request with the answer ("continues": "<id of the request it continues>", which automatically supersedes a blocked parent in the same session, or concluded "superseded" in "decisions"), the reading that decides about the request, or the decision that drops it. The record waits in the state "question" until then, and a further round is possible whenever the answer still leaves the request readable two ways. The reading of the newest request is the one the work is aligned against.',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -151,7 +151,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "Inspect or bulk-conclude requests with the tools of the contract.",
       text: 'Read the records of the contract with the tools it offers: "list_session_requests" for the messages of a session, "get_request_thread" for the history of a request, "list_open_requests" for the requests in flight, and "close_requests" to conclude them in bulk.',
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -161,7 +161,7 @@ export const SIMONS_CHARTER: Charter = {
       short: "The paths that another session's open request claims are held back until that request is closed.",
       text: "Another session's open request claims the paths it touches: the write gate holds those paths back until that session closes its request. Ask before a write that another session has claimed.",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -172,7 +172,7 @@ export const SIMONS_CHARTER: Charter = {
       text: "Show the repository, paths, and diff, validate the request against its expected-result with observed evidence - the validation binds the approved tree and paths - and commit only those approved paths. Never bypass hooks with `--no-verify`.",
       enforced_by: "gate.commit-approval",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
     {
@@ -183,7 +183,7 @@ export const SIMONS_CHARTER: Charter = {
       text: "Before pushing, name what the push publishes and the target remote URL. The pre-push hook verifies every outgoing commit against the approval ledger - by its tree, so a rewritten SHA still matches the content that was approved - and fails closed if the store is unreachable.",
       enforced_by: "gate.push-approval",
       enabled: true,
-      author: "Simon",
+      author: "Cmoniq",
       source: "default",
     },
   ],

@@ -29,6 +29,7 @@ export function taskState(task: Task): TaskState {
     ...(task.chain ? { chain: task.chain } : {}),
     ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
     blockedBy: [...task.blockedBy],
+    ...(task.conflictsWith?.length ? { conflictsWith: [...task.conflictsWith] } : {}),
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     verification: task.verification.map((item) => ({ ...item })),
   }
@@ -60,6 +61,7 @@ export function changedStateFields(before: TaskState, after: TaskState): string[
   ) {
     changed.push("blockedBy")
   }
+  if ((before.conflictsWith ?? []).join() !== (after.conflictsWith ?? []).join()) changed.push("conflictsWith")
   if (!handoffEqual(before.handoff, after.handoff)) {
     changed.push("handoff")
   }
@@ -122,6 +124,7 @@ export function buildTaskHistory(task: Task): TaskHistory {
     ...version,
     ...(version.tags && version.tags.length > 0 ? { tags: [...version.tags] } : {}),
     blockedBy: [...version.blockedBy],
+    ...(version.conflictsWith?.length ? { conflictsWith: [...version.conflictsWith] } : {}),
     ...(version.handoff ? { handoff: cloneTaskHandoff(version.handoff) } : {}),
     verification: version.verification.map((item) => ({ ...item })),
   }))

@@ -30,6 +30,7 @@ export interface LandHookOptions {
 
 /** Run one command and read what it answered. */
 function runHook(command: string, options: LandHookOptions): LandHookRun {
+  // connection: outside — a command that the repository names
   const result = spawnSync("/bin/sh", ["-c", command], {
     cwd: options.cwd,
     encoding: "utf8",
@@ -64,9 +65,29 @@ export function runLandBeforeHooks(
   return { ok: true, runs }
 }
 
+/**
+ * Run `land.before` commands sequentially without blocking the event loop.
+ *
+ * Used before acquiring `rattorney-land.lock` so slow or failing pre-landing gates in one
+ * worktree never block concurrent landings in other worktrees.
+ */
+export async function runLandBeforeHooksAsync(
+  commands: readonly string[],
+  options: LandHookOptions,
+): Promise<{ readonly ok: boolean; readonly runs: readonly LandHookRun[] }> {
+  const runs: LandHookRun[] = []
+  for (const command of commands) {
+    const run = await runHookAsync(command, options)
+    runs.push(run)
+    if (!run.ok) return { ok: false, runs }
+  }
+  return { ok: true, runs }
+}
+
 /** Run one command asynchronously and read what it answered without blocking the event loop. */
 function runHookAsync(command: string, options: LandHookOptions): Promise<LandHookRun> {
   return new Promise((resolve) => {
+    // connection: outside — a command that the repository names
     const child = spawn("/bin/sh", ["-c", command], {
       cwd: options.cwd,
       env: {

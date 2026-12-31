@@ -11,6 +11,7 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 
 /** What is known about the share left of a weekly window. */
 export interface ShareLeftReading {
@@ -210,6 +211,7 @@ export async function readQuotapusWeeklyShare(
   const doFetch = options?.fetchImpl ?? fetch
   let answer: unknown
   try {
+    connectTo("quotapus", "http")
     const response = await doFetch(url, {
       ...(headers !== undefined ? { headers } : {}),
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),

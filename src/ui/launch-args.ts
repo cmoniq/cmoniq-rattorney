@@ -1,3 +1,4 @@
+import { isHandoffFuture, isHandoffHuman } from "../core/task-handoff.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import { isClaimActive, type Task } from "../core/work-model.js"
 
@@ -187,6 +188,14 @@ function cleanSingleLine(text: string): string {
   return text.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
 }
 
+function formatHandoffPromptNote(task: Task): string {
+  if (!task.handoff) return ""
+  const hostPart = task.handoff.host ? ` @ ${task.handoff.host}` : ""
+  const afterPart = task.handoff.after ? `, earliest resume: ${task.handoff.after}` : ""
+  const summary = cleanSingleLine(task.handoff.summary)
+  return ` Active structured handoff (to: ${task.handoff.to}${hostPart}${afterPart}): "${summary}".`
+}
+
 /** Build a clean initial prompt seeding an agent session for one or multiple combined rattorney tasks. */
 export function buildTaskLaunchPrompt(
   taskOrTasks: Task | readonly Task[],
@@ -201,10 +210,12 @@ export function buildTaskLaunchPrompt(
     const shortId = deriveShortTaskId(task.id)
     const cleanTitle = cleanSingleLine(task.title)
     const chainPart = task.chain ? `, chain: ${task.chain}` : ""
+    const handoffPart = formatHandoffPromptNote(task)
     return (
       `Claim and work on rattorney task ${shortId} (${task.id}): "${cleanTitle}" ` +
-      `(project: ${task.project}, status: ${task.status}${chainPart}). ` +
-      `Start by inspecting the full task details with rattorney (get_task / rattorney task show ${shortId}), ` +
+      `(project: ${task.project}, status: ${task.status}${chainPart}).` +
+      handoffPart +
+      ` Start by inspecting the full task details with rattorney (get_task / rattorney task show ${shortId}), ` +
       `claim it if unclaimed, review its linked requirements and verification checks, and follow the project handbook.` +
       extraSuffix
     )
@@ -214,7 +225,10 @@ export function buildTaskLaunchPrompt(
     const shortId = deriveShortTaskId(task.id)
     const cleanTitle = cleanSingleLine(task.title)
     const chainPart = task.chain ? `, chain: ${task.chain}` : ""
-    return `${idx + 1}. ${shortId} (${task.id}): "${cleanTitle}" (project: ${task.project}, status: ${task.status}${chainPart})`
+    const handoffInline = task.handoff
+      ? ` [handoff -> ${task.handoff.to}${task.handoff.host ? ` @ ${task.handoff.host}` : ""}: "${cleanSingleLine(task.handoff.summary)}"]`
+      : ""
+    return `${idx + 1}. ${shortId} (${task.id}): "${cleanTitle}" (project: ${task.project}, status: ${task.status}${chainPart})${handoffInline}`
   })
   const shortList = tasks.map((t) => deriveShortTaskId(t.id)).join(", ")
   return (
@@ -228,23 +242,49 @@ export function buildTaskLaunchPrompt(
 }
 
 /**
- * Inspect tasks being launched from the read-only UI and return pre-launch claim/eligibility warnings.
- * Never mutates the store (SRQ-RAT-195); surfaces risks before or alongside launching an IDE session.
+ * Inspect tasks being launched from the UI and return pre-launch claim and eligibility warnings.
+ * Never mutates the store (`SRQ-RAT-213`); surfaces risks before or alongside launching an IDE session.
  */
 export function collectLaunchTaskWarnings(
   tasks: readonly Task[],
   nowMs = Date.now(),
   allTasksById?: ReadonlyMap<string, Task>,
+  localHost?: string,
 ): readonly string[] {
   const warnings: string[] = []
+  const currentHost = localHost?.trim()
   for (const task of tasks) {
     const shortId = deriveShortTaskId(task.id)
     const claimActive = isClaimActive(task.claim, nowMs)
+
+    if (task.veto) {
+      const reasonSuffix = task.veto.reason ? ` (${cleanSingleLine(task.veto.reason)})` : ""
+      warnings.push(`${shortId} carries a developer veto${reasonSuffix} — claims are refused until the veto is cleared.`)
+    }
 
     if (task.status === "backlog") {
       warnings.push(`${shortId} is in backlog — claims are refused until its status is moved to open.`)
     } else if (task.status === "blocked") {
       warnings.push(`${shortId} is blocked — claims are refused until it is unblocked and moved to open.`)
+    }
+
+    if (isHandoffHuman(task.handoff)) {
+      warnings.push(
+        `${shortId} is handed off to a human (${cleanSingleLine(task.handoff!.summary)}) — agent claims are refused unless --ignore-handoff is passed.`,
+      )
+    }
+
+    if (isHandoffFuture(task.handoff, nowMs) && task.handoff?.after) {
+      warnings.push(
+        `${shortId} carries a structured handoff scheduled for ${task.handoff.after} — claims are refused until due unless --ignore-handoff is passed.`,
+      )
+    }
+
+    const targetHost = task.handoff?.host ?? task.delivery?.host
+    if (currentHost && targetHost && targetHost !== currentHost) {
+      warnings.push(
+        `${shortId} targets host "${targetHost}" while this UI runs on "${currentHost}".`,
+      )
     }
 
     const unresolvedCount = allTasksById

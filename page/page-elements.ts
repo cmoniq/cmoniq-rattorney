@@ -9,6 +9,8 @@ export { analyticsQueryString, bindFilterInputListeners, renderEmptyOverviewStat
 /** Map any view mode to its parent UC workspace. */
 export function workspaceForView(view: ViewMode): WorkspaceId {
   switch (view) {
+    case "overview":
+      return "overview"
     case "requests":
       return "requests"
     case "tickets":
@@ -28,9 +30,10 @@ export function workspaceForView(view: ViewMode): WorkspaceId {
 }
 
 const SEARCH_PLACEHOLDERS: Readonly<Record<WorkspaceId, string>> = {
-  requests: "Filter live requests by session, title, tag, branch, IDE, or task (t-…)",
-  tasks: "Title, short ID (t-…), project, chain, tag, model, branch",
-  delivery: "Filter chains, planned runs, or closed tasks by title, ID, project, tag, or branch",
+  overview: "Search title, t-ID, project, tag…",
+  requests: "Filter live requests by session, title, tag, repo, IDE, or task (t-…)",
+  tasks: "Search title, t-ID, project, tag…",
+  delivery: "Filter chains, planned runs, or closed tasks by title, ID, project, or tag",
   incidents: "Search incidents by title, ID, tag, severity, evidence, or root cause",
   memories: "Search memories by title, tag, kind, date, or body",
 }
@@ -41,6 +44,7 @@ export interface PageElements {
   readonly workspaceButtons: readonly HTMLButtonElement[]
   readonly subnavEl: HTMLElement
   readonly subnavButtons: readonly HTMLButtonElement[]
+  readonly overviewNavCount: HTMLElement
   readonly liveNavCount: HTMLElement
   readonly incidentsNavCount: HTMLElement
   readonly launchDockBtn: HTMLButtonElement
@@ -72,6 +76,7 @@ export interface PageElements {
   readonly errorBox: HTMLElement
   readonly errorDetail: HTMLElement
   readonly retryBtn: HTMLButtonElement
+  readonly attentionBanner: HTMLElement
   readonly summaryEl: HTMLElement
   readonly filterPanel: HTMLElement
   readonly searchInput: HTMLInputElement
@@ -91,6 +96,8 @@ export interface PageElements {
   readonly tagSelect: HTMLSelectElement
   readonly modelField: HTMLElement
   readonly modelSelect: HTMLSelectElement
+  readonly hostField: HTMLElement
+  readonly hostSelect: HTMLSelectElement
   readonly updatedField: HTMLElement
   readonly updatedSelect: HTMLSelectElement
   readonly sortField: HTMLElement
@@ -101,6 +108,7 @@ export interface PageElements {
   readonly emptyDetail: HTMLElement
   readonly emptyResetBtn: HTMLButtonElement
   readonly emptyShowAllBtn: HTMLButtonElement
+  readonly overviewView: HTMLElement
   readonly requestsView: HTMLElement
   readonly ticketsView: HTMLElement
   readonly ticketsToolbar: HTMLElement
@@ -112,6 +120,7 @@ export interface PageElements {
   readonly boardView: HTMLElement
   readonly boardGroupBar: HTMLElement
   readonly boardLanes: HTMLElement
+  readonly boardFolds: HTMLElement
   readonly terminalFold: HTMLDetailsElement
   readonly terminalSummary: HTMLElement
   readonly terminalGrid: HTMLElement
@@ -142,6 +151,7 @@ export function bindPageElements(): PageElements {
     workspaceButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#workspace-switcher [data-workspace]")),
     subnavEl: byId("workspace-subnav"),
     subnavButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#subnav-switcher [data-subview]")),
+    overviewNavCount: byId("overview-nav-count"),
     liveNavCount: byId("live-nav-count"),
     incidentsNavCount: byId("incidents-nav-count"),
     launchDockBtn: byId<HTMLButtonElement>("launch-dock-btn"),
@@ -173,6 +183,7 @@ export function bindPageElements(): PageElements {
     errorBox: byId("error-box"),
     errorDetail: byId("error-detail"),
     retryBtn: byId<HTMLButtonElement>("retry-btn"),
+    attentionBanner: byId("attention-banner"),
     summaryEl: byId("summary"),
     filterPanel: byId("filter-panel"),
     searchInput: byId<HTMLInputElement>("search-input"),
@@ -192,6 +203,8 @@ export function bindPageElements(): PageElements {
     tagSelect: byId<HTMLSelectElement>("tag-select"),
     modelField: byId("model-field"),
     modelSelect: byId<HTMLSelectElement>("model-select"),
+    hostField: byId("host-field"),
+    hostSelect: byId<HTMLSelectElement>("host-select"),
     updatedField: byId("updated-field"),
     updatedSelect: byId<HTMLSelectElement>("updated-select"),
     sortField: byId("sort-field"),
@@ -202,6 +215,7 @@ export function bindPageElements(): PageElements {
     emptyDetail: byId("empty-detail"),
     emptyResetBtn: byId<HTMLButtonElement>("empty-reset-btn"),
     emptyShowAllBtn: byId<HTMLButtonElement>("empty-show-all-btn"),
+    overviewView: byId("overview-view"),
     requestsView: byId("requests-view"),
     ticketsView: byId("tickets-view"),
     ticketsToolbar: byId("tickets-toolbar"),
@@ -213,6 +227,7 @@ export function bindPageElements(): PageElements {
     boardView: byId("board-view"),
     boardGroupBar: byId("board-group-bar"),
     boardLanes: byId("board-lanes"),
+    boardFolds: byId("board-folds"),
     terminalFold: byId<HTMLDetailsElement>("terminal-fold"),
     terminalSummary: byId("terminal-summary"),
     terminalGrid: byId("terminal-grid"),
@@ -261,6 +276,47 @@ export function syncSelectOptions(
   select.value = currentValue
 }
 
+/** Populate the Host `<select>` with `All hosts`, `This host (<localHost>)`, and host facets (`SRQ-RAT-213`). */
+export function syncHostOptions(
+  select: HTMLSelectElement,
+  hosts: readonly TaskFacetCount[],
+  localHost: string | undefined,
+  currentValue: string,
+): void {
+  select.replaceChildren()
+  const allOpt = el("option", "", "All hosts")
+  allOpt.value = ""
+  select.appendChild(allOpt)
+
+  const seen = new Set<string>()
+  const normalizedLocal = localHost?.trim()
+  if (normalizedLocal) {
+    const localFacet = hosts.find((facet) => facet.name === normalizedLocal)
+    const label = localFacet
+      ? `This host (${normalizedLocal} · ${localFacet.count})`
+      : `This host (${normalizedLocal})`
+    const localOpt = el("option", "", label)
+    localOpt.value = normalizedLocal
+    select.appendChild(localOpt)
+    seen.add(normalizedLocal)
+  }
+
+  for (const facet of hosts) {
+    if (seen.has(facet.name)) continue
+    seen.add(facet.name)
+    const opt = el("option", "", `${facet.name} (${facet.count})`)
+    opt.value = facet.name
+    select.appendChild(opt)
+  }
+
+  if (currentValue && !seen.has(currentValue)) {
+    const customOpt = el("option", "", `${currentValue} (0)`)
+    customOpt.value = currentValue
+    select.appendChild(customOpt)
+  }
+  select.value = currentValue
+}
+
 /** Whether keyboard shortcuts should yield to an active form control. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -293,8 +349,14 @@ export function syncControlInputs(dom: PageElements, state: FilterState): void {
     btn.setAttribute("aria-pressed", String(belongs && btn.dataset.subview === state.view))
   }
 
-  // Task summary strip only appears on Task & Delivery workspaces (hidden when empty in renderSummaryStrip)
-  if (!isTaskWorkspace) dom.summaryEl.hidden = true
+  // Overview stays free of the filter bar, summary strip, and banner (`SRQ-RAT-212`).
+  dom.filterPanel.hidden = workspace === "overview"
+
+  // Task summary strip and attention banner belong strictly to the Tasks workspace (`SRQ-RAT-212`).
+  if (!isListView) {
+    dom.summaryEl.hidden = true
+    dom.attentionBanner.hidden = true
+  }
 
   // Context-aware filter controls
   dom.projectField.hidden = workspace === "requests" || workspace === "memories"
@@ -329,6 +391,7 @@ export function syncControlInputs(dom: PageElements, state: FilterState): void {
   dom.chainField.hidden = !isTaskWorkspace
   dom.tagField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.modelField.hidden = !isTaskWorkspace || state.view === "changes"
+  dom.hostField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.updatedField.hidden = !isTaskWorkspace || state.view === "changes"
   dom.filterGroupsEl.hidden = !isTaskWorkspace
 }

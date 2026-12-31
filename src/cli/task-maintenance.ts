@@ -6,19 +6,23 @@ import {
   activeProjectReasonsOf,
   buildMaintenanceTaskInput,
   evaluateMaintenanceEligibility,
+  holdingTasksById,
+  isRecentlyActive,
   lastMaintenancePassAt,
   openMaintenanceTasksOf,
   type MaintenanceFacts,
   type MaintenanceTaskInput,
 } from "../core/project-maintenance.js"
+import { isRequestInProgress } from "../core/model.js"
+import { resolveTaskId } from "../core/task-short-id.js"
 import { findWorkspaceRoot, listRequirementProjects } from "../core/requirement-projects.js"
 import { planReleasesOf, type ReleaseReport } from "../core/release-tasks.js"
 import { readServedModels, servedModelsOfQuotapus } from "../core/quotapus-models.js"
 import { checkBatchModel, readBatchMarking } from "../core/work-batch.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import { summarizeTask, type TaskSummary } from "../core/work-summary.js"
-import { UNFINISHED_STATUSES } from "../core/work-model.js"
-import type { Store } from "../store/types.js"
+import { UNFINISHED_STATUSES, type Task } from "../core/work-model.js"
+import { AUDIT_PLANS_CHAIN, type Store } from "../store/types.js"
 import { boolFlag, strFlag } from "./args.js"
 import { readCheckout, readMaintenanceCommits, realPath, runGit } from "./maintenance-git.js"
 import { reportBatchWarning } from "./task-batch.js"
@@ -152,13 +156,34 @@ export async function runMaintenanceCommand(
     return 1
   }
 
-  const [unfinishedTasks, resolvedMaintenanceTasks] = await Promise.all([
-    deps.engine.listTasks({ statuses: UNFINISHED_STATUSES }),
+  const [nonAuditUnfinished, claimedActive, resolvedMaintenanceTasks, messages] = await Promise.all([
+    deps.engine.listTasks({ statuses: UNFINISHED_STATUSES, excludeChains: [AUDIT_PLANS_CHAIN] }),
+    deps.engine.listTasks({ statuses: ["open", "ongoing"], claimedOnly: true }),
     deps.engine.listTasks({ chain: MAINTENANCE_CHAIN, status: "resolved" }),
+    deps.store.listAllMessages({ openOnly: true }),
   ])
-  const tasks = [...unfinishedTasks, ...resolvedMaintenanceTasks]
-  const messages = await deps.store.listAllMessages({ openOnly: true })
+  const taskMap = new Map<string, Task>()
+  for (const task of [...nonAuditUnfinished, ...claimedActive, ...resolvedMaintenanceTasks]) taskMap.set(task.id, task)
   const nowMs = Date.now()
+  const knownById = holdingTasksById([...taskMap.values()])
+  const missingRefs = new Set<string>()
+  for (const message of messages) {
+    if (!isRecentlyActive(message, nowMs)) continue
+    for (const request of message.requests ?? []) {
+      const ref = isRequestInProgress(request) ? request.reading?.taskId : undefined
+      if (ref && !knownById.has(ref)) missingRefs.add(ref)
+    }
+  }
+  if (missingRefs.size > 0) {
+    const resolved = await Promise.all(
+      [...missingRefs].map((ref) => resolveTaskId(deps.store, ref).catch(() => undefined)),
+    )
+    const ids = [...new Set(resolved.filter((id): id is string => id !== undefined && !taskMap.has(id)))]
+    if (ids.length > 0) {
+      for (const task of await deps.engine.listTasks({ ids })) taskMap.set(task.id, task)
+    }
+  }
+  const tasks = [...taskMap.values()]
   const activeReasons = activeProjectReasonsOf(tasks, messages, nowMs)
   const changes = new Map<string, { count: number; subjects: string[] }>()
 

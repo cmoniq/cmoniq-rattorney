@@ -2,7 +2,7 @@ import type { Action, AgenticIde, Event } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
 import { toolChangesSomething } from "../core/write-detect.js"
-import type { ContractPublicationInput } from "./contract-publisher.js"
+import type { ContractPublicationInput, ContractWakeupSignals } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
 import { FOCUS_TOOLS, REQUEST_TOOLS, bareAttorneyToolName } from "./opencode-tool-names.js"
 import { readMatchCount, recordRequirementMatches } from "./requirement-turn.js"
@@ -17,6 +17,7 @@ export interface HandleToolAfterDeps {
   readonly checkoutOf: (sessionId: string, explicit?: string) => Promise<ResolvedSessionCheckout>
   readonly requirementFacts: (sessionId: string, checkout: ResolvedSessionCheckout) => Promise<ContractRequirementFacts>
   readonly publishContract?: (ide: AgenticIde, sessionId: string, input?: ContractPublicationInput) => Promise<void>
+  readonly publishWakeups?: (ide: AgenticIde, sessionId: string, signals?: ContractWakeupSignals) => Promise<void>
   readonly onFailOpen?: (where: string, err: unknown) => void
 }
 
@@ -41,7 +42,19 @@ export async function handleToolAfter(
     ...(event.command ? { command: event.command } : {}),
   }
   const hasGitChangedPaths = Array.isArray(event.changedPaths) && event.changedPaths.length > 0
-  if (!toolChangesSomething(tool, input) && !hasGitChangedPaths) return []
+  if (!toolChangesSomething(tool, input) && !hasGitChangedPaths) {
+    if (deps.publishWakeups && (event.command || event.path)) {
+      try {
+        await deps.publishWakeups(event.ide, event.sessionId, {
+          ...(event.command ? { command: event.command } : {}),
+          ...(event.path ? { paths: [event.path] } : {}),
+        })
+      } catch (err) {
+        deps.onFailOpen?.("execute.after.wakeups", err)
+      }
+    }
+    return []
+  }
   try {
     const checkout = await deps.checkoutOf(event.sessionId, event.cwd)
     const { relatives, lastWritePaths } = resolveToolAfterWrites({
@@ -51,11 +64,28 @@ export async function handleToolAfter(
       repoRoot: checkout.repoRoot,
       changedPaths: event.changedPaths,
     })
-    if (relatives.length === 0 && lastWritePaths.length === 0) return []
+    if (relatives.length === 0 && lastWritePaths.length === 0) {
+      if (deps.publishWakeups && (event.command || event.path)) {
+        await deps.publishWakeups(event.ide, event.sessionId, {
+          ...(event.command ? { command: event.command } : {}),
+          ...(event.path ? { paths: [event.path] } : {}),
+        })
+      }
+      return []
+    }
     if (relatives.length > 0) await deps.engine.recordWrittenPaths(event.sessionId, [...relatives])
+    const wakeupPaths = [
+      ...(event.path ? [event.path] : []),
+      ...relatives,
+      ...lastWritePaths,
+    ]
     await deps.publishContract?.(event.ide, event.sessionId, {
       requirements: await deps.requirementFacts(event.sessionId, checkout),
       ...(lastWritePaths.length > 0 ? { lastWrite: { at: new Date().toISOString(), paths: [...lastWritePaths] } } : {}),
+      wakeupSignals: {
+        ...(event.command ? { command: event.command } : {}),
+        ...(wakeupPaths.length > 0 ? { paths: wakeupPaths } : {}),
+      },
     })
   } catch (err) {
     // Best-effort tracking on store outage.

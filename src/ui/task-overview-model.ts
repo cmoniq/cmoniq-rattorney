@@ -35,8 +35,8 @@ export type {
   TaskRef,
 } from "./task-overview-types.js"
 
-/** Chain name for machine-generated audit-plans tasks omitted by default (SRQ-RAT-014). */
-export const AUDIT_PLANS_CHAIN = "audit-plans"
+import { AUDIT_PLANS_CHAIN } from "../store/types.js"
+export { AUDIT_PLANS_CHAIN }
 
 function collectRequirementIds(task: Task): string[] {
   const ids: string[] = []
@@ -213,11 +213,23 @@ function matchesSearchQuery(item: TaskOverviewItem, rawQuery: string): boolean {
   return haystack.includes(needle)
 }
 
+function collectTaskHosts(item: TaskOverviewItem): readonly string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const candidate of [item.handoff?.host, item.delivery?.host]) {
+    if (!candidate || seen.has(candidate)) continue
+    seen.add(candidate)
+    out.push(candidate)
+  }
+  return out
+}
+
 /** Build the read-only task overview payload from stored tasks and optional query filters. */
 export function buildTaskOverview(
   allTasks: readonly Task[],
   filter: TaskOverviewFilter = {},
   nowMs: number = Date.now(),
+  localHost?: string,
 ): TaskOverviewResponse {
   const byId = new Map<string, Task>(allTasks.map((task) => [task.id, task]))
   const blocksById = buildReverseDependencies(allTasks)
@@ -236,7 +248,7 @@ export function buildTaskOverview(
   const byEffectiveStatus = Object.fromEntries(
     EFFECTIVE_TASK_STATUSES.map((status) => [status, 0]),
   ) as Record<EffectiveTaskStatus, number>
-  let active = 0, terminal = 0, ready = 0, claimed = 0, blocked = 0, waiting = 0, staleLease = 0, vetoed = 0, batch = 0
+  let active = 0, terminal = 0, ready = 0, claimed = 0, blocked = 0, humanHandoff = 0, agentHandoff = 0, handoffScheduled = 0, waiting = 0, staleLease = 0, vetoed = 0, batch = 0
   for (const item of scopedItems) {
     if (Object.prototype.hasOwnProperty.call(byStatus, item.status)) {
       byStatus[item.status] += 1
@@ -247,6 +259,9 @@ export function buildTaskOverview(
     if (item.isReady) ready += 1
     if (item.claimActive) claimed += 1
     if (item.effectiveStatus === "blocked") blocked += 1
+    if (item.effectiveStatus === "blocked" && item.holdReasons.includes("human-handoff")) humanHandoff += 1
+    if (item.effectiveStatus !== "closed" && item.handoff?.to === "agent") agentHandoff += 1
+    if (item.effectiveStatus !== "closed" && item.holdReasons.includes("handoff-wait")) handoffScheduled += 1
     if (item.effectiveStatus === "waiting") waiting += 1
     if (item.effectiveStatus === "ongoing" && item.leaseExpired) staleLease += 1
     if (item.veto) vetoed += 1
@@ -257,6 +272,10 @@ export function buildTaskOverview(
   const chains = collectFacets(scopedItems, (item) => item.chain)
   const tags = collectMultiFacets(scopedItems, (item) => item.tags)
   const models = collectFacets(scopedItems, (item) => item.batch?.model)
+  const hosts = collectMultiFacets(
+    scopedItems.filter((item) => item.effectiveStatus !== "closed"),
+    collectTaskHosts,
+  )
 
   const statusSet = filter.statuses && filter.statuses.length > 0 ? new Set(filter.statuses) : undefined
   const effectiveSet =
@@ -288,10 +307,12 @@ export function buildTaskOverview(
     })
     .sort(compareOverviewItems)
 
+  const trimmedHost = localHost?.trim() || undefined
   return {
     generatedAt: new Date(nowMs).toISOString(),
     readOnly: true,
     includeAuditPlans,
+    ...(trimmedHost ? { localHost: trimmedHost } : {}),
     counts: {
       total: scopedItems.length,
       active,
@@ -301,6 +322,9 @@ export function buildTaskOverview(
       ready,
       claimed,
       blocked,
+      humanHandoff,
+      agentHandoff,
+      handoffScheduled,
       waiting,
       staleLease,
       vetoed,
@@ -308,7 +332,7 @@ export function buildTaskOverview(
       auditPlansHidden: includeAuditPlans ? 0 : auditPlansTotal,
       auditPlansTotal,
     },
-    projects, chains, tags, models,
+    projects, chains, tags, models, hosts,
     totalMatching: matching.length,
     tasks: matching,
   }

@@ -28,15 +28,17 @@ export function matchesMessage(record: MessageRecord, filter?: MessageFilter): b
   return true
 }
 
-/** The tasks of one project, chain, status set, tag set, ID set or claim session. */
+/** The tasks of one project, chain, status set, tag set, ID set or claim state. */
 export function matchesTask(task: Task, filter?: TaskFilter): boolean {
   if (filter?.project && task.project !== filter.project) return false
   if (filter?.chain && task.chain !== filter.chain) return false
+  if (filter?.excludeChains?.length && task.chain !== undefined && filter.excludeChains.includes(task.chain)) return false
   if (filter?.status && task.status !== filter.status) return false
   if (filter?.statuses !== undefined && !filter.statuses.includes(task.status)) return false
   if (!matchesTagsFilter(task.tags, filter?.tags)) return false
   if (filter?.ids !== undefined && !filter.ids.includes(task.id)) return false
   if (filter?.claimSession && task.claim?.sessionId !== filter.claimSession) return false
+  if (filter?.claimedOnly && !task.claim?.sessionId) return false
   return true
 }
 

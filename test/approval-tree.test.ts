@@ -552,4 +552,64 @@ test("the paths of a shell command name the files it touches", () => {
     "/tmp/opencode/note.md",
   ])
 })
+
+test("pre-commit approved_content_changed lists the exact changed paths between approved and staged trees", async (t) => {
+  const repo = initScratchRepo()
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  writeFileSync(join(repo, "alpha.ts"), "export const a = 1\n", "utf8")
+  writeFileSync(join(repo, "beta.ts"), "export const b = 1\n", "utf8")
+  await gitCommitApprove(store, repo, ["alpha.ts", "beta.ts"], { sessionId: "ses_diff" })
+
+  // Modify alpha.ts after approval and stage both paths.
+  writeFileSync(join(repo, "alpha.ts"), "export const a = 2\n", "utf8")
+  git(repo, ["add", "alpha.ts", "beta.ts"])
+
+  const outcome = await runPreCommitHook(store, engine, repo, {
+    ...process.env,
+    RATTORNEY_SESSION_ID: "ses_diff",
+  })
+  assert.equal(outcome.exitCode, 1)
+  assert.match(outcome.stderr ?? "", /The approved content changed after the approval\./)
+  assert.match(outcome.stderr ?? "", /Changed paths between approved tree and staged tree:/)
+  assert.match(outcome.stderr ?? "", /M\s+alpha\.ts/)
+  assert.doesNotMatch(outcome.stderr ?? "", /beta\.ts/)
+})
+
+test("commit approve --staged approves staged paths explicitly, refuses when empty, and bare refusal lists staged files", async (t) => {
+  const repo = initScratchRepo()
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const store = new MemoryStore()
+  const engine = new RequestContractEngine(store)
+
+  // Nothing staged: --staged refuses cleanly.
+  const emptyStaged = await runCliCapture(["commit", "approve", "--staged", "--repo", repo], store)
+  assert.equal(emptyStaged.code, 2)
+  assert.match(emptyStaged.err, /no staged paths/i)
+
+  writeFileSync(join(repo, "staged-a.ts"), "export const x = 1\n", "utf8")
+  writeFileSync(join(repo, "unstaged-b.ts"), "export const y = 2\n", "utf8")
+  git(repo, ["add", "staged-a.ts"])
+
+  // Bare commit approve lists currently staged paths and suggests --staged.
+  const bare = await runCliCapture(["commit", "approve", "--repo", repo], store)
+  assert.equal(bare.code, 2)
+  assert.match(bare.err, /--staged/)
+  assert.match(bare.err, /staged-a\.ts/)
+  assert.doesNotMatch(bare.err, /unstaged-b\.ts/)
+
+  // --staged approves only the staged tree/paths and passes pre-commit even with unstaged edits.
+  writeFileSync(join(repo, "staged-a.ts"), "export const x = 999 // unstaged edit\n", "utf8")
+  const approved = await runCliCapture(["commit", "approve", "--staged", "--repo", repo, "--session", "ses_staged"], store)
+  assert.equal(approved.code, 0, approved.err)
+  assert.match(approved.out, /for 1 path\(s\)/)
+
+  const preCommit = await runPreCommitHook(store, engine, repo, {
+    ...process.env,
+    RATTORNEY_SESSION_ID: "ses_staged",
+  })
+  assert.equal(preCommit.exitCode, 0, preCommit.stderr)
+})
 }

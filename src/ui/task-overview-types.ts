@@ -91,6 +91,9 @@ export interface TaskOverviewCounts {
   readonly ready: number
   readonly claimed: number
   readonly blocked: number
+  readonly humanHandoff: number
+  readonly agentHandoff: number
+  readonly handoffScheduled: number
   readonly waiting: number
   readonly staleLease: number
   readonly vetoed: number
@@ -104,11 +107,13 @@ export interface TaskOverviewResponse {
   readonly generatedAt: string
   readonly readOnly: true
   readonly includeAuditPlans: boolean
+  readonly localHost?: string
   readonly counts: TaskOverviewCounts
   readonly projects: readonly TaskFacetCount[]
   readonly chains: readonly TaskFacetCount[]
   readonly tags: readonly TaskFacetCount[]
   readonly models: readonly TaskFacetCount[]
+  readonly hosts: readonly TaskFacetCount[]
   readonly totalMatching: number
   readonly tasks: readonly TaskOverviewItem[]
 }
@@ -135,5 +140,6 @@ export interface TaskDetail extends Task {
 export interface TaskDetailResponse {
   readonly generatedAt: string
   readonly readOnly: true
+  readonly localHost?: string
   readonly task: TaskDetail
 }

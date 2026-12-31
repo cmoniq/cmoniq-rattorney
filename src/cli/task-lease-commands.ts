@@ -1,7 +1,9 @@
 import { readCliHandoffFlags } from "../adapters/task-handoff-argument.js"
+import { openHoldsForTask } from "../core/request-holds.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import type { TaskStatus } from "../core/work-model.js"
 import { summarizeTask } from "../core/work-summary.js"
+import type { Store } from "../store/types.js"
 import { boolFlag, strFlag } from "./args.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { printResult, reportRefusal } from "../logging/output.js"
@@ -10,7 +12,7 @@ import { TASK_REFUSED } from "../logging/events.js"
 import { inferClaimWorktree } from "../worktree/claimed-worktrees.js"
 
 const CLAIM_USAGE =
-  "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]"
+  "rattorney task claim <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff] [--parallel]"
 const RENEW_USAGE = "rattorney task renew <id> [--session <id>] [--lease-min <n>]"
 const RELEASE_USAGE =
   'rattorney task release <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]'
@@ -59,6 +61,7 @@ function reportMissingLeaseSession(sub: "claim" | "renew" | "release", id: strin
 export async function runLeaseSubcommand(
   sub: string,
   engine: WorkEngine,
+  store: Store,
   id: string | undefined,
   flags: Record<string, string | boolean>,
   session: string | undefined,
@@ -87,12 +90,16 @@ export async function runLeaseSubcommand(
       ...(branch ? { branch } : {}),
       ...(lease.minutes !== undefined ? { leaseMs: lease.minutes * 60_000 } : {}),
       ...(boolFlag(flags, "ignore-handoff") ? { ignoreHandoff: true } : {}),
+      ...(boolFlag(flags, "parallel") ? { parallel: true } : {}),
+      origin: "cli",
     })
     if (!res.ok || !res.value) {
       reportRefusal(failedRefusal(`claiming the task ${id}`, res.detail ?? "The store did not accept the claim."), TASK_REFUSED)
       return 1
     }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+    const notice = res.parallelNotice ? { parallelNotice: res.parallelNotice } : {}
+    const openHolds = await openHoldsForTask(store, res.value)
+    printResult(JSON.stringify({ ...notice, ...summarizeTask(res.value), ...(openHolds.length > 0 ? { openHolds } : {}) }, null, 2))
     return 0
   }
 
@@ -116,7 +123,8 @@ export async function runLeaseSubcommand(
       reportRefusal(failedRefusal(`renewing the lease of the task ${id}`, res.detail ?? "The store did not renew the lease."), TASK_REFUSED)
       return 1
     }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+    const openHolds = await openHoldsForTask(store, res.value)
+    printResult(JSON.stringify({ ...summarizeTask(res.value), ...(openHolds.length > 0 ? { openHolds } : {}) }, null, 2))
     return 0
   }
 
@@ -175,7 +183,8 @@ export async function runLeaseSubcommand(
       reportRefusal(failedRefusal(`releasing the task ${id}`, res.detail ?? "The store did not release the claim."), TASK_REFUSED)
       return 1
     }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+    const openHolds = await openHoldsForTask(store, res.value)
+    printResult(JSON.stringify({ ...summarizeTask(res.value), ...(openHolds.length > 0 ? { openHolds } : {}) }, null, 2))
     return 0
   }
 

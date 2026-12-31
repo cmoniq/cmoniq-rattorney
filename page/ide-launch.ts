@@ -1,73 +1,23 @@
+import type { LaunchComposerState, OpenComposerOptions, TaskLaunchController } from "./launch-controller-types.js"
+import { executeInteractiveLaunch, executeSupervisorDispatch } from "./launch-dispatch.js"
 import { buildCombinedPromptPreview, pickInitialModelForIde, queuedTaskChanged, toQueuedTask } from "./launch-prompt.js"
-import type {
-  LaunchEffort,
-  LaunchIdeDetailedInfo,
-  LaunchIdeId,
-  LauncherInfo,
-  LaunchMode,
-  LaunchOptionsResponse,
-  LaunchTaskResponse,
-  QueuedLaunchTask,
+import {
+  getActiveDispatcher,
+  type HumanHandoverResolution,
+  type LaunchEffort,
+  type LaunchIdeDetailedInfo,
+  type LaunchIdeId,
+  type LauncherInfo,
+  type LaunchMode,
+  type LaunchOptionsResponse,
+  type LaunchTarget,
+  type QueuedLaunchTask,
 } from "./launch-types.js"
-import type { TaskOverviewItem } from "./types.js"
 
 export { toQueuedTask }
+export type { LaunchComposerState, OpenComposerOptions, TaskLaunchController }
 
 const MAX_SELECTED_TASKS = 10
-
-export interface LaunchComposerState {
-  readonly selectedTasks: readonly QueuedLaunchTask[]
-  readonly composerOpen: boolean
-  readonly launcher?: LauncherInfo
-  readonly options?: LaunchOptionsResponse
-  readonly optionsLoading: boolean
-  readonly optionsError?: string
-  readonly ide: LaunchIdeId
-  readonly model: string
-  readonly useCustomModel: boolean
-  readonly customModel: string
-  readonly effort: "" | LaunchEffort
-  readonly mode: LaunchMode
-  readonly extraInstructions: string
-  readonly promptText: string
-  readonly promptEdited: boolean
-  readonly launching: boolean
-}
-
-/** Browser controller owning multi-task selection, quotapus-backed options, and CSRF-protected `POST /api/launch`. */
-export interface TaskLaunchController {
-  getLauncher(): LauncherInfo | undefined
-  setLauncher(info: LauncherInfo | undefined): void
-  syncTaskCatalog(tasks: readonly TaskOverviewItem[]): void
-  getState(): LaunchComposerState
-  subscribe(listener: () => void): () => void
-  isSelected(taskId: string): boolean
-  selectionIndex(taskId: string): number
-  toggleTask(task: QueuedLaunchTask): void
-  addTask(task: QueuedLaunchTask): void
-  removeTask(taskId: string): void
-  moveTask(taskId: string, delta: -1 | 1): void
-  clearSelection(): void
-  openComposer(ensureTask?: QueuedLaunchTask): void
-  closeComposer(): void
-  refreshOptions(force?: boolean): Promise<void>
-  setIde(ide: LaunchIdeId): void
-  setModel(model: string, custom?: boolean): void
-  setCustomModel(value: string): void
-  setEffort(effort: "" | LaunchEffort): void
-  setMode(mode: LaunchMode): void
-  setExtraInstructions(value: string): void
-  setPromptText(value: string): void
-  resetPromptText(): void
-  applyRecommendation(ide: LaunchIdeId, model?: string): void
-  launchSelected(): Promise<void>
-  showToast(message: string, tone?: "good" | "bad" | "accent"): void
-}
-
-function readCsrfNonce(): string {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="rattorney-csrf"]')
-  return meta?.content.trim() ?? ""
-}
 
 function findIdeInfo(options: LaunchOptionsResponse | undefined, ide: LaunchIdeId): LaunchIdeDetailedInfo | undefined {
   return options?.ides.find((entry) => entry.id === ide)
@@ -79,10 +29,16 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
   let toastTimer: number | undefined
   let optionsReqSeq = 0
   let userPickedIde = false
+  let pendingRecommendedModel = false
+  let onTasksMutated: (() => void) | undefined
 
   let selectedTasks: QueuedLaunchTask[] = []
+  let transientSingleSelection = false
   let composerOpen = false
+  let target: LaunchTarget = "interactive"
   let launcherInfo: LauncherInfo | undefined
+  let localHost: string | undefined
+  let knownHosts: readonly string[] = []
   let optionsData: LaunchOptionsResponse | undefined
   let optionsLoading = false
   let optionsError: string | undefined
@@ -95,15 +51,33 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
   let extraInstructions = ""
   let promptText = ""
   let promptEdited = false
+  let handoverResolution: HumanHandoverResolution = "hand-back"
+  let handoverSummary = ""
+  let supervisorHost = ""
+  let supervisorAfter = ""
+  let supervisorNote = ""
+  let dispatchError: string | undefined
   let launching = false
 
   const emit = (): void => {
     for (const listener of listeners) listener()
   }
 
+  const hasHumanHandoff = (): boolean => selectedTasks.some((t) => t.handoff?.to === "human")
+
+  const promptOptions = () => {
+    const human = hasHumanHandoff()
+    return {
+      ignoreHandoff: human && handoverResolution === "ignore-handoff",
+      ...(human && handoverResolution === "hand-back" && handoverSummary.trim()
+        ? { handoverOutcome: handoverSummary.trim() }
+        : {}),
+    }
+  }
+
   const refreshGeneratedPrompt = (): void => {
     if (!promptEdited) {
-      promptText = buildCombinedPromptPreview(selectedTasks, extraInstructions)
+      promptText = buildCombinedPromptPreview(selectedTasks, extraInstructions, promptOptions())
     }
   }
 
@@ -122,10 +96,7 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     toastEl.dataset.tone = tone
     toastEl.hidden = false
     if (toastTimer !== undefined) window.clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => {
-      toastEl.hidden = true
-      toastTimer = undefined
-    }, 5500)
+    toastTimer = window.setTimeout(() => { toastEl.hidden = true; toastTimer = undefined }, 5500)
   }
 
   const refreshOptions = async (force = false): Promise<void> => {
@@ -141,6 +112,7 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
       if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`)
       optionsData = payload
       launcherInfo = payload.launcher
+      if (!getActiveDispatcher(launcherInfo) && target === "supervisor") target = "interactive"
       if (!userPickedIde) {
         const top = payload.quotapus.topSuggestion
         const topIdeAvailable = top && payload.ides.some((i) => i.id === top.ide && i.available)
@@ -154,6 +126,10 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
             model = pickInitialModelForIde(firstAvail.id, payload, selectedTasks)
           }
         }
+        pendingRecommendedModel = false
+      } else if (pendingRecommendedModel && !useCustomModel && !model) {
+        model = pickInitialModelForIde(ide, payload, selectedTasks)
+        pendingRecommendedModel = false
       }
       clampIdeOptions()
       optionsError = undefined
@@ -168,13 +144,27 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     }
   }
 
+  const resetFormFields = (): void => {
+    extraInstructions = ""
+    promptEdited = false
+    promptText = ""
+    handoverResolution = "hand-back"
+    handoverSummary = ""
+    supervisorHost = ""
+    supervisorAfter = ""
+    supervisorNote = ""
+    dispatchError = undefined
+  }
+
   const addTask = (task: QueuedLaunchTask): void => {
     if (selectedTasks.some((t) => t.id === task.id)) return
     if (selectedTasks.length >= MAX_SELECTED_TASKS) {
       showToast(`At most ${MAX_SELECTED_TASKS} tasks can be combined in one launch.`, "bad")
       return
     }
+    transientSingleSelection = false
     selectedTasks = [...selectedTasks, task]
+    dispatchError = undefined
     refreshGeneratedPrompt()
     emit()
   }
@@ -183,71 +173,77 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     const next = selectedTasks.filter((t) => t.id !== taskId)
     if (next.length === selectedTasks.length) return
     selectedTasks = next
+    dispatchError = undefined
     refreshGeneratedPrompt()
     emit()
   }
 
-  const toggleTask = (task: QueuedLaunchTask): void => {
-    if (selectedTasks.some((t) => t.id === task.id)) removeTask(task.id)
-    else addTask(task)
-  }
-
   const launchSelected = async (): Promise<void> => {
     if (launching || selectedTasks.length === 0) return
-    const csrfNonce = readCsrfNonce()
-    if (!csrfNonce) {
-      showToast("Session launcher unavailable: reload the page to obtain a fresh CSRF nonce.", "bad")
-      return
-    }
-    const chosenModel = (useCustomModel ? customModel : model).trim()
     launching = true
+    dispatchError = undefined
     emit()
     try {
-      const res = await fetch("/api/launch", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfNonce,
-        },
-        body: JSON.stringify({
-          taskIds: selectedTasks.map((t) => t.id),
-          ide,
-          ...(chosenModel ? { model: chosenModel } : {}),
-          ...(effort ? { effort } : {}),
-          ...(mode !== "default" ? { mode } : {}),
-          ...(extraInstructions.trim() ? { extraInstructions: extraInstructions.trim() } : {}),
-          ...(promptEdited && promptText.trim() ? { promptOverride: promptText.trim() } : {}),
-        }),
+      const outcome = await executeInteractiveLaunch({
+        selectedTasks,
+        ide,
+        chosenModel: (useCustomModel ? customModel : model).trim(),
+        effort,
+        mode,
+        extraInstructions,
+        promptText,
+        promptEdited,
+        handoverResolution,
+        handoverSummary,
+        ...(localHost ? { localHost } : {}),
+        ...(onTasksMutated ? { onTasksMutated } : {}),
       })
-      const payload = (await res.json()) as Partial<LaunchTaskResponse> & {
-        error?: string
-        detail?: string
-        recovery?: string
-      }
-      if (!res.ok || !payload.ok) {
-        const msg = [payload.detail || `Launch failed (HTTP ${res.status})`, payload.recovery]
-          .filter(Boolean)
-          .join(" — ")
-        showToast(msg, "bad")
+      if (!outcome.ok) {
+        dispatchError = outcome.error
+        showToast(outcome.error, "bad")
         return
       }
-      const cwdTail = payload.cwd ? payload.cwd.split("/").filter(Boolean).slice(-2).join("/") : ""
-      const ids = payload.shortIds?.join(" + ") || payload.shortId || selectedTasks.map((t) => t.shortId).join(" + ")
-      const modelTag = payload.model ? ` [${payload.model}]` : ""
-      const warningCount = payload.warnings?.length ?? 0
-      const warningNote =
-        warningCount > 0 ? ` (${warningCount} pre-launch warning${warningCount === 1 ? "" : "s"})` : ""
-      showToast(
-        `Started ${payload.label || ide}${modelTag} for ${ids}${cwdTail ? ` in ${cwdTail}` : ""}${warningNote}`,
-        warningCount > 0 ? "accent" : "good",
-      )
+      showToast(outcome.message, outcome.tone)
       selectedTasks = []
-      extraInstructions = ""
-      promptEdited = false
-      promptText = ""
+      resetFormFields()
       composerOpen = false
-    } catch (err) {
-      showToast(`Launch failed: ${err instanceof Error ? err.message : String(err)}`, "bad")
+    } finally {
+      launching = false
+      emit()
+    }
+  }
+
+  const dispatchToSupervisor = async (): Promise<void> => {
+    const dispatcher = getActiveDispatcher(launcherInfo)
+    if (!dispatcher) {
+      dispatchError = "External dispatcher is not configured (set ui.launch.dispatcher.enabled = true in rattorney config.json)."
+      emit()
+      return
+    }
+    if (launching || selectedTasks.length === 0) return
+    launching = true
+    dispatchError = undefined
+    emit()
+    try {
+      const outcome = await executeSupervisorDispatch({
+        selectedTasks,
+        handoverSummary,
+        supervisorHost,
+        supervisorAfter,
+        supervisorNote,
+        dispatcherLabel: dispatcher.label,
+        ...(dispatcher.defaultSummary ? { defaultSummary: dispatcher.defaultSummary } : {}),
+        ...(onTasksMutated ? { onTasksMutated } : {}),
+      })
+      if (!outcome.ok) {
+        dispatchError = outcome.error
+        showToast(outcome.error, "bad")
+        return
+      }
+      showToast(outcome.message, outcome.tone)
+      selectedTasks = []
+      resetFormFields()
+      composerOpen = false
     } finally {
       launching = false
       emit()
@@ -258,12 +254,22 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     getLauncher: () => launcherInfo,
     setLauncher: (info) => {
       launcherInfo = info
+      if (!getActiveDispatcher(info) && target === "supervisor") target = "interactive"
       if (!userPickedIde && info) {
         const first = info.ides.find((i) => i.available)
         if (first && !optionsData) ide = first.id
       }
       emit()
     },
+    getLocalHost: () => localHost,
+    setLocalHost: (host) => {
+      const next = host?.trim() || undefined
+      if (next === localHost) return
+      localHost = next
+      emit()
+    },
+    setKnownHosts: (hosts) => { knownHosts = hosts },
+    setOnTasksMutated: (handler) => { onTasksMutated = handler },
     syncTaskCatalog: (tasks) => {
       if (selectedTasks.length === 0) return
       const byId = new Map(tasks.map((t) => [t.id, t]))
@@ -272,64 +278,56 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
         const fresh = byId.get(sel.id)
         if (!fresh) return sel
         const updated = toQueuedTask(fresh)
-        if (queuedTaskChanged(sel, updated)) {
-          changed = true
-          return updated
-        }
+        if (queuedTaskChanged(sel, updated)) { changed = true; return updated }
         return sel
       })
-      if (changed) {
-        selectedTasks = next
-        refreshGeneratedPrompt()
-        emit()
-      }
+      if (changed) { selectedTasks = next; refreshGeneratedPrompt(); emit() }
     },
     getState: () => ({
-      selectedTasks,
-      composerOpen,
-      ...(launcherInfo ? { launcher: launcherInfo } : {}),
-      ...(optionsData ? { options: optionsData } : {}),
-      optionsLoading,
-      ...(optionsError ? { optionsError } : {}),
-      ide,
-      model,
-      useCustomModel,
-      customModel,
-      effort,
-      mode,
-      extraInstructions,
-      promptText,
-      promptEdited,
-      launching,
+      selectedTasks, composerOpen, target, ...(localHost ? { localHost } : {}), knownHosts,
+      ...(launcherInfo ? { launcher: launcherInfo } : {}), ...(optionsData ? { options: optionsData } : {}),
+      optionsLoading, ...(optionsError ? { optionsError } : {}), ide, model, useCustomModel, customModel,
+      effort, mode, extraInstructions, promptText, promptEdited, handoverResolution, handoverSummary,
+      supervisorHost, supervisorAfter, supervisorNote, ...(dispatchError ? { dispatchError } : {}), launching,
     }),
-    subscribe: (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
     isSelected: (taskId) => selectedTasks.some((t) => t.id === taskId),
     selectionIndex: (taskId) => selectedTasks.findIndex((t) => t.id === taskId),
-    toggleTask,
+    toggleTask: (task) => { if (selectedTasks.some((t) => t.id === task.id)) removeTask(task.id); else addTask(task) },
     addTask,
     removeTask,
     moveTask: (taskId, delta) => {
       const idx = selectedTasks.findIndex((t) => t.id === taskId)
-      const target = idx + delta
-      if (idx < 0 || target < 0 || target >= selectedTasks.length) return
+      const targetIdx = idx + delta
+      if (idx < 0 || targetIdx < 0 || targetIdx >= selectedTasks.length) return
       const copy = [...selectedTasks]
       const [item] = copy.splice(idx, 1)
-      copy.splice(target, 0, item!)
+      copy.splice(targetIdx, 0, item!)
       selectedTasks = copy
       refreshGeneratedPrompt()
       emit()
     },
-    clearSelection: () => {
-      selectedTasks = []
-      promptEdited = false
-      promptText = ""
-      emit()
-    },
-    openComposer: (ensureTask) => {
-      if (ensureTask) addTask(ensureTask)
+    clearSelection: () => { selectedTasks = []; resetFormFields(); emit() },
+    openComposer: (ensureTask, options) => {
+      if (ensureTask) {
+        if (options?.replaceSelection) { selectedTasks = [ensureTask]; transientSingleSelection = true; resetFormFields() }
+        else addTask(ensureTask)
+      }
+      if (options?.initialHandoverSummary?.trim()) {
+        handoverSummary = options.initialHandoverSummary.trim()
+      }
+      const hasDispatcher = Boolean(getActiveDispatcher(launcherInfo))
+      const remoteHumanHandoff = Boolean(
+        hasDispatcher && ensureTask?.handoff?.to === "human" && ensureTask.handoff.host && localHost && ensureTask.handoff.host !== localHost,
+      )
+      if (options?.target) {
+        target = options.target === "supervisor" && !hasDispatcher ? "interactive" : options.target
+      } else if (remoteHumanHandoff) {
+        target = "supervisor"
+      } else if (!options?.target && selectedTasks.length === 1 && !composerOpen) {
+        target = "interactive"
+      }
+      dispatchError = undefined
       composerOpen = true
       refreshGeneratedPrompt()
       emit()
@@ -338,11 +336,25 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     closeComposer: () => {
       if (!composerOpen) return
       composerOpen = false
+      if (transientSingleSelection && selectedTasks.length === 1) {
+        selectedTasks = []
+        transientSingleSelection = false
+        resetFormFields()
+      }
+      dispatchError = undefined
       emit()
     },
     refreshOptions,
+    setTarget: (nextTarget) => {
+      if (nextTarget === "supervisor" && !getActiveDispatcher(launcherInfo)) return
+      if (target === nextTarget) return
+      target = nextTarget
+      dispatchError = undefined
+      emit()
+    },
     setIde: (nextIde) => {
       userPickedIde = true
+      pendingRecommendedModel = false
       ide = nextIde
       useCustomModel = false
       model = pickInitialModelForIde(nextIde, optionsData, selectedTasks)
@@ -350,47 +362,33 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
       emit()
     },
     setModel: (nextModel, custom = false) => {
+      pendingRecommendedModel = false
       useCustomModel = custom
       if (!custom) model = nextModel
       emit()
     },
-    setCustomModel: (value) => {
-      useCustomModel = true
-      customModel = value
-      emit()
-    },
-    setEffort: (nextEffort) => {
-      effort = nextEffort
-      emit()
-    },
-    setMode: (nextMode) => {
-      mode = nextMode
-      emit()
-    },
-    setExtraInstructions: (value) => {
-      extraInstructions = value
-      refreshGeneratedPrompt()
-      emit()
-    },
-    setPromptText: (value) => {
-      promptText = value
-      promptEdited = true
-      emit()
-    },
-    resetPromptText: () => {
-      promptEdited = false
-      promptText = buildCombinedPromptPreview(selectedTasks, extraInstructions)
-      emit()
-    },
+    setCustomModel: (value) => { pendingRecommendedModel = false; useCustomModel = true; customModel = value; emit() },
+    setEffort: (nextEffort) => { effort = nextEffort; emit() },
+    setMode: (nextMode) => { mode = nextMode; emit() },
+    setExtraInstructions: (value) => { extraInstructions = value; refreshGeneratedPrompt(); emit() },
+    setPromptText: (value) => { promptText = value; promptEdited = true; emit() },
+    resetPromptText: () => { promptEdited = false; refreshGeneratedPrompt(); emit() },
+    setHandoverResolution: (nextMode) => { handoverResolution = nextMode; dispatchError = undefined; refreshGeneratedPrompt(); emit() },
+    setHandoverSummary: (value) => { handoverSummary = value; dispatchError = undefined; refreshGeneratedPrompt(); emit() },
+    setSupervisorHost: (value) => { supervisorHost = value; dispatchError = undefined; emit() },
+    setSupervisorAfter: (value) => { supervisorAfter = value; dispatchError = undefined; emit() },
+    setSupervisorNote: (value) => { supervisorNote = value; dispatchError = undefined; emit() },
     applyRecommendation: (recIde, recModel) => {
       userPickedIde = true
       ide = recIde
       useCustomModel = false
       model = recModel ?? pickInitialModelForIde(recIde, optionsData, selectedTasks)
+      pendingRecommendedModel = !recModel && !optionsData && !model
       clampIdeOptions()
       emit()
     },
     launchSelected,
+    dispatchToSupervisor,
     showToast,
   }
 }

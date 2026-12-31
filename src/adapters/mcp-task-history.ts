@@ -1,5 +1,5 @@
 import { readTaskHistory } from "../core/task-history.js"
-import { jsonResult, textResult } from "./mcp-results.js"
+import { jsonResult, refusalResult } from "./mcp-results.js"
 import { SESSION_PROPERTY } from "./mcp-session.js"
 import type { JsonRpcResponse, RattorneyMcpDeps } from "./mcp-types.js"
 
@@ -34,7 +34,8 @@ export async function runGetTaskHistory(
   deps: RattorneyMcpDeps,
 ): Promise<JsonRpcResponse["result"]> {
   const id = typeof args.id === "string" ? args.id.trim() : ""
+  if (!id) return refusalResult("REFUSED: a task id is required.")
   const history = await readTaskHistory(deps.store, id)
-  if (!history) return textResult(`Task ${id} does not exist.`)
+  if (!history) return refusalResult(`Task ${id} does not exist.`)
   return jsonResult(history)
 }

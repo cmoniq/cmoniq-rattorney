@@ -1,16 +1,18 @@
-import { makeSessionBadge } from "./cockpit-urls.js"
-import { el, formatRelativeTime, makeEmptyIcon, makeLoadingState, makeMetaChip } from "./element.js"
-import {
-  renderLiveRequestTicket,
-  type LiveRequestFilterMode,
-  type LiveRequestItem,
-  type LiveRequestPhase,
-  type LiveRequestsCounts,
-  type LiveRequestsResponse,
-  type LiveSessionGroup,
-  type LiveStreamStatus,
+import { el, makeEmptyIcon, makeLoadingState } from "./element.js"
+import { correlateRunningWithLive } from "./live-task-relation.js"
+import { renderLiveHeaderRow, renderLivePhaseStrip, renderLiveSessionFilterBar } from "./render-live-filters.js"
+import { renderExternalOngoingList, renderSessionRowList } from "./render-live-sessions.js"
+import { renderLiveAttentionCard } from "./render-live-spotlight.js"
+import type {
+  LiveRequestFilterMode,
+  LiveRequestItem,
+  LiveRequestPhase,
+  LiveRequestsCounts,
+  LiveRequestsResponse,
+  LiveSessionGroup,
+  LiveStreamStatus,
 } from "./render-request-ticket.js"
-import type { SiblingCockpits } from "./types.js"
+import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem } from "./types.js"
 
 export type {
   LiveRequestFilterMode,
@@ -22,22 +24,8 @@ export type {
   LiveStreamStatus,
 }
 
-interface PipelineStageSpec {
-  readonly phase: LiveRequestPhase
-  readonly label: string
-  readonly hint: string
-  readonly tone: string
-}
-
-const PIPELINE_STAGES: readonly PipelineStageSpec[] = [
-  { phase: "reading", label: "Reading", hint: "Parsing request", tone: "open" },
-  { phase: "working", label: "Working", hint: "Executing changes", tone: "warn" },
-  { phase: "question", label: "Question", hint: "Awaiting Simon", tone: "bad" },
-  { phase: "blocked", label: "Blocked", hint: "Gate / ambiguity", tone: "bad" },
-  { phase: "unvalidated", label: "Unvalidated", hint: "Needs verification", tone: "bad" },
-  { phase: "judgement-needed", label: "Judgement", hint: "Needs decision", tone: "warn" },
-  { phase: "validated", label: "Validated", hint: "Verified ready", tone: "good" },
-]
+/** Sessions without updates for 2+ hours fold under Stale so live runs stay clear (`SRQ-RAT-212`). */
+export const STALE_LIVE_SESSION_MS = 2 * 60 * 60_000
 
 function matchesRequestQuery(req: LiveRequestItem, query: string): boolean {
   const needle = query.trim().toLowerCase()
@@ -66,23 +54,30 @@ function matchesRequestFilter(req: LiveRequestItem, filter: LiveRequestFilterMod
   return req.phase === filter
 }
 
-function streamStatusLabel(status: LiveStreamStatus): { text: string; tone: string } {
-  switch (status) {
-    case "live":
-      return { text: "Live stream connected", tone: "good" }
-    case "polling":
-      return { text: "Live polling active", tone: "open" }
-    case "paused":
-      return { text: "Live paused", tone: "other" }
-    case "error":
-      return { text: "Reconnecting…", tone: "bad" }
-    case "connecting":
-    default:
-      return { text: "Connecting…", tone: "open" }
+function matchesIdeFilter(ses: LiveSessionGroup, selectedFilter: string): boolean {
+  if (!selectedFilter) return true
+  if (selectedFilter.startsWith("ide:")) {
+    return (ses.ide ?? "unknown") === selectedFilter.slice("ide:".length)
   }
+  if (selectedFilter.startsWith("repo:")) {
+    return (ses.repoName ?? "unknown") === selectedFilter.slice("repo:".length)
+  }
+  return ses.session === selectedFilter
 }
 
-/** Render the UC-1 Live Requests Radar with lifecycle pipeline visualization and session swimlanes. */
+function isStaleSession(ses: LiveSessionGroup, nowMs: number): boolean {
+  const ts = Date.parse(ses.updatedAt)
+  if (!Number.isFinite(ts)) return false
+  return nowMs - ts >= STALE_LIVE_SESSION_MS
+}
+
+/**
+ * Render the triage-first Live Requests workspace (`SRQ-RAT-212`):
+ * - Non-zero phase filter bar + meaningful IDE/repo pills (zero `main 1` duplication)
+ * - Focal #1 `Needs you` spotlight leading with the question/ambiguity/evidence
+ * - Compact flat `Active sessions` list (`< 2h`, zero nested cards)
+ * - Folded `Stale sessions (> 2h)` section auto-expanding when filters/search match
+ */
 export function renderLiveRequestsView(
   container: HTMLElement,
   data: LiveRequestsResponse | null,
@@ -98,10 +93,14 @@ export function renderLiveRequestsView(
     readonly onSessionChange: (session: string) => void
     readonly onSelectRequest: (req: LiveRequestItem) => void
     readonly onLoadSession: (sessionId: string, highlightRequestId?: string) => void
+    readonly onFocusSession?: (sessionId: string, ide?: string) => void
     readonly onResumeSession?: (sessionId: string, ide?: string) => void
     readonly onSelectTask: (taskId: string) => void
     readonly onRetry: () => void
   },
+  nowMs: number = Date.now(),
+  tasks: readonly TaskOverviewItem[] = [],
+  dispatcher?: LaunchDispatcherInfo,
 ): void {
   container.replaceChildren()
 
@@ -123,96 +122,36 @@ export function renderLiveRequestsView(
     return
   }
 
-  const nowMs = Date.now()
-  const streamMeta = streamStatusLabel(streamStatus)
+  const freshSessionsTotal = data.sessions.filter((ses) => !isStaleSession(ses, nowMs)).length
+  const staleSessionsTotal = data.sessions.length - freshSessionsTotal
+  const correlation = correlateRunningWithLive(tasks, data.sessions, nowMs, STALE_LIVE_SESSION_MS, dispatcher)
+  const externalMatches = correlation.externalOngoingTasks.filter((ext) => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return true
+    return [ext.task.shortId, ext.task.title, ext.task.project, ext.label, ext.detail, ext.task.claim?.sessionId ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle)
+  })
 
-  const headerRow = el("div", "live-header-row")
-  const headLeft = el("div", "chip-row")
-  const statusChip = el("span", "lc-meta-chip live-stream-chip")
-  statusChip.dataset.tone = streamMeta.tone
-  const dot = el("span", `lc-dot${streamStatus === "live" ? " is-live-pulse" : ""}`)
-  dot.setAttribute("aria-hidden", "true")
-  statusChip.appendChild(dot)
-  statusChip.appendChild(document.createTextNode(streamMeta.text))
-  headLeft.appendChild(statusChip)
-  headerRow.appendChild(headLeft)
-
-  headerRow.appendChild(
-    el(
-      "span",
-      "lc-small-print",
-      `${data.counts.sessions} active session${data.counts.sessions === 1 ? "" : "s"} · ${data.counts.needsAttention} needing attention · ${new Date(data.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-    ),
+  container.appendChild(
+    renderLiveHeaderRow(data, streamStatus, freshSessionsTotal, staleSessionsTotal, correlation.externalOngoingTasks.length),
   )
-  container.appendChild(headerRow)
-
-  const phaseStrip = el("div", "lc-summary-strip")
-  phaseStrip.setAttribute("role", "group")
-  phaseStrip.setAttribute("aria-label", "Filter live requests by phase")
-  const phaseItems: readonly {
-    readonly mode: LiveRequestFilterMode
-    readonly label: string
-    readonly count: number
-    readonly tone?: string
-  }[] = [
-    { mode: "all", label: "All active", count: data.counts.total },
-    {
-      mode: "attention",
-      label: "Needs Simon",
-      count: data.counts.needsAttention,
-      ...(data.counts.needsAttention > 0 ? { tone: "bad" } : {}),
-    },
-    ...PIPELINE_STAGES.map((stage) => ({
-      mode: stage.phase,
-      label: stage.label,
-      count: data.counts.byPhase[stage.phase],
-      ...(data.counts.byPhase[stage.phase] > 0 ? { tone: stage.tone } : {}),
-    })),
-  ]
-  for (const item of phaseItems) {
-    const active = filterMode === item.mode
-    const btn = el("button", "lc-summary-item")
-    btn.type = "button"
-    btn.setAttribute("aria-pressed", String(active))
-    if (item.tone) btn.dataset.tone = item.tone
-    btn.appendChild(el("span", "lc-summary-value", String(item.count)))
-    btn.appendChild(el("span", "lc-summary-label", item.label))
-    btn.addEventListener("click", () => callbacks.onFilterChange(active && item.mode !== "all" ? "all" : item.mode))
-    phaseStrip.appendChild(btn)
-  }
-  container.appendChild(phaseStrip)
-
-  if (data.sessions.length > 1) {
-    const pills = el("div", "chip-row")
-    const allSesBtn = el("button", "lc-choice-pill", "All sessions")
-    allSesBtn.type = "button"
-    allSesBtn.setAttribute("aria-pressed", String(!selectedSession))
-    allSesBtn.addEventListener("click", () => callbacks.onSessionChange(""))
-    pills.appendChild(allSesBtn)
-
-    for (const ses of data.sessions.slice(0, 6)) {
-      const shortSes = ses.session.length > 14 ? `${ses.session.slice(0, 12)}…` : ses.session
-      const btn = el("button", "lc-choice-pill")
-      btn.type = "button"
-      btn.title = ses.session
-      btn.setAttribute("aria-pressed", String(selectedSession === ses.session))
-      btn.appendChild(document.createTextNode(`${ses.branch ? ses.branch.replace(/^session\//, "").slice(0, 14) : shortSes} `))
-      btn.appendChild(el("span", "lc-mono", String(ses.requests.length)))
-      btn.addEventListener("click", () => callbacks.onSessionChange(selectedSession === ses.session ? "" : ses.session))
-      pills.appendChild(btn)
-    }
-    container.appendChild(pills)
-  }
+  container.appendChild(renderLivePhaseStrip(data, filterMode, callbacks.onFilterChange))
+  const filterBar = renderLiveSessionFilterBar(data, selectedSession, callbacks.onSessionChange)
+  if (filterBar) container.appendChild(filterBar)
 
   const matchingSessions = data.sessions
-    .filter((ses) => !selectedSession || ses.session === selectedSession)
+    .filter((ses) => matchesIdeFilter(ses, selectedSession))
     .map((ses) => ({
       ...ses,
       requests: ses.requests.filter((req) => matchesRequestFilter(req, filterMode) && matchesRequestQuery(req, query)),
     }))
     .filter((ses) => ses.requests.length > 0)
 
-  if (matchingSessions.length === 0) {
+  const showExternal = !selectedSession && filterMode === "all" && externalMatches.length > 0
+
+  if (matchingSessions.length === 0 && !showExternal) {
     const empty = el("section", "lc-empty-state")
     empty.appendChild(makeEmptyIcon())
     if (data.counts.total === 0) {
@@ -239,55 +178,140 @@ export function renderLiveRequestsView(
     return
   }
 
+  const spotlightRequests: LiveRequestItem[] = []
+  const activeSessions: LiveSessionGroup[] = []
+  const staleSessions: LiveSessionGroup[] = []
+
   for (const ses of matchingSessions) {
-    const panel = el("section", "lc-panel live-session-panel")
+    const attentionReqs = ses.requests.filter((req) => req.needsAttention)
+    const remainingReqs = ses.requests.filter((req) => !req.needsAttention)
+    spotlightRequests.push(...attentionReqs)
+
+    if (remainingReqs.length > 0) {
+      const restSession: LiveSessionGroup = { ...ses, requests: remainingReqs }
+      if (isStaleSession(ses, nowMs)) staleSessions.push(restSession)
+      else activeSessions.push(restSession)
+    }
+  }
+
+  // Tier 1 — Needs you spotlight (Focal #1)
+  if (spotlightRequests.length > 0) {
+    const spotlightSec = el("section", "task-status-section live-spotlight-section")
+    spotlightSec.dataset.liveSection = "needs-you"
+    spotlightSec.setAttribute("aria-label", "Live requests needing you")
+
+    const head = el("div", "task-status-head")
+    const left = el("div", "chip-row")
+    const sDot = el("span", "lc-dot")
+    sDot.setAttribute("aria-hidden", "true")
+    sDot.dataset.tone = "bad"
+    left.appendChild(sDot)
+    left.appendChild(el("h3", "lc-group-label", "Needs you"))
+    const cnt = el("span", "lc-count", String(spotlightRequests.length))
+    cnt.dataset.tone = "bad"
+    left.appendChild(cnt)
+    head.appendChild(left)
+    head.appendChild(el("span", "lc-small-print", "Waiting on clarification, judgement, or unblock"))
+    spotlightSec.appendChild(head)
+
+    const grid = el("div", "live-spotlight-grid")
+    grid.dataset.count = String(spotlightRequests.length)
+    for (const req of spotlightRequests) {
+      grid.appendChild(
+        renderLiveAttentionCard(
+          req,
+          nowMs,
+          cockpits,
+          {
+            onSelectRequest: callbacks.onSelectRequest,
+            onLoadSession: callbacks.onLoadSession,
+            ...(callbacks.onFocusSession ? { onFocusSession: callbacks.onFocusSession } : {}),
+            ...(callbacks.onResumeSession ? { onResumeSession: callbacks.onResumeSession } : {}),
+            onSelectTask: callbacks.onSelectTask,
+          },
+          correlation.tasksBySession.get(req.session) ?? [],
+        ),
+      )
+    }
+    spotlightSec.appendChild(grid)
+    container.appendChild(spotlightSec)
+  }
+
+  // Tier 2 — Active sessions (< 2h, flat row list — zero nested bordered cards)
+  if (activeSessions.length > 0) {
+    const panel = el("section", "lc-panel lc-attn-option")
+    panel.dataset.liveSection = "active-sessions"
+    panel.setAttribute("aria-label", "Active sessions")
+
     const head = el("div", "lc-panel-head")
     const left = el("div", "chip-row")
-    left.appendChild(makeSessionBadge(cockpits, ses.session))
-    if (ses.ide) left.appendChild(makeMetaChip(ses.ide, "accent", "IDE"))
-    if (ses.repoName) left.appendChild(makeMetaChip(ses.repoName, undefined, "Repo"))
-    if (ses.branch) left.appendChild(makeMetaChip(ses.branch, undefined, "Branch"))
-    if (ses.needsAttentionCount > 0) {
-      left.appendChild(makeMetaChip(`${ses.needsAttentionCount} attention`, "bad"))
-    }
+    const aDot = el("span", "lc-dot")
+    aDot.setAttribute("aria-hidden", "true")
+    aDot.dataset.tone = "warn"
+    left.appendChild(aDot)
+    left.appendChild(el("h3", "lc-group-label", "Active sessions"))
+    left.appendChild(el("span", "lc-count", String(activeSessions.length)))
     head.appendChild(left)
+    head.appendChild(el("span", "lc-small-print", "Updated in the last 2 hours"))
+    panel.appendChild(head)
 
-    const rightWrap = el("div", "chip-row")
-    rightWrap.appendChild(
+    const body = el("div", "lc-panel-body overview-panel-body")
+    body.appendChild(renderSessionRowList(activeSessions, nowMs, correlation.tasksBySession, callbacks))
+    panel.appendChild(body)
+    container.appendChild(panel)
+  }
+
+  // Tier 2b — Ongoing tasks running outside local IDE Live (e.g. autonomous supervisor or expired lease)
+  if (showExternal) {
+    const extFold = el("details", "lc-fold-card task-status-fold lc-attn-option")
+    extFold.dataset.liveSection = "external-running"
+    extFold.open = Boolean(query.trim() || externalMatches.length <= 5)
+
+    const summary = el("summary", "task-status-fold-summary")
+    const left = el("span", "chip-row")
+    const extDot = el("span", "lc-dot")
+    extDot.setAttribute("aria-hidden", "true")
+    extDot.dataset.tone = "open"
+    left.appendChild(extDot)
+    left.appendChild(el("strong", "", "Running outside local Live"))
+    left.appendChild(el("span", "lc-count", String(externalMatches.length)))
+    summary.appendChild(left)
+    summary.appendChild(
       el(
         "span",
         "lc-small-print",
-        `${ses.requests.length} request${ses.requests.length === 1 ? "" : "s"} · ${ses.pathsCount} file${ses.pathsCount === 1 ? "" : "s"} · ${formatRelativeTime(ses.updatedAt, nowMs)}`,
+        dispatcher?.enabled ? `${dispatcher.label} or non-local claims` : "Autonomous or non-local claims",
       ),
     )
-    const loadSesBtn = el("button", "lc-button lc-button-small", "Load session")
-    loadSesBtn.type = "button"
-    loadSesBtn.addEventListener("click", () => callbacks.onLoadSession(ses.session))
-    rightWrap.appendChild(loadSesBtn)
-    if (callbacks.onResumeSession && ses.ide) {
-      const resumeBtn = el("button", "lc-button lc-button-small", `Resume in ${ses.ide}`)
-      resumeBtn.type = "button"
-      resumeBtn.addEventListener("click", () => callbacks.onResumeSession?.(ses.session, ses.ide))
-      rightWrap.appendChild(resumeBtn)
-    }
-    head.appendChild(rightWrap)
-    panel.appendChild(head)
+    extFold.appendChild(summary)
 
-    const panelBody = el("div", "lc-panel-body live-session-body")
-    const grid = el("div", "ticket-grid")
-    for (const req of ses.requests) {
-      grid.appendChild(
-        renderLiveRequestTicket(req, nowMs, cockpits, {
-          onSelectRequest: callbacks.onSelectRequest,
-          onLoadSession: callbacks.onLoadSession,
-          ...(callbacks.onResumeSession ? { onResumeSession: callbacks.onResumeSession } : {}),
-          onSelectTask: callbacks.onSelectTask,
-          showSessionActions: false,
-        }),
-      )
-    }
-    panelBody.appendChild(grid)
-    panel.appendChild(panelBody)
-    container.appendChild(panel)
+    const extBody = el("div", "lc-fold-card-body overview-panel-body")
+    extBody.appendChild(renderExternalOngoingList(externalMatches, nowMs, callbacks.onSelectTask))
+    extFold.appendChild(extBody)
+    container.appendChild(extFold)
+  }
+
+  // Tier 3 — Stale sessions (>= 2h, collapsed fold-card auto-expanding on search/filter)
+  if (staleSessions.length > 0) {
+    const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+    fold.dataset.liveSection = "stale-sessions"
+    fold.open = Boolean(query.trim() || selectedSession || filterMode !== "all" || (spotlightRequests.length === 0 && activeSessions.length === 0))
+
+    const summary = el("summary", "task-status-fold-summary")
+    const left = el("span", "chip-row")
+    const stDot = el("span", "lc-dot")
+    stDot.setAttribute("aria-hidden", "true")
+    stDot.dataset.tone = "other"
+    left.appendChild(stDot)
+    left.appendChild(el("strong", "", "Stale / idle sessions"))
+    left.appendChild(el("span", "lc-count", String(staleSessions.length)))
+    summary.appendChild(left)
+    summary.appendChild(el("span", "lc-small-print", "No update for 2+ hours"))
+    fold.appendChild(summary)
+
+    const foldBody = el("div", "lc-fold-card-body overview-panel-body")
+    foldBody.appendChild(renderSessionRowList(staleSessions, nowMs, correlation.tasksBySession, callbacks))
+    fold.appendChild(foldBody)
+    container.appendChild(fold)
   }
 }

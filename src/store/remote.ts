@@ -66,6 +66,7 @@ export class RemoteHttpStore implements Store {
     const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs)
     try {
       const headers = storeHeaders(`Bearer ${this.apiToken}`, "application/json")
+      // connection: outside — the service of rattorney itself
       const res = await fetch(`${this.endpoint}/store/${op}`, {
         method: "POST",
         headers,

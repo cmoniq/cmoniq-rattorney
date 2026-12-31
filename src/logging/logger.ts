@@ -13,6 +13,9 @@ const PLUGIN_NOTICE_HELPERS = new URL("../adapters/plugin-notice.js", import.met
 /** The file of the helper that writes the outcome line of a call. */
 const OUTCOME_LINE_HELPERS = new URL("./outcome-line.js", import.meta.url).href
 
+/** The file of the helper that writes structured IDE hook gate telemetry events. */
+const GATE_TELEMETRY_HELPERS = new URL("./gate-telemetry.js", import.meta.url).href
+
 let current: Logger | undefined
 
 /**
@@ -23,14 +26,14 @@ let current: Logger | undefined
  * the archive keeps the level and the fields. The outcome line of a call stays in the
  * archive - a command that answered prints nothing but its result.
  *
- * The helpers of `output.ts`, `plugin-notice.ts` and `outcome-line.ts` write the lines of the
- * commands and of the plugin: they are skipped as the caller, so the caller column names the
- * code that refused or warned, not the helper.
+ * The helpers of `output.ts`, `plugin-notice.ts`, `outcome-line.ts` and `gate-telemetry.ts`
+ * write the lines of the commands and of the plugin: they are skipped as the caller, so the
+ * caller column names the code that refused or warned, not the helper.
  */
 export function createRattorneyLogger(options: LoggerOptions = {}): Logger {
   return createLogger({
     name: PROGRAM_NAME,
-    callerSkipPaths: [OUTPUT_HELPERS, PLUGIN_NOTICE_HELPERS, OUTCOME_LINE_HELPERS],
+    callerSkipPaths: [OUTPUT_HELPERS, PLUGIN_NOTICE_HELPERS, OUTCOME_LINE_HELPERS, GATE_TELEMETRY_HELPERS],
     ...options,
     // The console of the library is off: the sink of the error output takes its place, and
     // it leaves the outcome line of a call to the archive.

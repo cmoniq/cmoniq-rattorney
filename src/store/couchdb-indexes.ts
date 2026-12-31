@@ -1,11 +1,23 @@
 import { REQUEST_OPEN, REQUEST_UNCONFIRMED } from "../core/states.js"
 import type { CouchDbClient } from "./couchdb-client.js"
-import type { StoreHealth } from "./types.js"
+import { AUDIT_PLANS_CHAIN, type StoreHealth } from "./types.js"
 
 /** Partial index selector matching only messages with at least one open/unconfirmed request. */
 export const OPEN_REQUEST_SELECTOR: Record<string, unknown> = {
   type: "message",
   requests: { $elemMatch: { state: { $in: [REQUEST_OPEN, REQUEST_UNCONFIRMED] } } },
+}
+
+/** Partial index selector matching only tasks carrying a non-empty claim session id. */
+export const CLAIMED_TASK_SELECTOR: Record<string, unknown> = {
+  type: "task",
+  "claim.sessionId": { $gt: "" },
+}
+
+/** Partial index selector matching tasks outside the high-volume `audit-plans` chain (unchained tasks included). */
+export const NON_AUDIT_TASK_SELECTOR: Record<string, unknown> = {
+  type: "task",
+  $not: { chain: AUDIT_PLANS_CHAIN },
 }
 
 /** Database names managed by `CouchDBStore`. */
@@ -44,6 +56,9 @@ export async function ensureCouchDatabasesAndIndexes(
   await client.ensureIndex(dbs.tasksDb, "idx-chain-status", ["type", "chain", "status"])
   await client.ensureIndex(dbs.tasksDb, "idx-status", ["type", "status"])
   await client.ensureIndex(dbs.tasksDb, "idx-claim-session", ["type", "claim.sessionId"])
+  await client.ensureIndex(dbs.tasksDb, "idx-claimed-status", ["type", "status"], CLAIMED_TASK_SELECTOR)
+  await client.ensureIndex(dbs.tasksDb, "idx-non-audit-status", ["type", "status"], NON_AUDIT_TASK_SELECTOR)
+  await client.ensureIndex(dbs.tasksDb, "idx-non-audit-project", ["type", "project"], NON_AUDIT_TASK_SELECTOR)
   await client.ensureIndex(dbs.tasksDb, "idx-tags", ["type", "tags"])
   await client.ensureIndex(dbs.incidentsDb, "idx-project", ["type", "project"])
   await client.ensureIndex(dbs.incidentsDb, "idx-status", ["type", "status"])

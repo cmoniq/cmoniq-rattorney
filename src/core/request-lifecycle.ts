@@ -1,20 +1,23 @@
-import { hasAwaitingQuestions, makeRequestId, questionsOfRequest, type AnyValidationVerdict, type MessageReading, type MessageRecord, type QuestionResolution, type RequestEntry, type RequestReading } from "./model.js"
-import { REQUEST_ACCEPTED, REQUEST_OPEN, REQUEST_UNCONFIRMED } from "./states.js"
+import { makeRequestId, type AnyValidationVerdict, type MessageReading, type MessageRecord, type OpenHoldSummary, type QuestionResolution, type RequestEntry, type RequestReading } from "./model.js"
+import { REQUEST_OPEN } from "./states.js"
 import { requestLandmarkFields } from "./request-landmarks.js"
 import { normalizeRequirementRefs } from "./requirement-refs.js"
 import { requirementIdsOf, type RequirementLookup } from "./requirement-context.js"
 import { type GateRequest } from "./requirement-gate.js"
 import { checkRequirementContexts, conceptIdsOf, continuedContextOf, readingTextOf } from "./requirement-reading.js"
+import { recordQuestionOf } from "./request-question.js"
 import { recordValidation as recordValidationOf } from "./request-validation.js"
 import { checkReadingInputs } from "./input-checks.js"
+import { consumePassiveExpiryNotices, expireIdleNoReplyDefaults, formatPassiveExpiryNotice } from "./no-reply-expiry.js"
 import { describeViolations, type InputViolation } from "./input-patterns.js"
+import { addRequestHold as addRequestHoldOf, applyPlannedHoldLifts, buildInitialRequestHolds, collectRelevantOpenHolds, formatLiftedHoldsReadingLine, formatOpenHoldsReadingLine, liftRequestHold as liftRequestHoldOf, listRequestHolds as listRequestHoldsOf, planReadingLiftHolds, type AddRequestHoldParams, type AddRequestHoldResult, type LiftRequestHoldParams, type LiftRequestHoldResult, type LiftedHoldSummary, type ListedRequestHold } from "./request-holds.js"
 import type { RequirementProjects } from "./requirement-projects.js"
 import { parseMood, validateAmbiguity } from "./reading-input.js"
-import { recordAskedQuestion, resolutionsOfReading, resolveOpenQuestions } from "./questions.js"
+import { resolutionsOfReading, resolveOpenQuestions } from "./questions.js"
 import { mutateMessageRecord } from "./record-mutation.js"
 import { RecordQueue } from "./record-queue.js"
-import { acceptLaterReadings, applyExplicitDecisions, carriedNote, carriedRefusal, supersedeContinuedRequests } from "./request-decisions.js"
-import { findTargetRecord, governingOf, latestOpenRecord } from "./target-record.js"
+import { acceptLaterReadings, applyExplicitDecisions, carriedNote, supersedeContinuedRequests } from "./request-decisions.js"
+import { governingOf, latestOpenRecord } from "./target-record.js"
 import { WorkLinker, type WorkTaskView } from "./work-link.js"
 import { Store } from "../store/types.js"
 import { type RecordReadingInput } from "./engine-inputs.js"
@@ -78,6 +81,8 @@ export class RequestLifecycle {
     record?: MessageRecord
     raisedIds?: string[]
     appliedDecisions?: string[]
+    openHolds?: OpenHoldSummary[]
+    liftedHolds?: LiftedHoldSummary[]
     violations?: InputViolation[]
   }> {
     // The reading belongs to the governing message. A record of an earlier message can still
@@ -113,6 +118,10 @@ export class RequestLifecycle {
       }
     }
 
+    // Pre-validate every `liftHolds[]` entry before any mutation so errors refuse the reading whole.
+    const liftPlan = await planReadingLiftHolds(this.store, record, input.liftHolds)
+    if (!liftPlan.ok) return { ok: false, message: liftPlan.message, violations: [...liftPlan.violations] }
+    const now = new Date().toISOString()
     const raised: RequestEntry[] = []
     /** The work items of the raised requests - mirrored back once the reading is stored. */
     const links: Array<{ requestId: string; taskId?: string; incidentId?: string; task?: WorkTaskView }> = []
@@ -173,7 +182,8 @@ export class RequestLifecycle {
 
       const landmark = await requestLandmarkFields(rawReq.continues, (id) => this.store.findMessageByRequestId(id))
       if (!landmark.ok) return { ok: false, message: `Request #${idx + 1}: ${landmark.message}` }
-      raised.push({ id: requestId, ...landmark.fields, reading, state: REQUEST_OPEN })
+      const initialHolds = buildInitialRequestHolds(rawReq.holds, now)
+      raised.push({ id: requestId, ...landmark.fields, reading, ...(initialHolds ? { holds: initialHolds } : {}), state: REQUEST_OPEN })
       if (link.taskId || link.incidentId) {
         links.push({ requestId, taskId: link.taskId, incidentId: link.incidentId, task: resolved?.task })
       }
@@ -210,7 +220,6 @@ export class RequestLifecycle {
 
     // Apply explicit decisions and auto-supersede continued blocked parents before question
     // resolution clears `awaiting` (keeping `judgement-needed` requests carried per SRQ-RAT-126).
-    const now = new Date().toISOString()
     const changeRecord = (recordId: string, mutate: (fresh: MessageRecord) => boolean) =>
       this.changeRecord(recordId, mutate)
     const applied = await applyExplicitDecisions({
@@ -234,12 +243,14 @@ export class RequestLifecycle {
     // decides about the request, or that continues it with the answer, resolves it.
     await this.resolveQuestions(resolutionsOfReading(input), now)
 
-    if (raised.length === 0 && !chatText && applied.length === 0) {
+    if (raised.length === 0 && !chatText && applied.length === 0 && liftPlan.plans.length === 0) {
       return {
         ok: false,
-        message: 'Reading rejected: provide at least one request in "requests", a "chat" shortcut line, or "decisions".',
+        message: 'Reading rejected: provide at least one request in "requests", a "chat" shortcut line, "decisions", or "liftHolds".',
       }
     }
+
+    const liftedHolds = await applyPlannedHoldLifts(changeRecord, liftPlan.plans, now)
 
     // The unmentioned open requests of earlier messages of the session are accepted and marked -
     // except on a chat-only reading, which raises no work and must not silently settle in-flight
@@ -293,13 +304,40 @@ export class RequestLifecycle {
     }
 
     const warning = verdict?.warnings.length ? ` ${verdict.warnings.join(" ")}` : ""
+    const expiredNotices = await consumePassiveExpiryNotices({ store: this.store, changeRecord, session: input.session, nowIso: now })
+    const expiryNote = formatPassiveExpiryNotice(expiredNotices)
+    const freshSessionRecords = await this.store.listMessagesBySession(input.session)
+    const openHolds = await collectRelevantOpenHolds(this.store, freshSessionRecords, saved)
+    const extraLines = [expiryNote, formatLiftedHoldsReadingLine(liftedHolds), formatOpenHoldsReadingLine(openHolds)].filter(Boolean)
     return {
       ok: true,
-      message: `The reading is on record in ${saved.id} (state=${saved.state}, requests=${raised.length}, decisions=${applied.length}).${carriedNote(saved, sessionRecords)}${warning}`,
+      message: `The reading is on record in ${saved.id} (state=${saved.state}, requests=${raised.length}, decisions=${applied.length}).${carriedNote(saved, sessionRecords)}${warning}${extraLines.length > 0 ? `\n${extraLines.join("\n")}` : ""}`,
       record: saved,
       raisedIds: raised.map((r) => r.id),
       appliedDecisions: [...applied, ...continuedSuperseded, ...accepted],
+      ...(openHolds.length > 0 ? { openHolds } : {}),
+      ...(liftedHolds.length > 0 ? { liftedHolds } : {}),
     }
+  }
+
+  /** Record an `open` request hold on an existing request (`SRQ-RAT-226`). */
+  async addRequestHold(params: AddRequestHoldParams): Promise<AddRequestHoldResult> {
+    return await addRequestHoldOf({ store: this.store, changeRecord: (id, fn) => this.changeRecord(id, fn) }, params)
+  }
+
+  /** Lift an `open` request hold with verified provenance (`SRQ-RAT-226`). */
+  async liftRequestHold(params: LiftRequestHoldParams): Promise<LiftRequestHoldResult> {
+    return await liftRequestHoldOf({ store: this.store, changeRecord: (id, fn) => this.changeRecord(id, fn) }, params)
+  }
+
+  /** List stored request holds filtered by optional session, task, and open/all state (`SRQ-RAT-226`). */
+  async listRequestHolds(options: { readonly session?: string; readonly taskId?: string; readonly includeAll?: boolean } = {}): Promise<{ readonly ok: true; readonly holds: ListedRequestHold[] } | { readonly ok: false; readonly message: string }> {
+    return await listRequestHoldsOf(this.store, options)
+  }
+
+  /** Collect every `open` request hold relevant to a governing message (`SRQ-RAT-226`, `SRQ-RAT-209`). */
+  async collectRelevantOpenHolds(current: MessageRecord, sessionRecords?: readonly MessageRecord[]): Promise<OpenHoldSummary[]> {
+    return await collectRelevantOpenHolds(this.store, sessionRecords ?? (await this.store.listMessagesBySession(current.session)), current)
   }
 
   /** Tool 2: record one or more blocking clarification questions awaiting user answer on a request. */
@@ -308,51 +346,18 @@ export class RequestLifecycle {
     question?: string
     questions?: string[]
     requestId?: string
-  }): Promise<{ ok: boolean; message: string; record?: MessageRecord; questions?: string[]; requestId?: string }> {
-    const incoming: string[] = []
-    if (Array.isArray(params.questions)) {
-      for (const q of params.questions) {
-        if (typeof q === "string" && q.trim()) incoming.push(q.trim())
-      }
-    }
-    if (typeof params.question === "string" && params.question.trim()) {
-      incoming.push(params.question.trim())
-    }
-    if (incoming.length === 0) return { ok: false, message: "At least one clarification question is required." }
-
-    const lookup = { session: params.session, requestId: params.requestId, purpose: "clarification" as const }
-    const found = await findTargetRecord(this.store, lookup)
-    if (!found.record) return { ok: false, message: found.missing }
-    const record = found.record
-
-    // The questions land on the freshest record: the change of a parallel writer stays on it.
-    let failure: string | undefined
-    let merged: string[] = []
-    let targetId = ""
-    const requestedId = found.requestId
-    const saved = await this.changeRecord(record.id, (fresh) => {
-      const target = requestedId ? fresh.requests.find((r) => r.id === requestedId) : fresh.requests.find((r) => !hasAwaitingQuestions(r)) ?? fresh.requests[0]
-      if (!target) {
-        failure = requestedId ? `No request with id ${requestedId} in ${fresh.id}.` : `No request is on record in ${fresh.id}.`
-        return false
-      }
-      const askedAt = new Date().toISOString()
-      for (const q of incoming) recordAskedQuestion(target, q, askedAt)
-      if (target.state === REQUEST_UNCONFIRMED) target.state = REQUEST_OPEN
-      merged = questionsOfRequest(target)
-      targetId = target.id
-      return true
-    })
-    if (failure || !saved) {
-      return { ok: false, message: failure ?? `The record ${record.id} is gone.` }
-    }
-    return {
-      ok: true,
-      message: `${merged.length} clarification question(s) recorded on ${targetId} (state=${saved.state}).`,
-      record: saved,
-      questions: merged,
-      requestId: targetId,
-    }
+    blockedPaths?: unknown
+    onNoReply?: unknown
+  }): Promise<{
+    ok: boolean
+    message: string
+    record?: MessageRecord
+    questions?: string[]
+    blockedPaths?: string[]
+    requestId?: string
+    violations?: InputViolation[]
+  }> {
+    return await recordQuestionOf({ store: this.store, changeRecord: (id, fn) => this.changeRecord(id, fn), ...params })
   }
 
   /** Tool 3: record the agent's validation (with observed evidence) for one request. */
@@ -364,32 +369,21 @@ export class RequestLifecycle {
     evidence?: string
     validatedTree?: string
     validatedPaths?: string[]
+    onNoReply?: unknown
   }): Promise<{ ok: boolean; message: string; record?: MessageRecord; requestId?: string }> {
-    return await recordValidationOf({
-      store: this.store,
-      linker: this.linker,
-      changeRecord: (recordId, mutate) => this.changeRecord(recordId, mutate),
-      ...params,
-    })
+    const changeRecord = (recordId: string, mutate: (fresh: MessageRecord) => boolean) => this.changeRecord(recordId, mutate)
+    await expireIdleNoReplyDefaults({ store: this.store, changeRecord, options: { session: params.session } })
+    return await recordValidationOf({ store: this.store, linker: this.linker, changeRecord, ...params })
   }
 
-  /**
-   * Record the resolution of the open questions that a reading names (D25).
-   *
-   * The question stays on the request - only the way out of it is written down - and a
-   * request without an open question is left alone.
-   */
-  private async resolveQuestions(
-    resolutions: Array<{ requestId: string; resolution: QuestionResolution }>,
-    at: string,
-  ): Promise<void> {
+  /** Record the resolution of open questions that a reading names (D25). */
+  private async resolveQuestions(resolutions: Array<{ requestId: string; resolution: QuestionResolution }>, at: string): Promise<void> {
     for (const { requestId, resolution } of resolutions) {
       const record = await this.store.findMessageByRequestId(requestId)
       if (!record) continue
       await this.changeRecord(record.id, (fresh) => {
         const req = fresh.requests.find((r) => r.id === requestId)
-        if (!req) return false
-        return resolveOpenQuestions(req, resolution, at)
+        return req ? resolveOpenQuestions(req, resolution, at) : false
       })
     }
   }

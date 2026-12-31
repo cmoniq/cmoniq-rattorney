@@ -52,7 +52,7 @@ function makeEngine(env: NodeJS.ProcessEnv) {
 
 // --- SRQ-RAT-181: Authoring, validation, and creation gate -------------------
 
-test("SRQ-RAT-181: creates and updates tasks with profile, inline abilities, and combined steps", async (t) => {
+test("SRQ-RAT-181: creates and updates tasks with legacy profile/abilities normalized to required without freezing resolvedAbilities", async (t) => {
   const env = makeIsolatedFocusEnv(t)
   const { work } = makeEngine(env)
 
@@ -66,29 +66,39 @@ test("SRQ-RAT-181: creates and updates tasks with profile, inline abilities, and
     ],
   })
   assert.ok(created.ok && created.value, created.detail)
+  assert.equal(created.warning, undefined)
   const steps = created.value.taskFocus ?? []
   assert.equal(steps.length, 3)
-  assert.deepEqual(steps[0].resolvedAbilities, ["skill:explore-and-archive"])
+  assert.deepEqual(steps[0].required, { profile: "explore" })
+  assert.equal(steps[0].resolvedAbilities, undefined)
+  assert.equal(steps[0].profile, undefined)
   assert.equal(steps[0].status, "pending")
-  assert.deepEqual(steps[1].resolvedAbilities, [
-    "domain:general-development",
-    "skill:implement-features",
-    "reminder:simplicity-first",
-  ])
-  assert.deepEqual(steps[2].resolvedAbilities, ["domain:testing-and-reliability"])
+  assert.deepEqual(steps[1].required, {
+    profile: "implement",
+    abilities: ["reminder:simplicity-first", "skill:implement-features"],
+  })
+  assert.equal(steps[1].resolvedAbilities, undefined)
+  assert.deepEqual(steps[2].required, { abilities: ["domain:testing-and-reliability"] })
 
   const updated = await work.updateTask(created.value.id, {
-    taskFocus: [{ label: "Single audit step", profile: "audit-srq" }],
+    taskFocus: [
+      {
+        label: "Single audit step",
+        requiredEvidence: "Audit report stored with 0 unresolved drift items",
+        required: { profile: "audit-srq" },
+        recommended: { abilities: ["reminder:simplicity-first"] },
+      },
+    ],
   })
   assert.ok(updated.ok && updated.value, updated.detail)
   assert.equal(updated.value.taskFocus?.length, 1)
-  assert.deepEqual(updated.value.taskFocus?.[0].resolvedAbilities, [
-    "skill:req-house-style",
-    "skill:req-authoring-and-audit",
-  ])
+  assert.equal(updated.value.taskFocus?.[0].requiredEvidence, "Audit report stored with 0 unresolved drift items")
+  assert.deepEqual(updated.value.taskFocus?.[0].required, { profile: "audit-srq" })
+  assert.deepEqual(updated.value.taskFocus?.[0].recommended, { abilities: ["reminder:simplicity-first"] })
+  assert.equal(updated.value.taskFocus?.[0].resolvedAbilities, undefined)
 })
 
-test("SRQ-RAT-181: refuses empty sequence, missing label, empty step, unknown profile, unknown ability, and missing catalog", async (t) => {
+test("SRQ-RAT-181: validates step syntax strictly, allows pure steps with no abilities.json, and warns on locally absent catalog entries", async (t) => {
   const env = makeIsolatedFocusEnv(t)
   const { work } = makeEngine(env)
 
@@ -102,44 +112,131 @@ test("SRQ-RAT-181: refuses empty sequence, missing label, empty step, unknown pr
     taskFocus: [{ label: "   ", profile: "explore" }],
   })
   assert.equal(noLabel.ok, false)
-  assert.match(noLabel.detail ?? "", /missing a non-empty label/i)
+  assert.match(noLabel.detail ?? "", /taskFocus\[0\]\.label/i)
+  assert.match(noLabel.detail ?? "", /label is empty/i)
 
-  const emptyStep = await work.createTask({
-    title: "Empty step",
+  const longLabel = await work.createTask({
+    title: "Oversized label",
     project: "rattorney",
-    taskFocus: [{ label: "Nothing" }],
+    taskFocus: [{ label: "x".repeat(241) }],
   })
-  assert.equal(emptyStep.ok, false)
-  assert.match(emptyStep.detail ?? "", /needs a focus profile, at least one ability, or both/i)
+  assert.equal(longLabel.ok, false)
+  assert.match(longLabel.detail ?? "", /240 characters/i)
 
-  const unknownProfile = await work.createTask({
-    title: "Unknown profile",
+  const nulEvidence = await work.createTask({
+    title: "NUL evidence",
     project: "rattorney",
-    taskFocus: [{ label: "Bad profile", profile: "nonexistent-profile" }],
+    taskFocus: [{ label: "Check", requiredEvidence: "bad\0evidence" }],
   })
-  assert.equal(unknownProfile.ok, false)
-  assert.match(unknownProfile.detail ?? "", /unknown focus profile "nonexistent-profile"/i)
-  assert.match(unknownProfile.detail ?? "", /audit-srq/)
-  assert.match(unknownProfile.detail ?? "", /explore/)
+  assert.equal(nulEvidence.ok, false)
+  assert.match(nulEvidence.detail ?? "", /NUL byte/i)
 
-  const unknownAbility = await work.createTask({
-    title: "Unknown ability",
+  const unknownStepKey = await work.createTask({
+    title: "Unknown step key",
     project: "rattorney",
-    taskFocus: [{ label: "Bad ability", abilities: ["skill:made-up-skill"] }],
+    taskFocus: [{ label: "Check", bogus: true } as never],
   })
-  assert.equal(unknownAbility.ok, false)
-  assert.match(unknownAbility.detail ?? "", /unknown abilities: skill:made-up-skill/i)
-  assert.match(unknownAbility.detail ?? "", /domain:general-development/)
+  assert.equal(unknownStepKey.ok, false)
+  assert.match(unknownStepKey.detail ?? "", /unknown field "bogus"/i)
 
+  const emptyCapRef = await work.createTask({
+    title: "Empty required object",
+    project: "rattorney",
+    taskFocus: [{ label: "Check", required: {} }],
+  })
+  assert.equal(emptyCapRef.ok, false)
+  assert.match(emptyCapRef.detail ?? "", /at least one of profile or abilities/i)
+
+  const duplicateProfile = await work.createTask({
+    title: "Duplicate profile",
+    project: "rattorney",
+    taskFocus: [{ label: "Check", profile: "explore", required: { profile: "implement" } }],
+  })
+  assert.equal(duplicateProfile.ok, false)
+  assert.match(duplicateProfile.detail ?? "", /both top-level profile and required\.profile/i)
+
+  const duplicateAbilities = await work.createTask({
+    title: "Duplicate abilities",
+    project: "rattorney",
+    taskFocus: [
+      {
+        label: "Check",
+        abilities: ["skill:explore-and-archive"],
+        required: { abilities: ["skill:implement-features"] },
+      },
+    ],
+  })
+  assert.equal(duplicateAbilities.ok, false)
+  assert.match(duplicateAbilities.detail ?? "", /both top-level abilities and required\.abilities/i)
+
+  const badProfileSyntax = await work.createTask({
+    title: "Bad profile syntax",
+    project: "rattorney",
+    taskFocus: [{ label: "Check", required: { profile: "has spaces" } }],
+  })
+  assert.equal(badProfileSyntax.ok, false)
+  assert.match(badProfileSyntax.detail ?? "", /whitespace/i)
+
+  const badAbilitySyntax = await work.createTask({
+    title: "Bad ability syntax",
+    project: "rattorney",
+    taskFocus: [{ label: "Check", recommended: { abilities: ["invalid:foo"] } }],
+  })
+  assert.equal(badAbilitySyntax.ok, false)
+  assert.match(badAbilitySyntax.detail ?? "", /\^\(domain\|target\|use\|reminder\|skill\):/)
+
+  // When local abilities.json IS present and omits a declared profile or ability, still store the task
+  // with a non-blocking warning naming the absent entries and valid local catalog names.
+  const warnProfile = await work.createTask({
+    title: "Cross-machine profile",
+    project: "rattorney",
+    taskFocus: [{ label: "Remote step", required: { profile: "nonexistent-profile" } }],
+  })
+  assert.ok(warnProfile.ok && warnProfile.value, warnProfile.detail)
+  assert.match(warnProfile.warning ?? "", /nonexistent-profile/)
+  assert.match(warnProfile.warning ?? "", /audit-srq/)
+  assert.match(warnProfile.warning ?? "", /explore/)
+
+  const warnAbility = await work.createTask({
+    title: "Cross-machine ability",
+    project: "rattorney",
+    taskFocus: [{ label: "Remote ability", recommended: { abilities: ["skill:made-up-skill"] } }],
+  })
+  assert.ok(warnAbility.ok && warnAbility.value, warnAbility.detail)
+  assert.match(warnAbility.warning ?? "", /skill:made-up-skill/)
+  assert.match(warnAbility.warning ?? "", /domain:general-development/)
+
+  // Pure ordered steps and capability-bearing steps both create cleanly when abilities.json is absent.
   const store = new MemoryStore()
   const noCatalogWork = new WorkEngine(store, undefined, { env, readCatalog: () => undefined })
-  const missingCatalog = await noCatalogWork.createTask({
-    title: "No catalog",
+  const pureCreated = await noCatalogWork.createTask({
+    title: "Pure steps without catalog",
     project: "rattorney",
-    taskFocus: [{ label: "Explore", profile: "explore" }],
+    batch: { model: "minimax-m3.1-flash", roomEstimate: 0.1 },
+    taskFocus: [
+      {
+        label: "Verify migration against a copy",
+        requiredEvidence: "Dry-run log and row counts from a copy",
+      },
+      {
+        label: "Document the migration",
+      },
+    ],
   })
-  assert.equal(missingCatalog.ok, false)
-  assert.match(missingCatalog.detail ?? "", /ability catalog/i)
+  assert.ok(pureCreated.ok && pureCreated.value, pureCreated.detail)
+  assert.equal(pureCreated.warning, undefined)
+  assert.equal(pureCreated.value.taskFocus?.length, 2)
+  assert.equal(pureCreated.value.taskFocus?.[0].requiredEvidence, "Dry-run log and row counts from a copy")
+  assert.equal(pureCreated.value.taskFocus?.[0].required, undefined)
+  assert.equal(pureCreated.value.taskFocus?.[0].recommended, undefined)
+
+  const capNoCatalog = await noCatalogWork.createTask({
+    title: "Capability step without catalog",
+    project: "rattorney",
+    taskFocus: [{ label: "Explore", required: { profile: "explore" } }],
+  })
+  assert.ok(capNoCatalog.ok && capNoCatalog.value, capNoCatalog.detail)
+  assert.equal(capNoCatalog.warning, undefined)
 })
 
 test("SRQ-RAT-181: requires taskFocus on batch and audit-plans tasks, optional on ordinary tasks", async (t) => {

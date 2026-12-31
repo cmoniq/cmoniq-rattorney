@@ -10,17 +10,13 @@ import {
   type RequirementRefs,
 } from "../core/model.js"
 import {
-  REQUEST_ACCEPTED,
-  REQUEST_SUPERSEDED,
-  STATE_BLOCKED,
-  STATE_QUESTION,
-  STATE_READING,
-  STATE_UNVALIDATED,
-  STATE_VALIDATED,
-  STATE_WORKING,
-  type MessageState,
+  REQUEST_ACCEPTED, REQUEST_SUPERSEDED, STATE_BLOCKED, STATE_QUESTION,
+  STATE_READING, STATE_UNVALIDATED, STATE_VALIDATED, STATE_WORKING, type MessageState,
 } from "../core/states.js"
+import type { NoReplyDefault } from "../core/no-reply-default.js"
+import type { RequestStaleSignal } from "../core/request-triage.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
+import type { LocalSessionControlSummary } from "./live-session-control.js"
 
 /** Live operational phase of an in-flight request in the UI pipeline. */
 export type LiveRequestPhase =
@@ -85,6 +81,9 @@ export interface LiveRequestItem {
   readonly paths: readonly string[]
   readonly receivedAt: string
   readonly updatedAt: string
+  readonly localControl?: LocalSessionControlSummary
+  readonly staleSignals?: readonly RequestStaleSignal[]
+  readonly noReplyDefault?: NoReplyDefault
 }
 
 /** One active agent session grouping its current in-flight requests. */
@@ -104,6 +103,9 @@ export interface LiveSessionGroup {
   readonly needsAttentionCount: number
   readonly workingCount: number
   readonly requests: readonly LiveRequestItem[]
+  readonly localControl?: LocalSessionControlSummary
+  readonly staleSignals?: readonly RequestStaleSignal[]
+  readonly noReplyDefault?: NoReplyDefault
 }
 
 /** Phase-level pipeline counts for the live visualization header. */
@@ -156,10 +158,19 @@ function compactPromptPreview(prompt: string | undefined): string {
   return `${normalized.slice(0, MAX_PROMPT_PREVIEW_CHARS - 1)}…`
 }
 
-function deriveRepoName(repo: string | undefined): string | undefined {
+/** Resolve a readable repository name from a checkout or `.worktrees/<uuid>` path (`SRQ-RAT-212`). */
+export function deriveRepoName(repo: string | undefined): string | undefined {
   if (!repo) return undefined
   const trimmed = repo.replace(/[\\/]+$/, "")
   if (!trimmed) return undefined
+  const segments = trimmed.split(/[\\/]+/).filter(Boolean)
+  if (segments.length >= 3 && segments[segments.length - 2] === ".worktrees") {
+    return segments[segments.length - 3]
+  }
+  if (segments.length >= 2 && segments[segments.length - 2]!.endsWith(".worktrees")) {
+    const parent = segments[segments.length - 2]!.slice(0, -".worktrees".length)
+    if (parent) return parent
+  }
   return basename(trimmed)
 }
 
@@ -237,6 +248,7 @@ function buildLiveItem(
     awaitingQuestions,
     ...(request.reading?.ambiguity ? { ambiguity: request.reading.ambiguity } : {}),
     ...(validation ? { validation } : {}),
+    ...(request.noReplyDefault ? { noReplyDefault: request.noReplyDefault } : {}),
     ...(taskId ? { taskId, taskShortId: deriveShortTaskId(taskId) } : {}),
     ...(incidentId ? { incidentId } : {}),
     tags,

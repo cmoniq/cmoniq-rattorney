@@ -1,4 +1,6 @@
 import { readFocus } from "@cmoniq/cmoniq-ide-adapter"
+import { loadFeatures } from "../charter/config.js"
+import { DEFAULT_FEATURES, type FeaturesConfig } from "../charter/features.js"
 import type { RequestContractEngine } from "../core/engine.js"
 import type { MessageRecord } from "../core/model.js"
 import { governingOf } from "../core/target-record.js"
@@ -7,10 +9,28 @@ import {
   fetchRizzstructionsWithTimeout,
   isRizzstructionsPublicationSilent,
   publishingProgram,
+  rizzstructionsServiceInfo,
   rizzstructionsServiceUrl,
 } from "../core/task-focus-publish.js"
 import { maybeHydrateDeferredWakeups } from "../core/task-wakeup-publish.js"
+import {
+  OFFLINE_MODE_CONTRIBUTION_REF,
+  POST_EDIT_MIRROR_CONTRIBUTION_REF,
+  RATTORNEY_CONTRIBUTION_CONTRACT_VERSION,
+  buildContractContributionRequests,
+  buildOfflineModeContributionRequest,
+  needsPostEditMirrorStatusCheck,
+  type RattorneyContractContentRefs,
+} from "../guidance/contract-contributions.js"
+import { needsOfflineModeStatusCheck } from "../guidance/offline-mode-policy.js"
 import type { Store } from "../store/types.js"
+import {
+  publishDeferredWakeupForSession,
+  readContributionStatusInfo,
+  type ContractWakeupSignals,
+} from "./contract-wakeup-publish.js"
+
+export type { ContractWakeupSignals } from "./contract-wakeup-publish.js"
 import {
   buildContractState,
   type ContractRequirementFacts,
@@ -28,16 +48,9 @@ function offlineFields(store: Store): { readonly offline?: true; readonly offlin
 }
 
 /**
- * The publisher of the contract state to the rizzstructions service.
+ * Publisher of contract state and owner-defined contributions to rizzstructions.
  *
- * The service is the one that knows what is due for a session; rattorney tells it what the
- * session is. The publisher speaks the HTTP protocol of the service itself: rattorney does
- * not depend on the rizzstructions package, and the published build of rattorney cannot
- * carry a sibling project with it.
- *
- * The publisher never blocks the work it belongs to: a service that cannot be reached is a
- * publication that does not happen, and the client of the service reports the missing
- * instructions itself.
+ * Speaks loopback HTTP directly (no runtime dependency on rizzstructions) and always fails open.
  */
 
 /** The namespace the contract state travels in. */
@@ -58,6 +71,18 @@ export interface ContractPublisherOptions {
   readonly requirements?: (session: string) => Promise<ContractRequirementFacts | undefined>
   /** The environment that names the service and the program. */
   readonly env?: NodeJS.ProcessEnv
+  /** Charter feature switches governing request and task guidance publication (`requests` and `tasks` stay independent). */
+  readonly features?: Pick<FeaturesConfig, "requests"> & Partial<Pick<FeaturesConfig, "tasks">>
+  /** Optional explicit contribution contract capability override (tests). */
+  readonly contributionContract?: number
+  /** Optional explicit compiled contribution refs override (tests). */
+  readonly contentRefs?: RattorneyContractContentRefs
+  /** Optional clock override for deterministic outage-threshold and wake-up evaluation (tests). */
+  readonly now?: () => number
+  /** Optional sustained-outage threshold override in ms (tests; defaults to 30 000 ms). */
+  readonly minOutageMs?: number
+  /** Optional explicit directory for per-session deferred-wakeup state persistence (tests). */
+  readonly wakeupStateDir?: string
   /** How long the publisher waits for the service. */
   readonly timeoutMs?: number
 }
@@ -82,6 +107,8 @@ export interface ContractPublicationInput {
   readonly focus?: PublishedFocusState
   /** The files the call that has just finished wrote; a publication without a change names none. */
   readonly lastWrite?: PublishedWrite
+  /** Optional deterministic cue signals (prompt, command, read/written paths, turn key) for deferred task wake-ups. */
+  readonly wakeupSignals?: ContractWakeupSignals
 }
 
 /**
@@ -107,6 +134,11 @@ export interface ContractPublisher {
    * request, nothing more.
    */
   publish(session: string, input?: ContractPublicationInput): Promise<void>
+  /**
+   * Evaluate and publish `rattorney/deferred-wakeup` for one session event (including read-only
+   * tool calls and sessions where `features.requests` is disabled while `features.tasks` is on).
+   */
+  publishWakeups(session: string, signals?: ContractWakeupSignals): Promise<void>
 }
 
 /**
@@ -120,19 +152,118 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const program = options.program ?? publishingProgram(env, options.env === undefined)
 
+  function resolveRequestsEnabled(): boolean {
+    if (options.features !== undefined) return options.features.requests !== false
+    try {
+      return loadFeatures(env).requests !== false
+    } catch {
+      return DEFAULT_FEATURES.requests
+    }
+  }
+
+  function resolveTasksEnabled(): boolean {
+    if (options.features?.tasks !== undefined) return options.features.tasks !== false
+    try {
+      return loadFeatures(env).tasks !== false
+    } catch {
+      return DEFAULT_FEATURES.tasks
+    }
+  }
+
+  const publishWakeupsForSession = (
+    url: string,
+    session: string,
+    context: { readonly snapshot?: ContractStateSnapshot; readonly turnKey?: string; readonly signals?: ContractWakeupSignals },
+  ): Promise<void> =>
+    publishDeferredWakeupForSession({
+      url, program, session, store: options.store, tasksEnabled: resolveTasksEnabled(),
+      snapshot: context.snapshot, turnKey: context.turnKey, signals: context.signals,
+      contentRefs: options.contentRefs, env, wakeupStateDir: options.wakeupStateDir,
+      nowMs: options.now?.() ?? Date.now(), timeoutMs,
+    })
+
   return {
     async publish(session: string, input?: ContractPublicationInput): Promise<void> {
       if (isRizzstructionsPublicationSilent(env)) return
-      const url = rizzstructionsServiceUrl(env)
-      if (!url) return
+      const service = rizzstructionsServiceInfo(env)
+      if (!service) return
+      const { url } = service
+      const contributionContract = options.contributionContract ?? service.contributionContract
       try {
-        const value = await buildValue(url, session, input)
-        if (!value) return
-        await postState(url, program, session, value, timeoutMs)
-        await maybeHydrateDeferredWakeups(options.store, env, timeoutMs)
+        const built = await buildValue(url, session, input)
+        if (!built) {
+          if (contributionContract !== undefined && contributionContract >= RATTORNEY_CONTRIBUTION_CONTRACT_VERSION) {
+            await publishWakeupsForSession(url, session, { signals: input?.wakeupSignals })
+          }
+          return
+        }
+        await postState(url, program, session, built.value, timeoutMs)
+        if (contributionContract !== undefined && contributionContract >= RATTORNEY_CONTRIBUTION_CONTRACT_VERSION) {
+          if (built.snapshot !== undefined && resolveRequestsEnabled()) {
+            const deliveredRevision = needsPostEditMirrorStatusCheck(program, session, env)
+              ? await readContributionDeliveredRevision(url, program, session, POST_EDIT_MIRROR_CONTRIBUTION_REF, timeoutMs)
+              : undefined
+            const requests = buildContractContributionRequests({
+              program,
+              session,
+              snapshot: built.snapshot,
+              features: { requests: true },
+              env,
+              contentRefs: options.contentRefs,
+              turnKey: built.turnKey,
+              postEditMirrorDeliveredRevision: deliveredRevision,
+            })
+            for (const req of requests) {
+              await fetchRizzstructionsWithTimeout(`${url}/state`, timeoutMs, req as unknown as Record<string, unknown>)
+            }
+          }
+          // Offline-mode guidance is governed by board reachability / offline cache, independent of features.requests & features.tasks.
+          const offline = offlineFields(options.store)
+          const offlineDeliveredRevision = needsOfflineModeStatusCheck(program, session, env)
+            ? await readContributionDeliveredRevision(url, program, session, OFFLINE_MODE_CONTRIBUTION_REF, timeoutMs)
+            : undefined
+          const offlineReq = buildOfflineModeContributionRequest({
+            program,
+            session,
+            offline: offline.offline === true,
+            offlineSince: offline.offlineSince,
+            deliveredRevision: offlineDeliveredRevision,
+            contentRefs: options.contentRefs,
+            env,
+            nowMs: options.now?.(),
+            minOutageMs: options.minOutageMs,
+          })
+          if (offlineReq) {
+            await fetchRizzstructionsWithTimeout(`${url}/state`, timeoutMs, offlineReq as unknown as Record<string, unknown>)
+          }
+          const signals = input?.wakeupSignals ?? (input?.lastWrite ? { paths: input.lastWrite.paths } : undefined)
+          await publishWakeupsForSession(url, session, { snapshot: built.snapshot, turnKey: built.turnKey, signals })
+        } else {
+          await maybeHydrateDeferredWakeups(options.store, env, timeoutMs)
+        }
       } catch {
-        // The state of the contract is published again with the next change: a publication
-        // that fails costs the service the phase of this request, nothing more.
+        // Best-effort: next state change republishes.
+      }
+    },
+
+    async publishWakeups(session: string, signals?: ContractWakeupSignals): Promise<void> {
+      if (isRizzstructionsPublicationSilent(env)) return
+      const service = rizzstructionsServiceInfo(env)
+      if (!service) return
+      const contributionContract = options.contributionContract ?? service.contributionContract
+      if (contributionContract === undefined || contributionContract < RATTORNEY_CONTRIBUTION_CONTRACT_VERSION) {
+        await maybeHydrateDeferredWakeups(options.store, env, timeoutMs)
+        return
+      }
+      try {
+        const built = resolveRequestsEnabled() ? await buildValue(service.url, session) : undefined
+        await publishWakeupsForSession(service.url, session, {
+          snapshot: built?.snapshot,
+          turnKey: signals?.turnKey ?? built?.turnKey,
+          signals,
+        })
+      } catch {
+        // Fail open: wake-up guidance never blocks session events.
       }
     },
   }
@@ -148,7 +279,7 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
     url: string,
     session: string,
     input?: ContractPublicationInput,
-  ): Promise<Record<string, unknown> | undefined> {
+  ): Promise<{ readonly value: Record<string, unknown>; readonly snapshot?: ContractStateSnapshot; readonly turnKey?: string } | undefined> {
     try {
       const records = input?.records ?? (await options.engine.viewSession(session))
       // A program prompt leaves the governing message unchanged (SRQ-RAT-177); fall back to the
@@ -158,8 +289,10 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
       if (!current) {
         if (input?.focus !== undefined) {
           return {
-            focus: input.focus,
-            ...offlineFields(options.store),
+            value: {
+              focus: input.focus,
+              ...offlineFields(options.store),
+            },
           }
         }
         return undefined
@@ -189,9 +322,9 @@ export function createContractPublisher(options: ContractPublisherOptions): Cont
         if (!requirements && held?.requirements) value.requirements = held.requirements
         if (!focus && held?.focus?.unloaded) value.focus = held.focus
       }
-      return value
+      return { value, snapshot, turnKey: current.id }
     } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) }
+      return { value: { error: err instanceof Error ? err.message : String(err) } }
     }
   }
 }
@@ -229,6 +362,18 @@ async function readHeldContract(
   } catch {
     return undefined
   }
+}
+
+/** Read the confirmed `deliveredRevision` of one session contribution from the service (`GET /state`). */
+async function readContributionDeliveredRevision(
+  url: string,
+  program: string,
+  session: string,
+  canonicalId: string,
+  timeoutMs: number,
+): Promise<number | undefined> {
+  const status = await readContributionStatusInfo(url, program, session, canonicalId, timeoutMs)
+  return status?.deliveredRevision
 }
 
 /** Publish the state of the session to the service. */

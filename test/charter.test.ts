@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { auditCharter, charterPath, initCharter, isReqcoonEnabledInRegistry, loadCharter, MemoryStore, mergeCharter, renderCharter, SIMONS_CHARTER, validateCharter } from "../src/index.js"
+import { auditCharter, charterPath, DEFAULT_CHARTER, initCharter, isReqcoonEnabledInRegistry, loadCharter, MemoryStore, mergeCharter, renderCharter, validateCharter } from "../src/index.js"
 import { writeCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { runCliCapture } from "./work-cli-helpers.js"
 
@@ -15,11 +15,11 @@ import { runCliCapture } from "./work-cli-helpers.js"
 
 
 test("shipped defaults carry the default charter and pass audit with only intentional habits", () => {
-  assert.equal(SIMONS_CHARTER.name, "Default charter")
-  assert.equal(SIMONS_CHARTER.author, "Simon")
-  assert.equal(SIMONS_CHARTER.license, "MIT")
+  assert.equal(DEFAULT_CHARTER.name, "Default charter")
+  assert.equal(DEFAULT_CHARTER.author, "Cmoniq")
+  assert.equal(DEFAULT_CHARTER.license, "MIT")
 
-  const findings = auditCharter(SIMONS_CHARTER)
+  const findings = auditCharter(DEFAULT_CHARTER)
   assert.equal(findings.some((f) => f.kind === "unknown-enforcer"), false)
   assert.equal(findings.some((f) => f.kind === "disabled-enforced"), false)
   // Field discipline is intentionally a habit (unenforced prose rule).
@@ -66,7 +66,7 @@ test("user charter in home overrides only matching clause ids and preserves othe
 
     const unchanged = effective.clauses.find((c) => c.id === "commit.approval-gate")
     assert.equal(unchanged?.source, "default")
-    assert.equal(unchanged?.author, "Simon")
+    assert.equal(unchanged?.author, "Cmoniq")
 
     const custom = effective.clauses.find((c) => c.id === "custom.no-todo")
     assert.equal(custom?.title, "No Stray TODOs")
@@ -91,7 +91,7 @@ test("charter validation rejects duplicate ids, unknown sections, and newer sche
 })
 
 test("audit flags unknown enforcers and disabled enforced clauses", () => {
-  const merged = mergeCharter(SIMONS_CHARTER, {
+  const merged = mergeCharter(DEFAULT_CHARTER, {
     clauses: [
       {
         id: "commit.approval-gate",

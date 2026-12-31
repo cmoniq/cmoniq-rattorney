@@ -203,8 +203,11 @@ export async function applyApprovedDecision(
       next.status = status
       next.resolution = status
       next.closedAt = stamp
+      delete next.handoff
     } else {
       next.status = status as DecideAllowedStatus
+      // The status is the answer to the question that the task was handed over with (SRQ-RAT-210).
+      if (next.handoff?.to === "human") delete next.handoff
     }
   }
 

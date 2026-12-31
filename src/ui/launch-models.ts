@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { prepareCommandInvocation } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import { IDE_SPECS, type LaunchIdeId } from "./launch-args.js"
 import type { UiLaunchConfig } from "./launch-cwd.js"
 
@@ -128,6 +129,7 @@ export async function defaultDiscoverCliModels(
   }
   try {
     const prepared = prepareCommandInvocation(binary, ["models"], { env })
+    connectTo("agents", "cli")
     const { stdout } = await execFileAsync(prepared.command, prepared.args, {
       env,
       timeout: MODEL_DISCOVERY_TIMEOUT_MS,

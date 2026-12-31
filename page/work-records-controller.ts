@@ -18,6 +18,8 @@ export interface WorkRecordsController {
   renderIncidents(state: FilterState, cockpits: SiblingCockpits): void
   renderMemories(state: FilterState): void
   refreshActive(state: FilterState, cockpits: SiblingCockpits, force: boolean): void
+  preloadIncidents(force?: boolean): Promise<void>
+  getIncidents(): IncidentOverviewResponse | null
 }
 
 /** Lazy fetch + render controller for the read-only Incidents and Memories workspaces. */
@@ -163,6 +165,12 @@ export function createWorkRecordsController(
       lastCockpits = cockpits
       if (state.view === "incidents") void fetchIncidents(force)
       else if (state.view === "memories") void fetchMemories(force)
+    },
+    async preloadIncidents(force = false) {
+      await fetchIncidents(force)
+    },
+    getIncidents() {
+      return incidentsData
     },
   }
 }

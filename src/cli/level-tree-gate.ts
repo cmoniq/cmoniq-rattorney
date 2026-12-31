@@ -22,8 +22,8 @@ export const COMMIT_LEVEL: LevelNode = levelOf(
     levelOf(
       "approve",
       "approve the content of a commit",
-      "[--request <id>] [--session <id>] [--from <tip-sha>] [--all] [--allow-unvalidated] [--repo <dir>]",
-      ["--request", "--session", "--from", "--all", "--allow-unvalidated", "--repo"],
+      "[--request <id>] [--session <id>] [--from <tip-sha>] [--staged] [--all] [--allow-unvalidated] [--repo <dir>]",
+      ["--request", "--session", "--from", "--staged", "--all", "--allow-unvalidated", "--repo"],
     ),
     levelOf(
       "attest",
@@ -134,7 +134,7 @@ export const CONFLICT_LEVEL: LevelNode = levelOf(
   [],
   [
     levelOf("list", "the conflicts of the offline store", "[--as-json]", ["--as-json"]),
-    levelOf("resolve", "resolve a conflict of the offline store", "--id <db/document> --keep board|client", ["--id", "--keep"]),
+    levelOf("resolve", "resolve a conflict of the offline store", "--id <db/document> --keep remote|local", ["--id", "--keep"]),
   ],
 )
 
@@ -189,4 +189,4 @@ export const IDE_LEVEL: LevelNode = levelOf(
 )
 
 /** The level of the help of the tool. */
-export const HELP_LEVEL: LevelNode = levelOf("help", "the help of the tool", "", [])
+export const HELP_LEVEL: LevelNode = levelOf("help", "the help of the tool", "[--all]", ["--all"])

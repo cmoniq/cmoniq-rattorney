@@ -118,6 +118,7 @@ export function renderTaskWorkspaceView(
     renderTaskBoard(
       dom.boardGroupBar,
       dom.boardLanes,
+      dom.boardFolds,
       dom.terminalFold,
       dom.terminalSummary,
       dom.terminalGrid,

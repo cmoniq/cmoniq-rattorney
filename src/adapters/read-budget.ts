@@ -1,8 +1,10 @@
 /**
  * The read budget: the reads an agent may spend before it records the rattorney reading.
  *
- * The limit comes from the charter (clause "contract.reads-before-reading"), so a developer
- * sets it in their own charter and the clause without a limit means "no budget".
+ * The limit comes from the charter (clause "contract.reads-before-reading"), which defaults to
+ * `0` (no budget) so diagnosis stays unconstrained until the first consequential commitment.
+ * When a developer configures a positive limit, reads past the limit are refused only after a
+ * warning notice reached a confirmed host handoff boundary (SRQ-RAT-140).
  */
 
 import type { Charter } from "../charter/types.js"

@@ -1,7 +1,10 @@
 import { makeRequirementBadge, makeSessionBadge } from "./cockpit-urls.js"
 import { el, formatRelativeTime, formatTimestamp, makeMetaChip, makeTelemetryTag } from "./element.js"
+import { appendIncidentTriageSignalChips, appendNoReplyDefaultChip } from "./triage-badges.js"
 import type { IncidentOverviewItem, IncidentSeverity, IncidentStatus } from "./render-incidents.js"
 import type { MemoryOverviewItem } from "./render-memories.js"
+import { formatCompactRequestId, formatConciseBranch, phaseLabel } from "./render-request-ticket.js"
+import { renderLiveRequestRespondCard } from "./render-live-request-actions.js"
 import type { LiveRequestItem, LiveRequestPhase } from "./render-requests.js"
 import type { SiblingCockpits } from "./types.js"
 
@@ -73,6 +76,14 @@ export function renderIncidentDrawer(
   if (inc.resolvedAt) timingChips.appendChild(makeMetaChip(formatTimestamp(inc.resolvedAt), "good", "Resolved"))
   timing.appendChild(timingChips)
   bodyEl.appendChild(timing)
+
+  if (inc.triageSignals && inc.triageSignals.length > 0) {
+    const triageSec = makeSection("Triage Signals")
+    const row = el("div", "chip-row")
+    appendIncidentTriageSignalChips(row, inc.triageSignals, inc.triageSignals.length)
+    triageSec.appendChild(row)
+    bodyEl.appendChild(triageSec)
+  }
 
   if (inc.tags.length > 0) {
     const tagSec = makeSection("Tags")
@@ -199,7 +210,7 @@ export function renderMemoryDrawer(
   }
 }
 
-/** Populate the shared detail drawer for an in-flight Live Request. */
+/** Populate the shared detail drawer for an in-flight Live Request (clear action row + decision context first). */
 export function renderLiveRequestDrawer(
   headBadges: HTMLElement,
   titleEl: HTMLElement,
@@ -209,52 +220,24 @@ export function renderLiveRequestDrawer(
   onSelectTask: (taskId: string) => void,
   onLoadSession?: (sessionId: string, highlightRequestId?: string) => void,
   onResumeSession?: (sessionId: string, ide?: string) => void,
+  extra: {
+    readonly onRequestClosed?: (req: LiveRequestItem, kind: "accepted" | "superseded") => void
+    readonly onFocusSession?: (sessionId: string, ide?: string) => void
+    readonly onToast?: (message: string, tone?: "good" | "bad" | "accent") => void
+  } = {},
 ): void {
   headBadges.replaceChildren()
-  headBadges.appendChild(makeTelemetryTag(req.phase, telemetryClassForRequestPhase(req.phase)))
-  if (req.ide) headBadges.appendChild(makeMetaChip(req.ide, "accent", "IDE"))
-  if (req.branch) headBadges.appendChild(makeMetaChip(req.branch, undefined, "Branch"))
-  headBadges.appendChild(el("span", "lc-mono lc-small-print", req.id))
+  headBadges.appendChild(makeTelemetryTag(phaseLabel(req.phase), telemetryClassForRequestPhase(req.phase)))
+  if (req.ide) headBadges.appendChild(makeMetaChip(req.ide, "accent"))
+  if (req.repoName) headBadges.appendChild(makeMetaChip(req.repoName))
+  const compactId = el("span", "lc-mono lc-small-print", formatCompactRequestId(req.id))
+  compactId.title = req.id
+  headBadges.appendChild(compactId)
 
   titleEl.textContent = req.title
   bodyEl.replaceChildren()
 
-  const metaSec = makeSection("Session & Timing")
-  const metaRow = el("div", "chip-row")
-  metaRow.appendChild(makeSessionBadge(cockpits, req.session))
-  if (onLoadSession) {
-    const loadBtn = el("button", "lc-button lc-button-small", "Load full session")
-    loadBtn.type = "button"
-    loadBtn.addEventListener("click", () => onLoadSession(req.session, req.id))
-    metaRow.appendChild(loadBtn)
-  }
-  if (onResumeSession && req.ide) {
-    const resumeBtn = el("button", "lc-button lc-button-small", `Resume in ${req.ide}`)
-    resumeBtn.type = "button"
-    resumeBtn.addEventListener("click", () => onResumeSession(req.session, req.ide))
-    metaRow.appendChild(resumeBtn)
-  }
-  if (req.repoName) metaRow.appendChild(makeMetaChip(req.repoName, undefined, "Repo"))
-  metaRow.appendChild(makeMetaChip(formatRelativeTime(req.receivedAt), undefined, "Started"))
-  metaRow.appendChild(makeMetaChip(formatTimestamp(req.updatedAt), undefined, "Updated"))
-  if (req.taskId && req.taskShortId) {
-    const taskBtn = el("button", "lc-button lc-button-small", `Task ${req.taskShortId}`)
-    taskBtn.type = "button"
-    taskBtn.addEventListener("click", () => onSelectTask(req.taskId!))
-    metaRow.appendChild(taskBtn)
-  }
-  if (req.continues) metaRow.appendChild(makeMetaChip(req.continues, "other", "Continues"))
-  metaSec.appendChild(metaRow)
-  bodyEl.appendChild(metaSec)
-
-  if (req.tags.length > 0) {
-    const tagSec = makeSection("Tags (inherited)")
-    const row = el("div", "chip-row")
-    for (const tag of req.tags) row.appendChild(makeMetaChip(tag, undefined, "Tag"))
-    tagSec.appendChild(row)
-    bodyEl.appendChild(tagSec)
-  }
-
+  // 1. Decision context first (questions, ambiguities, judgement validation)
   if (req.awaitingQuestions.length > 0) {
     const qSec = makeSection("Awaiting Clarification")
     for (const q of req.awaitingQuestions) {
@@ -274,6 +257,35 @@ export function renderLiveRequestDrawer(
     ambSec.appendChild(box)
     bodyEl.appendChild(ambSec)
   }
+
+  if (req.validation) {
+    const sec = makeSection(`Validation (${req.validation.verdict})`)
+    const pre = el("pre", "lc-text-well is-wrapped")
+    pre.textContent = req.validation.evidence || "No evidence recorded."
+    sec.appendChild(pre)
+    bodyEl.appendChild(sec)
+  }
+
+  if (req.noReplyDefault) {
+    const sec = makeSection("No-Reply Default")
+    const row = el("div", "chip-row")
+    appendNoReplyDefaultChip(row, req.noReplyDefault)
+    sec.appendChild(row)
+    sec.appendChild(el("p", "record-prose", req.noReplyDefault.reason))
+    bodyEl.appendChild(sec)
+  }
+
+  // 2. Direct in-UI Respond & Resolve pathway right beneath what is needed
+  bodyEl.appendChild(
+    renderLiveRequestRespondCard(req, {
+      onSelectTask,
+      ...(onLoadSession ? { onLoadSession } : {}),
+      ...(extra.onFocusSession ? { onFocusSession: extra.onFocusSession } : {}),
+      ...(onResumeSession ? { onResumeSession } : {}),
+      ...(extra.onRequestClosed ? { onRequestClosed: extra.onRequestClosed } : {}),
+      ...(extra.onToast ? { onToast: extra.onToast } : {}),
+    }),
+  )
 
   if (req.requestedAction) {
     const sec = makeSection("Requested Action")
@@ -297,12 +309,33 @@ export function renderLiveRequestDrawer(
     bodyEl.appendChild(sec)
   }
 
-  if (req.validation) {
-    const sec = makeSection(`Validation (${req.validation.verdict})`)
-    const pre = el("pre", "lc-text-well is-wrapped")
-    pre.textContent = req.validation.evidence || "No evidence recorded."
-    sec.appendChild(pre)
-    bodyEl.appendChild(sec)
+  // 3. Structured passive session & timing facts (zero mixed button/fact pill soup)
+  const metaSec = makeSection("Session & Timing")
+  const dl = el("dl", "lc-fact-list")
+  const addFact = (label: string, value: string | Node, mono = false): void => {
+    dl.appendChild(el("dt", "", label))
+    const dd = el("dd", mono ? "lc-mono" : "")
+    if (typeof value === "string") dd.textContent = value
+    else dd.appendChild(value)
+    dl.appendChild(dd)
+  }
+  addFact("Session", makeSessionBadge(cockpits, req.session))
+  if (req.repoName) addFact("Repository", req.repoName, true)
+  const conciseBranch = formatConciseBranch(req.branch, req.session)
+  if (conciseBranch) addFact("Branch", conciseBranch, true)
+  addFact("Started", formatRelativeTime(req.receivedAt))
+  addFact("Updated", formatTimestamp(req.updatedAt), true)
+  addFact("Request ID", req.id, true)
+  if (req.continues) addFact("Continues", req.continues, true)
+  metaSec.appendChild(dl)
+  bodyEl.appendChild(metaSec)
+
+  if (req.tags.length > 0) {
+    const tagSec = makeSection("Tags (inherited)")
+    const row = el("div", "chip-row")
+    for (const tag of req.tags) row.appendChild(makeMetaChip(tag, undefined, "Tag"))
+    tagSec.appendChild(row)
+    bodyEl.appendChild(tagSec)
   }
 
   if (req.requirements.length > 0) {

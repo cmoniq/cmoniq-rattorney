@@ -9,12 +9,13 @@ import type { RequirementProjects } from "./requirement-projects.js"
 import { changedGoverning, type RequirementContextStatus, type RequirementLookup } from "./requirement-context.js"
 import { applyPostReadingLookup } from "./requirement-reading.js"
 import { Store } from "../store/types.js"
+import { consumePassiveExpiryNotices, expireIdleNoReplyDefaults, expireNoReplyOnSessionEnd, type ExpiredNoReplyItem, type ExpireNoReplyOptions } from "./no-reply-expiry.js"
 import { reportWrittenRecord } from "../logging/outcome-line.js"
 import { refusalMessage } from "../logging/refusal-message.js"
 import { RequestLifecycle } from "./request-lifecycle.js"
 import { checkScopeOf, type ScopeCheckParams, type ScopeCheckResult } from "./scope-check.js"
 
-export type { DecisionInput, ReadingRequestInput, RecordReadingInput } from "./engine-inputs.js"
+export type { DecisionInput, LiftHoldInput, ReadingRequestInput, RecordReadingInput } from "./engine-inputs.js"
 export { SCOPE_EXEMPT_PREFIXES } from "./scope-check.js"
 export type { ScopeAdvisory, ScopeCheckResult, ScopeConflict } from "./scope-check.js"
 export type { OpenRequestView } from "./view_engine.js"
@@ -126,6 +127,7 @@ export class RequestContractEngine extends RequestLifecycle {
     ide?: string
     fields?: Record<string, unknown>
     sources?: Record<string, MessageFieldSource>
+    expireOptions?: ExpireNoReplyOptions
   }): Promise<MessageRecord> {
     const text = params.prompt.trim()
     if (text.length === 0) {
@@ -138,8 +140,11 @@ export class RequestContractEngine extends RequestLifecycle {
       )
     }
 
-    const existing = await this.store.listMessagesBySession(params.session)
     let when = params.when ?? new Date()
+    if (params.origin !== "program") {
+      await this.expireNoReplyDefaults({ session: params.session, nowMs: when.getTime(), ...params.expireOptions })
+    }
+    const existing = await this.store.listMessagesBySession(params.session)
     let stamp = makeStamp(when)
     // Guarantee strictly increasing stamps within a session even within the same millisecond.
     if (existing.length > 0 && stamp <= existing[existing.length - 1].stamp) {
@@ -342,45 +347,40 @@ export class RequestContractEngine extends RequestLifecycle {
   }
 
   /** Tool 5: view all records of one session. */
-  async viewSession(session: string): Promise<MessageRecord[]> {
-    return await viewSessionOf(this.store, session)
-  }
-
+  async viewSession(session: string): Promise<MessageRecord[]> { return await viewSessionOf(this.store, session) }
   /** Tool 6: view a request and its continuation chain across messages/sessions. */
   async viewThread(requestId: string): Promise<Array<{ recordId: string; session: string; request: RequestEntry }>> {
     const resolved = await resolveRequestRecord(this.store, requestId)
     return await viewThreadOf(this.store, resolved?.requestId ?? requestId)
   }
 
-  /** Tool 7: view all requests currently in flight (no validation and no decision). */
-  async viewOpen(session?: string): Promise<OpenRequestView[]> {
+  /** Lazily expire due `afterHours` no-reply defaults while sessions are not busy (`SRQ-RAT-217`). */
+  async expireNoReplyDefaults(options?: ExpireNoReplyOptions): Promise<ExpiredNoReplyItem[]> {
+    return await expireIdleNoReplyDefaults({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), options })
+  }
+  /** Conclude open requests armed with `onSessionEnd` when the session closes cleanly (`SRQ-RAT-217`). */
+  async expireSessionNoReplyDefaults(session: string, nowMs?: number): Promise<ExpiredNoReplyItem[]> {
+    return await expireNoReplyOnSessionEnd({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), session, nowMs })
+  }
+  /** Collect and mark noticed any passive expiry decisions for the session's next prompt (`SRQ-RAT-217`). */
+  async consumeNoReplyNotices(session: string, nowIso?: string): Promise<ExpiredNoReplyItem[]> {
+    return await consumePassiveExpiryNotices({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), session, nowIso })
+  }
+  /** Tool 7: view all requests currently in flight (evaluating due idle no-reply defaults first). */
+  async viewOpen(session?: string, expireOptions?: ExpireNoReplyOptions): Promise<OpenRequestView[]> {
+    await this.expireNoReplyDefaults({ ...(session !== undefined ? { session } : {}), ...expireOptions })
     return await viewOpenOf(this.store, session)
   }
 
   /** Evaluate the request-contract write gate for a tool call. */
-  async checkGate(params: {
-    session: string
-    tool: string
-    input: Record<string, unknown>
-    toolStyle?: "cli" | "tools"
-  }): Promise<GateResult> {
+  async checkGate(params: { session: string; tool: string; input: Record<string, unknown>; toolStyle?: "cli" | "tools"; cwd?: string; repoRoot?: string }): Promise<GateResult> {
     // The gate follows the governing message: a prompt of a program leaves it as it was (SRQ-RAT-002).
     const records = governingCandidates(await this.store.listMessagesBySession(params.session))
     const record = records[records.length - 1]
-    return decideWriteGate({
-      record,
-      earlierRecords: records.slice(0, -1),
-      tool: params.tool,
-      input: params.input,
-      toolStyle: params.toolStyle ?? "cli",
-    })
+    return decideWriteGate({ record, earlierRecords: records.slice(0, -1), tool: params.tool, input: params.input, toolStyle: params.toolStyle ?? "cli", cwd: params.cwd, repoRoot: params.repoRoot })
   }
 
-  /**
-   * Cross-session scope check (used by both the live plugin gate and the git `pre-commit` hook).
-   *
-   * The check itself lives in the scope module - the engine only hands it the store.
-   */
+  /** Cross-session scope check (used by both the live plugin gate and the git `pre-commit` hook). */
   async checkScope(params: ScopeCheckParams): Promise<ScopeCheckResult> {
     return await checkScopeOf(this.store, params)
   }

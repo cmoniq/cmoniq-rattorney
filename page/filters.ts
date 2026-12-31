@@ -7,6 +7,7 @@ import type {
   ClaimFilterMode,
   EffectiveTaskStatus,
   GroupByMode,
+  HandoffFilterMode,
   SortMode,
   TaskStatus,
   UpdatedWindow,
@@ -42,6 +43,9 @@ export interface FilterState {
   chain: string
   tag: string
   model: string
+  host: string
+  handoffTo: HandoffFilterMode
+  excludeHumanHandoff: boolean
   updatedWindow: UpdatedWindow
   query: string
   statuses: Set<TaskStatus>
@@ -69,7 +73,7 @@ export interface FilterState {
 /** Default number of task tickets/rows rendered per page before "Show more". */
 export const DEFAULT_VISIBLE_LIMIT = 60
 
-const VALID_VIEWS = new Set<ViewMode>(["requests", "tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
+const VALID_VIEWS = new Set<ViewMode>(["overview", "requests", "tickets", "chains", "board", "planned", "closed", "changes", "table", "incidents", "memories"])
 const VALID_CHAIN_FILTERS = new Set<ChainFilterMode>(["active", "feature", "special", "blocked", "completed", "all"])
 const VALID_SORTS = new Set<SortMode>(["status", "updated", "created", "project", "title"])
 const VALID_GROUPS = new Set<GroupByMode>(["", "project", "tag"])
@@ -86,14 +90,47 @@ const VALID_STATUSES = new Set<TaskStatus>([
   "superseded",
 ])
 
-/** Parse initial filter state from the current browser query string (defaults to active-only + tickets). */
+const TASK_FILTER_URL_KEYS: readonly string[] = [
+  "q",
+  "project",
+  "chain",
+  "tag",
+  "model",
+  "host",
+  "handoffTo",
+  "handoff_to",
+  "status",
+  "effective",
+  "ready",
+  "batch",
+  "claimed",
+  "scope",
+  "group",
+  "sort",
+  "updated",
+  "blockers",
+  "failing",
+  "notes",
+  "audit",
+]
+
+/** Parse initial filter state from the current browser query string (defaults to overview unless task filters are in the URL). */
 export function readFilterStateFromUrl(
   search: string,
   options?: { readonly viewportWidth?: number },
 ): FilterState {
   const params = new URLSearchParams(search)
   const rawView = params.get("view") as ViewMode | null
-  let view: ViewMode = rawView && VALID_VIEWS.has(rawView) ? rawView : "tickets"
+  const hasExplicitTaskFilter = TASK_FILTER_URL_KEYS.some((key) => {
+    const val = params.get(key)
+    return val !== null && val.trim() !== ""
+  })
+  let view: ViewMode =
+    rawView && VALID_VIEWS.has(rawView)
+      ? rawView
+      : hasExplicitTaskFilter
+        ? "tickets"
+        : "overview"
   const viewportWidth = options?.viewportWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1280)
   if (viewportWidth > 0 && viewportWidth < NARROW_CARDS_BREAKPOINT_PX && (view === "table" || view === "board")) {
     view = "tickets"
@@ -136,6 +173,10 @@ export function readFilterStateFromUrl(
   const rawClaim = params.get("claimed")
   const claimMode: ClaimFilterMode =
     rawClaim === "1" || rawClaim === "claimed" ? "claimed" : rawClaim === "unclaimed" ? "unclaimed" : ""
+  const rawHandoffTo = (params.get("handoffTo") ?? params.get("handoff_to") ?? "").trim()
+  const handoffTo: HandoffFilterMode =
+    rawHandoffTo === "human" || rawHandoffTo === "agent" || rawHandoffTo === "any" ? rawHandoffTo : ""
+  const host = params.get("host")?.trim() ?? ""
   const rawDays = (params.get("days") ?? "14") as AnalyticsWindow
   const analyticsDays: AnalyticsWindow = VALID_ANALYTICS_DAYS.has(rawDays) ? rawDays : "14"
   const rawChainFilter = (params.get("chainFilter") ?? "active") as ChainFilterMode
@@ -147,6 +188,8 @@ export function readFilterStateFromUrl(
       params.get("chain")?.trim() ||
       params.get("tag")?.trim() ||
       params.get("model")?.trim() ||
+      host ||
+      handoffTo ||
       updatedWindow ||
       statuses.size > 0 ||
       effectiveStatuses.size > 0 ||
@@ -170,6 +213,9 @@ export function readFilterStateFromUrl(
     chain: params.get("chain")?.trim() ?? "",
     tag: params.get("tag")?.trim() ?? "",
     model: params.get("model")?.trim() ?? "",
+    host,
+    handoffTo,
+    excludeHumanHandoff: false,
     updatedWindow,
     query: params.get("q")?.trim() ?? "",
     statuses,
@@ -198,7 +244,7 @@ export function readFilterStateFromUrl(
 /** Reflect active view and filter state cleanly in the URL without reloading. */
 export function writeFilterStateToUrl(state: FilterState): void {
   const params = new URLSearchParams()
-  if (state.view !== "tickets") params.set("view", state.view)
+  if (state.view !== "overview") params.set("view", state.view)
   if (state.sort !== "status") params.set("sort", state.sort)
   if (state.groupBy === "project" || state.groupBy === "tag") params.set("group", state.groupBy)
   if (!state.activeOnly) params.set("scope", "all")
@@ -206,6 +252,8 @@ export function writeFilterStateToUrl(state: FilterState): void {
   if (state.chain) params.set("chain", state.chain)
   if (state.tag) params.set("tag", state.tag)
   if (state.model) params.set("model", state.model)
+  if (state.host) params.set("host", state.host)
+  if (state.handoffTo) params.set("handoffTo", state.handoffTo)
   if (state.updatedWindow) params.set("updated", state.updatedWindow)
   if (state.query) params.set("q", state.query)
   if (state.statuses.size > 0) params.set("status", [...state.statuses].join(","))
@@ -238,6 +286,9 @@ export function countActiveFilters(state: FilterState): number {
   if (state.chain) n += 1
   if (state.tag) n += 1
   if (state.model) n += 1
+  if (state.host) n += 1
+  if (state.handoffTo) n += 1
+  if (state.excludeHumanHandoff) n += 1
   if (state.updatedWindow) n += 1
   if (state.query) n += 1
   if (state.statuses.size > 0) n += 1
@@ -258,6 +309,9 @@ export function resetFilters(state: FilterState): void {
   state.chain = ""
   state.tag = ""
   state.model = ""
+  state.host = ""
+  state.handoffTo = ""
+  state.excludeHumanHandoff = false
   state.updatedWindow = ""
   state.query = ""
   state.statuses.clear()

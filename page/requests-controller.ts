@@ -8,15 +8,23 @@ import {
   type LiveRequestsResponse,
   type LiveStreamStatus,
 } from "./render-requests.js"
-import type { SiblingCockpits } from "./types.js"
+import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem } from "./types.js"
 
 const FALLBACK_POLL_MS = 5_000
 
 export interface LiveRequestsController {
-  render(state: FilterState, cockpits: SiblingCockpits): void
+  render(
+    state: FilterState,
+    cockpits: SiblingCockpits,
+    tasks?: readonly TaskOverviewItem[],
+    dispatcher?: LaunchDispatcherInfo,
+  ): void
   refresh(force?: boolean): Promise<void>
   setLiveEnabled(enabled: boolean): void
+  setFilterMode(mode: LiveRequestFilterMode): void
+  setSelectedSession(sessionId: string): void
   getCounts(): LiveRequestsCounts | undefined
+  getData(): LiveRequestsResponse | null
 }
 
 /** Manages live SSE subscription (with graceful polling fallback) and rendering for UC-1 Live Requests. */
@@ -25,6 +33,7 @@ export function createLiveRequestsController(
   callbacks: {
     readonly onSelectRequest: (req: LiveRequestItem, cockpits: SiblingCockpits) => void
     readonly onLoadSession: (sessionId: string, cockpits: SiblingCockpits, highlightRequestId?: string) => void
+    readonly onFocusSession?: (sessionId: string, ide?: string) => void
     readonly onResumeSession?: (sessionId: string, ide?: string) => void
     readonly onSelectTask: (taskId: string) => void
     readonly onCountsChange: (counts: LiveRequestsCounts) => void
@@ -42,6 +51,8 @@ export function createLiveRequestsController(
 
   let lastState: FilterState | undefined
   let lastCockpits: SiblingCockpits = {}
+  let lastTasks: readonly TaskOverviewItem[] = []
+  let lastDispatcher: LaunchDispatcherInfo | undefined
 
   const draw = (): void => {
     if (!lastState || lastState.view !== "requests") return
@@ -67,10 +78,14 @@ export function createLiveRequestsController(
         onSelectRequest: (req) => callbacks.onSelectRequest(req, lastCockpits),
         onLoadSession: (sessionId, highlightRequestId) =>
           callbacks.onLoadSession(sessionId, lastCockpits, highlightRequestId),
+        ...(callbacks.onFocusSession ? { onFocusSession: callbacks.onFocusSession } : {}),
         ...(callbacks.onResumeSession ? { onResumeSession: callbacks.onResumeSession } : {}),
         onSelectTask: callbacks.onSelectTask,
         onRetry: () => void fetchSnapshot(true),
       },
+      Date.now(),
+      lastTasks,
+      lastDispatcher,
     )
   }
 
@@ -174,9 +189,11 @@ export function createLiveRequestsController(
   void fetchSnapshot(false)
 
   return {
-    render(state, cockpits) {
+    render(state, cockpits, tasks, dispatcher) {
       lastState = state
       lastCockpits = cockpits
+      if (tasks !== undefined) lastTasks = tasks
+      lastDispatcher = dispatcher
       draw()
       if (!data && !loading) void fetchSnapshot(false)
     },
@@ -195,8 +212,19 @@ export function createLiveRequestsController(
         draw()
       }
     },
+    setFilterMode(mode) {
+      filterMode = mode
+      draw()
+    },
+    setSelectedSession(sessionId) {
+      selectedSession = sessionId
+      draw()
+    },
     getCounts() {
       return data?.counts
+    },
+    getData() {
+      return data
     },
   }
 }

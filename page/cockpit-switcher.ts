@@ -295,6 +295,7 @@ export function mountCockpitSwitcher(elements: {
         return
       }
       const href = safeHref(chosen.item.url)
+      // ajax-reload-allow: cross-tool-navigation — jumps to a sibling Cmoniq cockpit on another origin/port
       if (href) window.location.assign(href)
     }
   })

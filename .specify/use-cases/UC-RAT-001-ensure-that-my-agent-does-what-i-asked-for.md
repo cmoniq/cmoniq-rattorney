@@ -32,7 +32,7 @@ The agent works with rattorney connected through `ide-adapter`, and the store is
 ## Basic flow
 
 1. The developer sends a message.
-2. Before recording a reading, rattorney enforces the charter's pre-reading read budget through `ide-adapter`, attaching remaining-read countdown warnings to allowed reads and refusing reads beyond the limit.
+2. Before recording a reading, reads are unlimited by default (`limit: 0` in the default charter); when the active charter sets a positive pre-reading read limit, rattorney enforces it through `ide-adapter`, attaching remaining-read countdown warnings to allowed reads and refusing reads beyond the limit only after a warning notice reached a confirmed host handoff boundary.
 3. The agent records how the agent understands the request, citing valid requirement references where requirements govern the work; while `reqcoon` is registered and enabled and the workspace registers projects, tracked edits require a fresh requirement context covering the owning project (`SRQ-RAT-187`, `SRQ-RAT-188`).
 4. While the latest message blocks writes, rattorney blocks detected writes through `ide-adapter`.
 5. Once the reading is recorded with no blocking question, the agent works and records a validation with expected result and evidence.

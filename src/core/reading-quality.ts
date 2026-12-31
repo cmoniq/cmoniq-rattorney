@@ -18,14 +18,14 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
   "the", "and", "for", "with", "that", "this", "from", "into", "not", "all", "each", "its",
   "are", "was", "were", "have", "has", "had", "will", "would", "could", "should", "can",
   "only", "also", "just", "when", "where", "what", "which", "about", "there", "their", "then",
-  "than", "them", "they", "you", "your", "our", "simon", "user", "developer", "asks", "asked",
+  "than", "them", "they", "you", "your", "our", "user", "developer", "asks", "asked",
   "wants", "wanted", "requests", "requested", "gives", "gave", "please",
 ])
 
 /** Leading or mid-sentence appeal summary in `facts` (a strong sign the appeal ear leaked into `facts`). */
 const APPEAL_VERB_PART =
   "(?:asks?|asked|is\\s+asking|wants?|wanted|requests?|requested|is\\s+requesting|gives?|gave|specifies?|specified|proposes?|is\\s+proposing|needs?|would\\s+like|instructed|directed)"
-const SPEAKER_SUBJECT_PART = "(?:simon|the\\s+user|user|the\\s+developer|developer)"
+const SPEAKER_SUBJECT_PART = "(?:the\\s+user|user|the\\s+developer|developer)"
 const APPEAL_IN_FACTS_RE = new RegExp(
   `(?:^|[.;:!?]\\s+|\\band\\s+)${SPEAKER_SUBJECT_PART}\\s+${APPEAL_VERB_PART}\\b|(?:^|[.;:!?]\\s+)${SPEAKER_SUBJECT_PART}\\b[^.!?]*\\band\\s+${APPEAL_VERB_PART}\\b`,
   "i",
@@ -33,7 +33,7 @@ const APPEAL_IN_FACTS_RE = new RegExp(
 
 /** Option-choice framing in `facts` (safe when brief, defect when expanding the option checklist from `requested-action`). */
 const CHOICE_IN_FACTS_RE =
-  /(?:^|[.;:!?]\s+|\band\s+)(?:simon|the user|user|the developer|developer)\s+(?:chose|selected|picked|opted\s+for|confirmed|approved)\b|^option\s+[a-z0-9-]+\s+(?:is|was)\s+(?:chosen|selected|approved)\b/i
+  /(?:^|[.;:!?]\s+|\band\s+)(?:the user|user|the developer|developer)\s+(?:chose|selected|picked|opted\s+for|confirmed|approved)\b|^option\s+[a-z0-9-]+\s+(?:is|was)\s+(?:chosen|selected|approved)\b/i
 
 /** Prompt markers indicating clear non-neutral emotional tone or strong evaluative stance. */
 const TONE_CUE_RE =

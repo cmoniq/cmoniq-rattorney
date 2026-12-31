@@ -4,7 +4,7 @@ import { buildOngoingView } from "../core/ongoing-view.js"
 import { WorkEngine, type WorkEngineFocusOptions } from "../core/work-engine.js"
 import { MemoryEngine } from "../core/memory-engine.js"
 import { contractEngineFor } from "./requirement-lookup.js"
-import type { Store, StoreHealth } from "../store/types.js"
+import { StoreUnavailableError, type Store, type StoreHealth } from "../store/types.js"
 import {
   isAuthorized,
   resolveHttpCaller,
@@ -317,6 +317,7 @@ export async function startRattorneyHttpServer(
     work,
     memories: new MemoryEngine(options.store),
     defaultSession: options.defaultSession ?? "rattorney-http",
+    networkService: true,
     ...(options.repoRoot ? { repoRoot: options.repoRoot } : {}),
     ...(options.ensureSessionWorktree ? { ensureSessionWorktree: options.ensureSessionWorktree } : {}),
     warn: options.warn ?? (() => {}),
@@ -335,8 +336,12 @@ export async function startRattorneyHttpServer(
       handleRequest(req, res, { tokens, workTokens, now, basePath, store: options.store, work, deps, reqflect }),
     ).catch((err) => {
       const message = err instanceof Error ? err.message : String(err)
+      const unavailable = err instanceof StoreUnavailableError
+      const status = unavailable ? 503 : 500
+      const kind = unavailable ? "unavailable" : "internal"
+      deps.warn?.(`[rattorney-http] ${req.method ?? "UNKNOWN"} ${requestPath(req)} -> HTTP ${status} (${kind}): ${message}`)
       if (!res.headersSent) {
-        sendJson(res, 500, { error: { kind: "internal", message } })
+        sendJson(res, status, { error: { kind, message } })
       } else {
         res.end()
       }

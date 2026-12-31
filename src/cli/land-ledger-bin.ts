@@ -7,6 +7,7 @@ import type { LedgerAttribution } from "../land/land-attribution.js"
  */
 
 function execLedgerBin(bin: string, args: readonly string[], repoRoot: string): string {
+  // connection: outside — the ledger program that RATTORNEY_LEDGER_BIN names
   const result = spawnSyncCommand(bin, args, {
     cwd: repoRoot,
     encoding: "utf8",

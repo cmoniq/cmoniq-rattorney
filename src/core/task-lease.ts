@@ -1,6 +1,11 @@
 import type { Store } from "../store/types.js"
 import type { ShareLeftReader } from "./quotapus-limits.js"
-import { blockingPredecessors } from "./work-dependencies.js"
+import {
+  observeExpiredReservation,
+  observeReservationClaimedByHolder,
+  recordRivalClaimRefusal,
+  type ReservationTelemetryOrigin,
+} from "./reservation-telemetry.js"
 import { nowIso, nowMs as clockMs } from "./work-clock.js"
 import {
   DEFAULT_LEASE_MS,
@@ -13,16 +18,22 @@ import {
   type TaskNote,
   type TaskStatus,
 } from "./work-model.js"
+import { evaluateTaskEligibility } from "./task-eligibility.js"
 import { firstUnfinishedFocusStepIndex } from "./task-focus.js"
 import {
   buildTaskHandoff,
-  handoffClaimBlocker,
   validateReleaseHandoffArgs,
   type TaskHandoffInput,
 } from "./task-handoff.js"
 import { appendNote } from "./task-notes.js"
+import { leaseLengthMs } from "./session-lease-renewal.js"
 import { checkFence, type WorkOutcome } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
+import {
+  listOngoingTasks,
+  parallelClaimNotice,
+  verifyPostWriteTaskConflicts,
+} from "./task-conflicts.js"
 
 /** The parameters of a claim: the task, the session that claims it and the length of the lease. */
 export interface ClaimParams {
@@ -37,6 +48,10 @@ export interface ClaimParams {
   ignoreDependencies?: boolean
   /** Claim the task even when an active structured handoff has a future `after` or `to: "human"` (`SRQ-RAT-211`). */
   ignoreHandoff?: boolean
+  /** Claims beside a conflicting task that is being worked on: only after the user has agreed, never by a worker. */
+  parallel?: boolean
+  /** Caller surface for structured reservation telemetry (`cli`, `mcp`, `http`). */
+  origin?: ReservationTelemetryOrigin
 }
 
 /** The parameters of a lease renewal: the task, the session that holds the claim, the new lease. */
@@ -79,6 +94,7 @@ export class TaskLease {
   constructor(
     private readonly store: Store,
     private readonly shareLeftReader: ShareLeftReader,
+    private readonly checkCapabilities?: (task: Task) => WorkOutcome<Task> | undefined,
   ) {}
 
   /**
@@ -101,76 +117,62 @@ export class TaskLease {
       return { ok: false, reason: "invalid-target", detail: invalidLease }
     }
 
-    if (isTerminalStatus(task.status)) {
-      return {
-        ok: false,
-        reason: "closed",
-        detail: `Task ${task.id} is ${task.status} and cannot be claimed.`,
-      }
-    }
+    observeExpiredReservation({ task, nowMs, operation: "claim_task", origin: params.origin })
 
-    if (task.veto) {
-      const reasonSuffix = task.veto.reason ? ` (${task.veto.reason})` : ""
-      return {
-        ok: false,
-        reason: "vetoed",
-        detail: `Task ${task.id} carries a recorded veto${reasonSuffix} and cannot be claimed.`,
+    const parallel = params.parallel === true
+    const dependencies = new Map<string, Task>([[task.id, task]])
+    const mayNeedStoreChecks =
+      !isTerminalStatus(task.status) &&
+      !task.veto &&
+      task.status !== "backlog" &&
+      task.status !== "blocked"
+    if (mayNeedStoreChecks) {
+      if (!params.ignoreDependencies && task.blockedBy.length > 0) {
+        for (const dep of await this.store.listTasks({ ids: task.blockedBy })) {
+          dependencies.set(dep.value.id, dep.value)
+        }
       }
-    }
-
-    if (task.status === "backlog") {
-      return {
-        ok: false,
-        reason: "blocked",
-        detail: `Task ${task.id} is in backlog and cannot be claimed - move it to open first.`,
-      }
-    }
-
-    if (task.status === "blocked") {
-      return {
-        ok: false,
-        reason: "blocked",
-        detail: `Task ${task.id} is blocked and cannot be claimed - move it to open first.`,
-      }
-    }
-
-    if (!params.ignoreDependencies) {
-      const blockers = await blockingPredecessors(this.store, task)
-      if (blockers.length > 0) {
-        return {
-          ok: false,
-          reason: "blocked",
-          detail: `Task ${task.id} waits for ${blockers.join(", ")}.`,
+      if (task.status === "open" || parallel) {
+        for (const ongoing of await listOngoingTasks(this.store)) {
+          dependencies.set(ongoing.id, dependencies.get(ongoing.id) ?? ongoing)
         }
       }
     }
 
-    if (!params.ignoreHandoff) {
-      const handoffBlocker = handoffClaimBlocker(task.id, task.handoff, nowMs)
-      if (handoffBlocker) return { ok: false, reason: "blocked", detail: handoffBlocker }
+    const eligibility = evaluateTaskEligibility(task, dependencies, nowMs, {
+      sessionId: params.sessionId,
+      ignoreDependencies: params.ignoreDependencies,
+      ignoreHandoff: params.ignoreHandoff,
+      ignoreRoomPlan: true,
+      parallel,
+    })
+    if (!eligibility.canClaim && eligibility.claimRefusal) {
+      if (eligibility.claimRefusal.blocker === "reserved-by-other" && task.reservation) {
+        recordRivalClaimRefusal(task, task.reservation)
+      }
+      return { ok: false, reason: eligibility.claimRefusal.reason, detail: eligibility.claimRefusal.detail }
     }
 
-    const existing = task.claim
-    const leaseMs = params.leaseMs ?? DEFAULT_LEASE_MS
-    if (existing && isClaimActive(existing, nowMs) && existing.sessionId !== params.sessionId) {
-      return {
-        ok: false,
-        reason: "leased",
-        detail: `Task ${task.id} is claimed by session ${existing.sessionId} until ${existing.leaseExpiresAt}.`,
-      }
-    }
+    const capabilityRefusal = this.checkCapabilities?.(task)
+    if (capabilityRefusal) return capabilityRefusal
 
     // A live claim of the same session is a renewal: the lease moves, the attempt stays.
-    const renewal = existing !== undefined && isClaimActive(existing, nowMs) && existing.sessionId === params.sessionId
+    const existing = task.claim
+    const renewal = eligibility.isRenewal
+    const conflicts = eligibility.ongoingConflicts
+    const parallelWith = parallel ? conflicts.map((other) => other.id) : renewal ? existing?.parallelWith : undefined
+    const leaseMs = params.leaseMs ?? (renewal && existing ? leaseLengthMs(existing) : DEFAULT_LEASE_MS)
     const worktree = params.worktree ?? existing?.worktree
     const branch = params.branch ?? existing?.branch
     const claim: TaskClaim = {
       sessionId: params.sessionId,
       ...(worktree ? { worktree } : {}),
       ...(branch ? { branch } : {}),
-      claimedAt: renewal ? existing.claimedAt : nowIso(params.now),
+      claimedAt: renewal && existing ? existing.claimedAt : nowIso(params.now),
       leaseExpiresAt: new Date(nowMs + leaseMs).toISOString(),
-      attempt: renewal ? existing.attempt : (existing?.attempt ?? 0) + 1,
+      leaseMs,
+      attempt: renewal && existing ? existing.attempt : (existing?.attempt ?? 0) + 1,
+      ...(parallelWith?.length ? { parallelWith } : {}),
     }
     // The share left of the week is the room the batch task runs in: the claim records it,
     // so the close can measure what the task used of it. A batch task without a model of
@@ -189,17 +191,37 @@ export class TaskLease {
     }
     // Claiming a task clears its active structured handoff while preserving handoff notes and version history (`SRQ-RAT-210`).
     delete next.handoff
-    return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    delete next.reservation
+    const needsPostWriteConflictCheck = task.status === "open" && !parallel
+    const wasDegradedBeforeWrite = this.store.degraded === true
+    const written = await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
+    if (!written.ok) return written
+
+    if (needsPostWriteConflictCheck) {
+      const conflictRefusal = await verifyPostWriteTaskConflicts(
+        this.store,
+        task,
+        written.value ?? next,
+        claim,
+        wasDegradedBeforeWrite,
+        nowIso(params.now),
+      )
+      if (conflictRefusal) return conflictRefusal
+    }
+
+    if (eligibility.reservedBySelf && task.reservation) {
+      observeReservationClaimedByHolder({
+        task,
+        reservation: task.reservation,
+        nowMs,
+        origin: params.origin,
+      })
+    }
+    if (conflicts.length === 0) return written
+    return { ...written, parallelNotice: parallelClaimNotice(next, conflicts) }
   }
 
-  /**
-   * Extend the lease of a claim the session still holds.
-   *
-   * The renewal moves the expiry of the lease forward and keeps the attempt token and the
-   * moment of the claim: the holder of the lease is the same session as before. A renewal
-   * that names no length of its own keeps the length of the lease it replaces, and no
-   * renewal shortens a lease - the lease of a long claim does not shrink to the default.
-   */
+  /** Extend the lease of a live claim without changing the attempt token or shortening the lease. */
   async renew(params: RenewLeaseParams): Promise<WorkOutcome<Task>> {
     const nowMs = clockMs(params.now)
     const stored = await this.store.getTask(params.taskId)
@@ -239,7 +261,7 @@ export class TaskLease {
     const leaseMs = params.leaseMs ?? leaseLengthMs(claim)
     const next: Task = {
       ...task,
-      claim: { ...claim, leaseExpiresAt: new Date(renewedExpiryMs(claim, nowMs, leaseMs)).toISOString() },
+      claim: { ...claim, leaseExpiresAt: new Date(renewedExpiryMs(claim, nowMs, leaseMs)).toISOString(), leaseMs },
       updatedAt: nowIso(params.now),
     }
     return await writeTask(this.store, next, stored.rev, { before: task, sessionId: params.sessionId })
@@ -324,21 +346,6 @@ function refusedLeaseLength(leaseMs: number | undefined, taskId: string): string
   if (leaseMs === undefined) return undefined
   if (Number.isFinite(leaseMs) && leaseMs > 0) return undefined
   return `The lease of task ${taskId} lasts a positive number of minutes, but got ${leaseMs}.`
-}
-
-/**
- * The length of the lease a claim carries: the span from the claim to its expiry.
- *
- * A renewal that names no length of its own keeps that length and moves the expiry
- * forward, so the lease of a long claim keeps its reach. A claim whose lease cannot be
- * read falls back to the default length.
- */
-function leaseLengthMs(claim: TaskClaim): number {
-  const expiry = Date.parse(claim.leaseExpiresAt)
-  const claimed = Date.parse(claim.claimedAt)
-  if (Number.isNaN(expiry) || Number.isNaN(claimed)) return DEFAULT_LEASE_MS
-  const length = expiry - claimed
-  return length > 0 ? length : DEFAULT_LEASE_MS
 }
 
 /**

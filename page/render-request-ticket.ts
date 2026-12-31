@@ -21,6 +21,47 @@ export type LiveRequestPhase =
 
 export type LiveRequestFilterMode = "all" | "attention" | LiveRequestPhase
 
+/** Per-session local workstation live control capabilities returned by `ide-adapter` (`SRQ-RAT-216`). */
+export interface LocalSessionControlSummary {
+  readonly running: boolean
+  readonly mode?: "interactive" | "background" | "daemon" | "gui" | "thread"
+  readonly status?: "busy" | "idle"
+  readonly canFocus: boolean
+  readonly focusKind?: "window" | "attach" | "daemon-attach"
+  readonly windowTitle?: string
+  readonly sharedTerminalWindow?: boolean
+  readonly canMessage: boolean
+  readonly messageKind?: "opencode-run" | "codex-queue"
+  readonly unsupportedMessageReason?: string
+}
+
+/** Concise local running badge for a live session (returns undefined when not running locally). */
+export function formatLocalLiveBadge(
+  ctrl: LocalSessionControlSummary | undefined,
+): { readonly label: string; readonly tone: "good" | "accent" | "warn" } | undefined {
+  if (!ctrl?.running) return undefined
+  if (ctrl.mode === "background") return { label: "Background", tone: "accent" }
+  if (ctrl.status === "busy") return { label: "Live · busy", tone: "warn" }
+  if (ctrl.status === "idle") return { label: "Live · idle", tone: "good" }
+  return { label: "Live local", tone: "good" }
+}
+
+/** Choose the safest primary open/focus/resume action label for a session based on its local control capabilities. */
+export function primarySessionAction(
+  ide: string | undefined,
+  ctrl: LocalSessionControlSummary | undefined,
+  compact = false,
+): { readonly kind: "focus" | "resume"; readonly label: string } | undefined {
+  if (ctrl?.canFocus) {
+    if (ctrl.focusKind === "window") return { kind: "focus", label: compact ? "Focus" : "Focus window" }
+    if (ctrl.focusKind === "attach") return { kind: "focus", label: compact ? "Attach" : "Attach session" }
+    if (ctrl.focusKind === "daemon-attach") return { kind: "focus", label: compact ? "Attach" : "Attach OpenCode" }
+  }
+  if (ctrl?.running && ide === "claude-code") return undefined
+  if (ide) return { kind: "resume", label: compact ? "Resume" : `Resume in ${ide}` }
+  return undefined
+}
+
 export interface LiveRequestItem {
   readonly id: string
   readonly messageId: string
@@ -50,6 +91,15 @@ export interface LiveRequestItem {
   readonly paths: readonly string[]
   readonly receivedAt: string
   readonly updatedAt: string
+  readonly localControl?: LocalSessionControlSummary
+  readonly staleSignals?: readonly string[]
+  readonly noReplyDefault?: {
+    readonly kind: "accepted" | "superseded"
+    readonly reason: string
+    readonly onSessionEnd: boolean
+    readonly afterHours?: number
+    readonly armedAt: string
+  }
 }
 
 export interface LiveSessionGroup {
@@ -68,6 +118,8 @@ export interface LiveSessionGroup {
   readonly needsAttentionCount: number
   readonly workingCount: number
   readonly requests: readonly LiveRequestItem[]
+  readonly localControl?: LocalSessionControlSummary
+  readonly staleSignals?: readonly string[]
 }
 
 export interface LiveRequestsCounts {
@@ -88,6 +140,60 @@ export interface LiveRequestsResponse {
 
 export type LiveStreamStatus = "connecting" | "live" | "polling" | "paused" | "error"
 
+/** Format a canonical request ID cleanly (`2026-12-30T09-41-09-540Z_r1` -> `#r1`) without leading hyphens. */
+export function formatCompactRequestId(id: string): string {
+  const reqMatch = /_(r\d+)$/.exec(id)
+  if (reqMatch) return `#${reqMatch[1]}`
+  if (id.endsWith("_reading")) return "reading"
+  const cleaned = id.replace(/^-+/, "")
+  return cleaned.length > 16 ? cleaned.slice(0, 14) + "…" : cleaned
+}
+
+/** Return a short, non-redundant branch label (omitting `session/<uuid>` when identical to session ID). */
+export function formatConciseBranch(branch: string | undefined, sessionId: string): string | undefined {
+  if (!branch) return undefined
+  if (branch === `session/${sessionId}`) return undefined
+  if (branch.startsWith("session/") && branch.length > 22) {
+    return `session/${branch.slice("session/".length, "session/".length + 8)}…`
+  }
+  return branch
+}
+
+export function telemetryClassForPhase(phase: LiveRequestPhase): string {
+  switch (phase) {
+    case "validated":
+      return "st-aligned"
+    case "question":
+    case "blocked":
+    case "unvalidated":
+      return "st-drifted"
+    case "working":
+    case "judgement-needed":
+      return "st-stale"
+    case "reading":
+      return "st-unimplemented"
+  }
+}
+
+export function phaseLabel(phase: LiveRequestPhase): string {
+  switch (phase) {
+    case "judgement-needed":
+      return "Judgement"
+    case "question":
+      return "Question"
+    case "blocked":
+      return "Blocked"
+    case "unvalidated":
+      return "Unvalidated"
+    case "working":
+      return "Working"
+    case "reading":
+      return "Reading"
+    case "validated":
+      return "Validated"
+  }
+}
+
 function kindForPhase(phase: LiveRequestPhase): string {
   switch (phase) {
     case "question":
@@ -104,62 +210,7 @@ function kindForPhase(phase: LiveRequestPhase): string {
   }
 }
 
-function telemetryClassForPhase(phase: LiveRequestPhase): string {
-  switch (phase) {
-    case "validated":
-      return "st-aligned"
-    case "question":
-    case "blocked":
-    case "unvalidated":
-      return "st-drifted"
-    case "working":
-    case "judgement-needed":
-      return "st-stale"
-    case "reading":
-      return "st-unimplemented"
-  }
-}
-
-function phaseLabel(phase: LiveRequestPhase): string {
-  return phase === "judgement-needed" ? "judgement" : phase
-}
-
-function phaseStepIndex(phase: LiveRequestPhase): number {
-  switch (phase) {
-    case "reading":
-      return 0
-    case "working":
-      return 1
-    case "question":
-    case "blocked":
-    case "unvalidated":
-      return 2
-    case "judgement-needed":
-    case "validated":
-      return 3
-  }
-}
-
-function renderMiniLifecycleTrack(phase: LiveRequestPhase): HTMLElement {
-  const track = el("div", "chip-row")
-  track.setAttribute("aria-label", `Lifecycle stage: ${phase}`)
-  const activeIdx = phaseStepIndex(phase)
-  const steps = ["Read", "Work", phase === "question" ? "Question" : phase === "blocked" ? "Blocked" : "Gate", "Validated"]
-  for (let i = 0; i < steps.length; i += 1) {
-    const tone =
-      i < activeIdx
-        ? "good"
-        : i === activeIdx
-          ? phase === "question" || phase === "blocked" || phase === "unvalidated"
-            ? "bad"
-            : "warn"
-          : "other"
-    track.appendChild(makeMetaChip(steps[i]!, tone))
-  }
-  return track
-}
-
-/** Render one in-flight request using the canonical multi-ply cardstock ticket (`lc-card-ticket`). */
+/** Render one in-flight request ticket (clean ID, zero misleading 4-pill lifecycle track). */
 export function renderLiveRequestTicket(
   req: LiveRequestItem,
   nowMs: number,
@@ -175,7 +226,7 @@ export function renderLiveRequestTicket(
   const classes = [
     "lc-card-ticket",
     "ticket-item",
-    req.needsAttention ? "is-attention" : "",
+    req.needsAttention ? "is-attention lc-attn-primary" : "lc-attn-option",
     req.phase === "working" ? "is-active" : "",
   ]
     .filter(Boolean)
@@ -192,8 +243,7 @@ export function renderLiveRequestTicket(
 
   const body = el("div", "lc-card-body")
   const meta = el("div", "lc-card-meta")
-  const compactId = req.id.length > 26 ? `${req.id.slice(-14)}` : req.id
-  const idEl = el("span", "lc-mono", compactId)
+  const idEl = el("span", "lc-mono", formatCompactRequestId(req.id))
   idEl.title = req.id
   meta.appendChild(idEl)
 
@@ -210,11 +260,10 @@ export function renderLiveRequestTicket(
   body.appendChild(meta)
 
   body.appendChild(el("div", "lc-card-prose ticket-title", req.title))
-  body.appendChild(renderMiniLifecycleTrack(req.phase))
 
   const chips = el("div", "chip-row")
   if (callbacks.showSessionActions !== false) {
-    const sessionBtn = el("button", "lc-button lc-button-small", "Load session")
+    const sessionBtn = el("button", "lc-button lc-button-small", "Timeline")
     sessionBtn.type = "button"
     sessionBtn.setAttribute("aria-label", `Load full session ${req.session}`)
     sessionBtn.addEventListener("click", (event) => {
@@ -242,20 +291,17 @@ export function renderLiveRequestTicket(
     })
     chips.appendChild(taskBtn)
   }
-  if (req.branch) chips.appendChild(makeMetaChip(req.branch, undefined, "Branch"))
+  const branchLabel = formatConciseBranch(req.branch, req.session)
+  if (branchLabel) chips.appendChild(makeMetaChip(branchLabel, undefined, "Branch"))
   if (req.pathsCount > 0) {
     chips.appendChild(makeMetaChip(`${req.pathsCount} file${req.pathsCount === 1 ? "" : "s"}`, "accent", "Touched"))
   }
-  if (req.continues) chips.appendChild(makeMetaChip("continued", "other"))
   for (const ref of req.requirements) {
     for (const id of ref.srqs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
     for (const id of ref.ucs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "uc", id))
   }
-  for (const tag of req.tags.slice(0, 4)) {
+  for (const tag of req.tags.slice(0, 3)) {
     chips.appendChild(makeMetaChip(tag, undefined, "Tag"))
-  }
-  if (req.tags.length > 4) {
-    chips.appendChild(makeMetaChip(`+${req.tags.length - 4}`, "other"))
   }
   if (chips.childElementCount > 0) body.appendChild(chips)
 

@@ -9,6 +9,7 @@ import {
   focusWorkToolForEnv,
   pruneReadRequestFocusSchema,
 } from "./mcp-focus-work.js"
+import { pruneSoloSchema, resolveSoloSchemaVisibility } from "./mcp-solo-schema.js"
 import { featureForTool } from "./opencode-tool-names.js"
 import { RATTORNEY_MCP_TOOLS, withClaudeDeferralMeta } from "./mcp-tools.js"
 import type { RattorneyMcpDeps } from "./mcp-types.js"
@@ -33,7 +34,7 @@ function reqcoonPropertiesActive(
 export function filterMcpTools(
   features: FeaturesConfig,
   sessionScopedTools: ReadonlySet<string>,
-  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env" | "workClient"> = {},
+  deps: Pick<RattorneyMcpDeps, "requireSession" | "repoRoot" | "env" | "workClient" | "networkService"> = {},
 ): readonly unknown[] {
   if (deps.workClient) {
     return workTokenMcpTools(features)
@@ -43,6 +44,7 @@ export function filterMcpTools(
   const showFocusWork = focusWorkToolAvailable(deps.env)
   const showFocusProfiles = showFocusWork && focusProfilesAvailable(deps.env)
   const showReqcoon = reqcoonPropertiesActive(features, deps.repoRoot, deps.env)
+  const soloVisibility = resolveSoloSchemaVisibility(deps)
   return RATTORNEY_MCP_TOOLS.filter((tool) => {
     if (tool.name === "create_session_worktree") return showWorktree
     if (tool.name === "focus_work") return showFocusWork
@@ -78,23 +80,20 @@ export function filterMcpTools(
         return cloned
       }
       if (tool.name === "create_task" || tool.name === "update_task") {
-        if (showReqcoon && showFocusWork) return tool
+        if (showReqcoon) return tool
         const cloned = structuredClone(tool) as {
           name: string
           inputSchema?: { properties?: Record<string, unknown> }
         }
         const props = cloned.inputSchema?.properties
-        if (props) {
-          if (!showReqcoon) delete props.requirements
-          if (!showFocusWork) {
-            delete props.taskFocus
-            delete props.focusStep
-          }
+        if (props && !showReqcoon) {
+          delete props.requirements
         }
         return cloned
       }
       return tool
     })
+    .map((tool) => pruneSoloSchema(tool, soloVisibility))
     .map((tool) => {
       const withSession =
         !requireSession || !sessionScopedTools.has(tool.name)

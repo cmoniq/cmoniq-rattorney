@@ -1,13 +1,17 @@
 For a **blocking** ambiguity (`"verdict": "blocking"`), record the question and wait for the
 developer's answer.
 
-A recorded question and a `blocking` verdict each stop **all** changes of the message, not only those
-of their request. When the message holds work that does not depend on the answer, leave the
-ambiguity out of the reading, finish and validate that work, and record the question after it.
+Without `blockedPaths`, a recorded question or `blocking` verdict stops **all** changes of the
+message. When only specific repo-relative paths depend on the answer (for example `migrations/`
+while importer and documentation edits are independent), pass `blockedPaths` on `ambiguity` or
+`clarify_request` (`--blocked-path` on CLI): writes whose resolved repo-relative paths are disjoint
+proceed, while writes overlapping `blockedPaths` and uncertain-scope or opaque commands still wait.
 
 ```bash
 rattorney request clarify --session "$RATTORNEY_SESSION_ID" --request "<request-id>" \
-  --question "First clarifying question?" --question "Second clarifying question?"
+  --question "First clarifying question?" --question "Second clarifying question?" \
+  [--blocked-path "migrations/"] \
+  [--on-no-reply '{"kind":"accepted|superseded","reason":"...","onSessionEnd":true,"afterHours":24}']
 ```
 
 When the developer answers, put `continues` on the new request to link it to the earlier one.

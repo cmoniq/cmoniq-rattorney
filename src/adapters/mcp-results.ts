@@ -7,6 +7,16 @@ export function textResult(text: string): JsonRpcResponse["result"] {
   return { content: [{ type: "text", text }] }
 }
 
+/** The result of a tool call that refused or could not complete the requested operation. */
+export function refusalResult(text: string): JsonRpcResponse["result"] {
+  return { content: [{ type: "text", text }], isError: true }
+}
+
+/** Whether an MCP tool result carries the standard `isError: true` refusal marker. */
+export function isToolErrorResult(result: unknown): boolean {
+  return result !== null && typeof result === "object" && (result as { isError?: unknown }).isError === true
+}
+
 /** The result of a tool call that answers with a document. */
 export function jsonResult(payload: unknown): JsonRpcResponse["result"] {
   return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] }

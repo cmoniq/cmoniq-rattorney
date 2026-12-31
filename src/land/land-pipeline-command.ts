@@ -54,6 +54,7 @@ interface CommandRun {
 /** Run the command of the repository and read what it printed. */
 function runCommand(command: string, timeoutMs: number): Promise<CommandRun> {
   return new Promise((resolve) => {
+    // connection: outside — a command that the repository names
     execFile(
       "/bin/sh",
       ["-c", command],

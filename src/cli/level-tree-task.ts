@@ -3,10 +3,10 @@ import { levelOf, type LevelNode } from "./levels.js"
 /**
  * The flags the group of the tasks reads before it dispatches.
  *
- * The session names the session that holds a claim and the blockers are resolved to their
+ * The session names the session that holds a claim and the named tasks are resolved to their
  * full ids before any subcommand runs, so every subcommand of the group takes them.
  */
-const TASK_GROUP_FLAGS = ["--session", "--blocked-by"]
+const TASK_GROUP_FLAGS = ["--session", "--blocked-by", "--conflicts-with"]
 
 /**
  * The levels of the tasks.
@@ -23,7 +23,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "create",
       "open a task with its checklist",
-      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags \"<t1,t2>\"] [--blocked-by \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>]]",
+      "--project <id> --title \"<title>\" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags \"<t1,t2>\"] [--blocked-by \"<id1,id2>\"] [--conflicts-with \"<id1,id2>\"] [--requirements \"<id1,id2>\"] [--verify \"<check>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>]]",
       [
         ...TASK_GROUP_FLAGS,
         "--project",
@@ -45,13 +45,15 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--handoff-summary",
         "--handoff-host",
         "--handoff-after",
+        "--json",
+        "--as-json",
       ],
     ),
     levelOf(
       "list",
       "the tasks of a project",
-      "[--project <id>] [--status \"<s1,s2>\"] [--effective \"<e1,e2>\"] [--chain <name>] [--tags \"<t1,t2>\"] [--handoff-to agent|human] [--host <name>] [--all]",
-      [...TASK_GROUP_FLAGS, "--project", "--status", "--effective", "--chain", "--tags", "--handoff-to", "--host", "--all"],
+      "[--session <id>] [--project <id>] [--status \"<s1,s2>\"] [--effective \"<e1,e2>\"] [--chain <name>] [--tags \"<t1,t2>\"] [--handoff-to agent|human] [--host <name>] [--all] [--json]",
+      [...TASK_GROUP_FLAGS, "--project", "--status", "--effective", "--chain", "--tags", "--handoff-to", "--host", "--all", "--json", "--as-json"],
     ),
     levelOf(
       "maintenance",
@@ -71,20 +73,20 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "ready",
       "the tasks that can be worked on now",
-      "[--project <id>] [--chain <name>] [--tags \"<t1,t2>\"] [--host <name>] [--ignore-room-plan]",
-      [...TASK_GROUP_FLAGS, "--project", "--chain", "--tags", "--host", "--ignore-room-plan"],
+      "[--session <id>] [--project <id>] [--chain <name>] [--tags \"<t1,t2>\"] [--host <name>] [--ignore-room-plan] [--json]",
+      [...TASK_GROUP_FLAGS, "--project", "--chain", "--tags", "--host", "--ignore-room-plan", "--json", "--as-json"],
     ),
     levelOf(
       "show",
       "one task in full",
-      "<id> [--md] [--diff --since <time>]",
-      [...TASK_GROUP_FLAGS, "--md", "--diff", "--since"],
+      "<id> [--session <id>] [--md] [--diff --since <time>] [--json]",
+      [...TASK_GROUP_FLAGS, "--md", "--diff", "--since", "--json", "--as-json"],
     ),
     levelOf(
       "history",
       "every earlier version of a task",
-      "<id> [--md]",
-      [...TASK_GROUP_FLAGS, "--md"],
+      "<id> [--md] [--json]",
+      [...TASK_GROUP_FLAGS, "--md", "--json", "--as-json"],
     ),
     levelOf(
       "supersede-attempt",
@@ -113,8 +115,8 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "claim",
       "take a task for a session",
-      "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]",
-      [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min", "--ignore-handoff"],
+      "<id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff] [--parallel]",
+      [...TASK_GROUP_FLAGS, "--worktree", "--branch", "--lease-min", "--ignore-handoff", "--parallel"],
     ),
     levelOf(
       "renew",
@@ -146,7 +148,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
     levelOf(
       "update",
       "move a task to another state or update its content",
-      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]",
+      "<id> [--title \"<title>\"] [--body \"<md>\" | --body-file <path> | --stdin] [--project <id>] [--chain <name> | --clear-chain] [--tags \"<t1,t2>\" | --clear-tags | --add-tag \"<t1,t2>\" | --remove-tag \"<t1,t2>\"] [--blocked-by \"<id1,id2>\" | --clear-blocked-by] [--conflicts-with \"<id1,id2>\" | --clear-conflicts-with] [--expect \"<old1,old2|none>\"] [--requirements \"<id1,id2>\"] [--status backlog|open|ongoing|blocked] [--batch-model <model> --room-estimate <share>] [--task-focus '<json>'] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary \"<text>\" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]",
       [
         ...TASK_GROUP_FLAGS,
         "--title",
@@ -161,6 +163,7 @@ export const TASK_LEVEL: LevelNode = levelOf(
         "--add-tag",
         "--remove-tag",
         "--clear-blocked-by",
+        "--clear-conflicts-with",
         "--expect",
         "--requirements",
         "--status",

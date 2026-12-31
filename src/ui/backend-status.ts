@@ -3,7 +3,7 @@ import { configPath, loadConfig } from "../charter/config.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import { CouchDBStore } from "../store/couchdb.js"
 import { MemoryStore } from "../store/memory.js"
-import type { OfflineDb } from "../store/offline/outbox.js"
+import { outboxKey, type OfflineDb } from "../store/offline/outbox.js"
 import { RemoteHttpStore } from "../store/remote.js"
 import { SplitStore, unwrapCachedRemoteStore } from "../store/split-store.js"
 import { SqliteStore } from "../store/sqlite/sqlite-store.js"
@@ -27,6 +27,7 @@ export interface BackendLegStatus {
 }
 
 export interface ParkedConflictSummary {
+  readonly conflictId: string
   readonly db: OfflineDb
   readonly recordId: string
   readonly shortId?: string
@@ -172,8 +173,8 @@ function buildCacheLeg(offline: BackendOfflineDetails): BackendLegStatus {
     owns: ["Snapshot reads", "Write outbox"],
     endpoint: sanitizeEndpoint(offline.cacheDir),
     roleSummary: offline.degraded
-      ? "Board unreachable: serving cached work-item snapshots and queueing writes in the outbox until reconnect."
-      : "Mirrors shared work-item snapshots locally and buffers writes if the board goes offline.",
+      ? "Remote server unreachable: serving cached work-item snapshots and queueing writes in the outbox until reconnect."
+      : "Mirrors shared work-item snapshots locally and buffers writes if the remote server goes offline.",
   }
 }
 
@@ -191,16 +192,18 @@ function readParkedConflicts(cachedStore: ReturnType<typeof unwrapCachedRemoteSt
         ? (e.conflict!.boardValue as { title: string }).title
         : undefined)
     const shortId = e.db === "tasks" ? deriveShortTaskId(e.recordId) : undefined
+    const conflictId = outboxKey(e.db, e.recordId)
     return {
+      conflictId,
       db: e.db,
       recordId: e.recordId,
       ...(shortId ? { shortId } : {}),
       ...(title ? { title } : {}),
-      reason: e.conflict?.reason ?? e.reason ?? "Write conflicted with board revision",
+      reason: e.conflict?.reason ?? e.reason ?? "Write conflicted with remote revision",
       at: e.conflict?.at ?? e.updatedAt,
       ...(e.conflict?.session ? { session: e.conflict.session } : {}),
-      resolveCommand: `rattorney conflict resolve --id ${e.recordId}`,
-      keepCommand: `rattorney conflict resolve --id ${e.recordId} --keep`,
+      resolveCommand: `rattorney conflict resolve --id ${conflictId} --keep remote`,
+      keepCommand: `rattorney conflict resolve --id ${conflictId} --keep local`,
     }
   })
 }
@@ -273,7 +276,7 @@ export async function inspectBackendTopology(
         : "offline"
     const sharedLeg: BackendLegStatus = {
       id: "shared",
-      title: "Remote Board",
+      title: "Remote Server",
       kind: health.backend,
       state: sharedState,
       stateLabel: health.ok ? "Online" : offline?.degraded ? "Unreachable (cached)" : "Offline",
@@ -290,10 +293,10 @@ export async function inspectBackendTopology(
     if (offline) legs.push(buildCacheLeg(offline))
 
     let state: BackendOverallState = "healthy"
-    let badgeLabel = "Split · SQLite + Board"
+    let badgeLabel = "Split · SQLite + Remote"
     if (!localOk || (!health.ok && !offline?.degraded)) {
       state = "offline"
-      badgeLabel = !localOk ? "Split · Local error" : "Split · Board offline"
+      badgeLabel = !localOk ? "Split · Local error" : "Split · Remote offline"
     } else if (offline?.degraded) {
       state = "degraded"
       badgeLabel = "Split · Offline cache"
@@ -306,15 +309,15 @@ export async function inspectBackendTopology(
     }
 
     const headline = offline
-      ? "Split mode: Local SQLite + Remote Board + Offline Cache"
-      : "Split mode: Local SQLite + Remote Board"
+      ? "Split mode: Local SQLite + Remote Server + Offline Cache"
+      : "Split mode: Local SQLite + Remote Server"
     const summary = offline?.degraded
-      ? "Session contracts stay local in SQLite; the remote board is unreachable, so tasks are being served from the offline cache snapshot."
+      ? "Session contracts stay local in SQLite; the remote server is unreachable, so tasks are being served from the offline cache snapshot."
       : offline && offline.parkedConflicts > 0
-        ? `Session contracts run locally in SQLite while shared work items sync with the remote board (${plural(offline.parkedConflicts, "parked conflict")} waiting in the offline cache).`
+        ? `Session contracts run locally in SQLite while shared work items sync with the remote server (${plural(offline.parkedConflicts, "parked conflict")} waiting in the offline cache).`
         : offline
-          ? "Session contracts run locally in SQLite while tasks, incidents, and memories sync with the remote board (backed by an active offline cache)."
-          : "Session contracts run locally in SQLite while tasks, incidents, and memories talk directly to the remote board."
+          ? "Session contracts run locally in SQLite while tasks, incidents, and memories sync with the remote server (backed by an active offline cache)."
+          : "Session contracts run locally in SQLite while tasks, incidents, and memories talk directly to the remote server."
 
     return { checkedAt, mode, state, badgeLabel, headline, summary, legs, ...(offline ? { offline } : {}), config }
   }
@@ -340,7 +343,7 @@ export async function inspectBackendTopology(
     const state: BackendOverallState =
       !health.ok && !offline?.degraded ? "offline" : offline?.degraded ? "degraded" : offline && (offline.parkedConflicts > 0 || offline.pendingWrites > 0) ? "attention" : "healthy"
     const badgeLabel =
-      state === "offline" ? "Remote · Offline" : state === "degraded" ? "Remote · Offline cache" : offline && offline.parkedConflicts > 0 ? `Remote · ${plural(offline.parkedConflicts, "conflict")}` : "Remote · Board"
+      state === "offline" ? "Remote · Offline" : state === "degraded" ? "Remote · Offline cache" : offline && offline.parkedConflicts > 0 ? `Remote · ${plural(offline.parkedConflicts, "conflict")}` : "Remote · Server"
     return {
       checkedAt,
       mode,

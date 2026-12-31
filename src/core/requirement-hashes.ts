@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from "node:fs"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { spawnSyncCommand } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 
 /**
  * The text hashes of the requirements, as reqcoon answers them.
@@ -126,6 +127,7 @@ async function loadReqcoonModule(env: NodeJS.ProcessEnv = process.env): Promise<
   }
   try {
     const href = `${pathToFileURL(indexPath).href}?sig=${encodeURIComponent(sig)}`
+    connectTo("reqcoon", "cli")
     const mod = (await import(href)) as ReqcoonHashesModule
     if (typeof mod.readRequirementTextHashes !== "function") return undefined
     loadedReqcoon = { indexPath, sig, mod }
@@ -157,6 +159,7 @@ function readEntriesFromCli(
 ): ParsedHashEntry[] | undefined {
   let result
   try {
+    connectTo("reqcoon", "cli")
     result = spawnSyncCommand("reqcoon", ["show", ...ids, "--hashes-only", "--json", "--root", root], {
       encoding: "utf8",
       timeout: LOOKUP_TIMEOUT_MS,

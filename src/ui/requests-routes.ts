@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
+import type { MessageRecord } from "../core/model.js"
+import { expireIdleNoReplyDefaults } from "../core/no-reply-expiry.js"
+import { mutateMessageRecord } from "../core/record-mutation.js"
 import type { Store } from "../store/types.js"
 import { SECURITY_HEADERS, sendJson, sendStoreUnavailable } from "./http-helpers.js"
 import {
@@ -6,7 +9,7 @@ import {
   type LiveRequestTagLookup,
   type LiveRequestsResponse,
 } from "./requests-model.js"
-import { buildSessionTimeline } from "./session-model.js"
+import { buildSessionTimeline, type SessionTimelineResponse } from "./session-model.js"
 
 const REQUEST_STREAM_POLL_MS = 2_000
 const REQUEST_STREAM_HEARTBEAT_MS = 15_000
@@ -14,6 +17,14 @@ const REQUEST_STREAM_HEARTBEAT_MS = 15_000
 export interface RequestsRouteOptions {
   readonly readTaskTags?: () => Promise<ReadonlyMap<string, readonly string[]>>
   readonly readIncidentTags?: () => Promise<ReadonlyMap<string, readonly string[]>>
+  readonly enrichLiveRequests?: (
+    payload: LiveRequestsResponse,
+    messages: readonly MessageRecord[],
+  ) => Promise<LiveRequestsResponse>
+  readonly enrichSessionTimeline?: (
+    payload: SessionTimelineResponse,
+    messages: readonly MessageRecord[],
+  ) => Promise<SessionTimelineResponse>
 }
 
 /** Build fail-open cached tag map readers from UI task/incident snapshot sources. */
@@ -114,9 +125,19 @@ export function createRequestsRouteController(
   const sseClients = new Set<{ stop: () => void }>()
 
   const readLiveRequests = async (): Promise<LiveRequestsResponse> => {
+    try {
+      await expireIdleNoReplyDefaults({
+        store,
+        changeRecord: (id, mutate) => mutateMessageRecord(store, id, mutate),
+        options: { nowMs: now() },
+      })
+    } catch {
+      // Fail open on lazy expiry so Live Requests always renders.
+    }
     const messages = await store.listAllMessages({ openOnly: true })
     const tagLookup = await resolveTagLookup(store, messages, options)
-    return buildLiveRequestsOverview(messages, now(), tagLookup)
+    const base = buildLiveRequestsOverview(messages, now(), tagLookup)
+    return options?.enrichLiveRequests ? await options.enrichLiveRequests(base, messages) : base
   }
 
   return {
@@ -150,10 +171,14 @@ export function createRequestsRouteController(
             sendJson(res, 404, { error: "session_not_found", detail: `No messages found for session "${sessionId}".` }, headOnly)
             return true
           }
+          const baseTimeline = buildSessionTimeline(sessionId, messages, now())
+          const enrichedTimeline = options?.enrichSessionTimeline
+            ? await options.enrichSessionTimeline(baseTimeline, messages)
+            : baseTimeline
           sendJson(
             res,
             200,
-            buildSessionTimeline(sessionId, messages, now()),
+            enrichedTimeline,
             headOnly,
             {},
             req.headers["accept-encoding"],

@@ -1,6 +1,7 @@
 import type { BatchMarkingRead } from "../core/work-batch.js"
 import type { WorkEngine, WorkOutcome } from "../core/work-engine.js"
 import { UNFINISHED_STATUSES, type Task, type TaskFocusStepInput, type TaskStatus } from "../core/work-model.js"
+import { readConflictsWith } from "./conflicts-with-argument.js"
 import { coerceJsonArray } from "./json-array.js"
 import { BATCH_ARGUMENT_SCHEMA, readBatchMarkingArgument } from "./task-batch-argument.js"
 import {
@@ -9,7 +10,15 @@ import {
   type TaskHandoffRead,
 } from "./task-handoff-argument.js"
 import { readTaskWakeUpArgument, WAKE_UP_CREATE_SCHEMA, type TaskWakeUpRead } from "./task-wakeup-argument.js"
-import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
+import {
+  CHAIN_RULE,
+  FOCUS_STEP_LABEL_MAX_LENGTH,
+  FOCUS_STEP_PROFILE_MAX_LENGTH,
+  FOCUS_STEP_REQUIRED_EVIDENCE_MAX_LENGTH,
+  REQUIREMENT_ID_RULE,
+  TASK_FOCUS_ABILITY_RULE,
+  TASK_FOCUS_PROFILE_RULE,
+} from "../core/input-patterns.js"
 import { TAG_LIST_SCHEMA } from "../core/tags.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
 import { buildTaskRequirements, type RequirementLookup } from "../core/requirement-context.js"
@@ -29,16 +38,44 @@ import type { RequirementProjects } from "../core/requirement-projects.js"
 /** The description of the tool - the same words in the MCP server and in the OpenCode adapter. */
 export const TASK_CREATE_DESCRIPTION = "Create a task."
 
+const STEP_CAPABILITY_REF_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    profile: {
+      type: "string",
+      maxLength: FOCUS_STEP_PROFILE_MAX_LENGTH,
+      pattern: TASK_FOCUS_PROFILE_RULE.source,
+    },
+    abilities: {
+      type: "array",
+      items: { type: "string", pattern: TASK_FOCUS_ABILITY_RULE.source },
+    },
+  },
+}
+
 /** The schema of a taskFocus argument - shared across create_task and update_task. */
 export const TASK_FOCUS_ARGUMENT_SCHEMA = {
   type: "array",
-  description: "Ordered focus steps ({label, profile?, abilities?}); required for batch/audit-plans.",
+  description:
+    "Ordered focus steps ({label, requiredEvidence?, required?, recommended?, profile?, abilities?}); required for batch/audit-plans.",
   items: {
     type: "object",
+    additionalProperties: false,
     properties: {
-      label: { type: "string" },
-      profile: { type: "string" },
-      abilities: { type: "array", items: { type: "string" } },
+      label: { type: "string", maxLength: FOCUS_STEP_LABEL_MAX_LENGTH },
+      requiredEvidence: { type: "string", maxLength: FOCUS_STEP_REQUIRED_EVIDENCE_MAX_LENGTH },
+      required: STEP_CAPABILITY_REF_SCHEMA,
+      recommended: STEP_CAPABILITY_REF_SCHEMA,
+      profile: {
+        type: "string",
+        maxLength: FOCUS_STEP_PROFILE_MAX_LENGTH,
+        pattern: TASK_FOCUS_PROFILE_RULE.source,
+      },
+      abilities: {
+        type: "array",
+        items: { type: "string", pattern: TASK_FOCUS_ABILITY_RULE.source },
+      },
     },
     required: ["label"],
   },
@@ -55,6 +92,7 @@ export const TASK_CREATE_ARGUMENT_SCHEMA = {
     chain: { type: "string", pattern: CHAIN_RULE.source },
     tags: TAG_LIST_SCHEMA,
     blockedBy: { type: "array", items: { type: "string" } },
+    conflictsWith: { type: "array", items: { type: "string" }, description: "Tasks that must not run at the same time, in any order." },
     verification: { type: "array", items: { type: "string" } },
     requirements: {
       type: "array",
@@ -77,6 +115,7 @@ export interface TaskCreateArguments {
   chain?: string
   tags?: readonly unknown[]
   blockedBy?: string[]
+  conflictsWith?: string[]
   verification?: string[]
   /** The ids of the requirements that govern the task. */
   requirements?: string[]
@@ -130,6 +169,7 @@ export function requirementOptionsOf(root: string = process.cwd()): TaskRequirem
 export async function readTaskCreateArguments(args: Record<string, unknown>): Promise<TaskCreateArguments> {
   const checks = coerceJsonArray<unknown>(args.verification) ?? []
   const blockers = coerceJsonArray<unknown>(args.blockedBy) ?? []
+  const conflictsWith = readConflictsWith(args.conflictsWith)
   const requirementIds = coerceJsonArray<unknown>(args.requirements) ?? []
   const tags = args.tags !== undefined ? coerceJsonArray<unknown>(args.tags) ?? [args.tags] : undefined
   const project = typeof args.project === "string" ? args.project.trim() : ""
@@ -150,6 +190,7 @@ export async function readTaskCreateArguments(args: Record<string, unknown>): Pr
     ...(blockers.length > 0
       ? { blockedBy: blockers.filter((id): id is string => typeof id === "string") }
       : {}),
+    ...(conflictsWith?.length ? { conflictsWith } : {}),
     ...(checks.length > 0
       ? { verification: checks.filter((check): check is string => typeof check === "string") }
       : {}),
@@ -226,6 +267,7 @@ export async function applyTaskCreateArguments(
     ...(args.chain !== undefined ? { chain: args.chain } : {}),
     ...(args.tags !== undefined ? { tags: args.tags } : {}),
     blockedBy: args.blockedBy ?? [],
+    ...(args.conflictsWith?.length ? { conflictsWith: args.conflictsWith } : {}),
     verification: (args.verification ?? []).map((check) => ({ check })),
     ...(requirements.value.requirements ? { requirements: requirements.value.requirements } : {}),
     ...(requirements.value.context ? { requirementContext: requirements.value.context } : {}),

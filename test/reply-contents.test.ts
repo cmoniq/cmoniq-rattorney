@@ -180,3 +180,70 @@ test("a refused validation and a validation of an earlier message bring no reply
     assert.doesNotMatch(await face.validate(now!, "nonsense"), REPLY)
   })
 })
+
+test("open request holds surface in reply contents and force ACTION REQUIRED until lifted (SRQ-RAT-209, SRQ-RAT-226)", async (t) => {
+  await throughEachFace(t, async (face, _raise, engine) => {
+    // 1. Governing message request with an open hold forces ACTION REQUIRED even when validated completed.
+    await engine.recordPrompt({ session: SESSION, prompt: "Fix the import and show me the migration before running it." })
+    await face.read({
+      requests: [
+        {
+          title: "Fix importer and draft migration",
+          "requested-action": "Update importer and draft migration SQL",
+          "expected-result": "Importer fixed and migration SQL drafted for review",
+          holds: ["run the migration"],
+        },
+      ],
+    })
+    const req1 = (await engine.governingRecord(SESSION))!.requests[0]!.id
+    const answerWithHold = await face.validate(req1, "completed")
+    assert.match(answerWithHold, /\*\*Open holds\*\*/)
+    assert.match(answerWithHold, /- \*\*Fix importer and draft migration:\*\* `run the migration` \(held — awaits developer answer\)/)
+    assert.match(answerWithHold, /Close with `ACTION REQUIRED — do not close yet` \(an open hold awaits the developer's answer: "run the migration"\)\./)
+
+    // 2. Chat-only turn while earlier hold is still open also surfaces Open holds + ACTION REQUIRED.
+    await engine.recordPrompt({ session: SESSION, prompt: "How long will the migration take?" })
+    const chatAnswer = await face.read({ chat: "question about migration duration" })
+    assert.match(chatAnswer, /\*\*Open holds\*\*/)
+    assert.match(chatAnswer, /`run the migration`/)
+    assert.match(chatAnswer, /Close with `ACTION REQUIRED — do not close yet`/)
+
+    // 3. Even a default-backed judgement-needed request cannot emit SAFE TO CLOSE while an open hold is surfaced.
+    await engine.recordPrompt({ session: SESSION, prompt: "Draft the docs too." })
+    await face.read({
+      requests: [
+        {
+          title: "Draft importer docs",
+          "requested-action": "Write importer documentation",
+          "expected-result": "Documentation draft is ready for review",
+        },
+      ],
+    })
+    const req2 = (await engine.governingRecord(SESSION))!.requests[0]!.id
+    await engine.recordValidation({
+      session: SESSION,
+      requestId: req2,
+      verdict: "judgement-needed",
+      evidence: "draft written",
+      onNoReply: { kind: "accepted", reason: "keep drafted docs as written", onSessionEnd: true },
+    })
+    // Re-trigger via face on a clarifying question or fresh default-backed request with open hold:
+    await engine.recordPrompt({ session: SESSION, prompt: "Lift the migration hold now, run it." })
+    const liftReading = await face.read({
+      liftHolds: [{ request: req1, operation: "run the migration", answer: "Lift the migration hold now, run it." }],
+      requests: [
+        {
+          title: "Run migration",
+          "requested-action": "Execute the approved migration",
+          "expected-result": "Migration completes cleanly",
+        },
+      ],
+    })
+    assert.match(liftReading, /Lifted hold\(s\): "run the migration"/)
+    assert.doesNotMatch(liftReading, /Open hold\(s\):/)
+    const req3 = (await engine.governingRecord(SESSION))!.requests[0]!.id
+    const afterLift = await face.validate(req3, "completed")
+    assert.doesNotMatch(afterLift, /\*\*Open holds\*\*/)
+    assert.doesNotMatch(afterLift, /ACTION REQUIRED/)
+  })
+})

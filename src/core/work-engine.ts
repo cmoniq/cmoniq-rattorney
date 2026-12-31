@@ -7,10 +7,11 @@ import {
   type TaskHandoffInput,
 } from "./task-handoff.js"
 import { readQuotapusWeeklyShare, type ShareLeftReader } from "./quotapus-limits.js"
+import type { ReservationTelemetryOrigin } from "./reservation-telemetry.js"
 import { nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
 import type { WorkOutcome, WriteOptions } from "./work-outcome.js"
-import type { WorkEngineFocusOptions } from "./task-focus.js"
+import type { TaskCapabilityAssessment, WorkEngineFocusOptions } from "./task-focus.js"
 import { TaskFocusController, type UpdateFocusStepParams } from "./task-focus-engine.js"
 import {
   TaskChecklist,
@@ -41,7 +42,12 @@ import { findOpenRemediationTasks, type OpenRemediationTaskWarning } from "./inc
 
 export type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
 export type { ClaimParams, ReleaseParams } from "./task-lease.js"
-export type { PublishedFocusState, WorkEngineFocusOptions } from "./task-focus.js"
+export type {
+  MissingStepCapabilities,
+  PublishedFocusState,
+  TaskCapabilityAssessment,
+  WorkEngineFocusOptions,
+} from "./task-focus.js"
 
 /** Engine-level task list filter extending store `TaskFilter` with structured handoff selectors (`SRQ-RAT-211`). */
 export interface TaskListFilter extends TaskFilter {
@@ -90,10 +96,15 @@ export class WorkEngine {
     private readonly shareLeftReader: ShareLeftReader = readQuotapusWeeklyShare,
     focusOptions: WorkEngineFocusOptions = {},
   ) {
-    this.leases = new TaskLease(store, shareLeftReader)
-    this.checklist = new TaskChecklist(store, shareLeftReader)
     this.focus = new TaskFocusController(store, focusOptions)
+    this.leases = new TaskLease(store, shareLeftReader, (task) => this.focus.checkClaimCapabilities(task))
+    this.checklist = new TaskChecklist(store, shareLeftReader)
     this.publishEnv = focusOptions.env
+  }
+
+  /** Evaluate required step capabilities of a task against this machine's ability catalog (SRQ-RAT-182). */
+  assessTaskCapabilities(task: Pick<Task, "id" | "taskFocus">): TaskCapabilityAssessment {
+    return this.focus.assessTaskCapabilities(task)
   }
 
   // --- Tasks -----------------------------------------------------------------
@@ -261,6 +272,8 @@ export class WorkEngine {
     chain?: string
     tags?: readonly string[]
     host?: string
+    sessionId?: string
+    origin?: ReservationTelemetryOrigin
     now?: Date
     ignoreRoomPlan?: boolean
   }): Promise<Task[]> {

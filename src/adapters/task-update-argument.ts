@@ -7,6 +7,7 @@ import {
   type TaskFocusStepInput,
   type TaskStatus,
 } from "../core/work-model.js"
+import { readConflictsWith } from "./conflicts-with-argument.js"
 import { coerceJsonArray } from "./json-array.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
 import { TAG_LIST_SCHEMA } from "../core/tags.js"
@@ -46,6 +47,7 @@ export const TASK_UPDATE_DESCRIPTION = "Update task fields, tags, check, or note
 /** The schema of a focusStep advancement argument on update_task. */
 export const FOCUS_STEP_ARGUMENT_SCHEMA = {
   type: "object",
+  additionalProperties: false,
   description: 'Advance active focus step: {"action":"conclude","evidence":"..."} or {"action":"skip","reason":"..."}.',
   properties: {
     step: { type: "integer", description: "Optional 1-based step guard." },
@@ -64,6 +66,7 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
     body: { type: "string" },
     status: { type: "string", enum: [...UNFINISHED_STATUSES] },
     blockedBy: { type: "array", items: { type: "string" } },
+    conflictsWith: { type: "array", items: { type: "string" }, description: "Tasks that must not run at the same time, in any order." },
     project: { type: "string" },
     chain: { type: ["string", "null"], pattern: CHAIN_RULE.source, description: "null clears." },
     tags: { ...TAG_LIST_SCHEMA, description: "[] clears." },
@@ -101,6 +104,8 @@ export interface TaskUpdateArguments {
   status?: TaskStatus
   /** The predecessors of the task - the whole set, an empty list clears it. */
   blockedBy?: string[]
+  /** The conflicting tasks - the whole set, an empty list clears it on both sides. */
+  conflictsWith?: string[]
   /**
    * The predecessors the caller saw - the write is refused when they have moved on.
    *
@@ -155,6 +160,7 @@ export async function readTaskUpdateArguments(
   options?: { project?: string },
 ): Promise<TaskUpdateArguments> {
   const blockers = coerceJsonArray<unknown>(args.blockedBy)
+  const conflictsWith = readConflictsWith(args.conflictsWith)
   const requirementIds = coerceJsonArray<unknown>(args.requirements)
   const tags = args.tags !== undefined ? coerceJsonArray<unknown>(args.tags) ?? [args.tags] : undefined
   const addTags = args.addTags !== undefined ? coerceJsonArray<unknown>(args.addTags) ?? [args.addTags] : undefined
@@ -177,6 +183,7 @@ export async function readTaskUpdateArguments(
     ...(blockers !== undefined
       ? { blockedBy: blockers.filter((b): b is string => typeof b === "string") }
       : {}),
+    ...(conflictsWith ? { conflictsWith } : {}),
     ...(requirementIds !== undefined
       ? { requirements: requirementIds.filter((id): id is string => typeof id === "string") }
       : {}),
@@ -255,6 +262,7 @@ export async function applyTaskUpdateArguments(
     ...(args.body !== undefined ? { body: args.body } : {}),
     ...(args.status !== undefined ? { status: args.status } : {}),
     ...(args.blockedBy !== undefined ? { blockedBy: args.blockedBy } : {}),
+    ...(args.conflictsWith !== undefined ? { conflictsWith: args.conflictsWith } : {}),
     ...(args.project !== undefined ? { project: args.project } : {}),
     ...(args.chain !== undefined ? { chain: args.chain } : {}),
     ...(args.tags !== undefined ? { tags: args.tags } : {}),
@@ -277,11 +285,12 @@ export async function applyTaskUpdateArguments(
       ok: false,
       reason: "invalid-target",
       detail:
-        "Name what changes: status, blockedBy, project, chain, tags, addTags, removeTags, requirements, batch, taskFocus, focusStep, wakeUp, handoff, note or verification.",
+        "Name what changes: status, blockedBy, conflictsWith, project, chain, tags, addTags, removeTags, requirements, batch, taskFocus, focusStep, wakeUp, handoff, note or verification.",
     }
   }
 
   let task: Task | undefined
+  let warning: string | undefined
   if (Object.keys(patch).length > 0) {
     const res = await work.updateTask(taskId, patch, {
       ...(sessionId !== undefined ? { sessionId } : {}),
@@ -297,6 +306,7 @@ export async function applyTaskUpdateArguments(
       }
     }
     task = res.value
+    warning = res.warning
   }
   if (args.verification !== undefined) {
     const res = await applyVerificationArgument(work, taskId, args.verification, sessionId)
@@ -326,6 +336,8 @@ export async function applyTaskUpdateArguments(
     }
     task = res.value
   }
+  let missingRequiredCapabilities: WorkOutcome<Task>["missingRequiredCapabilities"]
+  let reassignmentHint: string | undefined
   if (args.focusStep !== undefined) {
     const res = await work.updateFocusStep({
       taskId,
@@ -333,13 +345,24 @@ export async function applyTaskUpdateArguments(
       ...(sessionId !== undefined ? { sessionId } : {}),
     })
     if (!res.ok || !res.value) {
+      if (res.violations?.length) reportInputRefusals(res.violations)
       return {
         ok: false,
         reason: res.reason,
         detail: res.detail ?? `The focus step of task ${taskId} could not be updated.`,
+        ...(res.violations ? { violations: res.violations } : {}),
       }
     }
     task = res.value
+    if (res.warning) warning = [warning, res.warning].filter(Boolean).join(" ")
+    if (res.missingRequiredCapabilities) missingRequiredCapabilities = res.missingRequiredCapabilities
+    if (res.reassignmentHint) reassignmentHint = res.reassignmentHint
   }
-  return { ok: true, value: task }
+  return {
+    ok: true,
+    value: task,
+    ...(warning ? { warning } : {}),
+    ...(missingRequiredCapabilities ? { missingRequiredCapabilities } : {}),
+    ...(reassignmentHint ? { reassignmentHint } : {}),
+  }
 }

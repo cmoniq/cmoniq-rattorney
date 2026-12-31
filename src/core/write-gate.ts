@@ -7,6 +7,7 @@
  */
 
 import { isShellTool, shellCommandOf } from "@cmoniq/cmoniq-ide-adapter"
+import { activeBlockingScopeOf, pathsOverlap, type ScopedBlockingEntry } from "./blocked-paths.js"
 import {
   evidenceState,
   hasAwaitingQuestions,
@@ -25,12 +26,22 @@ import {
   type MessageState,
 } from "./states.js"
 import { recordAfterRequest, requestChainOf } from "./request-chain.js"
-import { toolChangesSomething } from "./write-detect.js"
+import { classifyWriteTargets, toolChangesSomething } from "./write-detect.js"
+
+/** Explicit refusal category of the request-contract write gate. */
+export type WriteGateRefusalKind =
+  | "no_record"
+  | "chat_only"
+  | "reading"
+  | "blocked"
+  | "question"
+  | "unvalidated"
 
 export interface GateResult {
   allowed: boolean
   state?: MessageState | "none"
   recordId?: string
+  refusalKind?: WriteGateRefusalKind
   reason?: string
 }
 
@@ -93,6 +104,33 @@ export function openRequestCoversWork(earlierRecords: readonly MessageRecord[]):
   )
 }
 
+/** Format a refusal when a write matches or may affect a `blockedPaths`-scoped blocking question/ambiguity. */
+function scopedBlockingRefusal(params: {
+  recordId: string
+  state: typeof STATE_BLOCKED | typeof STATE_QUESTION
+  questionTool: string
+  entries: readonly ScopedBlockingEntry[]
+  matched?: { readonly writtenPath: string; readonly blockedPath: string; readonly entry: ScopedBlockingEntry }
+  uncertainReason?: string
+}): string {
+  const { recordId, state, questionTool, entries, matched, uncertainReason } = params
+  const wayOut =
+    state === STATE_BLOCKED
+      ? `Record your clarifying question(s) with "${questionTool}" and wait for the user's answer before running dependent or uncertain-scope writes.`
+      : "Wait for the user's answer before running dependent or uncertain-scope writes; writes whose resolved repo-relative paths are disjoint from blockedPaths may still proceed."
+  if (matched) {
+    return [
+      `REFUSED: write target "${matched.writtenPath}" overlaps blocked scope "${matched.blockedPath}" held by ${matched.entry.kind === "blocked" ? "blocking ambiguity" : "blocking question"} on request ${matched.entry.requestId} in ${recordId} ("${matched.entry.text}").`,
+      wayOut,
+    ].join(" ")
+  }
+  const scopes = [...new Set(entries.flatMap((entry) => entry.blockedPaths))].join(", ")
+  return [
+    `REFUSED: this write has uncertain scope (${uncertainReason ?? "target paths cannot be statically verified"}) while ${state === STATE_BLOCKED ? "a blocking ambiguity" : "blocking question(s)"} remain open in ${recordId} (blockedPaths: ${scopes}).`,
+    wayOut,
+  ].join(" ")
+}
+
 /**
  * Decide whether a tool call may change something.
  *
@@ -106,8 +144,10 @@ export function decideWriteGate(params: {
   tool: string
   input: Record<string, unknown>
   toolStyle: "cli" | "tools"
+  cwd?: string
+  repoRoot?: string
 }): GateResult {
-  const { record, earlierRecords, tool, input, toolStyle } = params
+  const { record, earlierRecords, tool, input, toolStyle, cwd, repoRoot } = params
   // A shell command that starts with `rattorney request`: the request command passes, and the
   // further commands are judged on the session state after it (SRQ-RAT-179).
   const chain = requestChainOf(tool, input)
@@ -123,6 +163,7 @@ export function decideWriteGate(params: {
     return {
       allowed: false,
       state: "none",
+      refusalKind: "no_record",
       reason: "No request of this session is on record. Nothing may be changed without a request on record.",
     }
   }
@@ -134,6 +175,7 @@ export function decideWriteGate(params: {
       allowed: false,
       state: STATE_WORKING,
       recordId: record.id,
+      refusalKind: "chat_only",
       reason: chatOnlyRefusal(record.id, readTool),
     }
   }
@@ -141,30 +183,123 @@ export function decideWriteGate(params: {
   const state = evidenceState(record)
   if (!GATED_STATES.has(state)) {
     // Also verify no open request carries an unasked blocking verdict.
-    const blocking = record.requests.find((r) => !hasAwaitingQuestions(r) && verdictOfRequest(r) === "blocking")
+    const blocking = record.requests.find((r) => !r.decision && !hasAwaitingQuestions(r) && verdictOfRequest(r) === "blocking")
     if (!blocking) return { allowed: true, state, recordId: record.id }
+    const scope = activeBlockingScopeOf(record)
+    if (scope.kind === "scoped") {
+      const classification = classifyWriteTargets(tool, input, cwd, repoRoot ?? record.repo)
+      if (classification.kind === "uncertain") {
+        return {
+          allowed: false,
+          state: STATE_BLOCKED,
+          recordId: record.id,
+          refusalKind: "blocked",
+          reason: scopedBlockingRefusal({
+            recordId: record.id,
+            state: STATE_BLOCKED,
+            questionTool,
+            entries: scope.entries,
+            uncertainReason: classification.reason,
+          }),
+        }
+      }
+      for (const writtenPath of classification.paths) {
+        for (const entry of scope.entries) {
+          const blockedPath = entry.blockedPaths.find((candidate) => pathsOverlap(writtenPath, candidate))
+          if (blockedPath) {
+            return {
+              allowed: false,
+              state: STATE_BLOCKED,
+              recordId: record.id,
+              refusalKind: "blocked",
+              reason: scopedBlockingRefusal({
+                recordId: record.id,
+                state: STATE_BLOCKED,
+                questionTool,
+                entries: scope.entries,
+                matched: { writtenPath, blockedPath, entry },
+              }),
+            }
+          }
+        }
+      }
+      return { allowed: true, state, recordId: record.id }
+    }
     return {
       allowed: false,
       state: STATE_BLOCKED,
       recordId: record.id,
+      refusalKind: "blocked",
       reason: `Request ${blocking.id} has a "blocking" ambiguity verdict. Record your clarifying question(s) with "${questionTool}" and wait for the user's answer.`,
     }
   }
 
+  if (state === STATE_BLOCKED || state === STATE_QUESTION) {
+    const scope = activeBlockingScopeOf(record)
+    if (scope.kind === "none") {
+      return { allowed: true, state, recordId: record.id }
+    }
+    if (scope.kind === "scoped") {
+      const classification = classifyWriteTargets(tool, input, cwd, repoRoot ?? record.repo)
+      const refusalKind: WriteGateRefusalKind = state === STATE_BLOCKED ? "blocked" : "question"
+      if (classification.kind === "uncertain") {
+        return {
+          allowed: false,
+          state,
+          recordId: record.id,
+          refusalKind,
+          reason: scopedBlockingRefusal({
+            recordId: record.id,
+            state,
+            questionTool,
+            entries: scope.entries,
+            uncertainReason: classification.reason,
+          }),
+        }
+      }
+      for (const writtenPath of classification.paths) {
+        for (const entry of scope.entries) {
+          const blockedPath = entry.blockedPaths.find((candidate) => pathsOverlap(writtenPath, candidate))
+          if (blockedPath) {
+            return {
+              allowed: false,
+              state,
+              recordId: record.id,
+              refusalKind,
+              reason: scopedBlockingRefusal({
+                recordId: record.id,
+                state,
+                questionTool,
+                entries: scope.entries,
+                matched: { writtenPath, blockedPath, entry },
+              }),
+            }
+          }
+        }
+      }
+      return { allowed: true, state, recordId: record.id }
+    }
+  }
+
   let reason: string
+  let refusalKind: WriteGateRefusalKind
   switch (state) {
     case STATE_BLOCKED:
+      refusalKind = "blocked"
       reason = `A request in ${record.id} carries a "blocking" ambiguity verdict. Record your clarifying question(s) with "${questionTool}" and stop until answered.`
       break
     case STATE_QUESTION:
+      refusalKind = "question"
       reason = `Clarification question(s) await the user's answer in ${record.id}. Stop and wait before changing anything.`
       break
     case STATE_UNVALIDATED:
+      refusalKind = "unvalidated"
       reason = `The response is on record in ${record.id}, but validation is missing. Call "${validationTool}" before changing anything.`
       break
     default:
+      refusalKind = "reading"
       reason = `The reading of ${record.id} is missing. Call "${readTool}" (or set "chat": "no task - read-only" for non-tasks) before changing anything.${buriedReadingHint(tool, input)}`
       break
   }
-  return { allowed: false, state, recordId: record.id, reason }
+  return { allowed: false, state, recordId: record.id, refusalKind, reason }
 }

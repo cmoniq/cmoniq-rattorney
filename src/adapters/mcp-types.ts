@@ -36,6 +36,8 @@ export interface RattorneyMcpDeps {
   defaultSession: string
   /** Shared hosts cannot infer the calling chat from a checkout. */
   requireSession?: boolean
+  /** True when serving remote network clients over HTTP (`rattorney serve /mcp`), not a solo local stdio install. */
+  networkService?: boolean
   /** Canonical repository root of the checkout the session works in (optional). */
   repoRoot?: string
   /** Ensure the worktree of the session exists and return the note naming it (optional). */

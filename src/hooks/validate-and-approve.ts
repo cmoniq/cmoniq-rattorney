@@ -81,6 +81,8 @@ export interface ValidateAndApproveParams {
   repoRoot?: string
   /** Optional explicit paths (e.g. CLI `--paths`); when omitted/empty, uses git-approved paths of the record. */
   paths?: string[]
+  /** Optional opt-in passive dead-man switch (`SRQ-RAT-217`, allowed only when verdict is `judgement-needed`). */
+  onNoReply?: unknown
   /** Optional per-batch cache so multi-item `validate_request` computes the git tree once. */
   treeCache?: ValidationTreeCache
 }
@@ -157,6 +159,7 @@ export async function validateAndApproveRequest(
     evidence: params.evidence,
     ...(validatedTree ? { validatedTree } : {}),
     ...(paths.length > 0 ? { validatedPaths: paths } : {}),
+    ...(params.onNoReply !== undefined ? { onNoReply: params.onNoReply } : {}),
   })
   const validatedRequestId =
     res.requestId ?? resolvedRequestId ?? res.record?.requests.find((r) => r.validation)?.id

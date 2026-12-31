@@ -71,6 +71,10 @@ export const WORK_TOOL_DEFINITIONS = [
         project: { type: "string" },
         status: { type: "string", description: "open, investigating, mitigated, resolved" },
         tags: { type: "array", items: { type: "string" } },
+        triage: {
+          type: "boolean",
+          description: "Include read-only triage signals.",
+        },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -113,6 +117,7 @@ export const WORK_TOOL_DEFINITIONS = [
         branch: { type: "string" },
         leaseMinutes: { type: "number" },
         ignoreHandoff: { type: "boolean" },
+        parallel: { type: "boolean", description: "Claim beside an ongoing conflicting task, only after the user has agreed." },
       },
       required: ["id"],
     },

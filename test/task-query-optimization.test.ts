@@ -144,6 +144,8 @@ test("CLI task list and MCP list_tasks forward status/statuses into store.listTa
   await mem.putTask(makeTask("task:resolved-1", { status: "resolved" }))
   const spy = spyOnStore(mem)
   const engine = new WorkEngine(spy.store)
+  /** The filter of the caller: the first query of a command; the next one asks for the ongoing tasks. */
+  const callerFilter = () => spy.listTaskFilters.splice(0)[0]
 
   const printed: string[] = []
   t.mock.method(getLogger(), "cprint", (_level: string, msg: string) => {
@@ -158,7 +160,7 @@ test("CLI task list and MCP list_tasks forward status/statuses into store.listTa
   assert.equal(rcMulti, 0)
   const parsedMulti = JSON.parse(printed.at(-1) ?? "[]") as Array<{ id: string }>
   assert.deepEqual(parsedMulti.map((item) => item.id).sort(), ["task:ongoing-1", "task:open-1"])
-  assert.deepEqual(spy.listTaskFilters.at(-1)?.statuses, ["open", "ongoing"])
+  assert.deepEqual(callerFilter()?.statuses, ["open", "ongoing"])
 
   const rcSingle = await runTaskSubcommand(
     "list",
@@ -166,7 +168,7 @@ test("CLI task list and MCP list_tasks forward status/statuses into store.listTa
     { store: spy.store, engine, session: "ses-test" },
   )
   assert.equal(rcSingle, 0)
-  assert.equal(spy.listTaskFilters.at(-1)?.status, "open")
+  assert.equal(callerFilter()?.status, "open")
 
   const mcpResp = await handleRattorneyMcpRequest(
     {
@@ -178,8 +180,9 @@ test("CLI task list and MCP list_tasks forward status/statuses into store.listTa
     { store: spy.store, engine: new RequestContractEngine(spy.store), work: engine, defaultSession: "ses-test" },
   )
   assert.ok(mcpResp && !mcpResp.error)
-  assert.equal(spy.listTaskFilters.at(-1)?.status, "open")
-  assert.equal(spy.listTaskFilters.at(-1)?.project, "rattorney")
+  const mcpFilter = callerFilter()
+  assert.equal(mcpFilter?.status, "open")
+  assert.equal(mcpFilter?.project, "rattorney")
 })
 
 test("task maintenance narrows store.listTasks to unfinished plus resolved maintenance passes", async (t) => {
@@ -217,7 +220,15 @@ test("task maintenance narrows store.listTasks to unfinished plus resolved maint
     process.chdir(origCwd)
   }
 
-  assert.equal(spy.listTaskFilters.length, 2)
+  assert.equal(spy.listTaskFilters.length, 3)
+  assert.ok(
+    spy.listTaskFilters.some((f) => f?.excludeChains?.includes("audit-plans")),
+    `Expected maintenance unfinished query to exclude audit-plans, got ${JSON.stringify(spy.listTaskFilters)}`,
+  )
+  assert.ok(
+    spy.listTaskFilters.some((f) => f?.claimedOnly === true),
+    `Expected maintenance query to fetch claimed tasks via claimedOnly, got ${JSON.stringify(spy.listTaskFilters)}`,
+  )
   for (const filter of spy.listTaskFilters) {
     assert.ok(
       filter && (filter.statuses !== undefined || filter.status !== undefined || filter.chain !== undefined),

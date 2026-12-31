@@ -153,6 +153,10 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     )
   }
 
+  async putTaskIfOnline(task: Task, expectedRev: string | undefined): Promise<boolean> {
+    return (await this.writeOnline("tasks", task.id, () => this.remote.putTaskIfMatch(task, expectedRev))).ok
+  }
+
   async putIncident(incident: Incident): Promise<Incident> {
     const saved = await this.write("incidents", incident.id, "put", "new", incident, () =>
       this.remote.putIncident(incident),
@@ -256,8 +260,11 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     return await this.syncEngine.sync(options)
   }
 
-  /** Resolve a parked conflict - in favour of the board or in favour of the client. */
-  async resolveConflict(key: string, keep: "board" | "client"): Promise<{ ok: boolean; message: string }> {
+  /** Resolve a parked conflict - in favour of the remote server or the local client. */
+  async resolveConflict(
+    key: string,
+    keep: "remote" | "local" | "board" | "client",
+  ): Promise<{ ok: boolean; message: string }> {
     return await this.syncEngine.resolveConflict(key, keep)
   }
 

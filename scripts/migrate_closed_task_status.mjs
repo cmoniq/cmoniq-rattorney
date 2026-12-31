@@ -15,10 +15,13 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = resolve(SCRIPT_DIR, "..")
 const DIST_ROOT = join(PROJECT_ROOT, "dist", "src")
 
+// connection: outside — the build of rattorney itself
 const { loadConfig } = await import(pathToFileURL(join(DIST_ROOT, "charter", "manager.js")).href)
+// connection: outside — the build of rattorney itself
 const { createStoreFromConfig } = await import(
   pathToFileURL(join(DIST_ROOT, "store", "factory.js")).href
 )
+// connection: outside — the build of rattorney itself
 const { SqliteStore } = await import(
   pathToFileURL(join(DIST_ROOT, "store", "sqlite", "sqlite-store.js")).href
 )

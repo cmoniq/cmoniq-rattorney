@@ -23,8 +23,11 @@ const DIST_ROOT = join(PROJECT_ROOT, "dist", "src")
 
 // The compiled modules are loaded from their file URL: a plain path is not a valid specifier
 // on every platform.
+// connection: outside — the build of rattorney itself
 const { CouchDBStore } = await import(pathToFileURL(join(DIST_ROOT, "store", "couchdb.js")).href)
+// connection: outside — the build of rattorney itself
 const { loadConfig } = await import(pathToFileURL(join(DIST_ROOT, "charter", "manager.js")).href)
+// connection: outside — the build of rattorney itself
 const { WORK_SCHEMA_VERSION } = await import(
 	pathToFileURL(join(DIST_ROOT, "core", "work-model.js")).href
 )

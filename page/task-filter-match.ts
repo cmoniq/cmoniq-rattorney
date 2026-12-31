@@ -86,6 +86,10 @@ export function matchesTaskFilter(
   const chain = overrides.chain !== undefined ? overrides.chain : state.chain
   const tag = overrides.tag !== undefined ? overrides.tag : state.tag
   const model = overrides.model !== undefined ? overrides.model : state.model
+  const host = overrides.host !== undefined ? overrides.host : state.host
+  const handoffTo = overrides.handoffTo !== undefined ? overrides.handoffTo : state.handoffTo
+  const excludeHumanHandoff =
+    overrides.excludeHumanHandoff !== undefined ? overrides.excludeHumanHandoff : state.excludeHumanHandoff
   const updatedWindow = overrides.updatedWindow !== undefined ? overrides.updatedWindow : state.updatedWindow
   const query = overrides.query !== undefined ? overrides.query : state.query
   const readyOnly = overrides.readyOnly !== undefined ? overrides.readyOnly : state.readyOnly
@@ -108,6 +112,20 @@ export function matchesTaskFilter(
   if (chain && item.chain !== chain) return false
   if (tag && !item.tags.includes(tag)) return false
   if (model && item.batch?.model !== model) return false
+  if (handoffTo === "any" && !item.handoff) return false
+  if (handoffTo === "human" && item.handoff?.to !== "human") return false
+  if (handoffTo === "agent" && item.handoff?.to !== "agent") return false
+  if (excludeHumanHandoff && item.holdReasons.includes("human-handoff")) return false
+  if (host) {
+    if (readyOnly) {
+      const taskHost = item.handoff?.host ?? item.delivery?.host
+      if (taskHost && taskHost !== host) return false
+    } else {
+      const matchesHandoffHost = item.handoff?.host === host
+      const matchesDeliveryHost = !item.handoff?.host && item.delivery?.host === host
+      if (!matchesHandoffHost && !matchesDeliveryHost) return false
+    }
+  }
   if (updatedWindow) {
     const updatedMs = Date.parse(item.updatedAt)
     if (Number.isNaN(updatedMs) || nowMs - updatedMs > WINDOW_MS[updatedWindow]) return false
@@ -133,7 +151,12 @@ export function matchesSharedScopeFilters(
   return matchesTaskFilter(
     item,
     state,
-    { activeOnly: false, statuses: new Set<TaskStatus>(), effectiveStatuses: new Set<EffectiveTaskStatus>() },
+    {
+      activeOnly: false,
+      statuses: new Set<TaskStatus>(),
+      effectiveStatuses: new Set<EffectiveTaskStatus>(),
+      excludeHumanHandoff: false,
+    },
     nowMs,
   )
 }

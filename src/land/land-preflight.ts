@@ -95,3 +95,35 @@ export function checkLandPreflight(options: LandPreflightOptions): LandPreflight
     .filter((line) => line !== "")
   return { problems, commits }
 }
+
+/**
+ * Read-only upstream check run before `land.before` without touching shared refs or holding
+ * `rattorney-land.lock`. Probes configured remotes via `ls-remote` so unreachable remotes fail
+ * immediately instead of running slow `before` hooks first.
+ */
+export function probeUnlockedUpstream(
+  repoRoot: string,
+  remote: string,
+  base: string,
+): { readonly ok: true; readonly upstream: string; readonly hasLocalRef: boolean } | { readonly ok: false; readonly message: string } {
+  if (remote === "") {
+    try {
+      git(repoRoot, ["rev-parse", "--verify", base])
+      return { ok: true, upstream: base, hasLocalRef: true }
+    } catch (cause) {
+      return { ok: false, message: (cause as Error).message }
+    }
+  }
+  try {
+    git(repoRoot, ["ls-remote", "--exit-code", remote, `refs/heads/${base}`])
+  } catch (cause) {
+    return { ok: false, message: (cause as Error).message }
+  }
+  const ref = `${remote}/${base}`
+  try {
+    git(repoRoot, ["rev-parse", "--verify", ref])
+    return { ok: true, upstream: ref, hasLocalRef: true }
+  } catch {
+    return { ok: true, upstream: ref, hasLocalRef: false }
+  }
+}

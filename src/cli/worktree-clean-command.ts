@@ -124,7 +124,8 @@ export async function runWorktreeCleanCommand(
   const keptEntries = result.entries
     .filter((e) => !e.removed)
     .map((e) => ({ path: e.path, reason: e.reason || "dry-run" }))
-  getLogger().info(WORKTREE_CLEANED, {
+  getLogger().info("cleaned linked worktrees", {
+    event: WORKTREE_CLEANED,
     repo: primary,
     apply,
     removed: removedPaths.length,

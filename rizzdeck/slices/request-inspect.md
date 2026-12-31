@@ -1,7 +1,7 @@
 ```bash
 rattorney request status  --session "$RATTORNEY_SESSION_ID"
 rattorney request session --session "$RATTORNEY_SESSION_ID" [--reading]
-rattorney request open
+rattorney request open [--session <id>] [--triage]
 rattorney request thread  --request "<request-id>"
 rattorney request close   --kind accepted|superseded --ids <id1,id2> [--reason "..."]
 ```

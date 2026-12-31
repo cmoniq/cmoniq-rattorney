@@ -211,7 +211,7 @@ test("each store says where the records live, and a local store never names Couc
   assert.ok(!couchdb.includes("local database of this machine"))
 
   const remote = compile({ backend: "remote" }).text
-  assert.match(remote, /HTTP service of the board/)
+  assert.match(remote, /remote HTTP service/)
   assert.match(remote, /fails closed/)
   assert.ok(!remote.includes("rattorney sync"), "without the offline cache there is nothing to replay")
 })

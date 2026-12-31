@@ -6,14 +6,30 @@ import {
   gitIsTreeApproved,
   gitRecordApprovedCommit,
 } from "../hooks/git.js"
+import { git } from "../hooks/git-commands.js"
 import { getCommitLedgerEntry } from "../hooks/ledger.js"
 import { boolFlag, parseArgs, strFlag } from "./args.js"
 import { printWithMarks } from "./context-output.js"
 import { commitPlan } from "../core/context-plans.js"
 import { printResult, reportRefusal, causeOf } from "../logging/output.js"
-import { failedRefusal, missingFlagRefusal } from "../logging/refusal-message.js"
+import { failedRefusal, missingFlagRefusal, refusalMessage } from "../logging/refusal-message.js"
 import { COMMIT_REFUSED } from "../logging/events.js"
 import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
+
+/** Maximum staged paths listed in a bare `commit approve` refusal. */
+const MAX_SHOWN_STAGED_PATHS = 20
+
+/** Currently staged paths in `cwd`, or an empty list if `cwd` is not a readable git checkout. */
+function readStagedPaths(cwd: string): string[] {
+  try {
+    return git(cwd, ["diff", "--cached", "--name-only"])
+      .split("\n")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+  } catch {
+    return []
+  }
+}
 
 /**
  * The `rattorney commit` command group.
@@ -51,22 +67,70 @@ async function runCommitSubcommand(
   }
   if (sub === "approve") {
     const fromSha = strFlag(flags, "from")
-    // The approval covers the paths it names. An approval without paths would cover the whole
-    // index - the workaround for a deletion - so it has to be asked for on purpose. The
-    // approval of a landing names the tree of an existing commit: its content comes from that
-    // commit, not from an index, so it needs no path.
-    if (positional.length === 0 && !boolFlag(flags, "all") && !fromSha) {
+    const useAll = boolFlag(flags, "all")
+    const useStaged = boolFlag(flags, "staged")
+    if (useStaged && (positional.length > 0 || useAll || fromSha)) {
       reportRefusal(
-        missingFlagRefusal("commit approve", "--all", "Name the paths the approval covers, or pass --all on purpose.", "  rattorney commit approve --all"), COMMIT_REFUSED)
+        refusalMessage({
+          verdict: "REFUSED: rattorney commit approve --staged cannot be combined with paths, --all, or --from.",
+          cause: "Pass only one approval target: explicit paths, --staged, --all, or --from <sha>.",
+          wayOut: "  rattorney commit approve --staged",
+        }),
+        COMMIT_REFUSED,
+      )
       return 2
     }
+    // The approval covers the paths it names. An approval without paths would cover the whole
+    // index - the workaround for a deletion - so it has to be asked for on purpose. `--staged`
+    // explicitly approves the current index tree and records every staged path. The approval of
+    // a landing names the tree of an existing commit, so it needs no path.
+    if (positional.length === 0 && !useAll && !useStaged && !fromSha) {
+      const staged = readStagedPaths(cwd)
+      const wayOutLines = ["  rattorney commit approve --staged", "  rattorney commit approve --all"]
+      if (staged.length > 0) {
+        wayOutLines.push(
+          `Currently staged (${staged.length}):`,
+          ...staged.slice(0, MAX_SHOWN_STAGED_PATHS).map((p) => `  ${p}`),
+          ...(staged.length > MAX_SHOWN_STAGED_PATHS ? [`  ... (${staged.length - MAX_SHOWN_STAGED_PATHS} more)`] : []),
+        )
+      }
+      reportRefusal(
+        missingFlagRefusal(
+          "commit approve",
+          "paths, --staged, or --all",
+          "Name the paths the approval covers, pass --staged for currently staged files, or pass --all on purpose.",
+          wayOutLines.join("\n"),
+        ),
+        COMMIT_REFUSED,
+      )
+      return 2
+    }
+    let approvePaths = positional
+    let precomputed: { readonly tree: string } | undefined
+    if (useStaged) {
+      const staged = readStagedPaths(cwd)
+      if (staged.length === 0) {
+        reportRefusal(
+          refusalMessage({
+            verdict: "REFUSED: rattorney commit approve --staged found no staged paths.",
+            cause: "The Git index has no staged changes to approve.",
+            wayOut: "  git add -- <paths> && rattorney commit approve --staged",
+          }),
+          COMMIT_REFUSED,
+        )
+        return 2
+      }
+      approvePaths = staged
+      precomputed = { tree: git(cwd, ["write-tree"]).trim() }
+    }
     const requestId = strFlag(flags, "request")
-    const res = await gitCommitApprove(deps.store, cwd, positional, {
+    const res = await gitCommitApprove(deps.store, cwd, approvePaths, {
       requestId,
       sessionId:
         strFlag(flags, "session") || agentSessionOf() || undefined,
       allowUnvalidated: Boolean(flags["allow-unvalidated"]),
       fromSha,
+      precomputed,
     })
     const confirmation = fromSha
       ? `Approved tree ${res.tree} of commit ${fromSha.slice(0, 8)} in ${res.repo}`

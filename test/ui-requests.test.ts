@@ -349,11 +349,13 @@ describe("rattorney UI live requests visualization API and SSE stream", () => {
     }
   })
 
-  it("renders Live Requests with one unified phase filter strip and no duplicate session/resume buttons on child cards (t-73035c)", async () => {
+  it("renders triage-first Live Requests with Needs you spotlight, compact active rows, folded stale sessions, and unwrapped worktree repo names (SRQ-RAT-212)", async () => {
     interface FakeNode {
       tagName: string
       className: string
       textContent: string
+      open?: boolean
+      title?: string
       dataset: Record<string, string>
       attributes: Record<string, string>
       style: Record<string, string>
@@ -403,49 +405,347 @@ describe("rattorney UI live requests visualization API and SSE stream", () => {
       const mod = (await import(new URL("../page/render-requests.js", import.meta.url).href)) as {
         renderLiveRequestsView: (...args: unknown[]) => void
       }
+      const ticketMod = (await import(new URL("../page/render-request-ticket.js", import.meta.url).href)) as {
+        formatCompactRequestId: (id: string) => string
+      }
+      const sessionMod = (await import(new URL("../page/render-session-drawer.js", import.meta.url).href)) as {
+        parseXmlTaskNotification: (prompt: string) => { label: string } | undefined
+      }
+
+      const nowMs = Date.parse("2026-12-26T18:06:00.000Z")
       const data = buildLiveRequestsOverview(
         [
           makeMessage({
-            id: "msg:2026-12-26T18-00-00-000Z:ses-dup",
-            session: "ses-dup",
+            id: "msg:2026-12-26T18-04-00-000Z:ses-ask",
+            session: "ses-ask",
+            stamp: "2026-12-26T18-04-00-000Z",
+            updatedAt: "2026-12-26T18:04:00.000Z",
+            ide: "antigravity",
+            repo: "/tmp/demo-repo/.worktrees/45f49ea9-76f6-4dfa-82c8-2031564f23a6",
+            branch: "session/ses-ask",
+            state: STATE_QUESTION,
+            requests: [
+              {
+                id: "2026-12-26T18-04-00-000Z_r1",
+                state: REQUEST_OPEN,
+                reading: { title: "Choose rollout direction" },
+                awaiting: ["Should we deploy option A or option B?"],
+              },
+            ],
+          }),
+          makeMessage({
+            id: "msg:2026-12-26T18-00-00-000Z:ses-active",
+            session: "ses-active",
             stamp: "2026-12-26T18-00-00-000Z",
+            updatedAt: "2026-12-26T18:00:00.000Z",
             ide: "opencode",
-            branch: "session/dup",
+            repo: "/tmp/demo-repo",
+            branch: "main",
             requests: [
               { id: "2026-12-26T18-00-00-000Z_r1", state: REQUEST_OPEN, reading: { title: "First live item" } },
               { id: "2026-12-26T18-00-00-000Z_r2", state: REQUEST_OPEN, reading: { title: "Second live item" } },
             ],
           }),
+          makeMessage({
+            id: "msg:2026-12-26T04-00-00-000Z:ses-stale",
+            session: "ses-stale",
+            stamp: "2026-12-26T04-00-00-000Z",
+            received: "2026-12-26T04:00:00.000Z",
+            updatedAt: "2026-12-26T04:00:00.000Z",
+            ide: "claude-code",
+            repo: "/tmp/demo-repo.worktrees/old-branch",
+            branch: "main",
+            requests: [
+              { id: "2026-12-26T04-00-00-000Z_r1", state: REQUEST_OPEN, reading: { title: "Stale 14h session" } },
+            ],
+          }),
         ],
-        Date.parse("2026-12-26T18:06:00.000Z"),
+        nowMs,
       )
 
+      // Worktree paths unwrap to real repo name instead of raw UUIDs
+      assert.equal(data.sessions.find((s) => s.session === "ses-ask")?.repoName, "demo-repo")
+      assert.equal(data.sessions.find((s) => s.session === "ses-stale")?.repoName, "demo-repo")
+
+      // Compact request IDs avoid leading-hyphen timestamp fragments
+      assert.equal(ticketMod.formatCompactRequestId("2026-12-26T18-04-00-000Z_r1"), "#r1")
+      assert.equal(ticketMod.formatCompactRequestId("2026-12-26T18-04-00-000Z_reading"), "reading")
+
+      // XML task notifications summarize cleanly
+      const parsedXml = sessionMod.parseXmlTaskNotification(
+        "<task-notification><status>completed</status><summary>Background build finished</summary></task-notification>",
+      )
+      assert.equal(parsedXml?.label, "Background build finished (completed)")
+
       const container = makeEl("section")
-      mod.renderLiveRequestsView(container, data, "all", "", "", "live", {}, false, null, {
-        onFilterChange: () => {},
-        onSessionChange: () => {},
+      mod.renderLiveRequestsView(
+        container,
+        data,
+        "all",
+        "",
+        "",
+        "live",
+        {},
+        false,
+        null,
+        {
+          onFilterChange: () => {},
+          onSessionChange: () => {},
+          onSelectRequest: () => {},
+          onLoadSession: () => {},
+          onResumeSession: () => {},
+          onSelectTask: () => {},
+          onRetry: () => {},
+        },
+        nowMs,
+      )
+
+      const allNodes = flatten(container)
+
+      // Three triage sections: Needs you spotlight, Active sessions (<2h), Stale sessions (>=2h folded)
+      const needsYouSec = allNodes.find((n) => n.dataset.liveSection === "needs-you")
+      const activeSec = allNodes.find((n) => n.dataset.liveSection === "active-sessions")
+      const staleFold = allNodes.find((n) => n.dataset.liveSection === "stale-sessions")
+      assert.ok(needsYouSec, "expected Needs you spotlight section")
+      assert.ok(fullText(needsYouSec).includes("Should we deploy option A or option B?"))
+      assert.ok(activeSec, "expected Active sessions flat row list")
+      assert.equal(flatten(activeSec).filter((n) => /\blc-card-ticket\b/.test(n.className)).length, 0, "active sessions must not nest cardstock tickets inside panels")
+      assert.ok(staleFold && staleFold.tagName === "DETAILS" && staleFold.open === false, "stale sessions (>=2h) must fold collapsed by default")
+
+      // Session actions appear once per session row (not duplicated per child request)
+      const timelineBtnsInActive = flatten(activeSec).filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Timeline")
+      const resumeBtnsInActive = flatten(activeSec).filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Resume in opencode")
+      assert.equal(timelineBtnsInActive.length, 1)
+      assert.equal(resumeBtnsInActive.length, 1)
+
+      // Phase strip omits permanent 0 buckets (Reading, Unvalidated, Validated)
+      const phaseStrip = allNodes.find((n) => /\blc-summary-strip\b/.test(n.className))
+      assert.ok(phaseStrip, "expected single phase lc-summary-strip")
+      const phaseText = fullText(phaseStrip)
+      assert.equal(phaseText.includes("Reading"), false, "zero-count Reading bucket should be omitted")
+      assert.equal(phaseText.includes("Unvalidated"), false, "zero-count Unvalidated bucket should be omitted")
+      assert.equal(phaseText.includes("Validated"), false, "zero-count Validated bucket should be omitted")
+
+      // Filter pills group by IDE instead of duplicate `main 1` branch pills
+      const idePills = allNodes.filter((n) => /\blc-choice-pill\b/.test(n.className)).map((n) => fullText(n).trim())
+      assert.ok(idePills.some((p) => p.startsWith("opencode")), "expected IDE filter pill")
+      assert.equal(idePills.some((p) => p.startsWith("main ")), false, "must not render duplicate main branch pills")
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDoc
+    }
+  })
+
+  it("attaches read-only advisory staleSignals in GET /api/requests and renders stale chips in Live and Overview views (SRQ-RAT-218)", async () => {
+    const store = new MemoryStore()
+    await store.init()
+    const closedTaskId = "task:2026-12-20T10-00-00-000Z-already-done"
+    await store.putTask({
+      schemaVersion: 1,
+      type: "task",
+      id: closedTaskId,
+      project: "rattorney",
+      title: "Already done",
+      status: "resolved",
+      resolution: "completed",
+      closedAt: "2026-12-25T10:00:00.000Z",
+      tags: [],
+      blockedBy: [],
+      verification: [],
+      notes: [],
+      commits: [],
+      requestIds: [],
+      body: "Done",
+      createdAt: "2026-12-20T10:00:00.000Z",
+      updatedAt: "2026-12-25T10:00:00.000Z",
+    })
+    await store.putMessage(
+      makeMessage({
+        id: "msg:2026-12-20T10-00-00-000Z:ses-stale-api",
+        session: "ses-stale-api",
+        stamp: "2026-12-20T10-00-00-000Z",
+        ide: "opencode",
+        branch: "session/ses-stale-api",
+        received: "2026-12-20T10:00:00.000Z",
+        updatedAt: "2026-12-20T10:05:00.000Z",
+        state: STATE_VALIDATED,
+        requests: [
+          {
+            id: "2026-12-20T10-00-00-000Z_r1",
+            state: REQUEST_OPEN,
+            reading: { title: "Stale linked-task request", taskId: closedTaskId },
+            validation: { verdict: "judgement-needed", evidence: "Waiting review" },
+          },
+        ],
+      }),
+    )
+
+    const server = await startRattorneyUiServer({ store, host: "127.0.0.1", port: 0 })
+    try {
+      const res = await fetch(`${server.url}api/requests`)
+      assert.equal(res.status, 200)
+      const data = (await res.json()) as LiveRequestsResponse
+      assert.equal(data.requests.length, 1)
+      assert.ok(data.requests[0]?.staleSignals?.includes("linked-task-closed"))
+      assert.ok(data.requests[0]?.staleSignals?.includes("idle-over-24h"))
+      assert.ok(data.sessions[0]?.staleSignals?.includes("linked-task-closed"))
+      assert.ok(data.sessions[0]?.staleSignals?.includes("idle-over-24h"))
+    } finally {
+      await server.close()
+    }
+
+    // Verify browser renderers surface advisory stale chips on Needs you spotlight, Live rows, and Overview
+    interface FakeNode {
+      tagName: string
+      className: string
+      textContent: string
+      title?: string
+      dataset: Record<string, string>
+      attributes: Record<string, string>
+      style: Record<string, string>
+      children: FakeNode[]
+      childElementCount: number
+      appendChild(child: FakeNode): FakeNode
+      replaceChildren(...nodes: FakeNode[]): void
+      setAttribute(name: string, value: string): void
+      addEventListener(): void
+    }
+    const makeEl = (tagName: string): FakeNode => ({
+      tagName: tagName.toUpperCase(),
+      className: "",
+      textContent: "",
+      dataset: {},
+      attributes: {},
+      style: {},
+      children: [],
+      get childElementCount() {
+        return this.children.filter((c) => c.tagName !== "#TEXT").length
+      },
+      appendChild(child: FakeNode) {
+        this.children.push(child)
+        return child
+      },
+      replaceChildren(...nodes: FakeNode[]) {
+        this.children = [...nodes]
+      },
+      setAttribute(name: string, value: string) {
+        this.attributes[name] = value
+      },
+      addEventListener() {},
+    })
+    const flatten = (root: FakeNode): FakeNode[] => [root, ...root.children.flatMap(flatten)]
+    const prevDoc = (globalThis as { document?: unknown }).document
+    ;(globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => makeEl(tag),
+      createTextNode: (text: string) => Object.assign(makeEl("#TEXT"), { textContent: text }),
+    }
+    try {
+      const spotlightMod = (await import(new URL("../page/render-live-spotlight.js", import.meta.url).href)) as {
+        renderLiveAttentionCard: (...args: unknown[]) => FakeNode
+      }
+      const sessionsMod = (await import(new URL("../page/render-live-sessions.js", import.meta.url).href)) as {
+        renderSessionRowList: (...args: unknown[]) => FakeNode
+      }
+      const overviewNeedsMod = (await import(new URL("../page/render-overview-needs.js", import.meta.url).href)) as {
+        renderOverviewNeedsSection: (...args: unknown[]) => FakeNode
+      }
+      const drawerMod = (await import(new URL("../page/render-record-drawer.js", import.meta.url).href)) as {
+        renderLiveRequestDrawer: (...args: unknown[]) => void
+      }
+      const nowMs = Date.parse("2026-12-30T12:00:00.000Z")
+      const reqItem = {
+        id: "r-stale-ui",
+        messageId: "msg:stale",
+        session: "ses-stale-ui",
+        ide: "opencode",
+        repoName: "demo",
+        title: "Review closed task",
+        phase: "judgement-needed",
+        needsAttention: true,
+        receivedAt: "2026-12-28T10:00:00.000Z",
+        updatedAt: "2026-12-28T10:05:00.000Z",
+        awaitingQuestions: [],
+        requirements: [],
+        tags: [],
+        pathsCount: 0,
+        paths: [],
+        staleSignals: ["linked-task-closed", "idle-over-24h"],
+        noReplyDefault: {
+          kind: "accepted" as const,
+          reason: "No reply means keep defaults",
+          onSessionEnd: true,
+          afterHours: 24,
+          armedAt: "2026-12-28T10:05:00.000Z",
+        },
+      }
+      const sessionGroup = {
+        session: "ses-stale-ui",
+        ide: "opencode",
+        repoName: "demo",
+        latestUpdatedAt: "2026-12-28T10:05:00.000Z",
+        needsAttentionCount: 1,
+        highestPhase: "judgement-needed",
+        staleSignals: ["linked-task-closed", "idle-over-24h"],
+        requests: [reqItem],
+      }
+
+      const card = spotlightMod.renderLiveAttentionCard(reqItem, nowMs, {}, {
         onSelectRequest: () => {},
         onLoadSession: () => {},
         onResumeSession: () => {},
         onSelectTask: () => {},
-        onRetry: () => {},
       })
-
-      const allNodes = flatten(container)
-      const loadSessionBtns = allNodes.filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Load session")
-      const resumeBtns = allNodes.filter((n) => n.tagName === "BUTTON" && fullText(n).trim() === "Resume in opencode")
-      assert.equal(loadSessionBtns.length, 1, "Load session should appear once in session header, not repeated per card")
-      assert.equal(resumeBtns.length, 1, "Resume in <ide> should appear once in session header, not repeated per card")
-
-      // Unified single phase filter strip (no bulky lc-kpi tiles and no second row of phase choice-pills)
-      const kpis = allNodes.filter((n) => /\blc-kpi\b/.test(n.className))
-      const summaryStrips = allNodes.filter((n) => /\blc-summary-strip\b/.test(n.className))
-      const phaseChoicePills = allNodes.filter(
-        (n) => /\blc-choice-pill\b/.test(n.className) && /All active|Needs Simon|Working|Reading/.test(fullText(n)),
+      const cardChips = flatten(card).filter((n) => Boolean(n.dataset.staleSignal))
+      assert.deepEqual(
+        cardChips.map((n) => n.dataset.staleSignal),
+        ["linked-task-closed", "idle-over-24h"],
       )
-      assert.equal(kpis.length, 0, "Live Requests should use compact lc-summary-strip instead of lc-kpi cards")
-      assert.equal(summaryStrips.length, 1, "Live Requests should render one unified lc-summary-strip phase filter")
-      assert.equal(phaseChoicePills.length, 0, "Live Requests must not stack a second row of phase filter pills")
+      assert.equal(flatten(card).find((n) => Boolean(n.dataset.noReplyDefault))?.dataset.noReplyDefault, "accepted")
+
+      const list = sessionsMod.renderSessionRowList([sessionGroup], nowMs, new Map(), {
+        onSelectRequest: () => {},
+        onLoadSession: () => {},
+        onResumeSession: () => {},
+        onSelectTask: () => {},
+      })
+      const rowChips = flatten(list).filter((n) => Boolean(n.dataset.staleSignal))
+      assert.deepEqual(
+        rowChips.map((n) => n.dataset.staleSignal),
+        ["linked-task-closed", "idle-over-24h"],
+      )
+      assert.equal(flatten(list).find((n) => Boolean(n.dataset.noReplyDefault))?.dataset.noReplyDefault, "accepted")
+
+      const overviewPanel = overviewNeedsMod.renderOverviewNeedsSection({
+        tasks: [],
+        liveRequests: [reqItem],
+        incidents: [],
+        parkedConflictsCount: 0,
+        conflicts: [],
+        localHost: "devbox",
+        nowMs,
+        callbacks: {
+          onSelectTask: () => {},
+          onLaunchTask: () => {},
+          onHandBackTask: () => {},
+          onSelectLiveRequest: () => {},
+          onResumeSession: () => {},
+          onSelectIncident: () => {},
+          onOpenLiveAttention: () => {},
+          onOpenTasksFilter: () => {},
+          onOpenBackend: () => {},
+        },
+      })
+      const overviewChips = flatten(overviewPanel).filter((n) => Boolean(n.dataset.staleSignal))
+      assert.deepEqual(
+        overviewChips.map((n) => n.dataset.staleSignal),
+        ["linked-task-closed", "idle-over-24h"],
+      )
+      assert.equal(flatten(overviewPanel).find((n) => Boolean(n.dataset.noReplyDefault))?.dataset.noReplyDefault, "accepted")
+
+      const drawerBadges = makeEl("div")
+      const drawerTitle = makeEl("h2")
+      const drawerBody = makeEl("div")
+      drawerMod.renderLiveRequestDrawer(drawerBadges, drawerTitle, drawerBody, reqItem, {}, () => {})
+      assert.equal(flatten(drawerBody).find((n) => Boolean(n.dataset.noReplyDefault))?.dataset.noReplyDefault, "accepted")
     } finally {
       ;(globalThis as { document?: unknown }).document = prevDoc
     }

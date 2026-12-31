@@ -65,7 +65,7 @@ export async function buildActiveClaimMatcher(
   store: Store,
   nowMs: number = Date.now(),
 ): Promise<(worktreePath: string, branch?: string) => boolean> {
-  const docs = await store.listTasks({ statuses: ["ongoing", "open", "blocked"] })
+  const docs = await store.listTasks({ statuses: ["ongoing", "open", "blocked"], claimedOnly: true })
   const claimedPaths = new Set<string>()
   const claimedSessions = new Set<string>()
   const claimedBranches = new Set<string>()

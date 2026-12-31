@@ -1,13 +1,19 @@
 import type { Incident, Task } from "../../core/work-model.js"
 import type { Memory } from "../../core/memory-model.js"
 import {
+  listOngoingTasks,
+  rollbackConflictingTaskClaim,
+  unapprovedOngoingConflicts,
+} from "../../core/task-conflicts.js"
+import {
   ConflictError,
   SchemaVersionError,
   StoreUnavailableError,
   UnknownOpError,
+  type StoredDoc,
 } from "../types.js"
 import type { RemoteHttpStore } from "../remote.js"
-import { type OfflineDb, type OutboxEntry, type ParkedConflict } from "./outbox.js"
+import { outboxKey, type OfflineDb, type OutboxEntry, type ParkedConflict } from "./outbox.js"
 import type { OfflineCache } from "./cache.js"
 import { outageCauseFromError, type OutageCause } from "./outage-marker.js"
 import { isSameRecord } from "./records.js"
@@ -119,7 +125,10 @@ export class OfflineSync {
   }
 
   /** Hand one queued write to the board and record what the board answered. */
-  private async push(entry: OutboxEntry): Promise<SyncOutcome> {
+  private async push(
+    entry: OutboxEntry,
+    options: { allowTaskConflict?: boolean } = {},
+  ): Promise<SyncOutcome> {
     const now = this.ctx.now().toISOString()
     const sent = entry.latest
     const cache = this.ctx.cache
@@ -128,7 +137,8 @@ export class OfflineSync {
     const base = entry.base === "new" ? undefined : entry.base
     try {
       if (entry.db === "tasks") {
-        await this.ctx.remote.putTaskIfMatch(sent as Task, base)
+        const parked = await this.pushTask(entry, sent as Task, base, now, options.allowTaskConflict === true)
+        if (parked) return parked
       } else if (entry.db === "incidents") {
         await this.ctx.remote.putIncidentIfMatch(sent as Incident, base)
       } else {
@@ -143,6 +153,80 @@ export class OfflineSync {
     return { db: entry.db, recordId: entry.recordId, state: "written" }
   }
 
+  /**
+   * Replay one queued task write, parking offline `open -> ongoing` claims that collide with an
+   * unapproved ongoing conflicting task on the remote board (`SRQ-RAT-224`).
+   */
+  private async pushTask(
+    entry: OutboxEntry,
+    sentTask: Task,
+    base: string | undefined,
+    now: string,
+    allowTaskConflict: boolean,
+  ): Promise<SyncOutcome | undefined> {
+    if (allowTaskConflict || sentTask.status !== "ongoing") {
+      await this.ctx.remote.putTaskIfMatch(sentTask, base)
+      return undefined
+    }
+    const boardDoc = await this.ctx.remote.getTask(entry.recordId)
+    // Editing or renewing a task that is already `ongoing` on the board is never a new conflict.
+    if (boardDoc?.value.status === "ongoing") {
+      await this.ctx.remote.putTaskIfMatch(sentTask, base)
+      return undefined
+    }
+    const preConflicts = unapprovedOngoingConflicts(sentTask, await listOngoingTasks(this.ctx.remote))
+    if (preConflicts.length > 0) {
+      return this.parkTaskClaimConflict(entry, sentTask, preConflicts, boardDoc, now)
+    }
+    await this.ctx.remote.putTaskIfMatch(sentTask, base)
+    const postConflicts = unapprovedOngoingConflicts(sentTask, await listOngoingTasks(this.ctx.remote))
+    if (postConflicts.length > 0) {
+      if (sentTask.claim) {
+        const restoreBase: Task = boardDoc?.value ?? { ...sentTask, status: "open" }
+        await rollbackConflictingTaskClaim(this.ctx.remote, restoreBase, sentTask.claim, now)
+      }
+      const afterRollback = await this.ctx.remote.getTask(entry.recordId)
+      return this.parkTaskClaimConflict(entry, sentTask, postConflicts, afterRollback ?? boardDoc, now)
+    }
+    return undefined
+  }
+
+  /** Park a queued offline claim that collides with an ongoing conflicting task on the board. */
+  private parkTaskClaimConflict(
+    entry: OutboxEntry,
+    sentTask: Task,
+    conflicts: readonly Task[],
+    boardDoc: StoredDoc<Task> | undefined,
+    now: string,
+  ): SyncOutcome {
+    const ongoing = conflicts
+      .map((other) => `${other.id} (${other.claim ? `session ${other.claim.sessionId}` : "an unknown session"})`)
+      .join(", ")
+    const key = outboxKey("tasks", sentTask.id)
+    const reason =
+      `REFUSED: offline claim of task ${sentTask.id} conflicts with ongoing task(s) on the remote server (${ongoing}). ` +
+      `Run \`rattorney sync resolve ${key} --keep remote\` to drop the offline claim or \`--keep local\` after user agreement to parallel work.`
+    const conflict: ParkedConflict = {
+      recordId: entry.recordId,
+      db: entry.db,
+      base: entry.base,
+      ...(boardDoc?.rev ? { boardRev: boardDoc.rev } : {}),
+      ...(boardDoc ? { boardValue: boardDoc.value } : {}),
+      refusedValue: sentTask,
+      reason,
+      at: now,
+      session: this.ctx.sessionId,
+    }
+    this.ctx.cache.outbox.put({
+      ...entry,
+      state: "parked",
+      reason,
+      conflict,
+      updatedAt: now,
+    })
+    return { db: entry.db, recordId: entry.recordId, state: "parked", reason }
+  }
+
   /** Classify an error returned by the board (§10.2). */
   private async classify(entry: OutboxEntry, err: unknown, now: string): Promise<SyncOutcome> {
     const cache = this.ctx.cache
@@ -151,12 +235,12 @@ export class OfflineSync {
       return { db: entry.db, recordId: entry.recordId, state: "pending" }
     }
     if (err instanceof SchemaVersionError) {
-      const reason = `the board refused the schema version ${err.foundVersion} (supported: ${err.supportedVersion})`
+      const reason = `the remote server refused the schema version ${err.foundVersion} (supported: ${err.supportedVersion})`
       cache.outbox.put({ ...entry, state: "rejected", reason, updatedAt: now })
       return { db: entry.db, recordId: entry.recordId, state: "rejected", reason }
     }
     if (err instanceof UnknownOpError) {
-      const reason = `the board does not know the operation ${err.op} - the write cannot be guarded`
+      const reason = `the remote server does not know the operation ${err.op} - the write cannot be guarded`
       cache.outbox.put({ ...entry, state: "rejected", reason, updatedAt: now })
       return { db: entry.db, recordId: entry.recordId, state: "rejected", reason }
     }
@@ -175,8 +259,8 @@ export class OfflineSync {
         refusedValue: entry.latest,
         reason:
           entry.db === "memories"
-            ? `the memory ${entry.recordId} exists on the board with a different body`
-            : `the board holds another version of ${entry.recordId}`,
+            ? `the memory ${entry.recordId} exists on the remote server with a different body`
+            : `the remote server holds another version of ${entry.recordId}`,
         at: now,
         session: this.ctx.sessionId,
       }
@@ -206,10 +290,13 @@ export class OfflineSync {
   }
 
   /**
-   * Resolve a parked conflict: "board" drops the refused write; "client" replays it against
-   * the revision the board holds now.
+   * Resolve a parked conflict: "remote" (legacy alias "board") drops the refused write;
+   * "local" (legacy alias "client") replays it against the revision the remote server holds now.
    */
-  async resolveConflict(key: string, keep: "board" | "client"): Promise<{ ok: boolean; message: string }> {
+  async resolveConflict(
+    key: string,
+    keep: "remote" | "local" | "board" | "client",
+  ): Promise<{ ok: boolean; message: string }> {
     const [db, recordId] = key.split("/")
     if (!db || !recordId) {
       return { ok: false, message: `The conflict "${key}" does not name a database and a document.` }
@@ -220,20 +307,23 @@ export class OfflineSync {
     if (entry.state !== "parked") {
       return { ok: false, message: `The entry "${key}" is ${entry.state}, not parked.` }
     }
-    if (keep === "board") {
+    if (keep === "remote" || keep === "board") {
       this.ctx.cache.outbox.remove(entry.db, entry.recordId)
-      return { ok: true, message: `The refused write of ${key} was dropped - the board's version stands.` }
+      return { ok: true, message: `The refused write of ${key} was dropped - the remote version stands.` }
     }
     const boardRev = entry.conflict?.boardRev
     if (!boardRev) {
       return {
         ok: false,
-        message: `The revision of ${key} on the board is unknown - a write that cannot be guarded must not land.`,
+        message: `The revision of ${key} on the remote server is unknown - a write that cannot be guarded must not land.`,
       }
     }
-    const outcome = await this.push({ ...entry, base: boardRev, state: "pending" })
+    const outcome = await this.push(
+      { ...entry, base: boardRev, state: "pending" },
+      { allowTaskConflict: true },
+    )
     if (outcome.state === "written" || outcome.state === "already-applied") {
-      return { ok: true, message: `The refused write of ${key} was written with the board's revision.` }
+      return { ok: true, message: `The refused write of ${key} was written with the remote server's revision.` }
     }
     return { ok: false, message: `The refused write of ${key} was not written: ${outcome.reason ?? outcome.state}.` }
   }

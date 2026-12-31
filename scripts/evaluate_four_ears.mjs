@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import {
   buildJudgePrompt,
   compareQualityReports,
@@ -175,6 +176,7 @@ function runJudge(mode, prompt, model, cmd) {
       maxBuffer: 2 * 1024 * 1024,
     })
   }
+  connectTo("agents", "cli")
   return execFileSync("bash", ["-lc", cmd], {
     input: prompt,
     encoding: "utf8",

@@ -1,5 +1,7 @@
+import { resolveParkedConflict, type ConflictKeepChoice } from "./action-client.js"
 import { el, formatDurationHours, formatRelativeTime, formatTimestamp, makeMetaChip } from "./element.js"
 import type { PageElements } from "./page-elements.js"
+import { renderConflictsInspector } from "./render-conflicts.js"
 
 export type BackendMode = "split" | "local" | "couchdb" | "remote" | "memory"
 export type BackendOverallState = "healthy" | "attention" | "degraded" | "offline"
@@ -19,6 +21,7 @@ export interface BackendLegStatus {
 }
 
 export interface ParkedConflictSummary {
+  readonly conflictId: string
   readonly db: "tasks" | "incidents" | "memories"
   readonly recordId: string
   readonly shortId?: string
@@ -104,63 +107,57 @@ function appendCode(parent: HTMLElement, text: string): void {
   parent.appendChild(el("code", "lc-mono", text))
 }
 
+function makeCallout(tone: "bad" | "warn", title: string, populate: (p: HTMLParagraphElement) => void): HTMLElement {
+  const box = el("div", "lc-explain-box")
+  box.dataset.tone = tone
+  const content = el("div")
+  content.appendChild(el("strong", "lc-explain-label", title))
+  const p = el("p", "backend-callout-text")
+  populate(p)
+  content.appendChild(p)
+  box.appendChild(content)
+  return box
+}
+
 function renderCallout(status: BackendTopologyStatus): HTMLElement | undefined {
   const offline = status.offline
   if (status.state === "offline") {
-    const box = el("div", "lc-explain-box")
-    box.dataset.tone = "bad"
-    const content = el("div")
-    content.appendChild(el("strong", "lc-explain-label", "Backend unreachable"))
     const failingLeg = status.legs.find((l) => l.state === "offline")
-    const p = el("p", "backend-callout-text")
-    if (failingLeg?.detail) p.appendChild(document.createTextNode(`${failingLeg.detail}. `))
-    p.appendChild(document.createTextNode("Run "))
-    appendCode(p, "rattorney store health")
-    p.appendChild(document.createTextNode(" to inspect connectivity and credentials."))
-    content.appendChild(p)
-    box.appendChild(content)
-    return box
+    return makeCallout("bad", "Backend unreachable", (p) => {
+      if (failingLeg?.detail) p.appendChild(document.createTextNode(`${failingLeg.detail}. `))
+      p.appendChild(document.createTextNode("Run "))
+      appendCode(p, "rattorney store health")
+      p.appendChild(document.createTextNode(" to inspect connectivity and credentials."))
+    })
   }
   if (offline?.degraded) {
-    const box = el("div", "lc-explain-box")
-    box.dataset.tone = "warn"
-    const content = el("div")
-    content.appendChild(el("strong", "lc-explain-label", "Degraded mode — serving offline cache"))
     const since = offline.offlineSince ? ` since ${formatTimestamp(offline.offlineSince)}` : ""
-    const p = el("p", "backend-callout-text")
-    p.appendChild(
-      document.createTextNode(
-        `Shared board unreachable${since}. Reads come from the local snapshot (${formatAgeSeconds(offline.snapshotAgeSeconds)} old); ${offline.pendingWrites} write(s) queued. Run `,
-      ),
-    )
-    appendCode(p, "rattorney sync")
-    p.appendChild(document.createTextNode(" once online."))
-    content.appendChild(p)
-    box.appendChild(content)
-    return box
+    return makeCallout("warn", "Degraded mode — serving offline cache", (p) => {
+      p.appendChild(
+        document.createTextNode(
+          `Shared remote server unreachable${since}. Reads come from the local snapshot (${formatAgeSeconds(offline.snapshotAgeSeconds)} old); ${offline.pendingWrites} write(s) queued. Run `,
+        ),
+      )
+      appendCode(p, "rattorney sync")
+      p.appendChild(document.createTextNode(" once online."))
+    })
   }
   if (offline && (offline.parkedConflicts > 0 || offline.pendingWrites > 0)) {
-    const box = el("div", "lc-explain-box")
-    box.dataset.tone = "warn"
-    const content = el("div")
-    content.appendChild(el("strong", "lc-explain-label", "Offline cache needs attention"))
-    const p = el("p", "backend-callout-text")
-    if (offline.parkedConflicts > 0) {
-      p.appendChild(document.createTextNode(`${offline.parkedConflicts} parked conflict(s) — inspect with `))
-      appendCode(p, "rattorney conflict list")
-      p.appendChild(document.createTextNode(" and resolve with "))
-      appendCode(p, "rattorney conflict resolve --id <id>")
-      p.appendChild(document.createTextNode("."))
-    }
-    if (offline.pendingWrites > 0) {
-      if (offline.parkedConflicts > 0) p.appendChild(document.createTextNode(" "))
-      p.appendChild(document.createTextNode(`${offline.pendingWrites} queued write(s) waiting to sync — run `))
-      appendCode(p, "rattorney sync")
-      p.appendChild(document.createTextNode("."))
-    }
-    content.appendChild(p)
-    box.appendChild(content)
-    return box
+    return makeCallout("warn", "Offline cache needs attention", (p) => {
+      if (offline.parkedConflicts > 0) {
+        p.appendChild(document.createTextNode(`${offline.parkedConflicts} parked conflict(s) — inspect with `))
+        appendCode(p, "rattorney conflict list")
+        p.appendChild(document.createTextNode(" and resolve with "))
+        appendCode(p, "rattorney conflict resolve --id <id>")
+        p.appendChild(document.createTextNode("."))
+      }
+      if (offline.pendingWrites > 0) {
+        if (offline.parkedConflicts > 0) p.appendChild(document.createTextNode(" "))
+        p.appendChild(document.createTextNode(`${offline.pendingWrites} queued write(s) waiting to sync — run `))
+        appendCode(p, "rattorney sync")
+        p.appendChild(document.createTextNode("."))
+      }
+    })
   }
   return undefined
 }
@@ -197,50 +194,14 @@ function renderLegCard(leg: BackendLegStatus, offline: BackendOfflineDetails | u
   return card
 }
 
-function renderConflictsInspector(
-  conflicts: readonly ParkedConflictSummary[],
-  onSelectTask?: (taskId: string) => void,
-): HTMLDetailsElement {
-  const fold = el("details", "lc-fold-card")
-  fold.open = true
-  fold.appendChild(el("summary", "", `Parked offline conflicts (${conflicts.length})`))
-  const body = el("div", "lc-fold-card-body conflict-list")
-  for (const item of conflicts) {
-    const card = el("div", "lc-card is-compact conflict-item")
-    card.dataset.tone = "warn"
-    const head = el("div", "lc-card-head")
-    const left = el("div", "chip-row")
-    left.appendChild(makeMetaChip(item.db, "warn"))
-    left.appendChild(el("strong", "", item.title ?? item.shortId ?? item.recordId))
-    if (item.shortId) left.appendChild(el("span", "lc-mono", item.shortId))
-    head.appendChild(left)
-    const right = el("div", "chip-row")
-    if (item.db === "tasks" && onSelectTask) {
-      const openBtn = el("button", "lc-text-button", "Inspect task")
-      openBtn.type = "button"
-      openBtn.addEventListener("click", () => onSelectTask(item.recordId))
-      right.appendChild(openBtn)
-    }
-    right.appendChild(el("span", "lc-small-print", formatTimestamp(item.at)))
-    head.appendChild(right)
-    card.appendChild(head)
-    card.appendChild(
-      el("p", "lc-small-print", `${item.reason}${item.session ? ` · session ${item.session}` : ""}`),
-    )
-    const cmds = el("div", "conflict-commands")
-    cmds.appendChild(el("code", "lc-mono", item.resolveCommand))
-    cmds.appendChild(el("code", "lc-mono", item.keepCommand))
-    card.appendChild(cmds)
-    body.appendChild(card)
-  }
-  fold.appendChild(body)
-  return fold
-}
-
 /** Controller managing the top-bar backend indicator button and collapsible topology panel. */
 export function createBackendStatusController(
   dom: PageElements,
   onSelectTask?: (taskId: string) => void,
+  callbacks: {
+    readonly onConflictResolved?: (backend: BackendTopologyStatus, message: string) => void
+    readonly onToast?: (message: string, tone?: "good" | "bad" | "accent") => void
+  } = {},
 ): BackendStatusController {
   let latest: BackendTopologyStatus | undefined
   let panelOpen = false
@@ -254,21 +215,33 @@ export function createBackendStatusController(
   const syncButton = (): void => {
     dom.backendBtn.setAttribute("aria-expanded", String(panelOpen))
     dom.backendPanel.hidden = !panelOpen
+    const popoverTitle = dom.syncPopover.querySelector("#sync-popover-title")
     if (!latest) {
+      dom.backendBtn.hidden = false
       dom.backendBtnLabel.textContent = "Backend…"
       dom.backendBtnDot.removeAttribute("data-tone")
       dom.syncBtnLabel.textContent = "Sync"
+      dom.syncBtnDot.hidden = false
       dom.syncBtnDot.removeAttribute("data-tone")
+      if (popoverTitle) popoverTitle.textContent = "Sync & storage"
       return
     }
+    const isSoloLocalHealthy = (latest.mode === "local" || latest.mode === "memory") && latest.state === "healthy"
     const tone = toneForOverall(latest.state)
+    dom.backendBtn.hidden = isSoloLocalHealthy
+    if (isSoloLocalHealthy && panelOpen) {
+      panelOpen = false
+      dom.backendPanel.hidden = true
+      dom.backendBtn.setAttribute("aria-expanded", "false")
+    }
     dom.backendBtnLabel.textContent = latest.badgeLabel
     dom.backendBtnDot.dataset.tone = tone
     dom.backendBtn.title = `${latest.headline} — ${latest.summary} (Click to inspect)`
+    dom.syncBtnDot.hidden = isSoloLocalHealthy
     dom.syncBtnDot.dataset.tone = tone
-    dom.syncBtnLabel.textContent =
-      latest.state === "offline" ? "Offline" : latest.state === "healthy" ? "Sync" : "Sync!"
-    dom.syncMenuBtn.title = `${latest.badgeLabel} — ${latest.headline}`
+    dom.syncBtnLabel.textContent = isSoloLocalHealthy ? "Refresh" : latest.state === "offline" ? "Offline" : latest.state === "healthy" ? "Sync" : "Sync!"
+    if (popoverTitle) popoverTitle.textContent = isSoloLocalHealthy ? "Refresh" : "Sync & storage"
+    dom.syncMenuBtn.title = isSoloLocalHealthy ? "Live auto-refresh & manual refresh" : `${latest.badgeLabel} — ${latest.headline}`
   }
 
   const renderPanel = (): void => {
@@ -312,7 +285,31 @@ export function createBackendStatusController(
     if (callout) body.appendChild(callout)
 
     if (latest.offline?.conflicts && latest.offline.conflicts.length > 0) {
-      body.appendChild(renderConflictsInspector(latest.offline.conflicts, onSelectTask))
+      const handleResolve = (
+        conflictId: string,
+        keep: ConflictKeepChoice,
+        btns: HTMLButtonElement[],
+        errorBox: HTMLElement,
+      ): void => {
+        errorBox.hidden = true
+        for (const b of btns) b.disabled = true
+        void resolveParkedConflict(conflictId, keep).then((res) => {
+          for (const b of btns) b.disabled = false
+          if (!res.ok) {
+            errorBox.replaceChildren(el("p", "note-body", res.detail))
+            errorBox.hidden = false
+            return
+          }
+          latest = res.backend
+          syncButton()
+          renderPanel()
+          callbacks.onConflictResolved?.(
+            res.backend,
+            `Resolved conflict (kept ${keep === "remote" || keep === "board" ? "remote" : "local"})`,
+          )
+        })
+      }
+      body.appendChild(renderConflictsInspector(latest.offline.conflicts, onSelectTask, handleResolve, callbacks.onToast))
     }
 
     const legsGrid = el("div", "backend-legs")
@@ -336,7 +333,7 @@ export function createBackendStatusController(
     if (latest.config.timeoutMs !== undefined) {
       configRow.appendChild(makeMetaChip(`${latest.config.timeoutMs} ms`, undefined, "Timeout"))
     }
-    configRow.appendChild(makeMetaChip("Store read-only", "open", "UI access"))
+    configRow.appendChild(makeMetaChip("Read + targeted actions", "open", "UI access"))
     body.appendChild(configRow)
 
     dom.backendPanel.appendChild(body)

@@ -14,6 +14,14 @@ export const CLI_REFUSED = "rattorney.cli.refused"
  * the texts of the run - the sink of the error output leaves these lines alone.
  */
 export const CALL_EVENTS = "rattorney.call."
+/**
+ * Prefix of archive-only reservation telemetry events (`rattorney.reservation.ended`,
+ * `rattorney.reservation.ready_omitted`): stored in the local structured log and kept off
+ * command stderr so successful read/claim commands stay quiet.
+ */
+export const RESERVATION_EVENTS = "rattorney.reservation."
+export const RESERVATION_ENDED = "rattorney.reservation.ended"
+export const RESERVATION_READY_OMITTED = "rattorney.reservation.ready_omitted"
 export const TASK_REFUSED = "rattorney.task.refused"
 export const TASK_WARNED = "rattorney.task.warned"
 export const INCIDENT_REFUSED = "rattorney.incident.refused"
@@ -21,8 +29,24 @@ export const INCIDENT_WARNED = "rattorney.incident.warned"
 export const MEMORY_REFUSED = "rattorney.memory.refused"
 export const MEMORY_NOTED = "rattorney.memory.noted"
 export const REQUEST_REFUSED = "rattorney.request.refused"
-/** A write was refused because the session focus was missing or stale (SRQ-RAT-175). */
+/** A focus call was refused (invalid focus or mandatory task-focus lock violation; SRQ-RAT-175, SRQ-RAT-182). */
 export const FOCUS_REFUSED = "rattorney.focus.refused"
+/** A write was allowed with a one-time advisory because optional session focus was missing or stale (SRQ-RAT-175). */
+export const FOCUS_ADVISED = "rattorney.focus.advised"
+/** Prefix of structured IDE hook gate telemetry events (archive-only; omitted from CLI stderr). */
+export const GATE_EVENTS = "rattorney.gate."
+export const WRITE_GATE_REFUSED = "rattorney.gate.write.refused"
+export const WRITE_GATE_ALLOWED = "rattorney.gate.write.allowed"
+export const MAIN_GUARD_REFUSED = "rattorney.gate.main_guard.refused"
+export const MAIN_GUARD_ALLOWED = "rattorney.gate.main_guard.allowed"
+export const PRIMARY_CHECKOUT_REFUSED = "rattorney.gate.primary_checkout.refused"
+export const PRIMARY_CHECKOUT_ALLOWED = "rattorney.gate.primary_checkout.allowed"
+export const SCOPE_GATE_REFUSED = "rattorney.gate.scope.refused"
+export const SCOPE_GATE_ALLOWED = "rattorney.gate.scope.allowed"
+export const REQUIREMENT_GATE_REFUSED = "rattorney.gate.requirement.refused"
+export const REQUIREMENT_GATE_ALLOWED = "rattorney.gate.requirement.allowed"
+export const READ_LIMIT_REFUSED = "rattorney.gate.read_limit.refused"
+export const READ_LIMIT_ALLOWED = "rattorney.gate.read_limit.allowed"
 /** A request id was accepted after its ISO punctuation was turned into hyphens. */
 export const REQUEST_ID_REPAIRED = "rattorney.request_id.repaired"
 /** The requirement context of a reading could not be checked - reqcoon did not answer. */
@@ -33,6 +57,13 @@ export const OFFLINE_REFUSED = "rattorney.offline.refused"
 export const STORE_REFUSED = "rattorney.store.refused"
 export const SERVICE_REFUSED = "rattorney.service.refused"
 export const UI_REFUSED = "rattorney.ui.refused"
+export const UI_HANDOFF_UPDATED = "rattorney.ui.handoff.updated"
+export const UI_HANDOFF_CLEARED = "rattorney.ui.handoff.cleared"
+export const UI_REQUEST_CLOSED = "rattorney.ui.request.closed"
+export const UI_VERIFICATION_UPDATED = "rattorney.ui.verification.updated"
+export const UI_CONFLICT_RESOLVED = "rattorney.ui.conflict.resolved"
+export const UI_SESSION_FOCUSED = "rattorney.ui.session.focused"
+export const UI_SESSION_MESSAGED = "rattorney.ui.session.messaged"
 export const PLUGIN_WARNED = "rattorney.plugin.warned"
 export const PLUGIN_NOTED = "rattorney.plugin.noted"
 /** A check of the plugin could not be carried out and let the work through. */

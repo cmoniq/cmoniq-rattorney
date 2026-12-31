@@ -1,36 +1,17 @@
+import { activeBlockedPathsOfRequest } from "../core/blocked-paths.js"
 import type { RequestContractEngine } from "../core/engine.js"
 import {
-  evidenceState,
-  formatValidationVerdict,
-  hasAwaitingQuestions,
-  isChatOnlyRecord,
-  isRequestInProgress,
-  phaseOfRequest,
-  questionsOfRequest,
-  type MessageRecord,
-  type MoodEntry,
-  type RequestEntry,
-  type RequirementContextSource,
+  evidenceState, formatValidationVerdict, hasAwaitingQuestions, isChatOnlyRecord,
+  isRequestInProgress, phaseOfRequest, questionsOfRequest,
+  type MessageRecord, type MoodEntry, type OpenHoldSummary, type RequestEntry, type RequestHold, type RequirementContextSource,
 } from "../core/model.js"
+import type { NoReplyDefault, NoReplyTrigger } from "../core/no-reply-default.js"
 
 /** Generic neutral sentiments suppressed from the contract state so only genuine tone cues surface. */
-const NEUTRAL_SENTIMENTS: ReadonlySet<string> = new Set([
-  "neutral",
-  "none",
-  "matter-of-fact",
-  "calm",
-  "normal",
-  "n/a",
-])
+const NEUTRAL_SENTIMENTS: ReadonlySet<string> = new Set(["neutral", "none", "matter-of-fact", "calm", "normal", "n/a"])
 
 /** Generic empty self-disclosure filler values suppressed from the contract state. */
-const NEUTRAL_DISCLOSURES: ReadonlySet<string> = new Set([
-  "none",
-  "none.",
-  "neutral",
-  "n/a",
-  "-",
-])
+const NEUTRAL_DISCLOSURES: ReadonlySet<string> = new Set(["none", "none.", "neutral", "n/a", "-"])
 
 /**
  * The contract state of a session, in the shape the rizzstructions service reads.
@@ -47,6 +28,8 @@ export interface ContractStateAmbiguity {
   readonly text: string
   /** Whether the ambiguity halts work until clarified. */
   readonly verdict: "blocking" | "unimportant"
+  /** Optional repo-relative paths/prefixes blocked by this ambiguity (`SRQ-RAT-002`, `SRQ-RAT-052`). */
+  readonly blockedPaths?: readonly string[]
 }
 
 /** Non-filler message-level four-ears context published alongside the contract state. */
@@ -77,6 +60,12 @@ export interface ContractStateRequestItem {
   readonly evidence?: string
   /** The questions that wait for the answer of the user. */
   readonly questions?: readonly string[]
+  /** Active repo-relative `blockedPaths` scope while blocking questions/ambiguity remain open (`SRQ-RAT-052`). */
+  readonly blockedPaths?: readonly string[]
+  /** Operations held back pending an explicit developer answer (`SRQ-RAT-226`). */
+  readonly holds?: readonly RequestHold[]
+  /** Opt-in passive dead-man switch armed on this request (`SRQ-RAT-217`). */
+  readonly noReplyDefault?: NoReplyDefault
 }
 
 /** One request that a decision settled in the message that is open. */
@@ -89,6 +78,8 @@ export interface ContractStateSettledItem {
   readonly kind: "accepted" | "superseded"
   /** The validation of the request bound its commit approval (D1/D27). */
   readonly commitUnlocked: boolean
+  /** Passive trigger when settled automatically via a `no-reply default` (`SRQ-RAT-217`). */
+  readonly autoExpired?: NoReplyTrigger
 }
 
 /** One request that is still in flight. */
@@ -175,6 +166,8 @@ export interface ContractStateSnapshot {
   readonly paths: readonly string[]
   /** The requests that a decision settled in the message that is open. */
   readonly settled: readonly ContractStateSettledItem[]
+  /** Open request holds relevant to the governing message (`SRQ-RAT-226`, `SRQ-RAT-209`). */
+  readonly openHolds?: readonly OpenHoldSummary[]
   /** The facts about the requirements of the workspace (the adapter knows them). */
   readonly requirements?: ContractRequirementFacts
   /** The store serves from its offline cache because the board is unreachable. */
@@ -237,6 +230,7 @@ export async function buildContractState(input: ContractStateInput): Promise<Con
   }
 
   const message = buildMessageContext(input.current)
+  const openHolds = await input.engine.collectRelevantOpenHolds(input.current, input.records)
 
   return {
     phase: evidenceState(input.current),
@@ -246,6 +240,7 @@ export async function buildContractState(input: ContractStateInput): Promise<Con
     activeRequests,
     paths: [...paths].sort(),
     settled: mergeSettled(settledItemsOfSession(input.records, input.current), input.settled),
+    ...(openHolds.length > 0 ? { openHolds } : {}),
     ...(input.requirements ? { requirements: input.requirements } : {}),
   }
 }
@@ -268,7 +263,11 @@ function buildMessageContext(record: MessageRecord): ContractStateMessageContext
 function ambiguityOf(request: RequestEntry): ContractStateAmbiguity | undefined {
   const amb = request.reading?.ambiguity
   if (!amb?.text?.trim()) return undefined
-  return { text: amb.text.trim(), verdict: amb.verdict }
+  return {
+    text: amb.text.trim(),
+    verdict: amb.verdict,
+    ...(amb.blockedPaths && amb.blockedPaths.length > 0 ? { blockedPaths: [...amb.blockedPaths] } : {}),
+  }
 }
 
 /**
@@ -288,11 +287,20 @@ export function settledItemsOfSession(
     for (const request of record.requests) {
       const decision = request.decision
       if (!decision) continue
-      if (Number.isFinite(since) && Date.parse(decision.at) < since) continue
+      const decidedMs = Date.parse(decision.at)
+      const noticedMs = decision.noticedAt ? Date.parse(decision.noticedAt) : Number.NaN
+      const effectiveMs = Number.isFinite(noticedMs) ? Math.max(decidedMs, noticedMs) : decidedMs
+      if (Number.isFinite(since) && effectiveMs < since) continue
       const meaning = meaningOf(request)
       if (!meaning) continue
       const title = titleOf(request)
-      settled.push({ meaning, ...(title ? { title } : {}), kind: decision.kind, commitUnlocked: false })
+      settled.push({
+        meaning,
+        ...(title ? { title } : {}),
+        kind: decision.kind,
+        commitUnlocked: false,
+        ...(decision.trigger ? { autoExpired: decision.trigger } : {}),
+      })
     }
   }
   return settled
@@ -361,6 +369,7 @@ async function buildRequestItem(
 
   const title = titleOf(request)
   const questions = questionsOfRequest(request)
+  const blockedPaths = activeBlockedPathsOfRequest(request)
   const higherGoal = request.reading?.["higher-goal"]?.trim()
   const ambiguity = ambiguityOf(request)
   return {
@@ -375,5 +384,8 @@ async function buildRequestItem(
     ...(ambiguity ? { ambiguity } : {}),
     ...(request.validation?.evidence ? { evidence: request.validation.evidence } : {}),
     ...(questions.length > 0 ? { questions } : {}),
+    ...(blockedPaths ? { blockedPaths } : {}),
+    ...(request.holds && request.holds.length > 0 ? { holds: request.holds } : {}),
+    ...(request.noReplyDefault ? { noReplyDefault: request.noReplyDefault } : {}),
   }
 }

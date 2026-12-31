@@ -14,6 +14,19 @@ export interface JsonFlag {
   readonly argv: readonly string[]
 }
 
+/** Subcommands whose `--json` flag accepts a JSON payload value rather than acting as a boolean switch. */
+export const JSON_VALUE_COMMANDS: ReadonlySet<string> = new Set([
+  "request reading",
+  "request clarify",
+  "request question",
+  "task plan",
+])
+
+/** Whether `group sub` uses `--json '<payload>'` as a value flag instead of a boolean output switch. */
+export function isJsonValueCommand(group: string | undefined, sub: string | undefined): boolean {
+  return JSON_VALUE_COMMANDS.has(`${group ?? ""} ${sub ?? ""}`)
+}
+
 /**
  * Take the `--json` switch out of the arguments.
  *

@@ -218,46 +218,49 @@ export class CouchDBStore extends CouchLedger implements Store {
   }
 
   async listTasks(filter?: TaskFilter): Promise<StoredDoc<Task>[]> {
+    const withExclusions = (selector: Record<string, unknown>): Record<string, unknown> => {
+      if (!filter?.excludeChains?.length) return selector
+      return {
+        ...selector,
+        $not: filter.excludeChains.length === 1 ? { chain: filter.excludeChains[0] } : { chain: { $in: [...filter.excludeChains] } },
+      }
+    }
     let docs: StoredDoc<Task>[]
     if (filter?.ids !== undefined) {
       if (filter.ids.length === 0) return []
       const fetched = await this.client.getWorkDocsByKeys<Task>(this.tasksDb, [...new Set(filter.ids)])
       docs = fetched.filter((doc) => doc.value.type === "task" && matchesTask(doc.value, filter))
     } else if (filter?.claimSession) {
-      const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, {
-        type: "task",
-        "claim.sessionId": filter.claimSession,
-      })
+      const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, withExclusions({ type: "task", "claim.sessionId": filter.claimSession }))
+      docs = fetched.filter((doc) => matchesTask(doc.value, filter))
+    } else if (filter?.claimedOnly) {
+      const selector: Record<string, unknown> = { type: "task", "claim.sessionId": { $gt: "" } }
+      if (filter.project) selector.project = filter.project
+      if (filter.chain) selector.chain = filter.chain
+      const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, withExclusions(selector))
       docs = fetched.filter((doc) => matchesTask(doc.value, filter))
     } else if (filter?.statuses !== undefined) {
-      const statuses = filter.status
-        ? filter.statuses.includes(filter.status)
-          ? [filter.status]
-          : []
-        : [...new Set(filter.statuses)]
+      const statuses = filter.status ? (filter.statuses.includes(filter.status) ? [filter.status] : []) : [...new Set(filter.statuses)]
       if (statuses.length === 0) return []
-      // Split status sets into single-status queries so CouchDB seeks `idx-status` instead of scanning all tasks.
-      const base: Record<string, unknown> = { type: "task" }
-      if (filter.project) base.project = filter.project
-      if (filter.chain) base.chain = filter.chain
-      if (filter.tags?.length) base.tags = { $all: [...filter.tags] }
-      const batches = await Promise.all(
-        statuses.map((status) => this.client.findWorkDocs<Task>(this.tasksDb, { ...base, status })),
-      )
+      const base = withExclusions({
+        type: "task",
+        ...(filter.project ? { project: filter.project } : {}),
+        ...(filter.chain ? { chain: filter.chain } : {}),
+        ...(filter.tags?.length ? { tags: { $all: [...filter.tags] } } : {}),
+      })
+      const batches = await Promise.all(statuses.map((status) => this.client.findWorkDocs<Task>(this.tasksDb, { ...base, status })))
       docs = batches.flat().filter((doc) => matchesTask(doc.value, filter))
     } else {
-      const selector: Record<string, unknown> = { type: "task" }
-      if (filter?.project) selector.project = filter.project
-      if (filter?.chain) selector.chain = filter.chain
-      if (filter?.status) selector.status = filter.status
-      if (filter?.tags?.length) selector.tags = { $all: [...filter.tags] }
-      docs = (await this.client.findWorkDocs<Task>(this.tasksDb, selector)).filter((doc) =>
-        matchesTask(doc.value, filter),
-      )
+      const selector = withExclusions({
+        type: "task",
+        ...(filter?.project ? { project: filter.project } : {}),
+        ...(filter?.chain ? { chain: filter.chain } : {}),
+        ...(filter?.status ? { status: filter.status } : {}),
+        ...(filter?.tags?.length ? { tags: { $all: [...filter.tags] } } : {}),
+      })
+      docs = (await this.client.findWorkDocs<Task>(this.tasksDb, selector)).filter((doc) => matchesTask(doc.value, filter))
     }
-    return docs.sort((a, b) =>
-      a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0,
-    )
+    return docs.sort((a, b) => (a.value.createdAt < b.value.createdAt ? -1 : a.value.createdAt > b.value.createdAt ? 1 : 0))
   }
 
   async listTaskIds(): Promise<string[]> {

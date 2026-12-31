@@ -693,4 +693,73 @@ test("after_unlocked hooks run after rattorney-land.lock is released so a concur
   assert.equal(readFileSync(lockStateFile, "utf8"), "UNLOCKED")
   assert.equal(existsSync(lockPath), false)
 })
+
+test("before hooks run before rattorney-land.lock is acquired so a slow before hook does not block a concurrent landing", async (t) => {
+  const fx = makeParallelFixture(t)
+  commitFile(fx.wt1, "one.txt", "from wt1\n", "work one")
+  commitFile(fx.wt2, "two.txt", "from wt2\n", "work two")
+
+  const lockPath = join(gitCommonDir(fx.repo), LAND_LOCK_FILE)
+  const startedFlag = join(fx.root, "wt1-before-started")
+  const wt2DoneFlag = join(fx.root, "wt2-landed-during-before")
+  const lockStateFile = join(fx.root, "lock-state-inside-before.txt")
+  const beforeScript = join(fx.root, "wait-in-before.mjs")
+  writeFileSync(
+    beforeScript,
+    [
+      "import { existsSync, writeFileSync } from 'node:fs'",
+      `writeFileSync(${JSON.stringify(lockStateFile)}, existsSync(${JSON.stringify(lockPath)}) ? 'LOCKED' : 'UNLOCKED')`,
+      `writeFileSync(${JSON.stringify(startedFlag)}, 'go')`,
+      "const deadline = Date.now() + 10_000",
+      `while (!existsSync(${JSON.stringify(wt2DoneFlag)}) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25))`,
+      `if (!existsSync(${JSON.stringify(wt2DoneFlag)})) process.exit(2)`,
+    ].join("\n"),
+    "utf8",
+  )
+
+  const opts = (wt: string, branch: string, extra: Partial<Parameters<typeof landBranch>[0]> = {}): Parameters<typeof landBranch>[0] => ({
+    repoRoot: wt, primaryRoot: fx.repo, worktreePath: wt, branch, base: "main", remote: "origin",
+    dryRun: false, keepWorktree: false, isPrimaryCheckout: false, commitFormatEnabled: false,
+    commitGateEnabled: false, documentationWarningEnabled: false, checkCommitFormat: () => [], checkLedger: () => [],
+    stamp: "2026-12-30T10-20-00-000Z",
+    ...extra,
+  })
+  const land1 = landBranch(opts(fx.wt1, "session/wt-1", {
+    hooks: { before: [`node ${JSON.stringify(beforeScript)}`], after: [], source: ".rattorney/land.json" },
+    stamp: "2026-12-30T10-20-01-000Z",
+  }))
+
+  const waitStart = Date.now()
+  while (!existsSync(startedFlag) && Date.now() - waitStart < 10_000) await new Promise((r) => setTimeout(r, 20))
+  assert.equal(existsSync(startedFlag), true, "wt1 entered before hook without waiting")
+
+  const res2 = await landBranch(opts(fx.wt2, "session/wt-2", { lockWaitMs: 500, stamp: "2026-12-30T10-20-02-000Z" }))
+  assert.equal(res2.ok, true, `wt2 landed while wt1 before hook was running: ${res2.problems.join("\n")}`)
+  writeFileSync(wt2DoneFlag, "done")
+
+  const res1 = await land1
+  assert.equal(res1.ok, true, res1.problems.join("\n"))
+  assert.equal(readFileSync(lockStateFile, "utf8"), "UNLOCKED")
+  assert.equal(existsSync(lockPath), false)
+  assert.equal(existsSync(join(fx.repo, "one.txt")), true)
+  assert.equal(existsSync(join(fx.repo, "two.txt")), true)
+})
+
+test("a failing before hook refuses immediately without waiting for or holding rattorney-land.lock", async (t) => {
+  const fx = makeParallelFixture(t)
+  commitFile(fx.wt1, "one.txt", "from wt1\n", "work one")
+  const held = await acquireLandLock({ repoRoot: fx.repo, branch: "session/holder", base: "main" })
+  assert.equal(held.ok, true)
+  t.after(() => { if (held.ok) held.release() })
+
+  const res = await landBranch({
+    repoRoot: fx.wt1, primaryRoot: fx.repo, worktreePath: fx.wt1, branch: "session/wt-1", base: "main", remote: "origin",
+    dryRun: false, keepWorktree: true, isPrimaryCheckout: false, commitFormatEnabled: false,
+    commitGateEnabled: false, documentationWarningEnabled: false, checkCommitFormat: () => [], checkLedger: () => [],
+    hooks: { before: ["exit 3"], after: [], source: ".rattorney/land.json" }, lockWaitMs: 50, stamp: "2026-12-30T10-21-00-000Z",
+  })
+  assert.equal(res.ok, false)
+  assert.match(res.problems.join("\n"), /failed before the landing/)
+  assert.doesNotMatch(res.problems.join("\n"), /held the repository landing lock/)
+})
 }

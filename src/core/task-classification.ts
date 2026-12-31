@@ -1,7 +1,9 @@
 import type { Store } from "../store/types.js"
 import { roomPlanIncludesNow } from "./room-plan.js"
+import { listOngoingTasks, ongoingConflictsOf } from "./task-conflicts.js"
 import { isHandoffFuture, isHandoffHuman } from "./task-handoff.js"
-import { isClaimActive, isTaskReady, isTerminalStatus, type Task, type TaskStatus } from "./work-model.js"
+import { evaluateTaskEligibility } from "./task-eligibility.js"
+import { isClaimActive, isTerminalStatus, type Task, type TaskStatus } from "./work-model.js"
 
 /**
  * Canonical derived task classification (`1A + 2A + 3A`).
@@ -78,10 +80,13 @@ export type TaskHoldReason =
   | "wake-up"
   | "handoff-wait"
   | "human-handoff"
+  | "conflicting-task"
 
-/** Options governing task classification (mirrors `isTaskReady`). */
+/** Options governing task classification (mirrors `evaluateTaskEligibility`). */
 export interface ClassifyTaskOptions {
   readonly ignoreRoomPlan?: boolean
+  /** Caller session id for session-aware reservation eligibility (`SRQ-RAT-220`). */
+  readonly sessionId?: string
 }
 
 /** Derived classification result for one task at a point in time. */
@@ -94,6 +99,9 @@ export interface TaskClassification {
   readonly claimActive: boolean
   readonly leaseExpired: boolean
   readonly isReady: boolean
+  readonly canClaim: boolean
+  readonly reservedBySelf: boolean
+  readonly reservedByOther: boolean
 }
 
 /** Whether a stored task status is terminal (including defensive handling of legacy closed values). */
@@ -170,6 +178,9 @@ function classifyWithContext(
       claimActive: false,
       leaseExpired: false,
       isReady: false,
+      canClaim: false,
+      reservedBySelf: false,
+      reservedByOther: false,
     }
     if (!sawCycle) memo.set(task.id, result)
     return { result, sawCycle }
@@ -179,7 +190,8 @@ function classifyWithContext(
   const leaseExpired = task.status === "ongoing" && !claimActive
   const handoffFuture = isHandoffFuture(task.handoff, nowMs)
   const handoffHuman = isHandoffHuman(task.handoff)
-  const isReady = isTaskReady(task, byId, nowMs, options)
+  const eligibility = evaluateTaskEligibility(task, byId, nowMs, options)
+  const isReady = eligibility.isReady
   const holdReasons: TaskHoldReason[] = []
   let effectiveStatus: EffectiveTaskStatus
 
@@ -217,9 +229,11 @@ function classifyWithContext(
     const waitingForQuota = Boolean(
       task.batch && !options.ignoreRoomPlan && !roomPlanIncludesNow(task.batch.roomPlan, nowMs),
     )
+    const conflictOngoing = ongoingConflictsOf(task, byId.values()).length > 0
     if (task.veto) holdReasons.push("vetoed")
     appendBlockerReasons(holdReasons, deadlockedBlockersCount, blockedPredecessorsCount, normalWaitingBlockersCount)
     if (waitingForQuota) holdReasons.push("quota-window")
+    if (conflictOngoing) holdReasons.push("conflicting-task")
     if (handoffFuture) holdReasons.push("handoff-wait")
     if (handoffHuman) holdReasons.push("human-handoff")
 
@@ -231,7 +245,7 @@ function classifyWithContext(
       effectiveStatus = "waiting"
     } else if (handoffHuman) {
       effectiveStatus = "blocked"
-    } else if (unresolvedBlockersCount > 0 || waitingForQuota) {
+    } else if (unresolvedBlockersCount > 0 || waitingForQuota || conflictOngoing) {
       effectiveStatus = "waiting"
     } else {
       effectiveStatus = "open"
@@ -247,6 +261,9 @@ function classifyWithContext(
     claimActive,
     leaseExpired,
     isReady,
+    canClaim: eligibility.canClaim,
+    reservedBySelf: eligibility.reservedBySelf,
+    reservedByOther: eligibility.reservedByOther,
   }
   if (!sawCycle) memo.set(task.id, result)
   return { result, sawCycle }
@@ -287,7 +304,9 @@ export function classifyTasks(
 }
 
 /**
- * Load every transitive `blockedBy` predecessor missing from `tasks` via targeted ID lookups.
+ * Load what the classification of `tasks` depends on: every transitive `blockedBy` predecessor
+ * missing from `tasks` via targeted ID lookups, and for an `open` task every `ongoing` task,
+ * because any of them can conflict with it.
  *
  * Ensures filtered listings (e.g. `--project alpha`) still inspect cross-project predecessors
  * accurately instead of mistaking unloaded tasks for missing/deadlocked blockers.
@@ -312,6 +331,11 @@ export async function loadPredecessorClosure(
       }
     }
     frontier = Array.from(new Set(nextFrontier))
+  }
+  if (tasks.some((task) => task.status === "open")) {
+    for (const ongoing of await listOngoingTasks(store)) {
+      if (!byId.has(ongoing.id)) byId.set(ongoing.id, ongoing)
+    }
   }
   return byId
 }

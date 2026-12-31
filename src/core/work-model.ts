@@ -1,8 +1,8 @@
 import type { RequirementContext, RequirementRefs } from "./model.js"
-import { roomPlanIncludesNow, type RoomPlan } from "./room-plan.js"
+import type { RoomPlan } from "./room-plan.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import type { TaskRequirementContext } from "./requirement-context.js"
-import { isHandoffBlockingReadiness, type TaskHandoff, type TaskHandoffInput } from "./task-handoff.js"
+import type { TaskHandoff, TaskHandoffInput } from "./task-handoff.js"
 import type { BatchMarking } from "./work-batch.js"
 
 export type { RequirementRefs, RequirementContext }
@@ -56,13 +56,29 @@ export type TaskNoteKind = "handoff" | "problem" | "info" | "decision"
 export type IncidentSeverity = "low" | "medium" | "high" | "critical"
 export type IncidentStatus = "open" | "investigating" | "mitigated" | "resolved"
 
+/** Capability references declared on one focus step (Rizzstructions vocabulary, stored declaratively). */
+export interface StepCapabilityRef {
+  readonly profile?: string
+  readonly abilities?: readonly string[]
+}
+
 /** One ordered focus step of a task (1-based position is array index + 1). */
 export interface TaskFocusStep {
   readonly label: string
+  /** Optional plain-language description of the evidence expected when concluding this step. */
+  readonly requiredEvidence?: string
+  /** Explicitly required capabilities (mandatory lower-bound lock; checked pre-claim). */
+  readonly required?: StepCapabilityRef
+  /** Recommended/optional help (delivered when available; never blocks claim or focus_work). */
+  readonly recommended?: StepCapabilityRef
+  /**
+   * Legacy fields retained on older stored tasks (read as `required` whenever `required` is absent;
+   * never silently downgraded to optional). Newly written steps store `required` / `recommended`
+   * and do not freeze machine-local `resolvedAbilities`.
+   */
   readonly profile?: string
   readonly abilities?: readonly string[]
-  /** Resolved union of profile abilities + inline abilities at write/activation time. */
-  readonly resolvedAbilities: readonly string[]
+  readonly resolvedAbilities?: readonly string[]
   readonly status: FocusStepStatus
   /** Required non-empty evidence note when status === "completed". */
   readonly evidence?: string
@@ -74,7 +90,12 @@ export interface TaskFocusStep {
 /** Input shape for authoring one focus step on create_task / update_task. */
 export interface TaskFocusStepInput {
   readonly label: string
+  readonly requiredEvidence?: string
+  readonly required?: StepCapabilityRef
+  readonly recommended?: StepCapabilityRef
+  /** Legacy shorthand normalized into `required.profile` (refused if `required.profile` is also set). */
   readonly profile?: string
+  /** Legacy shorthand normalized into `required.abilities` (refused if `required.abilities` is also set). */
   readonly abilities?: readonly string[]
 }
 
@@ -132,6 +153,7 @@ export interface TaskState {
   chain?: string
   tags?: string[]
   blockedBy: string[]
+  conflictsWith?: string[]
   handoff?: TaskHandoff
   verification: TaskVerificationItem[]
 }
@@ -171,8 +193,19 @@ export interface TaskClaim {
   branch?: string
   claimedAt: string
   leaseExpiresAt: string
+  /** The lease length that the claim or its latest renewal named; absent on claims of an older release. */
+  leaseMs?: number
   /** Monotonically incremented on every claim/re-claim; acts as a fencing token. */
   attempt: number
+  /** The conflicting tasks that were being worked on when the session claimed with `parallel: true`. */
+  parallelWith?: string[]
+}
+
+/** A short hold on an unclaimed task for the session that opened it. */
+export interface TaskReservation {
+  sessionId: string
+  reservedAt: string
+  expiresAt: string
 }
 
 /**
@@ -224,6 +257,10 @@ export interface Task extends TaskRequirementContext {
   tags?: string[]
   /** Predecessor task IDs that must be `resolved` before this task is ready. */
   blockedBy: string[]
+  /** Tasks that must not be worked on at the same time as this one, in no order. Both tasks carry the relation. */
+  conflictsWith?: string[]
+  /** The hold of the session that opened the task. It stands beside the claim and changes no status. */
+  reservation?: TaskReservation
   /** Active or last claim with lease + fencing attempt counter. */
   claim?: TaskClaim
   /** The batch marking: the task is work that quotapus runs. */
@@ -271,6 +308,7 @@ export interface TaskPatch extends TaskRequirementContext {
   /** Tags to remove incrementally from the task. */
   removeTags?: readonly unknown[]
   blockedBy?: string[]
+  conflictsWith?: string[]
   project?: string
   requirements?: RequirementRefs[]
   worktree?: string
@@ -325,23 +363,12 @@ export function isClaimActive(claim: TaskClaim | undefined, nowMs: number): bool
   return !Number.isNaN(expiry) && expiry > nowMs
 }
 
-/**
- * Whether a task is ready now: not vetoed (`SRQ-RAT-207`), `open` (or `ongoing` with an
- * expired lease), unclaimed, every `blockedBy` predecessor `resolved`, and (for batch tasks
- * unless `ignoreRoomPlan`) covered by the current quotapus 5-hour window (`SRQ-RAT-145`).
- */
-export function isTaskReady(
-  task: Task,
-  dependencies: ReadonlyMap<string, Task>,
-  nowMs: number = Date.now(),
-  options: { readonly ignoreRoomPlan?: boolean } = {},
-): boolean {
-  if (task.veto) return false
-  if (isClaimActive(task.claim, nowMs)) return false
-  if (task.status !== "open" && task.status !== "ongoing") return false
-  if (isHandoffBlockingReadiness(task.handoff, nowMs)) return false
-  if (task.batch && !options.ignoreRoomPlan && !roomPlanIncludesNow(task.batch.roomPlan, nowMs)) return false
-  return task.blockedBy.every((id) => dependencies.get(id)?.status === "resolved")
+/** Whether a reservation still holds its task. */
+export function isReservationActive(
+  reservation: TaskReservation | undefined,
+  nowMs: number,
+): reservation is TaskReservation {
+  return reservation !== undefined && Date.parse(reservation.expiresAt) > nowMs
 }
 
 function dateStamp(date: Date | string): string {

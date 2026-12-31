@@ -7,6 +7,23 @@
  * agent pays a turn for the difference.
  */
 
+import { HOLD_INPUT_RULES } from "./request-hold-model.js"
+import { TASK_FOCUS_INPUT_RULES } from "./task-focus-input-rules.js"
+export {
+  ADD_HOLD_KEYS_RULE, ALLOWED_ADD_HOLD_KEYS, ALLOWED_LIFT_HOLD_KEYS, ALLOWED_STANDALONE_LIFT_HOLD_KEYS,
+  HOLD_ANSWER_MAX_LENGTH, HOLD_ANSWER_RULE, HOLD_INPUT_RULES, HOLD_OPERATION_MAX_LENGTH, HOLD_OPERATION_RULE,
+  HOLD_PROVENANCE_RULE, LIFT_HOLD_ANSWER_RULE, LIFT_HOLD_KEYS_RULE, LIFT_HOLD_OPERATION_RULE, LIFT_HOLD_REQUEST_RULE,
+  LIFT_HOLDS_KEYS_RULE, PROGRAM_ORIGIN_LIFT_HOLD_RULE, REQUEST_HOLDS_RULE, normalizeHoldOperation,
+} from "./request-hold-model.js"
+export {
+  ALLOWED_FOCUS_STEP_ACTION_KEYS, ALLOWED_STEP_CAPABILITY_REF_KEYS, ALLOWED_TASK_FOCUS_STEP_KEYS,
+  FOCUS_STEP_ACTION_KEYS_RULE, FOCUS_STEP_EVIDENCE_RULE, FOCUS_STEP_LABEL_MAX_LENGTH,
+  FOCUS_STEP_PROFILE_MAX_LENGTH, FOCUS_STEP_REASON_RULE, FOCUS_STEP_REQUIRED_EVIDENCE_MAX_LENGTH,
+  TASK_FOCUS_ABILITY_RULE, TASK_FOCUS_CAPABILITY_KEYS_RULE, TASK_FOCUS_CONFLICT_RULE,
+  TASK_FOCUS_INPUT_RULES, TASK_FOCUS_LABEL_RULE, TASK_FOCUS_PROFILE_RULE,
+  TASK_FOCUS_REQUIRED_EVIDENCE_RULE, TASK_FOCUS_SEQUENCE_RULE, TASK_FOCUS_STEP_KEYS_RULE,
+} from "./task-focus-input-rules.js"
+
 /** One rule of the input specification. */
 export interface InputRule {
   /** The field the rule governs. */
@@ -49,6 +66,8 @@ export const CHAIN_RULE: InputRule = {
 export const TAG_MAX_LENGTH = 64
 export const HANDOFF_SUMMARY_MAX_LENGTH = 240
 export const HANDOFF_HOST_MAX_LENGTH = 64
+/** Maximum character length of one repo-relative path or prefix in `blockedPaths`. */
+export const BLOCKED_PATH_MAX_LENGTH = 260
 export const ALLOWED_HANDOFF_KEYS = ["to", "summary", "host", "after"] as const
 
 export const HANDOFF_KEYS_RULE: InputRule = {
@@ -87,13 +106,13 @@ export const TAG_RULE: InputRule = {
 
 /** Recognized top-level keys of a reading payload (CLI, MCP, and engine). */
 export const ALLOWED_READING_TOP_KEYS = [
-  "session", "prompt", "facts", "self-disclosure", "mood", "chat", "requests", "decisions", "focus",
+  "session", "prompt", "facts", "self-disclosure", "mood", "chat", "requests", "decisions", "focus", "liftHolds",
 ] as const
 
 /** Recognized keys of one item in `requests[]`. */
 export const ALLOWED_READING_REQUEST_KEYS = [
   "title", "requested-action", "expected-result", "higher-goal", "continues",
-  "taskId", "incidentId", "requirements", "concepts", "ambiguity",
+  "taskId", "incidentId", "requirements", "concepts", "ambiguity", "holds",
 ] as const
 
 /** The rule of unknown top-level keys on a reading call. */
@@ -194,28 +213,24 @@ export const CROSS_EAR_DUPLICATION_RULE: InputRule = {
     '{"facts": "CI fails after the hook change.", "requests": [{"requested-action": "Reorder the hooks", "expected-result": "CI passes with 0 failures"}]}',
 }
 
+/** The rule of optional `blockedPaths` scoping on blocking ambiguities and questions (`SRQ-RAT-002`, `SRQ-RAT-052`). */
+export const BLOCKED_PATHS_RULE: InputRule = {
+  field: "blockedPaths",
+  maxLength: BLOCKED_PATH_MAX_LENGTH,
+  rule: `optional non-empty array of repo-relative paths or directory prefixes (1 to ${BLOCKED_PATH_MAX_LENGTH} trimmed characters each, without NUL bytes, backslashes, leading /, ~, drive letters, '.' alone, or '..' traversal); allowed only for blocking ambiguities or clarifying questions`,
+  example: '["migrations/"]',
+}
+
 /** Every rule of the specification, in the order of the table of the specification. */
 export const INPUT_RULES: readonly InputRule[] = [
-  REQUIREMENT_ID_RULE,
-  TITLE_RULE,
-  CHAIN_RULE,
-  TAG_RULE,
-  READING_TOP_KEYS_RULE,
-  READING_REQUEST_KEYS_RULE,
-  REQUESTED_ACTION_RULE,
-  EXPECTED_RESULT_RULE,
-  PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE,
-  PROGRAM_ORIGIN_MOOD_RULE,
-  MOOD_TARGET_RULE,
-  MOOD_SENTIMENT_RULE,
-  SELF_DISCLOSURE_FILLER_RULE,
-  SELF_DISCLOSURE_DESIRE_RULE,
-  CROSS_EAR_DUPLICATION_RULE,
-  HANDOFF_KEYS_RULE,
-  HANDOFF_ACTOR_RULE,
-  HANDOFF_SUMMARY_RULE,
-  HANDOFF_HOST_RULE,
-  HANDOFF_AFTER_RULE,
+  REQUIREMENT_ID_RULE, TITLE_RULE, CHAIN_RULE, TAG_RULE,
+  READING_TOP_KEYS_RULE, READING_REQUEST_KEYS_RULE, REQUESTED_ACTION_RULE, EXPECTED_RESULT_RULE,
+  PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE, PROGRAM_ORIGIN_MOOD_RULE, MOOD_TARGET_RULE, MOOD_SENTIMENT_RULE,
+  SELF_DISCLOSURE_FILLER_RULE, SELF_DISCLOSURE_DESIRE_RULE, CROSS_EAR_DUPLICATION_RULE,
+  HANDOFF_KEYS_RULE, HANDOFF_ACTOR_RULE, HANDOFF_SUMMARY_RULE, HANDOFF_HOST_RULE, HANDOFF_AFTER_RULE,
+  ...TASK_FOCUS_INPUT_RULES,
+  ...HOLD_INPUT_RULES,
+  BLOCKED_PATHS_RULE,
 ]
 
 /** Every regular expression the rules define - the schemas may use no other one. */

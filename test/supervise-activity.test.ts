@@ -2,12 +2,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { MessageRecord } from "../src/core/model.js"
 import { activeProjectsOf } from "../src/core/project-maintenance.js"
-import { buildSuperviseActiveProjects, buildSuperviseOverview } from "../src/core/supervise-view.js"
+import { buildSuperviseActiveProjects, buildSuperviseOverview, buildSuperviseTasks } from "../src/core/supervise-view.js"
 import { deriveShortTaskId } from "../src/core/task-short-id.js"
 import { WorkEngine } from "../src/core/work-engine.js"
 import type { Task } from "../src/core/work-model.js"
 import { startRattorneyHttpServer } from "../src/adapters/http-server.js"
 import { MemoryStore } from "../src/store/memory.js"
+import { StoreUnavailableError, type Store, type TaskFilter } from "../src/store/types.js"
 
 /**
  * Which projects and which tasks the supervision view shows (`SRQ-RAT-200`).
@@ -119,6 +120,103 @@ test("the task list holds the unfinished work, and closed or audit tasks only on
     assert.deepEqual((await buildSuperviseOverview(store, NOW)).tasks.map((t) => t.id), [open.id])
     const bad = await fetch(`${server.url}/supervise/tasks?since=yesterday`, { headers: { Authorization: `Bearer ${SUP_READ_KEY}` } })
     assert.equal(bad.status, 400)
+  } finally {
+    await server.close()
+  }
+})
+
+test("supervision views push excludeChains and claimedOnly down to the store instead of scanning audit-plans", async () => {
+  const inner = new MemoryStore()
+  const open = await createTask(inner, "rattorney")
+  const claimed = await createTask(inner, "board", { status: "ongoing", claim: claimOf("ses_claimed") })
+  await createTask(inner, "audit", { chain: "audit-plans" })
+  await inner.putMessage(messageOf("ses_ref", { taskId: deriveShortTaskId(open.id) }))
+
+  const seenFilters: Array<TaskFilter | undefined> = []
+  let listTaskIdsCalls = 0
+  const spy = new Proxy(inner, {
+    get(target, prop, receiver) {
+      if (prop === "listTasks") {
+        return (filter?: TaskFilter) => {
+          seenFilters.push(filter)
+          return target.listTasks(filter)
+        }
+      }
+      if (prop === "listTaskIds") {
+        return () => {
+          listTaskIdsCalls += 1
+          return target.listTaskIds()
+        }
+      }
+      const value = Reflect.get(target, prop, receiver)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  }) as Store
+
+  const readyView = await buildSuperviseTasks(spy, { readyOnly: true, now: NOW })
+  assert.deepEqual(readyView.tasks.map((t) => t.id), [open.id])
+  assert.ok(
+    seenFilters.some((f) => f?.excludeChains?.includes("audit-plans")),
+    `expected readyOnly query to push excludeChains=['audit-plans'], got ${JSON.stringify(seenFilters)}`,
+  )
+
+  seenFilters.length = 0
+  const listView = await buildSuperviseTasks(spy, { now: NOW })
+  assert.deepEqual(listView.tasks.map((t) => t.id).sort(), [claimed.id, open.id].sort())
+  assert.ok(
+    seenFilters.some((f) => f?.excludeChains?.includes("audit-plans")),
+    `expected default tasks query to push excludeChains=['audit-plans'], got ${JSON.stringify(seenFilters)}`,
+  )
+
+  seenFilters.length = 0
+  listTaskIdsCalls = 0
+  const activeView = await buildSuperviseActiveProjects(spy, NOW)
+  assert.deepEqual(activeView.projects.map((p) => p.project), ["board", "rattorney"])
+  assert.equal(listTaskIdsCalls, 1)
+  assert.deepEqual(seenFilters[0], { statuses: ["open", "ongoing"], claimedOnly: true })
+  assert.deepEqual(seenFilters[1], { ids: [open.id] })
+})
+
+test("http-server logs unhandled store errors via warn and maps StoreUnavailableError to HTTP 503", async () => {
+  const inner = new MemoryStore()
+  const warnings: string[] = []
+  let failKind: "unavailable" | "internal" = "unavailable"
+  const failingStore = new Proxy(inner, {
+    get(target, prop, receiver) {
+      if (prop === "listTasks") {
+        return async () => {
+          if (failKind === "unavailable") {
+            throw new StoreUnavailableError("CouchDB unreachable at http://couchdb:5984: This operation was aborted")
+          }
+          throw new Error("unexpected boom")
+        }
+      }
+      const value = Reflect.get(target, prop, receiver)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  }) as Store
+
+  const server = await startRattorneyHttpServer({
+    store: failingStore,
+    token: "full-key-of-the-activity-test",
+    superviseReadToken: SUP_READ_KEY,
+    host: "127.0.0.1",
+    port: 0,
+    warn: (msg) => warnings.push(msg),
+  })
+  try {
+    const res503 = await fetch(`${server.url}/supervise/tasks`, { headers: { Authorization: `Bearer ${SUP_READ_KEY}` } })
+    assert.equal(res503.status, 503)
+    const body503 = (await res503.json()) as { error: { kind: string; message: string } }
+    assert.equal(body503.error.kind, "unavailable")
+    assert.ok(warnings.some((w) => w.includes("/supervise/tasks") && w.includes("HTTP 503")))
+
+    failKind = "internal"
+    const res500 = await fetch(`${server.url}/supervise/tasks`, { headers: { Authorization: `Bearer ${SUP_READ_KEY}` } })
+    assert.equal(res500.status, 500)
+    const body500 = (await res500.json()) as { error: { kind: string; message: string } }
+    assert.equal(body500.error.kind, "internal")
+    assert.ok(warnings.some((w) => w.includes("/supervise/tasks") && w.includes("HTTP 500") && w.includes("unexpected boom")))
   } finally {
     await server.close()
   }

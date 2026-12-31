@@ -177,7 +177,12 @@ describe("rattorney read-only task overview UI", () => {
       // Health endpoint (GET and HEAD)
       const healthRes = await fetch(`${server.url}healthz`)
       assert.equal(healthRes.status, 200)
-      assert.deepEqual(await healthRes.json(), { ok: true, service: "rattorney", readOnly: true })
+      assert.deepEqual(await healthRes.json(), {
+        ok: true,
+        service: "rattorney",
+        readOnly: false,
+        narrowActions: ["handoff", "request-close", "verification", "conflict-resolve"],
+      })
       const healthHead = await fetch(`${server.url}healthz`, { method: "HEAD" })
       assert.equal(healthHead.status, 200)
       assert.equal(await healthHead.text(), "")
@@ -250,6 +255,9 @@ describe("rattorney read-only task overview UI", () => {
       assert.equal(listRes.status, 200)
       const listPayload = (await listRes.json()) as TaskOverviewResponse
       assert.equal(listPayload.readOnly, true)
+      assert.equal(typeof listPayload.localHost, "string")
+      assert.ok((listPayload.localHost ?? "").length > 0)
+      assert.ok(Array.isArray(listPayload.hosts))
       assert.equal(listPayload.counts.total, 4)
       assert.equal(listPayload.counts.auditPlansHidden, 1)
       assert.equal(listPayload.tasks.some((item) => item.id === auditTask.id), false)
@@ -296,10 +304,19 @@ describe("rattorney read-only task overview UI", () => {
         assert.equal(res.status, 404, `expected 404 for ${badPath}`)
       }
 
-      // Mutating methods rejected with 405 + Allow: GET, HEAD without mutating store
+      // Mutating methods on non-handoff routes rejected with 405 + Allow: GET, HEAD without mutating store
       const snapshotBefore = (await store.listTasks()).length
       for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
-        for (const path of ["", "healthz", "api/tasks", `api/tasks/${encodeURIComponent(predTask.id)}`]) {
+        for (const path of [
+          "",
+          "healthz",
+          "api/tasks",
+          `api/tasks/${encodeURIComponent(predTask.id)}`,
+          `api/tasks/${encodeURIComponent(predTask.id)}/snooze`,
+          "api/requests",
+          "api/incidents",
+          "api/memories",
+        ]) {
           const res = await fetch(`${server.url}${path}`, { method })
           assert.equal(res.status, 405, `expected 405 for ${method} /${path}`)
           assert.equal(res.headers.get("allow"), "GET, HEAD")
@@ -364,7 +381,7 @@ describe("rattorney read-only task overview UI", () => {
       }),
     )
     assert.equal(run.code, 0)
-    assert.match(run.stdout, /task overview UI listening at http:\/\/127\.0\.0\.1:\d+\/ \(read-only\)/)
+    assert.match(run.stdout, /operations cockpit UI listening at http:\/\/127\.0\.0\.1:\d+\/ \(loopback; handoff actions\)/)
     assert.equal(openedUrl, undefined)
   })
 
@@ -393,15 +410,17 @@ describe("rattorney read-only task overview UI", () => {
       assert.ok(headerMatch, "expected a <header> top bar")
       const headerHtml = headerMatch[1]!
 
-      // Workspace tabs live OUTSIDE the sticky top bar in a non-sticky lc-window-tabs nav with Tasks selected first.
+      // Workspace tabs live OUTSIDE the sticky top bar in a non-sticky lc-window-tabs nav with Overview selected first.
       assert.equal(headerHtml.includes('id="workspace-switcher"'), false, "workspace tabs must not sit inside sticky header")
       const navMatch = html.match(/<nav\b[^>]*id="workspace-switcher"[^>]*>([\s\S]*?)<\/nav>/)
       assert.ok(navMatch, "expected non-sticky <nav id=\"workspace-switcher\"> below header")
       assert.match(navMatch[0], /class="[^"]*\blc-window-tabs\b/)
       const wsButtons = [...navMatch[1]!.matchAll(/<button\b([^>]*)>/g)].map((m) => m[1]!)
-      assert.equal(wsButtons.length, 5, "expected 5 workspace tabs")
-      assert.match(wsButtons[0]!, /data-workspace="tasks"/, "Tasks must be first default workspace tab")
-      assert.match(wsButtons[0]!, /aria-selected="true"/, "Tasks tab must default to aria-selected=true")
+      assert.equal(wsButtons.length, 6, "expected 6 workspace tabs (Overview, Tasks, Live, Delivery, Incidents, Memories)")
+      assert.match(wsButtons[0]!, /data-workspace="overview"/, "Overview must be first default workspace tab")
+      assert.match(wsButtons[0]!, /aria-selected="true"/, "Overview tab must default to aria-selected=true")
+      assert.match(wsButtons[1]!, /data-workspace="tasks"/, "Tasks must be second workspace tab")
+      assert.match(html, /id="overview-view"/, "expected #overview-view container")
       for (const attrs of wsButtons) {
         assert.match(attrs, /\blc-win-tab\b/, "workspace tabs must use canonical lc-win-tab")
       }
@@ -527,8 +546,17 @@ describe("rattorney read-only task overview UI", () => {
 
       const disclosures = flatten(bodyEl).filter((n) => n.tagName === "DETAILS" && /\blc-disclosure\b/.test(n.className))
       assert.ok(disclosures.length >= 1, "expected collapsed lc-disclosure for technical metadata")
-      assert.equal(disclosures[0]!.open, undefined, "technical details disclosure must be collapsed by default")
-      const disclosureText = flatten(disclosures[0]!).map((n) => n.textContent).join(" ")
+      for (const disc of disclosures) {
+        assert.equal(disc.open, undefined, "drawer lc-disclosure blocks must be collapsed by default")
+      }
+      const technicalDisclosure = disclosures.find((d) =>
+        flatten(d)
+          .map((n) => n.textContent)
+          .join(" ")
+          .includes("Technical details"),
+      )
+      assert.ok(technicalDisclosure, "expected Technical details lc-disclosure")
+      const disclosureText = flatten(technicalDisclosure).map((n) => n.textContent).join(" ")
       assert.ok(disclosureText.includes(detail.task.id), "Full ID must live inside collapsed lc-disclosure")
       assert.ok(disclosureText.includes("/tmp/wt-demo"), "Worktree path must live inside collapsed lc-disclosure")
 

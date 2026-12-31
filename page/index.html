@@ -56,7 +56,7 @@
           <span id="sync-btn-label">Sync</span>
         </button>
         <div class="lc-popover sync-popover" id="sync-popover" hidden>
-          <p class="lc-group-label">Sync &amp; storage</p>
+          <p class="lc-group-label" id="sync-popover-title">Sync &amp; storage</p>
           <button class="lc-button lc-button-small backend-btn" id="backend-btn" type="button" aria-expanded="false" aria-controls="backend-panel">
             <span class="lc-dot" id="backend-btn-dot" aria-hidden="true"></span>
             <span id="backend-btn-label">Backend…</span>
@@ -84,7 +84,11 @@
   </header>
 
   <nav class="lc-window-tabs workspace-tabs" id="workspace-switcher" role="tablist" aria-label="Workspace">
-    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="tasks" aria-selected="true">Tasks</button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="overview" aria-selected="true">
+      <span>Overview</span>
+      <span class="lc-count" id="overview-nav-count" data-tone="bad" hidden>0</span>
+    </button>
+    <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="tasks" aria-selected="false">Tasks</button>
     <button class="lc-win-tab nav-workspace-btn" type="button" role="tab" data-workspace="requests" aria-selected="false">
       <span>Live</span>
       <span class="lc-count" id="live-nav-count" data-tone="accent" hidden>0</span>
@@ -114,6 +118,8 @@
 
     <section class="lc-panel" id="backend-panel" aria-label="Storage backend topology" hidden></section>
 
+    <section class="lc-explain-box attention-banner lc-attn-primary" id="attention-banner" aria-label="Items needing attention" hidden></section>
+
     <section class="lc-summary-strip" id="summary" aria-label="Task summary"></section>
 
     <section class="lc-panel" id="filter-panel" aria-label="Workspace filters">
@@ -132,7 +138,7 @@
           </div>
           <div class="lc-field filter-search">
             <label class="sr-only" for="search-input">Search</label>
-            <input class="lc-input" id="search-input" type="search" placeholder="Title, short ID (t-…), project, chain, tag, model, branch" autocomplete="off">
+            <input class="lc-input" id="search-input" type="search" placeholder="Search title, t-ID, project, tag…" autocomplete="off">
           </div>
           <div class="lc-field filter-project-inline filter-secondary" id="project-field">
             <label class="sr-only" for="project-select">Project</label>
@@ -184,6 +190,12 @@
                 <option value="">All models</option>
               </select>
             </div>
+            <div class="lc-field" id="host-field">
+              <label class="lc-field-label" for="host-select">Host</label>
+              <select class="lc-input" id="host-select">
+                <option value="">All hosts</option>
+              </select>
+            </div>
             <div class="lc-field" id="updated-field">
               <label class="lc-field-label" for="updated-select">Updated</label>
               <select class="lc-input" id="updated-select">
@@ -220,6 +232,8 @@
       </div>
     </section>
 
+    <section id="overview-view" class="view-stack" aria-label="Operations overview" hidden></section>
+
     <section id="requests-view" class="view-stack" aria-label="Live requests" hidden></section>
 
     <section id="tickets-view" class="view-stack" aria-label="Task tickets" hidden>
@@ -236,6 +250,7 @@
     <section id="board-view" aria-label="Tasks status board" hidden>
       <div class="project-groups-bar" id="board-group-bar" hidden></div>
       <div class="board-grid" id="board-lanes"></div>
+      <div class="board-folds-stack" id="board-folds" hidden></div>
       <details class="lc-fold-card terminal-fold" id="terminal-fold" hidden>
         <summary id="terminal-summary">Closed tasks</summary>
         <div class="lc-fold-card-body">

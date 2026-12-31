@@ -144,6 +144,8 @@ export interface MessageFilter {
 export interface TaskFilter {
   project?: string
   chain?: string
+  /** Exclude tasks belonging to any of the named chains (e.g. `["audit-plans"]`). */
+  excludeChains?: readonly string[]
   status?: TaskStatus
   /** Match any of the named statuses; an empty list matches nothing. */
   statuses?: readonly TaskStatus[]
@@ -153,6 +155,8 @@ export interface TaskFilter {
   ids?: readonly string[]
   /** Match only tasks whose claim names this session id. */
   claimSession?: string
+  /** Match only tasks that currently carry a claim record (`claim.sessionId` non-empty). */
+  claimedOnly?: boolean
 }
 
 /** Filter of an incident listing. */
@@ -268,6 +272,11 @@ export interface Store {
    * a credential.
    */
   readonly endpoint?: string
+  /**
+   * True while an offline-capable store (`CachedRemoteStore` / `SplitStore`) is serving from its
+   * local cache instead of the remote board. Always `false` or `undefined` for direct stores.
+   */
+  readonly degraded?: boolean
   /** Ensure databases and indexes exist (idempotent). */
   init(): Promise<void>
   /** Check connectivity and store readiness. */
@@ -336,6 +345,12 @@ export interface Store {
    */
   putTaskIfMatch(task: Task, expectedRev: string | undefined): Promise<void>
   /**
+   * Optional guarded write of a task that is worth nothing later, such as a reservation: it answers
+   * `false` while the server is offline instead of waiting in the outbox. A store without an outbox
+   * leaves it out, and `putTaskIfMatch` serves there.
+   */
+  putTaskIfOnline?(task: Task, expectedRev: string | undefined): Promise<boolean>
+  /**
    * Optional batched guarded write of tasks: persists every matching entry inside one atomic
    * backend transaction when supported (such as local SQLite), returning per-entry outcomes so
    * one conflicted entry does not block the rest.
@@ -379,3 +394,6 @@ export interface Store {
    */
   changesSince?(db: ChangeDb, since: string | undefined): Promise<ChangeFeed>
 }
+
+/** High-volume machine-generated chain omitted from default human task lists unless explicitly requested. */
+export const AUDIT_PLANS_CHAIN = "audit-plans"

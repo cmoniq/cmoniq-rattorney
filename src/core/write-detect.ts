@@ -6,6 +6,7 @@
  */
 
 import { homedir } from "node:os"
+import { isAbsolute, posix, relative, resolve } from "node:path"
 import {
   gitSubCommand,
   innerCommands,
@@ -132,7 +133,7 @@ function assignmentsOf(command: string): Map<string, string> {
  * A target that still holds an unknown variable or the output of a command names no file the
  * record can hold: the word of the command is not a path, so the command contributes nothing.
  */
-function resolveTarget(raw: string, vars: Map<string, string>): string | undefined {
+function resolveTarget(raw: string, vars: ReadonlyMap<string, string>): string | undefined {
   let out = raw
   const home = vars.get("HOME") ?? process.env["HOME"] ?? homedir()
   if (out === "~") {
@@ -167,6 +168,174 @@ function addWrittenPath(out: string[], raw: string): void {
  * A path of a shell command is placed in the directory the command runs in: `cd sub && rm file`
  * writes `sub/file`, and the record has to name that file rather than the `file` of the root.
  * The directory of the session is the base; without it the paths stay as the command wrote them.
+ */
+const PURE_LAST_PATH_COMMANDS = new Set(["cp", "install", "ln"])
+const TARGET_DIR_FLAGS = new Set(["-t", "--target-directory"])
+const SHELL_GLOB_RE = /[*?[\]]/
+
+/** Static write-target classification used by scoped blocking-question gating (`SRQ-RAT-002`). */
+export type WriteTargetClassification =
+  | { readonly kind: "known"; readonly paths: string[] }
+  | { readonly kind: "uncertain"; readonly reason: string }
+
+function hasTargetDirectoryFlag(args: readonly string[]): boolean {
+  return args.some((arg) => TARGET_DIR_FLAGS.has(arg) || arg.startsWith("--target-directory="))
+}
+
+function collectKnownCommandTargets(
+  command: string,
+  dir: string | undefined,
+  vars: ReadonlyMap<string, string>,
+  out: string[],
+): string | undefined {
+  const { name, args } = commandScope(shellWords(command))
+  const operands = args.filter((arg) => !arg.startsWith("-"))
+  let rawTargets: string[] | undefined
+
+  if (COMMANDS_WITH_ALL_PATHS.has(name)) {
+    if (name === "mv" && hasTargetDirectoryFlag(args)) {
+      return `command "${name}" uses target-directory flag with uncertain write scope`
+    }
+    rawTargets = COMMANDS_WITH_LEADING_MODE.has(name) ? operands.slice(1) : operands
+  } else if (PURE_LAST_PATH_COMMANDS.has(name)) {
+    if (hasTargetDirectoryFlag(args) || operands.length < 2) {
+      return `command "${name}" has uncertain destination scope`
+    }
+    rawTargets = operands.slice(-1)
+  } else if (name === "sed" && args.some((arg) => arg.startsWith("-i"))) {
+    const usesScriptFlag = args.some((arg) => arg === "-e" || arg === "-f" || arg.startsWith("-e") || arg.startsWith("-f") || arg.startsWith("--expression") || arg.startsWith("--file"))
+    if (usesScriptFlag || operands.length < 2) {
+      return 'command "sed -i" has uncertain target file list'
+    }
+    rawTargets = operands.slice(1)
+  } else if (name === "dd") {
+    const ofArg = args.find((arg) => arg.startsWith("of="))
+    rawTargets = ofArg ? [ofArg.slice(3)] : []
+  } else if (name === "sort") {
+    const flag = args.indexOf("-o")
+    const target = flag >= 0 ? args[flag + 1] : args.find((arg) => arg.startsWith("--output="))?.slice("--output=".length)
+    rawTargets = target ? [target] : []
+  }
+
+  if (!rawTargets || rawTargets.length === 0) {
+    return `command "${name || command.trim()}" has uncertain write scope`
+  }
+
+  for (const raw of rawTargets) {
+    const resolved = resolveTarget(raw, vars)
+    if (!resolved || SHELL_GLOB_RE.test(resolved)) {
+      return `command "${name}" target "${raw}" is dynamic, globbed, or unresolved`
+    }
+    addWrittenPath(out, resolveInDirectory(dir, resolved))
+  }
+  return undefined
+}
+
+function collectKnownShellTargets(
+  read: ShellText,
+  cwd: string | undefined,
+  outerVars: ReadonlyMap<string, string>,
+  out: string[],
+): string | undefined {
+  const vars = new Map([...outerVars, ...assignmentsOf(read.text)])
+  for (const part of partsWithDirectory(read, cwd)) {
+    for (const inner of innerCommands(part)) {
+      if (commandChangesSomething(inner.text)) {
+        const innerErr = collectKnownShellTargets(inner, part.shellDir, vars, out)
+        if (innerErr) return innerErr
+      }
+    }
+    const redir = takeRedirections(part.text)
+    if (!redir) return "shell redirections could not be statically parsed"
+    for (const rawTarget of redir.targets) {
+      const trimmed = rawTarget.trim()
+      if (!trimmed || trimmed.startsWith("/dev/")) continue
+      const resolved = resolveTarget(trimmed, vars)
+      if (!resolved || SHELL_GLOB_RE.test(resolved)) {
+        return `redirection target "${trimmed}" is dynamic, globbed, or unresolved`
+      }
+      addWrittenPath(out, resolveInDirectory(part.shellDir, resolved))
+    }
+    if (redir.command.trim().length > 0 && commandChangesSomething(redir.command)) {
+      const cmdErr = collectKnownCommandTargets(redir.command, part.dir, vars, out)
+      if (cmdErr) return cmdErr
+    }
+  }
+  return undefined
+}
+
+function toRepoRelativeWriteTarget(
+  rawPath: string,
+  cwd: string | undefined,
+  repoRoot: string | undefined,
+): string | undefined {
+  const trimmed = rawPath.trim()
+  if (!trimmed) return undefined
+  if (repoRoot && repoRoot.trim().length > 0) {
+    const abs = isAbsolute(trimmed) ? trimmed : resolve(cwd ?? repoRoot, trimmed)
+    const rel = relative(repoRoot, abs).replace(/\\/g, "/")
+    if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
+      return undefined
+    }
+    return rel
+  }
+  if (isAbsolute(trimmed)) return undefined
+  const normalized = posix.normalize(trimmed.replace(/\\/g, "/")).replace(/^(?:\.\/)+/, "")
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
+    return undefined
+  }
+  return normalized
+}
+
+/**
+ * Classify whether a detected write tool call targets only statically known repo-relative paths
+ * or has uncertain/opaque write scope (`SRQ-RAT-002`).
+ */
+export function classifyWriteTargets(
+  tool: string,
+  input: Record<string, unknown>,
+  cwd?: string,
+  repoRoot?: string,
+): WriteTargetClassification {
+  const rawPaths: string[] = []
+  if (isShellTool(tool)) {
+    const command = shellCommandOf(input)
+    const read = readShellText(command)
+    if (!read) {
+      return { kind: "uncertain", reason: "shell command could not be statically parsed" }
+    }
+    const err = collectKnownShellTargets(read, cwd, new Map(), rawPaths)
+    if (err) return { kind: "uncertain", reason: err }
+  } else {
+    for (const key of ["filePath", "path", "file_path", "Path", "TargetFile"]) {
+      const val = input[key]
+      if (typeof val === "string" && val.trim().length > 0) {
+        rawPaths.push(val.trim())
+        break
+      }
+    }
+  }
+
+  if (rawPaths.length === 0) {
+    return { kind: "uncertain", reason: `tool "${tool}" has no statically resolved target path` }
+  }
+
+  const normalized: string[] = []
+  for (const raw of rawPaths) {
+    const rel = toRepoRelativeWriteTarget(raw, cwd, repoRoot)
+    if (!rel) {
+      return {
+        kind: "uncertain",
+        reason: `write target "${raw}" cannot be resolved inside the repository root`,
+      }
+    }
+    if (!normalized.includes(rel)) normalized.push(rel)
+  }
+  return { kind: "known", paths: normalized }
+}
+
+/**
+ * Extract target file paths a mutating tool call writes (for cross-session scope tracking).
  */
 export function extractWrittenPaths(
   tool: string,

@@ -13,6 +13,8 @@ const REQUEST_TOOLS = new Set([
   "read_request",
   "clarify_request",
   "validate_request",
+  "add_request_hold",
+  "lift_request_hold",
   "list_session_requests",
   "get_request_thread",
   "list_open_requests",

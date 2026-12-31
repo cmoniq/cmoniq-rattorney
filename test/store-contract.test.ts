@@ -1,4 +1,8 @@
-import { type AttorneyConfig, CouchDBStore, createStoreFromConfig, defaultConfig, defaultSqlitePath, loadConfig, MemoryStore, RemoteHttpStore, saveConfig, SplitStore, SqliteStore } from "../src/index.js"
+import { type AttorneyConfig, CachedRemoteStore, CouchDBStore, createStoreFromConfig, defaultConfig, defaultSqlitePath, handleRattorneyMcpRequest, loadConfig, MemoryStore, RemoteHttpStore, RequestContractEngine, runCli, saveConfig, SplitStore, SqliteStore, WorkEngine, type Task, type TaskFilter } from "../src/index.js"
+import { buildActiveClaimMatcher } from "../src/worktree/claimed-worktrees.js"
+import { runStoreOperation } from "../src/adapters/store-rpc.js"
+import { createServer } from "node:http"
+import { captureStreams } from "./cli-capture.js"
 import { storeContract } from "./store-test-contract.js"
 import { storeChangeFeedContract } from "./store-test-contract-feed.js"
 import assert from "node:assert/strict"
@@ -356,5 +360,188 @@ test("the remote backend resolves a lockodile env:// reference for api_token", (
     if (previous === undefined) delete process.env[varName]
     else process.env[varName] = previous
   }
+})
+}
+
+// --- task-filter-pushdown.test.ts ---
+{
+function sampleTask(id: string, overrides: Partial<Task> = {}): Task {
+  return {
+    id,
+    schemaVersion: 1,
+    type: "task",
+    title: `Task ${id}`,
+    status: "open",
+    project: "rattorney",
+    blockedBy: [],
+    verification: [],
+    notes: [],
+    commits: [],
+    requestIds: [],
+    body: "",
+    createdAt: "2026-12-30T10:00:00.000Z",
+    updatedAt: "2026-12-30T10:00:00.000Z",
+    ...overrides,
+  }
+}
+
+async function seedFilterTasks(store: MemoryStore | SqliteStore): Promise<void> {
+  await store.putTask(sampleTask("task:plain", { status: "open" }))
+  await store.putTask(sampleTask("task:audit", { status: "open", chain: "audit-plans" }))
+  await store.putTask(
+    sampleTask("task:claimed-audit", {
+      status: "ongoing",
+      chain: "audit-plans",
+      claim: {
+        sessionId: "ses-audit",
+        claimedAt: "2026-12-30T10:00:00.000Z",
+        leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+        attempt: 1,
+      },
+    }),
+  )
+  await store.putTask(
+    sampleTask("task:claimed-human", {
+      status: "ongoing",
+      chain: "feature-x",
+      claim: {
+        sessionId: "ses-human",
+        claimedAt: "2026-12-30T10:00:00.000Z",
+        leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+        attempt: 1,
+      },
+    }),
+  )
+}
+
+test("claimedOnly and excludeChains work identically across MemoryStore, SqliteStore, RemoteHttpStore, and CachedRemoteStore", async (t) => {
+  for (const [label, make] of [
+    ["MemoryStore", () => new MemoryStore()],
+    ["SqliteStore", () => new SqliteStore({ path: ":memory:" })],
+  ] as const) {
+    const store = make()
+    await store.init()
+    await seedFilterTasks(store)
+
+    const nonAudit = (await store.listTasks({ excludeChains: ["audit-plans"] })).map((d) => d.value.id).sort()
+    assert.deepEqual(nonAudit, ["task:claimed-human", "task:plain"], `${label}: excludeChains keeps unchained and other-chain tasks`)
+
+    const claimed = (await store.listTasks({ claimedOnly: true })).map((d) => d.value.id).sort()
+    assert.deepEqual(claimed, ["task:claimed-audit", "task:claimed-human"], `${label}: claimedOnly returns only claimed tasks`)
+
+    const both = (await store.listTasks({ statuses: ["open", "ongoing"], excludeChains: ["audit-plans"], claimedOnly: true })).map((d) => d.value.id)
+    assert.deepEqual(both, ["task:claimed-human"], `${label}: combined filter`)
+  }
+
+  // RemoteHttpStore + CachedRemoteStore (online and offline cache fallback).
+  const backing = new MemoryStore()
+  await seedFilterTasks(backing)
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on("data", (c) => chunks.push(c))
+    req.on("end", async () => {
+      const op = (req.url ?? "").replace(/^\/store\//, "")
+      const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>) : {}
+      const out = await runStoreOperation(op, body, backing)
+      res.writeHead(out.status, { "content-type": "application/json" })
+      res.end(JSON.stringify(out.body))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+  const port = (server.address() as { port: number }).port
+  const cacheDir = mkdtempSync(join(tmpdir(), "rattorney-filter-cache-"))
+  t.after(() => rmSync(cacheDir, { recursive: true, force: true }))
+  const remote = new RemoteHttpStore({ url: `http://127.0.0.1:${port}`, token: "tok" })
+  const cached = new CachedRemoteStore({ remote, cacheDir, sessionId: "ses-test" })
+
+  assert.deepEqual((await cached.listTasks({ excludeChains: ["audit-plans"] })).map((d) => d.value.id).sort(), ["task:claimed-human", "task:plain"])
+  assert.deepEqual((await cached.listTasks({ claimedOnly: true })).map((d) => d.value.id).sort(), ["task:claimed-audit", "task:claimed-human"])
+  await cached.listTasks()
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  assert.deepEqual((await cached.listTasks({ excludeChains: ["audit-plans"] })).map((d) => d.value.id).sort(), ["task:claimed-human", "task:plain"])
+  assert.deepEqual((await cached.listTasks({ claimedOnly: true })).map((d) => d.value.id).sort(), ["task:claimed-audit", "task:claimed-human"])
+})
+
+test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeChains into Mango selectors", async (t) => {
+  const createdIndexes: Array<{ name: string; fields: string[]; partial?: Record<string, unknown> }> = []
+  const findSelectors: Array<Record<string, unknown>> = []
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on("data", (c) => chunks.push(c))
+    req.on("end", () => {
+      const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>) : {}
+      const url = req.url ?? ""
+      if (req.method === "PUT") {
+        res.writeHead(201, { "content-type": "application/json" })
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
+      if (url.endsWith("/_index")) {
+        const idx = body.index as { fields: string[]; partial_filter_selector?: Record<string, unknown> }
+        createdIndexes.push({ name: String(body.name), fields: idx.fields, partial: idx.partial_filter_selector })
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(JSON.stringify({ result: "created" }))
+        return
+      }
+      if (url.endsWith("/_find")) {
+        findSelectors.push(body.selector as Record<string, unknown>)
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(JSON.stringify({ docs: [] }))
+        return
+      }
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({}))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+  const port = (server.address() as { port: number }).port
+  const couch = new CouchDBStore({ url: `http://127.0.0.1:${port}` })
+  await couch.init()
+
+  const idxNames = createdIndexes.map((i) => i.name)
+  assert.ok(idxNames.includes("idx-claimed-status"), `expected idx-claimed-status in ${idxNames.join(", ")}`)
+  assert.ok(idxNames.includes("idx-non-audit-status"), `expected idx-non-audit-status in ${idxNames.join(", ")}`)
+
+  findSelectors.length = 0
+  await couch.listTasks({ statuses: ["ongoing", "open", "blocked"], claimedOnly: true })
+  assert.equal(findSelectors.length, 1, "claimedOnly should issue a single indexed _find query")
+  assert.deepEqual(findSelectors[0]?.["claim.sessionId"], { $gt: "" })
+
+  findSelectors.length = 0
+  await couch.listTasks({ excludeChains: ["audit-plans"] })
+  assert.equal(findSelectors.length, 1)
+  assert.deepEqual(findSelectors[0]?.$not, { chain: "audit-plans" })
+})
+
+test("buildActiveClaimMatcher passes claimedOnly=true and default task list / list_tasks push excludeChains=['audit-plans']", async () => {
+  const seenFilters: Array<TaskFilter | undefined> = []
+  class SpyStore extends MemoryStore {
+    override async listTasks(filter?: TaskFilter) {
+      seenFilters.push(filter)
+      return await super.listTasks(filter)
+    }
+  }
+  const store = new SpyStore()
+  await seedFilterTasks(store)
+
+  await buildActiveClaimMatcher(store)
+  assert.equal(seenFilters.at(-1)?.claimedOnly, true, "buildActiveClaimMatcher must pass claimedOnly: true")
+
+  seenFilters.length = 0
+  const capture = captureStreams()
+  try {
+    const code = await runCli(["task", "list"], store)
+    assert.equal(code, 0)
+  } finally {
+    capture.restore()
+  }
+  assert.deepEqual(seenFilters[0]?.excludeChains, ["audit-plans"], "CLI task list must push excludeChains=['audit-plans']")
+
+  seenFilters.length = 0
+  const deps = { engine: new RequestContractEngine(store), store, work: new WorkEngine(store), defaultSession: "ses-spy" }
+  await handleRattorneyMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_tasks", arguments: {} } }, deps)
+  assert.deepEqual(seenFilters[0]?.excludeChains, ["audit-plans"], "MCP list_tasks must push excludeChains=['audit-plans']")
 })
 }

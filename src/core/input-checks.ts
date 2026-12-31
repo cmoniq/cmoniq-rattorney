@@ -1,6 +1,8 @@
+import { parseBlockedPaths } from "./blocked-paths.js"
 import {
   ALLOWED_READING_REQUEST_KEYS,
   ALLOWED_READING_TOP_KEYS,
+  BLOCKED_PATHS_RULE,
   CROSS_EAR_DUPLICATION_RULE,
   EXPECTED_RESULT_RULE,
   PROGRAM_ORIGIN_MOOD_RULE,
@@ -20,6 +22,7 @@ import {
 import type { MessageOrigin } from "./model.js"
 import type { RequirementProjects } from "./requirement-projects.js"
 import { normalizeRequirementRefs } from "./requirement-refs.js"
+import { checkReadingLiftHoldsInput, checkRequestHoldsInput } from "./request-holds.js"
 import type { ReadingRequestInput, RecordReadingInput } from "./engine-inputs.js"
 
 const TOP_KEY_SET: ReadonlySet<string> = new Set(ALLOWED_READING_TOP_KEYS)
@@ -127,6 +130,29 @@ export function checkRequestInputs(
       })))
     }
   }
+  if (request.holds !== undefined) {
+    violations.push(...checkRequestHoldsInput(request.holds, index))
+  }
+  if (isPlainObject(request.ambiguity) && request.ambiguity.blockedPaths !== undefined) {
+    const verdict =
+      typeof request.ambiguity.verdict === "string"
+        ? request.ambiguity.verdict.trim().toLowerCase()
+        : ""
+    const field = `requests[${index}].ambiguity.blockedPaths`
+    if (verdict && verdict !== "blocking") {
+      violations.push({
+        ...violationOf(
+          BLOCKED_PATHS_RULE,
+          JSON.stringify(request.ambiguity.blockedPaths),
+          'blockedPaths is only allowed when ambiguity.verdict is "blocking"',
+        ),
+        field,
+      })
+    } else {
+      const parsed = parseBlockedPaths(request.ambiguity.blockedPaths, field)
+      if (!parsed.ok) violations.push(...parsed.violations)
+    }
+  }
   return violations
 }
 
@@ -217,6 +243,10 @@ export function checkReadingInputs(
       rule: "must be an array of decision objects",
       example: '[{"request": "<request-id>", "kind": "accepted"}]',
     })
+  }
+
+  if (raw.liftHolds !== undefined) {
+    violations.push(...checkReadingLiftHoldsInput(raw.liftHolds, origin))
   }
 
   if (Array.isArray(input.requests)) {

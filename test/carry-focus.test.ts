@@ -100,16 +100,21 @@ test("nothing is carried over while a request of the focus waits for a judgement
   assert.doesNotMatch(answer, /The focus stays/)
 })
 
-test("without a handbook or a domain to carry, the reminder and the refusal stay", async (t) => {
+test("without a handbook or a domain to carry, the reminder and one-time write advisory stay", async (t) => {
   for (const focus of [{ none: true }, { abilities: NARROW }]) {
-    const { raise, validate, editIsAllowed } = startSession(t)
+    const { env, store, engine, raise, validate } = startSession(t)
     const first = await raise("First", { focus })
     await validate(first.ids[0]!)
 
     const { answer } = await raise("Second")
     assert.match(answer, REMINDER)
     assert.doesNotMatch(answer, /The focus stays/)
-    assert.equal(await editIsAllowed(), false)
+
+    const hook = createSessionContractTool({ engine, store, defaultCwd: process.cwd(), focusEnv: env, guardMode: () => "off", checkoutGuardMode: () => "off" })
+    const outcome = await hook.handle({ kind: "tool.before", ide: "opencode", sessionId: SESSION, tool: "edit_file", path: "src/app.ts" })
+    assert.equal(outcome.length, 1)
+    assert.equal(outcome[0]?.kind, "say")
+    if (outcome[0]?.kind === "say") assert.match(outcome[0].text, /Focus advisory:/)
   }
 })
 

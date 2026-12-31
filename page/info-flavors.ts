@@ -52,10 +52,10 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         kind: "section",
         coreComponent: "lc-panel",
         name: "Operations Cockpit",
-        summary: "Read-only operations dashboard for tasks, live agent requests, delivery chains, incidents, and memories.",
+        summary: "Operations cockpit for triaging tasks, structured handoffs, live agent requests, delivery timelines, incidents, and memories.",
         explanation:
-          "rattorney's cockpit keeps active agent work transparent without mutating store records directly. Switch workspaces along the top folder tabs, scan live counts in the summary strip, drill into any task or request in the right-hand drawer, or queue ready tasks via Launch.",
-        anchor: "#filter-panel",
+          "rattorney's cockpit opens on Overview so live requests waiting on you, human handoffs, active incidents, ready tasks, and running sessions read in one glance. Switch workspaces along the top folder tabs to filter Tasks, triage Live sessions, inspect Delivery timelines, or launch interactive coding sessions.",
+        anchor: "#workspace-switcher",
         children: [
           "rattorney.workspaces",
           "rattorney.summary",
@@ -66,15 +66,15 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         buildSpecimen: () =>
           mk("div", { class: "specimen-stack" }, [
             mk("div", { class: "chip-row", "data-part": "rattorney.workspaces" }, [
-              mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Tasks"]),
+              mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Overview"]),
+              mk("span", { class: "lc-win-tab" }, ["Tasks"]),
               mk("span", { class: "lc-win-tab" }, ["Live"]),
               mk("span", { class: "lc-win-tab" }, ["Delivery"]),
-              mk("span", { class: "lc-win-tab" }, ["Incidents"]),
             ]),
             mk("div", { class: "lc-summary-strip", "data-part": "rattorney.summary" }, [
-              mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["6"]), mk("span", { class: "lc-summary-label" }, ["Ready"])]),
-              mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["2"]), mk("span", { class: "lc-summary-label" }, ["Claimed"])]),
+              mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["1"]), mk("span", { class: "lc-summary-label" }, ["Needs human"])]),
               mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["1"]), mk("span", { class: "lc-summary-label" }, ["Blocked"])]),
+              mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["6"]), mk("span", { class: "lc-summary-label" }, ["Open"])]),
             ]),
             mk("article", { class: "lc-card is-compact", "data-part": "rattorney.task-card" }, [
               mk("div", { class: "lc-card-head" }, [mk("h4", {}, ["t-73035c · Task ticket"]), badge("READY", "st-aligned")]),
@@ -99,19 +99,20 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         kind: "leaf",
         coreComponent: "lc-window-tabs",
         name: "Workspace Tabs",
-        summary: "Five top-level tabs separating Tasks, Live requests, Delivery analytics, Incidents, and Memories.",
+        summary: "Six top-level tabs separating Overview, Tasks, Live requests, Delivery timelines, Incidents, and Memories.",
         explanation:
-          "Tasks shows active work in Cards, Board, or Table layouts. Live streams real-time four-ears request contracts over SSE. Delivery groups dependency chains, planned slices, closed work, and status analytics. Incidents and Memories expose read-only operational logs.",
+          "Overview is the lean default landing briefing showing everything needing attention right now alongside ready-to-launch and running work. Tasks organizes work by canonical effectiveStatus with Waiting and Backlog folded by default. Live triages real-time requests into Needs you, active sessions (<2h) with live local focus/attach/messaging, and folded stale sessions. Delivery groups dependency chains, chronological planned schedules, closed work, and analytics. Incidents and Memories remain read-only operational logs.",
         anchor: "#workspace-switcher",
         buildSpecimen: () =>
           mk("div", { class: "chip-row" }, [
-            mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Tasks"]),
+            mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Overview"]),
+            mk("span", { class: "lc-win-tab" }, ["Tasks"]),
             mk("span", { class: "lc-win-tab" }, ["Live"]),
             mk("span", { class: "lc-win-tab" }, ["Delivery"]),
             mk("span", { class: "lc-win-tab" }, ["Incidents"]),
             mk("span", { class: "lc-win-tab" }, ["Memories"]),
           ]),
-        buildMini: () => mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Tasks"]),
+        buildMini: () => mk("span", { class: "lc-win-tab", "aria-selected": "true" }, ["Overview"]),
       },
       {
         id: "rattorney.summary",
@@ -119,17 +120,17 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         kind: "leaf",
         coreComponent: "lc-summary-strip",
         name: "Status Summary Strip",
-        summary: "Compact clickable counts for Ready, Claimed, Blocked, and Active tasks.",
+        summary: "Compact clickable counts on Tasks separating Needs human, Blocked, Ongoing, Open, Waiting, Backlog, and Closed.",
         explanation:
-          "The summary strip keeps queue pressure visible in a single scannable row without bulky KPI grids. Clicking any status counter toggles that status filter directly and keeps the URL query parameters in sync for shareable deep links.",
+          "The summary strip appears only on the Tasks workspace so other workspaces keep their own KPI surfaces uncluttered. Clicking Needs human isolates human-handoff tasks directly; clicking Blocked isolates other blocked or vetoed tasks, keeping URL query parameters in sync.",
         anchor: "#summary",
         buildSpecimen: () =>
           mk("div", { class: "lc-summary-strip" }, [
-            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["8"]), mk("span", { class: "lc-summary-label" }, ["Ready"])]),
-            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["2"]), mk("span", { class: "lc-summary-label" }, ["Claimed"])]),
-            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["1"]), mk("span", { class: "lc-summary-label" }, ["Blocked"])]),
+            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["1"]), mk("span", { class: "lc-summary-label" }, ["Needs human"])]),
+            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["2"]), mk("span", { class: "lc-summary-label" }, ["Ongoing"])]),
+            mk("div", { class: "lc-summary-item" }, [mk("span", { class: "lc-summary-value lc-mono" }, ["6"]), mk("span", { class: "lc-summary-label" }, ["Open"])]),
           ]),
-        buildMini: () => mk("span", { class: "lc-count", "data-tone": "accent" }, ["8 Ready"]),
+        buildMini: () => mk("span", { class: "lc-count", "data-tone": "accent" }, ["6 Open"]),
       },
       {
         id: "rattorney.task-card",
@@ -154,9 +155,9 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         kind: "leaf",
         coreComponent: "lc-drawer",
         name: "Detail & Quotapus Drawers",
-        summary: "Slide-out inspector for task lineage, live requests, and the edge-attached Quotapus room advisor.",
+        summary: "Slide-out inspector for task lineage, narrow CSRF-guarded handoff actions, session timelines, and the Quotapus advisor.",
         explanation:
-          "Click any task, live request, incident, or memory to inspect its full description, dependency chain, notes, and folded technical metadata (Full ID, worktree path) in the right drawer. On desktop, the Quotapus edge tab opens model quota room advice.",
+          "Click any task to inspect its description, structured handoff, dependency chain, notes, and folded technical metadata. Inside the Structured Handoff section you can hand back to an agent, edit target host or resume time, or clear a handoff while active leases remain fenced; all other task writes stay CLI/MCP-only.",
         anchor: "#detail-drawer",
         buildSpecimen: () =>
           mk("dl", { class: "lc-fact-list" }, [

@@ -26,7 +26,9 @@ predecessors), and the session that holds it right now.
 | `chain` | the optional label that groups the tasks of one effort |
 | `tags` | optional lowercase grouping tags (`^[a-z0-9]+([._:/-][a-z0-9]+)*$`, max 64 chars, e.g. `area:ui`); multi-tag listing filters use `AND` semantics |
 | `blockedBy` | the predecessors that must be `resolved` before the task becomes ready |
+| `conflictsWith` | the conflicting tasks: they may be worked on in any order, but at the same time only after the user has agreed |
 | `claim` | the session that holds the task, its worktree, its branch, the lease and the attempt token |
+| `reservation` | the session that has opened the unclaimed task, and the end of the 5 minutes in which only that session can claim it |
 | `taskFocus` | the ordered focus steps of the task: `label`, the optional `profile` and `abilities`, the `resolvedAbilities` of the step, its `status` (`pending`, `active`, `completed`, `skipped`), and the `evidence` or `skipReason` of a step that ended |
 | `wakeUp` | optional wake-up trigger on a `backlog` or `blocked` task: UTC calendar date `after` (`YYYY-MM-DD`), deterministic `cue` (`paths`, `commands`, `keywords`, `projects`), and optional `snoozedUntil` (`YYYY-MM-DD`) |
 | `handoff` | optional structured handoff on an unfinished task: next actor (`to`: `agent` or `human`), compact next step (`summary`, `<= 240` chars), optional target `host` (`<= 64` chars, whitespace-free), optional UTC `after` (`YYYY-MM-DD` or timezone-qualified ISO-8601), plus engine-set `at` and optional `fromSession` (`SRQ-RAT-210`, `SRQ-RAT-211`) |
@@ -36,24 +38,26 @@ predecessors), and the session that holds it right now.
 | `commits`, `requestIds` | the commits and the requests that belong to the task |
 
 A task is **ready** when it is `open` (or `ongoing` with a lease that has run out), holds
-no live lease, is not held by a future `handoff.after` or `handoff.to === "human"`, and
-every predecessor is `resolved`. `rattorney task ready` lists the queue of the ready work
+no live lease and no reservation, is not held by a future `handoff.after` or
+`handoff.to === "human"`, every predecessor is `resolved`, and, while it is still `open`, no
+conflicting task is `ongoing`. A landed task without a batch mark whose checks are all
+`passed` or `skipped` is not ready: it only waits for its `task close`. `rattorney task ready` lists the queue of the ready work
 (with optional `--host <name>` keeping tasks without `handoff.host` or matching that host).
 
 ### The commands of a task
 
 ```bash
-rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
+rattorney task create   --project <id> --title "<title>" [--status backlog|open|ongoing|blocked] [--chain <name>] [--tags <t1,t2>] [--blocked-by <id1,id2>] [--conflicts-with <id1,id2>] [--verify "<check>" ...] [--body "<md>" | --body-file <path> | --stdin] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>]]
 rattorney task list     [--project <id>] [--status <s1,s2>] [--effective <e1,e2>] [--chain <name>] [--tags <t1,t2>] [--handoff-to agent|human] [--host <name>]    (compact summaries)
 rattorney task maintenance [--create] [--project <id>] [--model <name>] [--room-estimate <n>] [--limit <n>] [--cooldown-hours <n>] [--min-commits <n>]  (the maintenance pass of the idle projects; a dry run without --create)
 rattorney task ready    [--project <id>] [--chain <name>] [--tags <t1,t2>] [--host <name>]       (the unblocked ready queue)
-rattorney task show     <id> [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
+rattorney task show     <id> [--session <id>] [--md] [--diff --since <time>]                     (the full record / the Markdown / only what changed after a time)
 rattorney task history  <id> [--md]                                             (the earlier versions, in the order of the changes)
-rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff]
+rattorney task claim    <id> [--session <id>] [--worktree <path>] [--branch <name>] [--lease-min <n>] [--ignore-handoff] [--parallel]
 rattorney task renew    <id> [--session <id>] [--lease-min <n>]
 rattorney task release  <id> [--session <id>] [--force] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] [--note "<md>"] [--status open|backlog|blocked]]
 rattorney task handoff  <id> --to agent|human --summary "<text>" [--host <name>] [--after <YYYY-MM-DD|ISO-TZ>] [--note "<md>"] [--status open|backlog|blocked] [--session <id>] [--force]
-rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] [--blocked-by <id1,id2> | --clear-blocked-by] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
+rattorney task update   <id> [--project <id>] [--chain <name> | --clear-chain] [--tags <t1,t2> | --clear-tags | --add-tag <t> --remove-tag <t>] [--blocked-by <id1,id2> | --clear-blocked-by] [--conflicts-with <id1,id2> | --clear-conflicts-with] [--expect <old1,old2|none>] [--status backlog|open|ongoing|blocked] [--wake-after <YYYY-MM-DD>] [--wake-cue '<json>'] [--clear-wake-up] [--handoff-to agent|human --handoff-summary "<text>" [--handoff-host <name>] [--handoff-after <ts>] | --clear-handoff]
 rattorney task snooze   <id> (--until <YYYY-MM-DD> | --clear)                    (snooze or unsnooze a waiting task's wake-up trigger)
 rattorney task verify   <id> (--index <1-based> | --check "<exact>") --status passed|failed|skipped|pending [--comment "..."]
 rattorney task focus-step <id> --action conclude|skip [--step <1-based>] [--evidence "<what was observed>"] [--reason "<why it was skipped>"]
@@ -78,6 +82,7 @@ named stays as it is.
 | `--status backlog\|open\|ongoing\|blocked` | the state the task is worked through - terminal statuses (`resolved`, `dropped`, `declined`, `superseded`) are refused here |
 | `--blocked-by <id1,id2>` | the **whole set** of the predecessors, not a step of a sequence |
 | `--clear-blocked-by` | empties that set |
+| `--conflicts-with <id1,id2>` / `--clear-conflicts-with` | sets or empties the **whole set** of the conflicting tasks, on both sides of the relation |
 | `--expect <old1,old2\|none>` | the set of the predecessors the caller saw before it decided on the change |
 
 The predecessors are a set: `--blocked-by` replaces what the task waited for, and
@@ -179,7 +184,66 @@ rattorney task update <id> --clear-handoff
   and refused on `claim` unless `--ignore-handoff` / `ignoreHandoff: true` is passed. A due
   `to: "agent"` handoff classifies as `open` and is claimable without override (host affinity filters
   listings via `--host` rather than hard-blocking cross-host claims). Claiming or closing a task
-  clears the active `handoff` field while preserving `notes[]` and version history.
+  clears the active `handoff` field while preserving `notes[]` and version history. An approved decision
+  that sets the status of the task clears a `to: "human"` handoff as well: the decision is the answer.
+
+### The reservation
+
+A session reads a task before it claims it. Without a reservation, an automatic worker can claim
+the task in the meantime, and both build the same thing. So opening an `open` task that nobody has
+claimed **reserves** it: `get_task` and `rattorney task show <id> --session <id>` hold the task for
+that session for 5 minutes (`SRQ-RAT-220`).
+
+- While the reservation runs, the claim of another session is refused, and `task ready`,
+  `list_ready_tasks`, and `GET /supervise/tasks?ready=1` omit the task for other sessions and
+  anonymous callers while still offering it to the reserving session when it names `--session` /
+  `session`. The refusal names the end of the reservation.
+- Opening the task again does not move the end. The claim of the session replaces the reservation.
+- The reservation changes neither the status nor the history of the task, and it holds back no other
+  task of the project. Local structured logs record `rattorney.reservation.ready_omitted` (once per
+  rival ready-list query) and `rattorney.reservation.ended` (`claimed_by_holder`, `expired_unused`,
+  or `met_by_other`) outside task documents and versions.
+- A call without a session reserves nothing, and neither does a store that is offline. The answer
+  says why the task is not reserved.
+
+The answer also says that the claim comes before the work (`claimHint`). The answer to an update of
+such a task says it too (`SRQ-RAT-221`).
+
+**A reading claims the task that it names.** When a request carries the `taskId` of an `open` task
+that nobody has claimed, rattorney claims the task for the session and says how to give it back
+(`SRQ-RAT-222`). When the claim is not possible, the request is recorded all the same, and the answer
+gives the reason. A request with `taskId: null` claims nothing.
+
+### Conflicting tasks
+
+Two tasks can change the same files although neither has to wait for the other. `conflictsWith`
+records this: either task may come first, but not both at once.
+
+```bash
+rattorney task update <id> --conflicts-with <id1,id2>   # the whole set, as with --blocked-by
+rattorney task update <id> --clear-conflicts-with
+rattorney task claim <id> --parallel                    # only after the user has agreed
+```
+
+- **Both tasks list the relation** (`SRQ-RAT-223`). A change on one task is written on the other tasks
+  too. A task that does not exist and the task itself are refused. When the entry does not reach one
+  of the other tasks, the answer names that task. One entry is enough for the rules below.
+- **One of the two waits.** While a task is `ongoing`, a conflicting `open` task has the
+  `effectiveStatus` `waiting` with the hold reason `conflicting-task`. `task ready` does not offer it,
+  and its claim is refused (`SRQ-RAT-224`), also for the session that works on the `ongoing` task. The
+  refusal names the `ongoing` task and its session. A lease that has run out does not end this:
+  release or close the `ongoing` task.
+- **The user decides about parallel work.** `--parallel` (`parallel: true` in `claim_task`) claims the
+  task in spite of the conflict. It overrules nothing else, and the claim over HTTP does not take it,
+  so an automatic worker always waits.
+- **Both sessions are told** which task and which session work beside them, and who merges: the
+  session that lands second. When a worker ends one of the two tasks with a pull request, the session
+  of the other task merges (`SRQ-RAT-225`). The claiming session reads this in the answer to its claim
+  (`parallelNotice`), the other session at its next prompt or file change.
+
+rattorney does not look for conflicts itself: it knows only the relations that somebody has recorded.
+And when two sessions claim two conflicting tasks in the same moment, both claims can succeed, because
+each one is checked before the other one is saved.
 
 ### The claim
 
@@ -200,11 +264,16 @@ predecessors that are not closed or while the task has status `backlog`, `blocke
 terminal status: a `backlog` or `blocked` task must be moved to `open` before a session can
 claim it (`SRQ-RAT-011`). `rattorney task renew <id> [--session <id>] [--lease-min <n>]`
 extends a live claim held by the same session without bumping its attempt token or modifying
-the task focus: a renewal keeps the length of the lease it replaces and never shortens a
-lease, and it refuses closed, expired, unclaimed, or foreign-session claims. A `--lease-min`
+the task focus: the lease then ends one lease length after the renewal - the length that the
+claim or the latest renewal named, else 30 minutes. A renewal never shortens a lease, and it refuses closed, expired, unclaimed, or foreign-session claims. A `--lease-min`
 that is not a positive number of minutes is refused by `task claim` and by `task renew`
 alike. `rattorney task release`
 gives the task back and sets the status back to `open` when it was `ongoing`.
+
+A session that works does not need `task renew`: with the session hooks installed, a prompt or a
+tool call renews the lease as soon as less than half of it is left (`SRQ-RAT-215`). A lease that ran
+out during a pause returns with the next action of the session, unless another session has claimed
+the task in the meantime. While the remote server is down no lease is renewed.
 
 ### The checklist and the close
 
@@ -246,8 +315,9 @@ is shown wherever the task is shown: `rattorney task show <id>` and `get_task` c
 
 ### The history
 
-Every change of the body, the title, the status, the chain, the predecessors or the checks
-keeps the earlier version of the task, with the time and the session of the change.
+Every change of the body, the title, the status, the chain, the predecessors, the conflicting
+tasks or the checks keeps the earlier version of the task, with the time and the session of the
+change.
 `rattorney task history <id>` reads them in the order of the changes, and the notes
 alone change no state - they do not make a version.
 

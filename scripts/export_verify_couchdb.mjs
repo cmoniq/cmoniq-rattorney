@@ -179,11 +179,8 @@ function bulkPayload(rows) {
 	return {
 		docs: sortedRows(rows).map((row) => {
 			const doc = documentOf(row)
-			const withoutRevision = {}
-			for (const [key, value] of Object.entries(doc)) {
-				if (key !== "_rev") withoutRevision[key] = value
-			}
-			withoutRevision._id = documentId(row, doc)
+			const withoutRevision = { ...doc, _id: documentId(row, doc) }
+			delete withoutRevision._rev
 			return withoutRevision
 		}),
 	}
@@ -201,6 +198,7 @@ function localAuthHeader(user, password) {
 
 /** Fetch a database of the local store and return its rows. */
 async function fetchLocalDatabase(url, user, password, database) {
+	// connection: outside — CouchDB
 	const response = await fetch(`${url}/${database}/_all_docs?include_docs=true`, {
 		headers: { Authorization: localAuthHeader(user, password) },
 	})

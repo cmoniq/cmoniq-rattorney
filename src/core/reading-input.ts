@@ -1,3 +1,4 @@
+import { parseBlockedPaths } from "./blocked-paths.js"
 import type { Ambiguity, MoodEntry } from "./model.js"
 
 /**
@@ -9,7 +10,7 @@ import type { Ambiguity, MoodEntry } from "./model.js"
  */
 
 const ALLOWED_MOOD_KEYS: ReadonlySet<string> = new Set(["target", "sentiment"])
-const ALLOWED_AMBIGUITY_KEYS: ReadonlySet<string> = new Set(["text", "verdict"])
+const ALLOWED_AMBIGUITY_KEYS: ReadonlySet<string> = new Set(["text", "verdict", "blockedPaths"])
 
 /**
  * The mood entries of a reading, and the entries that are no mood entries.
@@ -58,7 +59,7 @@ export function validateAmbiguity(raw: unknown): { ambiguity?: Ambiguity; error?
   const unknownKeys = Object.keys(obj).filter((key) => obj[key] !== undefined && !ALLOWED_AMBIGUITY_KEYS.has(key))
   if (unknownKeys.length > 0) {
     return {
-      error: `Ambiguity object has unrecognized key(s): ${unknownKeys.join(", ")}. Allowed keys: text, verdict.`,
+      error: `Ambiguity object has unrecognized key(s): ${unknownKeys.join(", ")}. Allowed keys: text, verdict, blockedPaths.`,
     }
   }
   const text = typeof obj.text === "string" ? obj.text.trim() : ""
@@ -66,6 +67,24 @@ export function validateAmbiguity(raw: unknown): { ambiguity?: Ambiguity; error?
   if (!text) return { error: 'Ambiguity object requires non-empty "text".' }
   if (verdict !== "blocking" && verdict !== "unimportant") {
     return { error: 'Ambiguity object requires "verdict" of "blocking" or "unimportant".' }
+  }
+  if (obj.blockedPaths !== undefined) {
+    if (verdict !== "blocking") {
+      return {
+        error: 'Ambiguity "blockedPaths" is only allowed when verdict is "blocking".',
+      }
+    }
+    const parsedPaths = parseBlockedPaths(obj.blockedPaths, "ambiguity.blockedPaths")
+    if (!parsedPaths.ok) {
+      return { error: parsedPaths.message }
+    }
+    return {
+      ambiguity: {
+        text,
+        verdict,
+        ...(parsedPaths.paths ? { blockedPaths: parsedPaths.paths } : {}),
+      },
+    }
   }
   return { ambiguity: { text, verdict } }
 }
