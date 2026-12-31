@@ -7,6 +7,7 @@ export const KIND_LEDGER = "ledger"
 export const KIND_TASK = "task"
 export const KIND_INCIDENT = "incident"
 export const KIND_MEMORY = "memory"
+export const KIND_WORKER = "worker"
 
 /**
  * The columns that index the documents.

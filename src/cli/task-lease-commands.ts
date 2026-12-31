@@ -184,7 +184,18 @@ export async function runLeaseSubcommand(
       return 1
     }
     const openHolds = await openHoldsForTask(store, res.value)
-    printResult(JSON.stringify({ ...summarizeTask(res.value), ...(openHolds.length > 0 ? { openHolds } : {}) }, null, 2))
+    printResult(
+      JSON.stringify(
+        {
+          ...summarizeTask(res.value),
+          ...(openHolds.length > 0 ? { openHolds } : {}),
+          ...(res.concludedStaleRequests?.length ? { concludedStaleRequests: res.concludedStaleRequests } : {}),
+          ...(res.openLinkedRequests?.length ? { openLinkedRequests: res.openLinkedRequests } : {}),
+        },
+        null,
+        2,
+      ),
+    )
     return 0
   }
 

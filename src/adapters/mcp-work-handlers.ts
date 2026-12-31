@@ -284,16 +284,21 @@ async function runCloseTask(
     const detail = res.detail ?? `Task ${id} could not be closed.`
     return refusalResult(blocking.length > 0 ? `${detail} Open checks: ${blocking.join(", ")}.` : detail)
   }
+  const summary = {
+    ...summarizeTask(res.value),
+    ...(res.concludedStaleRequests?.length ? { concludedStaleRequests: res.concludedStaleRequests } : {}),
+    ...(res.openLinkedRequests?.length ? { openLinkedRequests: res.openLinkedRequests } : {}),
+  }
   const advisory = evaluateCloseTaskCheckIn({ resolution, sessionId })
   if (advisory !== null) {
     return {
       content: [
-        { type: "text", text: JSON.stringify(summarizeTask(res.value), null, 2) },
+        { type: "text", text: JSON.stringify(summary, null, 2) },
         { type: "text", text: advisory },
       ],
     }
   }
-  return jsonResult(summarizeTask(res.value))
+  return jsonResult(summary)
 }
 
 async function runReportIncident(

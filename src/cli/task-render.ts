@@ -180,6 +180,14 @@ export function renderTaskMarkdown(
     if (task.handoff.fromSession) lines.push(`- from session: ${task.handoff.fromSession}`)
   }
 
+  if (task.links && task.links.length > 0) {
+    lines.push("", "## External links", "")
+    for (const link of task.links) {
+      const statePart = link.state ? ` (${link.state})` : ""
+      lines.push(`- [${link.kind}] ${link.label}${statePart}: ${link.url} (key: ${link.key}, updated ${link.updatedAt})`)
+    }
+  }
+
   if (openHolds && openHolds.length > 0) {
     lines.push("", "## Open holds", "")
     for (const hold of openHolds) {

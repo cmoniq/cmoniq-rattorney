@@ -9,6 +9,8 @@
 import type { AgenticIde, ToolHost } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { hasAwaitingQuestions, isRequestInProgress } from "../core/model.js"
+import { parentSessionIdOfSession } from "../core/subagent-session.js"
+import { isPermanentSessionClose } from "../core/unvalidated-session-end.js"
 import { clearDeferredWakeupState } from "../guidance/deferred-wakeup-policy.js"
 import { clearOfflineModeState } from "../guidance/offline-mode-policy.js"
 import { primaryCheckoutOf } from "../primary/primary-checkout.js"
@@ -67,6 +69,7 @@ export interface SessionEndContext {
   readonly ide: AgenticIde
   readonly sessionId: string
   readonly reason?: string
+  readonly parentSessionId?: string
   readonly checkoutDir?: string
   readonly engine: RequestContractEngine
   readonly store?: Store
@@ -78,7 +81,28 @@ export interface SessionEndContext {
   readonly findProcessInside?: (path: string) => string | undefined
 }
 
-/** Handle `session.end`: record final reply, run 1-shot compliance repair, expire `onSessionEnd` no-reply defaults, mark unconfirmed, and reclaim unneeded worktrees. */
+async function reclaimIfNeeded(ctx: SessionEndContext): Promise<void> {
+  if (!ctx.store || !ctx.checkoutDir || !shouldReclaimOnSessionEnd(ctx)) return
+  await reclaimUnneededSessionWorktree({
+    ide: ctx.ide,
+    sessionId: ctx.sessionId,
+    checkoutDir: ctx.checkoutDir,
+    store: ctx.store,
+    log: ctx.log,
+    findProcessInside: ctx.findProcessInside,
+  })
+}
+
+async function concludePermanentUnvalidated(ctx: SessionEndContext): Promise<number> {
+  if (ctx.host?.sendProgramPrompt || !isPermanentSessionClose(ctx.ide, ctx.reason)) return 0
+  const concluded = await ctx.engine.concludeUnvalidatedOnSessionEnd({ session: ctx.sessionId, ide: ctx.ide, reason: ctx.reason })
+  if (concluded.length > 0) {
+    ctx.log?.(`rattorney: session ended without validation; concluded ${concluded.length} request(s) session_id=${ctx.sessionId} ide=${ctx.ide} reason=${ctx.reason ?? "unknown"}`)
+  }
+  return concluded.length
+}
+
+/** Handle `session.end`: conclude subagent or permanently ended unvalidated requests, record final reply, run 1-shot compliance repair, expire `onSessionEnd` no-reply defaults, mark unconfirmed, and reclaim unneeded worktrees. */
 export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
   const { engine, host, sessionId, repairedRecords, publish, log } = ctx
   const isRealSessionClose = !endsOnlyTheTurn(ctx.ide, ctx.reason)
@@ -86,25 +110,40 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
     clearDeferredWakeupState(ctx.ide, sessionId, ctx.env)
     clearOfflineModeState(ctx.ide, sessionId, ctx.env)
   }
+
+  // Confirmed subagent sessions deterministically conclude remaining open unvalidated requests
+  // on session.end (including Antigravity per-turn Stop NO_TOOL_CALL for child subagents only),
+  // without touching parent/sibling sessions or triggering compliance auto-repair (SRQ-RAT-227).
+  const subagentParent = parentSessionIdOfSession(await engine.viewSession(sessionId), sessionId, ctx.parentSessionId)
+  if (subagentParent !== undefined) {
+    const concluded = await engine.concludeSubagentOpenRequests({ session: sessionId, parentSessionId: subagentParent, trigger: "session-end" })
+    if (concluded.length > 0) {
+      log?.(`rattorney: subagent session ended; concluded ${concluded.length} unvalidated request(s) session_id=${sessionId} parent_session_id=${subagentParent}`)
+    }
+    if (isRealSessionClose) {
+      const expired = await engine.expireSessionNoReplyDefaults(sessionId)
+      if (expired.length > 0) log?.(`rattorney: no-reply default expired ${expired.length} request(s) on session close session_id=${sessionId}`)
+      await publish()
+      await reclaimIfNeeded(ctx)
+    } else if (concluded.length > 0) {
+      await publish()
+    }
+    return
+  }
+
   const current = await engine.currentRecord(sessionId)
   if (!current) {
+    let changed = 0
     if (isRealSessionClose) {
       const expired = await engine.expireSessionNoReplyDefaults(sessionId)
       if (expired.length > 0) {
         log?.(`rattorney: no-reply default expired ${expired.length} request(s) on session close session_id=${sessionId}`)
-        await publish()
+        changed += expired.length
       }
     }
-    if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {
-      await reclaimUnneededSessionWorktree({
-        ide: ctx.ide,
-        sessionId,
-        checkoutDir: ctx.checkoutDir,
-        store: ctx.store,
-        log,
-        findProcessInside: ctx.findProcessInside,
-      })
-    }
+    changed += await concludePermanentUnvalidated(ctx)
+    if (changed > 0) await publish()
+    await reclaimIfNeeded(ctx)
     return
   }
 
@@ -163,16 +202,8 @@ export async function handleSessionEnd(ctx: SessionEndContext): Promise<void> {
       log?.(`rattorney: no-reply default expired ${expired.length} request(s) on session close session_id=${sessionId}`)
     }
   }
+  await concludePermanentUnvalidated(ctx)
   await engine.markUnconfirmed(sessionId)
   await publish()
-  if (ctx.store && ctx.checkoutDir && shouldReclaimOnSessionEnd(ctx)) {
-    await reclaimUnneededSessionWorktree({
-      ide: ctx.ide,
-      sessionId,
-      checkoutDir: ctx.checkoutDir,
-      store: ctx.store,
-      log,
-      findProcessInside: ctx.findProcessInside,
-    })
-  }
+  await reclaimIfNeeded(ctx)
 }

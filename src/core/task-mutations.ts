@@ -1,5 +1,6 @@
 import { cloneTaskDelivery, deliveryRefusal } from "./task-delivery.js"
 import { applyTaskHandoffPatch, buildTaskHandoff, validateTaskHandoffInput, type TaskHandoffInput } from "./task-handoff.js"
+import { applyTaskLinksPatch } from "./task-links.js"
 import { validateWakeUpForStatus, type TaskWakeUp } from "./task-wakeup.js"
 import { requirementContextFields, type TaskRequirementContext } from "./requirement-context.js"
 import { WORK_SCHEMA_VERSION, applyRequirementContext, isClaimActive, isTerminalStatus, makeTaskId, type RequirementRefs, type Task, type TaskFocusStepInput, type TaskPatch, type TaskStatus, type VerificationStatus } from "./work-model.js"
@@ -276,6 +277,23 @@ export async function updateTaskRecord(
   if (patch.handoff !== undefined) {
     const refusedHandoff = applyTaskHandoffPatch(next, patch.handoff, stamp, opts?.sessionId)
     if (refusedHandoff) return refusedHandoff
+  }
+  if (patch.upsertLinks !== undefined || patch.removeLinkKeys !== undefined) {
+    const appliedLinks = applyTaskLinksPatch(
+      task.links,
+      { upsertLinks: patch.upsertLinks, removeLinkKeys: patch.removeLinkKeys },
+      stamp,
+    )
+    if (!appliedLinks.ok) {
+      return {
+        ok: false,
+        reason: "invalid-target",
+        detail: appliedLinks.detail,
+        violations: [...appliedLinks.violations],
+      }
+    }
+    if (appliedLinks.links) next.links = appliedLinks.links
+    else delete next.links
   }
   if (patch.blockedBy !== undefined) {
     const blockedBy = [...patch.blockedBy]

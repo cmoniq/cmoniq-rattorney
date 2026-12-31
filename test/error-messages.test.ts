@@ -96,7 +96,7 @@ test("a validation of an unknown request id names the id and the open request of
   assert.equal(lines[0], `ERROR: no request ${wrong} in the records this checkout can read - the validation is not recorded.`)
   assert.equal(lines[1], `The open request of session ses_typo: ${requestId}.`)
   assert.match(lines[2], /^Name it instead \(the flag --request of the CLI, the field "request" of the tool\)\.$/)
-  assert.match(lines[3], /While the board is down, a checkout reads only the requests recorded in it/)
+  assert.match(lines[3], /While the remote server is down, a checkout reads only the requests recorded in it/)
 })
 
 test("a clarification of an unknown request id gets the same refusal, with its own purpose", async () => {
@@ -148,7 +148,7 @@ test("an empty prompt is refused with the value that was received and the way ou
 
 /** The refusal of a command that was called without the values it takes: the verdict and the way out. */
 const USAGE_REFUSALS: Array<{ argv: string[]; command: string; usage: string }> = [
-  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|handoff|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]" },
+  { argv: ["task"], command: "task", usage: "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|handoff|update|snooze|focus-step|plan|verify|rename-check|note|link|edit|close|export> [options]" },
   { argv: ["request"], command: "request", usage: "rattorney request <prompt|reading|clarify|question|validation|response|status|session|thread|open|close|hold> [options]" },
   { argv: ["request", "prompt", "--text", " "], command: "request prompt", usage: 'rattorney request prompt --session <id> --text "<prompt>"' },
   { argv: ["request", "clarify"], command: "request clarify", usage: 'rattorney request clarify --session <id> [--request <id>] --question "<q1>" [--question "<q2>"] [--blocked-path "<path>"]' },

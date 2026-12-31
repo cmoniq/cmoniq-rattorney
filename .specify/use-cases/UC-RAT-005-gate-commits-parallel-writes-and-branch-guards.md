@@ -17,7 +17,7 @@ ai_reason: "Created during Wave B4 requirements review (2026-12-10) by grouping 
 
 ## The story
 
-Multiple agent sessions work in parallel across checkouts and worktrees while Simon also commits directly. *rattorney blocks overlapping edits to files claimed by another session in the same checkout, warns on separate worktree copies, applies configured `main` and primary-checkout guard modes, refuses any agent commit whose content does not match its approval, lets owner commits through without tokens, and records every approved commit's request in the ledger.*
+Multiple agent sessions work in parallel across checkouts and worktrees while the developer also commits directly. *rattorney blocks overlapping edits to files claimed by another session in the same checkout, warns on separate worktree copies, applies configured `main` and primary-checkout guard modes, refuses any agent commit whose content does not match its approval, lets owner commits through without tokens, and records every approved commit's request in the ledger.*
 
 ## Actors
 

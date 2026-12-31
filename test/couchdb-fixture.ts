@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import { createServer } from "node:net"
 
 /**
- * The image the fixture runs - the same release the board runs, named by its digest.
+ * The image the fixture runs - the same release the remote server runs, named by its digest.
  */
 const COUCHDB_IMAGE =
   "couchdb:3.5.3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17"
@@ -64,7 +64,7 @@ async function waitForCouchdb(url: string, attempts = 60): Promise<boolean> {
 /**
  * Start a throwaway CouchDB in a container.
  *
- * The workstation's own database was retired with the cutover to the board, so the test
+ * The workstation's own database was retired with the cutover to the remote server, so the test
  * brings its own: its own credentials, its own port, removed again when the test ends. The
  * test never talks to a store of the machine - and when docker is not there, it says so
  * and skips instead of reaching for one.

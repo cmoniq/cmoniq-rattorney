@@ -173,7 +173,7 @@ test("read_request does not create a session worktree unless the host opts in", 
     const answer = await runRequestTool(
       "read_request",
       {
-        facts: "Simon wants a note.",
+        facts: "the developer wants a note.",
         requests: [{ title: "Note", "requested-action": "add note", "expected-result": "note exists" }],
       },
       { engine, store, session },
@@ -197,7 +197,7 @@ test("read_request creates the session worktree and appends its note when the ho
     const answer = await runRequestTool(
       "read_request",
       {
-        facts: "Simon wants a note.",
+        facts: "the developer wants a note.",
         requests: [{ title: "Note", "requested-action": "add note", "expected-result": "note exists" }],
       },
       { engine, store, session, ensureSessionWorktree: sessionWorktreeNoteFor(repo) },
@@ -270,7 +270,7 @@ test("formatPreCommitOutageRefusal uses offline-mode headline when offline cache
   const text = await formatPreCommitOutageRefusal(
     store,
     repo,
-    new Error("The board http://127.0.0.1:8787 is unreachable and the offline cache holds no approval for /repo."),
+    new Error("The remote server http://127.0.0.1:8787 is unreachable and the offline cache holds no approval for /repo."),
     {},
     ["README.md"],
   )
@@ -310,7 +310,7 @@ test("read_request still returns its recorded reading when ensureSessionWorktree
   const answer = await runRequestTool(
     "read_request",
     {
-      facts: "Simon wants a note.",
+      facts: "the developer wants a note.",
       requests: [{ title: "Note", "requested-action": "add note", "expected-result": "note exists" }],
     },
     {

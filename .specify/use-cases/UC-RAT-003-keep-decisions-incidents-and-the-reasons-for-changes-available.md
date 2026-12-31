@@ -17,7 +17,7 @@ ai_reason: "Updated during Wave B4 requirements review (2026-12-10) to include t
 
 ## The story
 
-Months later, Simon sees a check and wonders why it exists. *An agent searches immutable memories, filters open or resolved incidents with their linked repair tasks, reads the request continuation thread, and inspects task version history or recent diffs (`--diff --since`) to reconstruct every decision.*
+Months later, the developer sees a check and wonders why it exists. *An agent searches immutable memories, filters open or resolved incidents with their linked repair tasks, reads the request continuation thread, and inspects task version history or recent diffs (`--diff --since`) to reconstruct every decision.*
 
 ## Actors
 

@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "98e6c529feb1e467ddb3078756ba25c5c17792899cde99eb320d21e5cac53a07",
+  "inputHash": "48e34075bf237c92f067ca5359fd98ce40e9dc26c16a7a536863a4dec0dc72b2",
   "readOnly": true,
   "skills": [
     {
@@ -484,7 +484,7 @@
       "ref": "rattorney/offline-mode",
       "owner": "rattorney",
       "label": "offline mode",
-      "purpose": "Guides the agent during sustained board outages (naming start time and health check) and announces recovery on the next prompt once the board answers again.",
+      "purpose": "Guides the agent during sustained remote server outages (naming start time and health check) and announces recovery on the next prompt once the remote server answers again.",
       "wireId": "offline-mode",
       "supersedesLegacyRuleId": "offline-mode",
       "on": [
@@ -506,7 +506,7 @@
         "brief": "{{briefText}}",
         "nudge": "{{nudgeText}}"
       },
-      "digest": "sha256:719b5c2a275ce68fa1e5882299be0b9aedd83e40ab322ff9694bd031e8a7f744"
+      "digest": "sha256:eaa157a0e4b0c4503515c9f75b14a646a953a0075b325766d873a34859f1d227"
     },
     {
       "id": "deferred-wakeup",

@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 /**
- * export_verify_couchdb.mjs — move the five rattorney databases to the board, and prove it.
+ * export_verify_couchdb.mjs — move the five rattorney databases to the remote server, and prove it.
  *
- * The board holds the records of the agent's sessions. The move is a logical export of the
- * five databases of the local store, an import of those documents into the board's
- * `rattorney-couchdb`, and a comparison that says whether the board holds the same
+ * The remote server holds the records of the agent's sessions. The move is a logical export of the
+ * five databases of the local store, an import of those documents into the remote server's
+ * `rattorney-couchdb`, and a comparison that says whether the remote server holds the same
  * documents as the source. Nothing is deleted: the local store stays the authoritative one
  * until the cutover, and the export files are scratch that leaves with the run.
  *
- * The database of the board is private: the import and the verification go through the
+ * The database of the remote server is private: the import and the verification go through the
  * container itself (`docker exec`), so port 5984 is never published and no tunnel is opened.
  *
  * The canonical form of a document and the two checksums are the same definition as the one
- * of the board's `tools/couchdb_logical_export.py`: the documents ordered by their id, the
+ * of the remote server's `tools/couchdb_logical_export.py`: the documents ordered by their id, the
  * canonical JSON of every document without its revision, and the byte stream of the bodies.
  *
  * Usage:
@@ -28,10 +28,10 @@
  *   RATTORNEY_COUCHDB_USER    the source user (default: the user of the configuration)
  *   RATTORNEY_COUCHDB_PASSWORD the source password (default: the password of the configuration)
  *   RATTORNEY_SSH_HOST        the target SSH host (required for import/verify/migrate)
- *   RATTORNEY_SSH_USER        the account on the board (default agent)
+ *   RATTORNEY_SSH_USER        the account on the remote server (default agent)
  *   RATTORNEY_SSH_KEY         the key of the account (default ~/.ssh/id_ed25519_opencode_agent)
- *   RATTORNEY_SSH_SUDO        the sudo the board's docker socket needs (default "sudo -n")
- *   RATTORNEY_BOARD_CONTAINER the database container on the board (default rattorney-couchdb)
+ *   RATTORNEY_SSH_SUDO        the sudo the remote server's docker socket needs (default "sudo -n")
+ *   RATTORNEY_BOARD_CONTAINER the database container on the remote server (default rattorney-couchdb)
  *   RATTORNEY_EXPORT_TMPDIR   where the scratch bundle is written (default <tmp>/opencode)
  */
 import { spawnSync } from "node:child_process"
@@ -88,7 +88,7 @@ function readStoreConfig(path) {
  * Return the canonical JSON text of a value: the keys sorted, no whitespace.
  *
  * Finite numbers (including fractional floats such as batch roomEstimate 0.1) are
- * formatted using ECMAScript Number::toString (RFC 8785 JCS); the board's Python
+ * formatted using ECMAScript Number::toString (RFC 8785 JCS); the remote server's Python
  * exporter implements the exact same formatting so both sides produce identical hashes.
  */
 function canonicalJson(value) {
@@ -212,7 +212,7 @@ async function fetchLocalDatabase(url, user, password, database) {
 	return payload.rows
 }
 
-/** Run a command on the board over SSH and return its output. */
+/** Run a command on the remote server over SSH and return its output. */
 function sshRun(remoteCommand, input) {
 	const key = process.env.RATTORNEY_SSH_KEY || join(homedir(), ".ssh", "id_ed25519_opencode_agent")
 	const host = process.env.RATTORNEY_SSH_HOST?.trim()
@@ -223,14 +223,14 @@ function sshRun(remoteCommand, input) {
 		["-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", `${user}@${host}`, remoteCommand],
 		{ input: input ?? undefined, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
 	)
-	if (result.error) throw new Error(`the board did not answer: ${result.error.message}`)
+	if (result.error) throw new Error(`the remote server did not answer: ${result.error.message}`)
 	if (result.status !== 0) {
-		throw new Error(`the board refused: ${result.stderr.trim() || `exit ${result.status}`}`)
+		throw new Error(`the remote server refused: ${result.stderr.trim() || `exit ${result.status}`}`)
 	}
 	return result.stdout
 }
 
-/** Return the remote command that reads a database out of the board's container. */
+/** Return the remote command that reads a database out of the remote server's container. */
 function boardFetchCommand(database) {
 	if (!isSafeName(database)) throw new Error(`unsafe database name: ${database}`)
 	const sudo = process.env.RATTORNEY_SSH_SUDO ?? "sudo -n"
@@ -238,7 +238,7 @@ function boardFetchCommand(database) {
 	return `${sudo} docker exec ${container} sh -c 'curl -sS -u "$COUCHDB_USER:$COUCHDB_PASSWORD" "http://127.0.0.1:5984/$1/_all_docs?include_docs=true"' _ ${database}`
 }
 
-/** Return the remote command that writes documents into a database of the board. */
+/** Return the remote command that writes documents into a database of the remote server. */
 function boardBulkCommand(database) {
 	if (!isSafeName(database)) throw new Error(`unsafe database name: ${database}`)
 	const sudo = process.env.RATTORNEY_SSH_SUDO ?? "sudo -n"
@@ -246,7 +246,7 @@ function boardBulkCommand(database) {
 	return `${sudo} docker exec -i ${container} sh -c 'curl -sS -u "$COUCHDB_USER:$COUCHDB_PASSWORD" -H "Content-Type: application/json" --data-binary @- -X POST "http://127.0.0.1:5984/$1/_bulk_docs"' _ ${database}`
 }
 
-/** Return the remote command that creates a database on the board when it does not exist. */
+/** Return the remote command that creates a database on the remote server when it does not exist. */
 function boardCreateCommand(database) {
 	if (!isSafeName(database)) throw new Error(`unsafe database name: ${database}`)
 	const sudo = process.env.RATTORNEY_SSH_SUDO ?? "sudo -n"
@@ -254,48 +254,48 @@ function boardCreateCommand(database) {
 	return `${sudo} docker exec ${container} sh -c 'curl -sS -o /dev/null -w "%{http_code}" -u "$COUCHDB_USER:$COUCHDB_PASSWORD" -X PUT "http://127.0.0.1:5984/$1"' _ ${database}`
 }
 
-/** Fetch a database of the board and return its rows. */
+/** Fetch a database of the remote server and return its rows. */
 function boardFetchDatabase(database) {
 	const raw = sshRun(boardFetchCommand(database))
 	let payload
 	try {
 		payload = JSON.parse(raw)
 	} catch {
-		throw new Error(`the board's database ${database} did not answer a document list`)
+		throw new Error(`the remote server's database ${database} did not answer a document list`)
 	}
 	if (!payload || !Array.isArray(payload.rows)) {
-		throw new Error(`the board's database ${database} did not answer a document list`)
+		throw new Error(`the remote server's database ${database} did not answer a document list`)
 	}
 	return payload.rows
 }
 
-/** Write documents into a database of the board. */
+/** Write documents into a database of the remote server. */
 function boardImportDocuments(database, docs) {
 	const raw = sshRun(boardBulkCommand(database), JSON.stringify({ docs }))
 	let results
 	try {
 		results = JSON.parse(raw)
 	} catch {
-		throw new Error(`the board's database ${database} did not answer the write`)
+		throw new Error(`the remote server's database ${database} did not answer the write`)
 	}
 	const errors = Array.isArray(results) ? results.filter((result) => result && result.error) : []
 	if (errors.length > 0) {
 		const first = errors[0]
-		throw new Error(`the board refused ${errors.length} document(s) of ${database}: ${first.error} ${first.reason ?? ""}`.trim())
+		throw new Error(`the remote server refused ${errors.length} document(s) of ${database}: ${first.error} ${first.reason ?? ""}`.trim())
 	}
 	return Array.isArray(results) ? results.length : 0
 }
 
 /**
- * Return the documents of a bundle that the board does not hold yet.
+ * Return the documents of a bundle that the remote server does not hold yet.
  *
- * A document that the board already holds with the same content is left alone: the
+ * A document that the remote server already holds with the same content is left alone: the
  * migration may run again, and a run that writes the same document twice is a run that
- * fails on the second attempt. A document that the board holds with a different content
- * is written again, with the revision the board knows: the local store is the
+ * fails on the second attempt. A document that the remote server holds with a different content
+ * is written again, with the revision the remote server knows: the local store is the
  * authoritative one until the cutover, and a record that moved on there is newer than the
- * copy the board holds. Nothing is deleted - a document that the board holds and the
- * source does not is left on the board.
+ * copy the remote server holds. Nothing is deleted - a document that the remote server holds and the
+ * source does not is left on the remote server.
  */
 function selectDocumentsToWrite(database, rows) {
 	const existing = new Map()
@@ -373,7 +373,7 @@ function readBundleRows(directory, database) {
 	return payload.rows
 }
 
-/** Import every database of a bundle into the board and report what was written. */
+/** Import every database of a bundle into the remote server and report what was written. */
 function importBundle(directory) {
 	const manifest = readManifest(directory)
 	const report = {}
@@ -397,7 +397,7 @@ function printImportReport(report) {
 	}
 }
 
-/** Compare the board with a bundle and return the differences. */
+/** Compare the remote server with a bundle and return the differences. */
 function verifyBundle(directory) {
 	const manifest = readManifest(directory)
 	const differences = []
@@ -467,11 +467,11 @@ async function main(argv) {
 		const { differences, report } = verifyBundle(resolve(options.bundle))
 		printReport(report)
 		if (differences.length > 0) {
-			console.error("the board does not hold the same documents as the source:")
+			console.error("the remote server does not hold the same documents as the source:")
 			for (const difference of differences) console.error(`  ${difference}`)
 			return 1
 		}
-		process.stdout.write("the board holds the same documents as the source\n")
+		process.stdout.write("the remote server holds the same documents as the source\n")
 		return 0
 	}
 
@@ -483,11 +483,11 @@ async function main(argv) {
 		const { differences, report } = verifyBundle(directory)
 		printReport(report)
 		if (differences.length > 0) {
-			console.error("the board does not hold the same documents as the source:")
+			console.error("the remote server does not hold the same documents as the source:")
 			for (const difference of differences) console.error(`  ${difference}`)
 			return 1
 		}
-		process.stdout.write("the board holds the same documents as the source\n")
+		process.stdout.write("the remote server holds the same documents as the source\n")
 		if (!options.keep) {
 			// The bundle holds the records of every session: it is scratch and leaves with the run.
 			rmSync(directory, { recursive: true, force: true })

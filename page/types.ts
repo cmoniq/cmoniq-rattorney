@@ -63,6 +63,17 @@ export interface TaskHandoff {
   readonly fromSession?: string
 }
 
+import type { TaskLink } from "./worker-link-types.js"
+export type {
+  TaskLink,
+  TaskLinkKind,
+  TaskLinkState,
+  WorkerAttribute,
+  WorkerState,
+  WorkerStatusView,
+  WorkersOverviewResponse,
+} from "./worker-link-types.js"
+
 export interface TaskVeto {
   readonly at: string
   readonly reason?: string
@@ -252,6 +263,7 @@ export interface TaskOverviewItem {
   readonly taskFocusSummary?: TaskFocusSummary
   readonly wakeUp?: TaskWakeUp
   readonly handoff?: TaskHandoff
+  readonly links?: readonly TaskLink[]
   readonly verificationSummary: TaskVerificationSummary
   readonly notesCount: number
   readonly latestNote?: TaskNote
@@ -341,6 +353,7 @@ export interface TaskDetail {
   readonly taskFocusSummary?: TaskFocusSummary
   readonly wakeUp?: TaskWakeUp
   readonly handoff?: TaskHandoff
+  readonly links?: readonly TaskLink[]
   readonly verification: readonly TaskVerificationItem[]
   readonly verificationSummary: TaskVerificationSummary
   readonly notes: readonly TaskNote[]

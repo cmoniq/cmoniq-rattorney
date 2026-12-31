@@ -9,7 +9,7 @@ import { parseMarkedJson } from "./work-cli-helpers.js"
 /**
  * The lifecycle of a blocking question.
  *
- * A question is asked by the agent, it waits for the answer of Simon, and only the agent
+ * A question is asked by the agent, it waits for the answer of the developer, and only the agent
  * resolves it: a reading that continues the request with the answer, or a decision about
  * the request (D25). Until then it stays open, it stays visible, and the request it belongs
  * to is not accepted automatically (D19).
@@ -48,7 +48,7 @@ test("a blocking question stays unresolved until the agent records the resolutio
   const requestId = read.raisedIds![0]
   await engine.recordQuestion({ session: "ses_q", requestId, question: "Which timeout?" })
 
-  // Simon writes about something else: the message of Simon is not the resolution of the
+  // the developer writes about something else: the message of the developer is not the resolution of the
   // question, so the question stays open.
   await engine.recordPrompt({ session: "ses_q", prompt: "Something else." })
   const before = await engine.viewSession("ses_q")
@@ -341,12 +341,12 @@ test("cross-session continues never auto-decides another session's blocked reque
 // --- judgement-needed.test.ts ---
 {
 /**
- * D13 and D30: the request that waits for the judgement of Simon.
+ * D13 and D30: the request that waits for the judgement of the developer.
  *
  * A `judgement-needed` validation does not stop the work and does not stop the commit, but
  * the request stays on the list of open requests: the commit of the agent is not the
- * decision of Simon. The decision comes when Simon decides; until then every later governing
- * message carries the request (SRQ-RAT-126). A blocking question waits for the answer of Simon
+ * decision of the developer. The decision comes when the developer decides; until then every later governing
+ * message carries the request (SRQ-RAT-126). A blocking question waits for the answer of the developer
  * and is never accepted automatically (D30).
  */
 
@@ -356,7 +356,7 @@ const plainRequest = {
   "expected-result": "the timeout is 30s",
 }
 
-/** Raise a request and validate it with the verdict that waits for the judgement of Simon. */
+/** Raise a request and validate it with the verdict that waits for the judgement of the developer. */
 async function raiseJudgementNeeded(
   engine: RequestContractEngine,
   session: string,
@@ -369,7 +369,7 @@ async function raiseJudgementNeeded(
     requestId,
     verdict: "judgement-needed",
     expectedResult: "the timeout is 30s",
-    evidence: "the change is done, the judgement of Simon is missing",
+    evidence: "the change is done, the judgement of the developer is missing",
   })
   return requestId
 }
@@ -379,7 +379,7 @@ function firstRequest(records: Awaited<ReturnType<RequestContractEngine["viewSes
   return records[0].requests[0]
 }
 
-test("a request that waits for the judgement of Simon stays on the list of open requests (D13)", async () => {
+test("a request that waits for the judgement of the developer stays on the list of open requests (D13)", async () => {
   const engine = new RequestContractEngine(new MemoryStore())
   const requestId = await raiseJudgementNeeded(engine, "ses_j")
 
@@ -450,7 +450,7 @@ test("a completed validation leaves the list of open requests", async () => {
   assert.equal(open.some((item) => item.id === requestId), false)
 })
 
-test("the commit of the agent is not the decision of Simon (D13)", async () => {
+test("the commit of the agent is not the decision of the developer (D13)", async () => {
   const engine = new RequestContractEngine(new MemoryStore())
   const requestId = await raiseJudgementNeeded(engine, "ses_commit")
 
@@ -509,7 +509,7 @@ test("a request with a blocking question is never accepted automatically (D30)",
     session: "ses_q",
     requestId,
     verdict: "judgement-needed",
-    evidence: "the judgement of Simon is missing",
+    evidence: "the judgement of the developer is missing",
   })
 
   await engine.recordPrompt({ session: "ses_q", prompt: "Something else." })
@@ -581,12 +581,12 @@ const SESSION = "ses_carried"
 const REQUEST = { "requested-action": "raise the timeout", "expected-result": "the timeout is 30s" }
 const NEXT = { "requested-action": "fix the log line", "expected-result": "the log line names the session" }
 
-/** Raise a request on the first message and validate it with the verdict that waits for Simon. */
+/** Raise a request on the first message and validate it with the verdict that waits for the developer. */
 async function raiseJudgementNeeded(engine: RequestContractEngine): Promise<string> {
   await engine.recordPrompt({ session: SESSION, prompt: "Raise the timeout.", origin: "user" })
   const read = await engine.recordReading({ session: SESSION, requests: [REQUEST] })
   const requestId = read.raisedIds![0]
-  await engine.recordValidation({ session: SESSION, requestId, verdict: "judgement-needed", evidence: "done, Simon decides" })
+  await engine.recordValidation({ session: SESSION, requestId, verdict: "judgement-needed", evidence: "done, the developer decides" })
   return requestId
 }
 
@@ -622,7 +622,7 @@ test("a request of the governing message is validated only once each carried req
   assert.match(refused.message, new RegExp(carried))
   assert.match(refused.message, /rattorney request close/)
 
-  await engine.closeRequests({ requestIds: [carried], kind: "accepted", reason: "Simon accepted it" })
+  await engine.closeRequests({ requestIds: [carried], kind: "accepted", reason: "the developer accepted it" })
   const validated = await engine.recordValidation({ session: SESSION, requestId, verdict: "completed", evidence: "fixed" })
   assert.equal(validated.ok, true, validated.message)
 })
@@ -686,7 +686,7 @@ test("continuing an undecided judgement-needed request via continues without dec
       session,
       requestId: carried,
       verdict: "judgement-needed",
-      evidence: "done, Simon decides",
+      evidence: "done, the developer decides",
     })
 
     const nextPrompt = await engine.recordPrompt({ session, prompt: "Also refine the log line.", origin: "user" })

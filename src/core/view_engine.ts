@@ -29,7 +29,7 @@ export interface OpenRequestView {
   blockedPaths?: string[]
   /** The questions of the request, in the order they were asked. */
   asked?: string[]
-  /** The request waits for the judgement of Simon (D13). */
+  /** The request waits for the judgement of the developer (D13). */
   judgementNeeded?: boolean
   /** Operations held back pending an explicit developer answer (`SRQ-RAT-226`). */
   holds?: RequestHold[]

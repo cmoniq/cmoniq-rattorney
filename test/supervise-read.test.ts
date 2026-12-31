@@ -98,7 +98,7 @@ async function seedStore(): Promise<{
   assert.ok(storedVetoed)
   await store.putTask({
     ...storedVetoed.value,
-    veto: { at: "2026-12-28T22:00:00.000Z", reason: "Hold until January", by: "simon" },
+    veto: { at: "2026-12-28T22:00:00.000Z", reason: "Hold until January", by: "operator" },
   })
 
   const incRes = await work.createIncident({
@@ -201,7 +201,7 @@ test("supervise-read reads full tasks, single task by full/short id, incidents, 
     const vetoedTask = tasksBody.tasks.find((t) => t.id === vetoedTaskId)
     assert.ok(vetoedTask)
     assert.equal(vetoedTask.veto?.reason, "Hold until January")
-    assert.equal(vetoedTask.veto?.by, "simon")
+    assert.equal(vetoedTask.veto?.by, "operator")
 
     // Filtering by project, tags, status, and ready=1
     const filteredRes = await call(

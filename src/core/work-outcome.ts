@@ -2,6 +2,7 @@ import { isClaimActive, type Task, type VerificationStatus } from "./work-model.
 import type { InputViolation } from "./input-patterns.js"
 import type { OpenRemediationTaskWarning } from "./incident-open-tasks.js"
 import type { MissingStepCapabilities } from "./task-focus.js"
+import type { ConcludedStaleTaskRequest, OpenLinkedTaskRequest } from "./stale-task-requests.js"
 
 /**
  * The outcome of a write of the work engine and the guard that fences it.
@@ -25,6 +26,7 @@ export type WorkRefusal =
   | "verification-incomplete"
   | "focus-incomplete"
   | "missing-capabilities"
+  | "unvalidated-request"
   | "unlanded"
   | "invalid-target"
 
@@ -54,6 +56,10 @@ export interface WorkOutcome<T> {
   missingRequiredCapabilities?: readonly MissingStepCapabilities[]
   /** Actionable reassignment guidance when required focus-step capabilities are unavailable on this machine. */
   reassignmentHint?: string
+  /** Stale open requests of confirmed `not-running` sessions concluded during task close, release, or handoff (`SRQ-RAT-232`). */
+  concludedStaleRequests?: readonly ConcludedStaleTaskRequest[]
+  /** Open task-linked requests of other sessions left untouched because the session is live or unprobed (`SRQ-RAT-232`). */
+  openLinkedRequests?: readonly OpenLinkedTaskRequest[]
 }
 
 /** The identity of a writer, used to fence writes against a stale claim. */

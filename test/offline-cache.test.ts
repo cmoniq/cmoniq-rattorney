@@ -55,12 +55,12 @@ test("an outage serves shared work items from the cache and queues writes across
   await assert.rejects(() => store.getTask("task:unknown:1"), StoreUnavailableError)
 
   // Writes wait in the outbox, one file per record.
-  await store.putTask({ ...task("task:offline:2"), title: "written while the board was down" })
+  await store.putTask({ ...task("task:offline:2"), title: "written while the remote server was down" })
   await store.putIncident(incident("inc:offline:2"))
   await store.putMemory(memory("mem_2026-12-02_the-second-rule"))
 
   const queued = await store.getTask("task:offline:2")
-  assert.equal(queued?.value.title, "written while the board was down")
+  assert.equal(queued?.value.title, "written while the remote server was down")
   const listing = await store.listTasks()
   assert.equal(listing.length, 2, "the listing holds the cached record and the queued one")
   assert.ok(listing.some((entry) => entry.value.id === "task:offline:2"))
@@ -83,7 +83,7 @@ test("an outage serves shared work items from the cache and queues writes across
   assert.equal(store.outbox.list().length, 0)
 })
 
-test("the sync pulls what the board holds and is idempotent", async (t) => {
+test("the sync pulls what the remote server holds and is idempotent", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -92,7 +92,7 @@ test("the sync pulls what the board holds and is idempotent", async (t) => {
 
   await store.putTask(task("task:online:1"))
   await server.close()
-  await store.putTask({ ...task("task:offline:1"), title: "written while the board was down" })
+  await store.putTask({ ...task("task:offline:1"), title: "written while the remote server was down" })
   const server2 = await startBoard(board, port)
   t.after(() => server2.close())
 
@@ -104,7 +104,7 @@ test("the sync pulls what the board holds and is idempotent", async (t) => {
   const second = await store.sync()
   assert.equal(second.outcomes.length, 0)
   const snapshot = new SnapshotCache(store.layout.snapshotDir)
-  assert.ok(snapshot.readDocs<Task>("tasks").has("task:other:1"), "the pull took what the board holds")
+  assert.ok(snapshot.readDocs<Task>("tasks").has("task:other:1"), "the pull took what the remote server holds")
 
   assert.equal((await board.listTasks()).length, 3)
   const revBefore = (await board.getTask("task:offline:1"))?.rev
@@ -164,7 +164,7 @@ test("a second client that starts during the outage shares the service snapshot 
   assert.equal(second.outbox.list().length, 0)
 })
 
-test("the sync hands queued writes to the board in the order they were made", async (t) => {
+test("the sync hands queued writes to the remote server in the order they were made", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -209,7 +209,7 @@ test("sync replays queued writes before bulk snapshot pull so a pull outage neve
   board.listTasks = async () => {
     throw new Error("simulated bulk listTasks timeout")
   }
-  // The pull takes the change feed where the board knows it - the bulk pull fails there too.
+  // The pull takes the change feed where the remote server knows it - the bulk pull fails there too.
   board.changesSince = async () => {
     throw new Error("simulated bulk change feed timeout")
   }
@@ -233,7 +233,7 @@ function taskWithTitle(id: string, title: string): Task {
   return { ...task(id), title }
 }
 
-test("a divergent edit is parked with both versions and never overwrites the board", async (t) => {
+test("a divergent edit is parked with both versions and never overwrites the remote server", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -263,7 +263,7 @@ test("a divergent edit is parked with both versions and never overwrites the boa
   const entry = conflicts[0]!
   assert.equal(entry.state, "parked")
   assert.equal(entry.base, rev)
-  assert.ok(entry.conflict?.boardRev, "the conflict names the revision of the board")
+  assert.ok(entry.conflict?.boardRev, "the conflict names the revision of the remote server")
   assert.equal((entry.conflict?.boardValue as Task).title, "the other version")
   assert.equal((entry.conflict?.refusedValue as Task).title, "the client's version")
 
@@ -271,7 +271,7 @@ test("a divergent edit is parked with both versions and never overwrites the boa
   assert.equal(health.offline?.parkedConflicts, 1)
 })
 
-test("a parked conflict can be resolved in favour of the board", async (t) => {
+test("a parked conflict can be resolved in favour of the remote server", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -319,7 +319,7 @@ test("a parked conflict can be resolved in favour of the client", async (t) => {
   assert.equal((await board.getTask("task:conflict:1"))?.value.title, "the client's version")
 })
 
-test("a write the board already holds is not a conflict", async (t) => {
+test("a write the remote server already holds is not a conflict", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -461,7 +461,7 @@ test("D15: a change written to the outbox while a sync is in flight is not lost"
 /**
  * Proves t-c9fc56: while pending work-item outbox writes have not yet finished draining after
  * reconnect, online reads overlay pending entries across tasks/incidents/memories while parked
- * conflicts never hide the board's version.
+ * conflicts never hide the remote server's version.
  */
 function makeStore(url: string, cacheDir: string, clock: { value: number }): CachedRemoteStore {
   return new CachedRemoteStore({
@@ -481,7 +481,7 @@ test("online reads overlay pending work items, respect filters, clear on direct 
   const clock = { value: Date.now() }
   const store = makeStore(server.url, cacheDir, clock)
 
-  // Seed two open tasks on the board before the outage.
+  // Seed two open tasks on the remote server before the outage.
   await board.putTask(task("task:overlay:existing"))
   await board.putTask({ ...task("task:parked:1"), title: "board v1" })
   const existingTaskRev = (await store.getTask("task:overlay:existing"))?.rev
@@ -495,7 +495,7 @@ test("online reads overlay pending work items, respect filters, clear on direct 
   await store.putMemory(memory("mem_2026-12-22_overlay"))
   await store.putTaskIfMatch({ ...task("task:parked:1"), title: "client divergent edit" }, parkedTaskRev)
 
-  // Another session advances task:parked:1 on the board.
+  // Another session advances task:parked:1 on the remote server.
   await board.putTaskIfMatch({ ...task("task:parked:1"), title: "board v2" }, parkedTaskRev)
 
   // Board returns online (outbox not drained yet).
@@ -522,7 +522,7 @@ test("online reads overlay pending work items, respect filters, clear on direct 
   assert.equal(store.outbox.get("tasks", "task:overlay:new"), undefined)
   assert.equal((await board.getTask("task:overlay:new"))?.value.title, "updated online")
 
-  // After sync parks task:parked:1, parked entries never hide the board's version on online reads.
+  // After sync parks task:parked:1, parked entries never hide the remote server's version on online reads.
   const synced = await store.sync()
   assert.equal(synced.parked, 1)
   assert.equal((await store.getTask("task:parked:1"))?.value.title, "board v2")
@@ -533,17 +533,17 @@ test("online reads overlay pending work items, respect filters, clear on direct 
 // --- offline-latch-release.test.ts ---
 {
 /**
- * The incident of 2026-12-21: the board was gone for two seconds. The MCP server of a session
+ * The incident of 2026-12-21: the remote server was gone for two seconds. The MCP server of a session
  * met the outage and held its latch for half a minute; a hook of the same session, a process of
- * its own, found the board again and told the end of the outage. Thirteen seconds later the MCP
- * server recorded the reading of the session in its outbox instead of on the board - the gate,
- * which reads the board, refused the next command for a missing reading, and the sync parked
+ * its own, found the remote server again and told the end of the outage. Thirteen seconds later the MCP
+ * server recorded the reading of the session in its outbox instead of on the remote server - the gate,
+ * which reads the remote server, refused the next command for a missing reading, and the sync parked
  * the queued reading as a conflict.
  *
- * Every client of the machine shares the mark of the outage: once one of them has heard the board
- * again, the others talk to the board too, without waiting for their own latch to run out.
+ * Every client of the machine shares the mark of the outage: once one of them has heard the remote server
+ * again, the others talk to the remote server too, without waiting for their own latch to run out.
  */
-test("a client whose latch holds writes to the board once another client told the end of the outage", async (t) => {
+test("a client whose latch holds writes to the remote server once another client told the end of the outage", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -553,11 +553,11 @@ test("a client whose latch holds writes to the board once another client told th
   const mcpServer = makeClient(server.url, cacheDir, clock)
   assert.equal((await mcpServer.health()).ok, true)
 
-  // The board is gone: the MCP server meets the outage and holds its latch.
+  // The remote server is gone: the MCP server meets the outage and holds its latch.
   await server.close()
   assert.equal((await mcpServer.health()).offline?.degraded, true)
 
-  // The board is back, and a hook - a client of its own - hears it first.
+  // The remote server is back, and a hook - a client of its own - hears it first.
   const back = await startBoard(board, port)
   t.after(() => back.close())
   const hook = makeClient(back.url, cacheDir, clock)

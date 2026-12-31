@@ -8,7 +8,7 @@ import {
   type LiveRequestsResponse,
   type LiveStreamStatus,
 } from "./render-requests.js"
-import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem } from "./types.js"
+import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem, WorkerStatusView } from "./types.js"
 
 const FALLBACK_POLL_MS = 5_000
 
@@ -18,6 +18,7 @@ export interface LiveRequestsController {
     cockpits: SiblingCockpits,
     tasks?: readonly TaskOverviewItem[],
     dispatcher?: LaunchDispatcherInfo,
+    workers?: readonly WorkerStatusView[],
   ): void
   refresh(force?: boolean): Promise<void>
   setLiveEnabled(enabled: boolean): void
@@ -53,6 +54,7 @@ export function createLiveRequestsController(
   let lastCockpits: SiblingCockpits = {}
   let lastTasks: readonly TaskOverviewItem[] = []
   let lastDispatcher: LaunchDispatcherInfo | undefined
+  let lastWorkers: readonly WorkerStatusView[] = []
 
   const draw = (): void => {
     if (!lastState || lastState.view !== "requests") return
@@ -86,6 +88,7 @@ export function createLiveRequestsController(
       Date.now(),
       lastTasks,
       lastDispatcher,
+      lastWorkers,
     )
   }
 
@@ -189,11 +192,12 @@ export function createLiveRequestsController(
   void fetchSnapshot(false)
 
   return {
-    render(state, cockpits, tasks, dispatcher) {
+    render(state, cockpits, tasks, dispatcher, workers) {
       lastState = state
       lastCockpits = cockpits
       if (tasks !== undefined) lastTasks = tasks
       lastDispatcher = dispatcher
+      if (workers !== undefined) lastWorkers = workers
       draw()
       if (!data && !loading) void fetchSnapshot(false)
     },

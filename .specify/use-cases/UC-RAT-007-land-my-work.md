@@ -2,7 +2,7 @@
 title: "UC-RAT-007 — Land my work"
 draft_state: ai-generated
 verified: 2026-12-14
-ai_reason: "Written from the landing draft v2 that Simon approved on 2026-12-14: one landing concept in rattorney, generic steps built in, personal steps as configuration."
+ai_reason: "Written from the landing draft v2 that the developer approved on 2026-12-14: one landing concept in rattorney, generic steps built in, personal steps as configuration."
 ---
 
 # UC-RAT-007 — Land my work

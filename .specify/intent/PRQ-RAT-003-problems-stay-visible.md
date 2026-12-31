@@ -2,7 +2,7 @@
 title: "PRQ-RAT-003 — Problems in agent work stay visible"
 draft_state: ai-generated
 verified: 2026-11-29
-ai_reason: "Written from the proposal that Simon approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
+ai_reason: "Written from the proposal that the developer approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
 ---
 
 # PRQ-RAT-003 — Problems in agent work stay visible
@@ -17,10 +17,10 @@ The developer shall be able to find agent work that may need to be corrected.
 
 ## Rationale
 
-"Revise later" only works if Simon can see what is uncertain. A separate list to review would take
+"Revise later" only works if the developer can see what is uncertain. A separate list to review would take
 more time than it saves. The agent already explains uncertain work in its reply and asks for a
 decision. Today, such a request is missing from the list of open requests, and a commit can close it
-before Simon has read the reply.
+before the developer has read the reply.
 
 ## Scope
 

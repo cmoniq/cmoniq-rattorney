@@ -149,7 +149,7 @@ function raisedId(text: string): string {
  * Collect the real output of every command that writes the marks.
  *
  * The commands run against a store of their own, so the collection never touches the store of
- * the machine: a test that proves the form of a mark may not write into the records of Simon.
+ * the machine: a test that proves the form of a mark may not write into the records of the developer.
  */
 export async function collectMarkedOutputs(): Promise<ContextOutputs> {
   const store = new MemoryStore()
@@ -214,7 +214,7 @@ export async function collectMarkedOutputs(): Promise<ContextOutputs> {
   ])
   const decidedRequestId = parseMarkedJson<{ appliedDecisions?: string[] }>(decision).appliedDecisions?.[0] ?? ""
 
-  // The question that waits for the answer of Simon.
+  // The question that waits for the answer of the developer.
   const questionRequestId = await raise(QUESTION_SESSION, "reading-question", "the question", {
     requests: [
       {

@@ -17,7 +17,7 @@ export type OutboxOp = "put" | "put-if-match" | "put-memory"
 /**
  * A refused write, kept until a developer decides what happens to it.
  *
- * The park is the promise of the offline mode: a write that the board refused is not
+ * The park is the promise of the offline mode: a write that the remote server refused is not
  * lost and not applied - it waits with both versions, so the decision can be made with the
  * facts in hand.
  */
@@ -27,9 +27,9 @@ export interface ParkedConflict {
   db: OfflineDb
   /** The revision the write was based on ("new" for a record that did not exist). */
   base: string
-  /** The revision the board holds now. */
+  /** The revision the remote server holds now. */
   boardRev?: string
-  /** The board's version of the document. */
+  /** The remote server's version of the document. */
   boardValue?: unknown
   /** The version that was refused. */
   refusedValue: unknown
@@ -46,11 +46,11 @@ export interface OutboxEntry {
   db: OfflineDb
   recordId: string
   op: OutboxOp
-  /** The board revision the write started from; "new" when the record does not exist yet. */
+  /** The remote server revision the write started from; "new" when the record does not exist yet. */
   base: string
   /** The record as it stands now. */
   latest: unknown
-  /** The version that is on its way to the board - a change during a sync is not lost. */
+  /** The version that is on its way to the remote server - a change during a sync is not lost. */
   sent?: unknown
   state: OutboxState
   /** Why the entry is parked or rejected. */
@@ -59,7 +59,7 @@ export interface OutboxEntry {
   seq: number
   createdAt: string
   updatedAt: string
-  /** The conflict, when the board refused the write. */
+  /** The conflict, when the remote server refused the write. */
   conflict?: ParkedConflict
 }
 
@@ -73,9 +73,9 @@ export function outboxKey(db: OfflineDb, recordId: string): string {
 }
 
 /**
- * The durable half of the shared work-item offline cache: writes that are not on the board yet.
+ * The durable half of the shared work-item offline cache: writes that are not on the remote server yet.
  *
- * One file per record (offline-mode.md §10.7): a record written twice while the board is down
+ * One file per record (offline-mode.md §10.7): a record written twice while the remote server is down
  * keeps one entry with the latest content and the revision it started from, written atomically.
  */
 export class Outbox {
@@ -122,7 +122,7 @@ export class Outbox {
     writeJsonAtomic(this.file(entry.db, entry.recordId), entry)
   }
 
-  /** Remove one entry - the board holds the record now, or the write was dropped. */
+  /** Remove one entry - the remote server holds the record now, or the write was dropped. */
   remove(db: OfflineDb, recordId: string): void {
     removeFile(this.file(db, recordId))
     pruneEmptyDirs(this.dbDir(db), this.dir)

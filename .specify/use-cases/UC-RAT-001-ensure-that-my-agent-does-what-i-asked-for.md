@@ -15,7 +15,7 @@ ai_reason: "Updated during Wave B4 requirements review (2026-12-10) and aligned 
 
 ## The story
 
-Simon asks for a longer timeout, but there are two. *The agent asks which one Simon means, and waits. After Simon's answer, the agent changes only that one, checks the result, and commits exactly what was checked (UC-RAT-005). In the reply, the agent explains the one thing that is uncertain. Simon did not have to approve any step.*
+the developer asks for a longer timeout, but there are two. *The agent asks which one the developer means, and waits. After the developer's answer, the agent changes only that one, checks the result, and commits exactly what was checked (UC-RAT-005). In the reply, the agent explains the one thing that is uncertain. The developer did not have to approve any step.*
 
 ## Actors
 

@@ -4,44 +4,19 @@ import { DatabaseSync } from "node:sqlite"
 import { RECORD_SCHEMA_VERSION, type MessageRecord } from "../../core/model.js"
 import type { Incident, Task } from "../../core/work-model.js"
 import type { Memory, MemoryFilter } from "../../core/memory-model.js"
+import type { WorkerStatus } from "../../core/worker-status.js"
 import {
-  ConflictError,
-  SchemaVersionError,
-  assertMemorySchema,
-  assertWorkSchema,
-  type ApprovalToken,
-  type CommitLedgerEntry,
-  type IncidentFilter,
-  type MessageFilter,
-  type Store,
-  type StoreHealth,
-  type StoredDoc,
-  type TaskFilter,
+  ConflictError, SchemaVersionError, assertMemorySchema, assertWorkSchema,
+  type ApprovalToken, type CommitLedgerEntry, type IncidentFilter, type MessageFilter,
+  type Store, type StoreHealth, type StoredDoc, type TaskFilter,
 } from "../types.js"
 import { hasOpenRequest } from "../offline/filters.js"
 import { DocumentTable } from "./document-table.js"
-import {
-  KIND_INCIDENT,
-  KIND_MEMORY,
-  KIND_MESSAGE,
-  KIND_TASK,
-  createSchema,
-} from "./schema.js"
-import {
-  incidentColumns,
-  memoryColumns,
-  messageColumns,
-  taskColumns,
-} from "./index-columns.js"
-import {
-  listRecords,
-  readRecord,
-  writeNewRecord,
-  writeRecord,
-  writeRecordIfMatch,
-  writeRecordsIfMatch,
-} from "./records.js"
+import { KIND_INCIDENT, KIND_MEMORY, KIND_MESSAGE, KIND_TASK, createSchema } from "./schema.js"
+import { incidentColumns, memoryColumns, messageColumns, taskColumns } from "./index-columns.js"
+import { listRecords, readRecord, writeNewRecord, writeRecord, writeRecordIfMatch, writeRecordsIfMatch } from "./records.js"
 import { SqliteLedger } from "./sqlite-ledger.js"
+import { getSqliteWorkerStatus, listSqliteWorkerStatuses, putSqliteWorkerStatus } from "./sqlite-workers.js"
 
 export interface SqliteStoreOptions {
   /** The path of the SQLite file - ":memory:" keeps the database in the process. */
@@ -387,4 +362,8 @@ export class SqliteStore implements Store {
       "date ASC, id ASC",
     )
   }
+
+  async putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> { return putSqliteWorkerStatus(this.table, worker) }
+  async getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> { return getSqliteWorkerStatus(this.table, id) }
+  async listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> { return listSqliteWorkerStatuses(this.table) }
 }

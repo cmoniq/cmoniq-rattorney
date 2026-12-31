@@ -62,7 +62,7 @@ export function assertNoLegacyToml(legacyPath: string, jsonPath: string): void {
  * The backend a configuration names.
  *
  * An unknown name is a mistake and not a fallback: a typo that silently selected the local
- * database would put the records of the board on the workstation.
+ * database would put the records of the remote server on the workstation.
  */
 function readBackend(raw: string | undefined, fallback: StoreBackend): StoreBackend {
   const value = raw?.trim()
@@ -103,7 +103,7 @@ export function defaultSqlitePath(env: NodeJS.ProcessEnv = process.env): string 
  * The path of the local SQLite database of a configuration, when its backend keeps one.
  *
  * The local backend is that database; the remote backend keeps the request contracts and the
- * commit ledger of the machine in it while the work items live on the board; the CouchDB
+ * commit ledger of the machine in it while the work items live on the remote server; the CouchDB
  * backend keeps nothing on the machine. The path is undefined when there is nothing to remove.
  */
 export function localSqlitePathOf(

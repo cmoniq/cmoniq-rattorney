@@ -1,6 +1,7 @@
 import type { Action, AgenticIde, Event } from "@cmoniq/cmoniq-ide-adapter"
 import type { RequestContractEngine } from "../core/engine.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
+import { isSubagentFinishTool } from "../core/subagent-session.js"
 import { toolChangesSomething } from "../core/write-detect.js"
 import type { ContractPublicationInput, ContractWakeupSignals } from "./contract-publisher.js"
 import type { ContractRequirementFacts } from "./contract-state.js"
@@ -18,6 +19,8 @@ export interface HandleToolAfterDeps {
   readonly requirementFacts: (sessionId: string, checkout: ResolvedSessionCheckout) => Promise<ContractRequirementFacts>
   readonly publishContract?: (ide: AgenticIde, sessionId: string, input?: ContractPublicationInput) => Promise<void>
   readonly publishWakeups?: (ide: AgenticIde, sessionId: string, signals?: ContractWakeupSignals) => Promise<void>
+  readonly parentSessionId?: string
+  readonly log?: (line: string) => void
   readonly onFailOpen?: (where: string, err: unknown) => void
 }
 
@@ -35,6 +38,27 @@ export async function handleToolAfter(
   if (detectRequirementSearch(tool, searchInput)) {
     const matches = readMatchCount(event.result)
     if (matches !== undefined) recordRequirementMatches(event.sessionId, matches)
+  }
+  if (isSubagentFinishTool(tool)) {
+    try {
+      const concluded = await deps.engine.concludeSubagentOpenRequests({
+        session: event.sessionId,
+        parentSessionId: deps.parentSessionId,
+        trigger: "finish-tool",
+      })
+      if (concluded.length > 0) {
+        deps.log?.(
+          `rattorney: subagent finish concluded ${concluded.length} unvalidated request(s) session_id=${event.sessionId} parent_session_id=${concluded[0]!.parentSessionId}`,
+        )
+        const checkout = await deps.checkoutOf(event.sessionId, event.cwd)
+        await deps.publishContract?.(event.ide, event.sessionId, {
+          requirements: await deps.requirementFacts(event.sessionId, checkout),
+        })
+      }
+    } catch (err) {
+      deps.onFailOpen?.("execute.after.subagent-finish", err)
+    }
+    return []
   }
   if (REQUEST_TOOLS.has(bareAttorneyToolName(tool)) || FOCUS_TOOLS.has(bareAttorneyToolName(tool))) return []
   const input: Record<string, unknown> = {

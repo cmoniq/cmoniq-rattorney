@@ -598,7 +598,7 @@ test("multi-request write gate stays open for r2 after r1 validates and commits 
   assert.equal(openAfterR1?.requests.find((r) => r.id === r2)?.state, "open")
 
   // Mutating tool calls (edit, write, bash) for r2 stay allowed in the worktree (offline) AND after
-  // moving back to primary (even after worktree removal) AND once the board returns online.
+  // moving back to primary (even after worktree removal) AND once the remote server returns online.
   const mutatingCalls = [
     { tool: "edit", path: join(worktree, "part2.txt") },
     { tool: "write", path: join(worktree, "part2.txt") },

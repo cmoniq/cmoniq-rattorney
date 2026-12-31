@@ -6,7 +6,7 @@ import {
 import type { Store } from "../store/types.js"
 import { defaultSessionActivityDir, readSessionIdleMs } from "../worktree/session-activity.js"
 import { isRequestInProgress, type MessageRecord, type RequestEntry } from "./model.js"
-import type { NoReplyTrigger } from "./no-reply-default.js"
+import type { PassiveDecisionTrigger } from "./no-reply-default.js"
 import { resolveOpenQuestions } from "./questions.js"
 import { recordDecision } from "./request-decisions.js"
 import { buildLocalSessionHints } from "./request-triage-probes.js"
@@ -27,7 +27,7 @@ export interface ExpiredNoReplyItem {
   readonly title?: string
   readonly kind: "accepted" | "superseded"
   readonly reason: string
-  readonly trigger: NoReplyTrigger
+  readonly trigger: PassiveDecisionTrigger
   readonly at: string
 }
 
@@ -45,7 +45,7 @@ export interface ExpireNoReplyOptions {
 
 function concludePassiveRequest(
   req: RequestEntry,
-  trigger: NoReplyTrigger,
+  trigger: "session-end" | "idle-timeout",
   at: string,
 ): boolean {
   const def = req.noReplyDefault
@@ -280,13 +280,29 @@ export async function consumePassiveExpiryNotices(params: {
   return items
 }
 
-/** Format passive next-prompt notice lines announcing auto-concluded `no-reply default` requests. */
+/** Format passive next-prompt notice lines announcing auto-concluded requests (`SRQ-RAT-217`, `SRQ-RAT-228`, `SRQ-RAT-232`). */
 export function formatPassiveExpiryNotice(items: readonly ExpiredNoReplyItem[]): string | undefined {
   if (items.length === 0) return undefined
   const lines = items.map((item) => {
     const label = item.title ? `"${item.title}"` : "an earlier request"
+    if (item.trigger === "session-end-unvalidated") {
+      return `- ${label} auto-concluded as ${item.kind} at ${item.at} because the previous session ended without validation (${item.reason}).`
+    }
+    if (item.trigger === "task-transition") {
+      return `- ${label} auto-concluded as ${item.kind} at ${item.at} (${item.reason}).`
+    }
     const why = item.trigger === "session-end" ? "session close" : "idle timeout"
     return `- ${label} auto-concluded as ${item.kind} at ${item.at} via no-reply default (${why}: ${item.reason}).`
   })
-  return `Earlier request(s) auto-concluded via no-reply default:\n${lines.join("\n")}`
+  const allNoReply = items.every((item) => item.trigger === "session-end" || item.trigger === "idle-timeout")
+  const allUnvalidated = items.every((item) => item.trigger === "session-end-unvalidated")
+  const allTaskTransition = items.every((item) => item.trigger === "task-transition")
+  const header = allNoReply
+    ? "Earlier request(s) auto-concluded via no-reply default:"
+    : allUnvalidated
+      ? "Earlier request(s) auto-concluded when the previous session ended without validation:"
+      : allTaskTransition
+        ? "Earlier request(s) auto-concluded when their linked task changed while this session was not running:"
+        : "Earlier request(s) auto-concluded passively:"
+  return `${header}\n${lines.join("\n")}`
 }

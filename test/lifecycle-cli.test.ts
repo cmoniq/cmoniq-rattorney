@@ -281,11 +281,11 @@ test("the uninstall with --purge takes the store and the configuration of the us
   }
 })
 
-test("the uninstall with --purge takes the local SQLite of a machine on the board away", async () => {
+test("the uninstall with --purge takes the local SQLite of a machine on the remote server away", async () => {
   const machine = newMachine()
   try {
     await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
-    // The machine is wired to the board: the work items live there, the request contracts and
+    // The machine is wired to the remote server: the work items live there, the request contracts and
     // the commit ledger stay in the SQLite database of the machine.
     const configFile = configPath(machine.env)
     const config = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>

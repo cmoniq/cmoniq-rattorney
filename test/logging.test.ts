@@ -449,7 +449,7 @@ test("MCP task tools reject missing or blank id without querying the store or em
   class GuardedStore extends MemoryStore {
     override async getTask(id: string): Promise<never> {
       storeCalls += 1
-      throw new StoreUnavailableError(`The board http://127.0.0.1:8787 is unreachable and the offline cache holds no tasks document ${id}.`)
+      throw new StoreUnavailableError(`The remote server http://127.0.0.1:8787 is unreachable and the offline cache holds no tasks document ${id}.`)
     }
   }
   const store = new GuardedStore()

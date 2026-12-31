@@ -619,7 +619,7 @@ test("the registry route records the prompt of a program once and leaves the blo
   assert.equal(await route.read(), true, "the read past the limit is refused")
 
   const governing = await route.governing()
-  assert.ok(governing, "the message of Simon governs the session")
+  assert.ok(governing, "the message of the developer governs the session")
   const before = structuredClone(governing)
 
   await route.prompt("program", "wake up")
@@ -643,7 +643,7 @@ test("the registry route records the prompt of a program once and leaves the aut
   assert.equal(await route.read(), false, "the reads are free while the reading is on record")
 
   const governing = await route.governing()
-  assert.ok(governing, "the message of Simon governs the session")
+  assert.ok(governing, "the message of the developer governs the session")
   const before = structuredClone(governing)
 
   await route.prompt("program", "wake up")
@@ -655,7 +655,7 @@ test("the registry route records the prompt of a program once and leaves the aut
   assert.equal(await route.read(), false, "the reads stay free")
 })
 
-test("the registry route captures the reply of the previous turn on a prompt of Simon, not on a prompt of a program", async (t) => {
+test("the registry route captures the reply of the previous turn on a prompt of the developer, not on a prompt of a program", async (t) => {
   const session = "ses_registry_reply"
   const route = await registryRoute(t, session)
 
@@ -675,7 +675,7 @@ test("the registry route captures the reply of the previous turn on a prompt of 
   assert.equal(
     afterUser.find((message) => message.prompt === "fix the bug")?.response,
     ANSWER,
-    "a prompt of Simon captures the reply of the previous turn",
+    "a prompt of the developer captures the reply of the previous turn",
   )
 })
 }

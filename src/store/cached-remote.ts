@@ -1,6 +1,7 @@
 import type { MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import {
   StoreUnavailableError,
   type ApprovalToken,
@@ -25,7 +26,7 @@ export type CachedRemoteStoreOptions = CachedStoreOptions
 const AUTO_SYNC_COOLDOWN_MS = 30_000
 
 /**
- * The store of the board with a durable offline cache for shared work items
+ * The store of the remote server with a durable offline cache for shared work items
  * (`tasks`, `incidents`, `memories`; offline-mode.md D1).
  *
  * Workstation-local records (request contracts, commit approval tokens, and the commit ledger)
@@ -205,16 +206,51 @@ export class CachedRemoteStore extends CachedStoreBase implements Store {
     return this.cache.overlayDocs("memories", res.value, (memory) => matchesMemory(memory, filter))
   }
 
+  // --- External worker status heartbeats (ephemeral overwrite; snapshot-cached for offline reads) ---
+
+  async putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> {
+    const saved = await this.remote.putWorkerStatus(worker)
+    this.snapshot.putDoc("workers", saved.id, saved)
+    return saved
+  }
+
+  async getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> {
+    const res = await this.call(() => this.remote.getWorkerStatus(id))
+    if (!res.ok) {
+      const cached = this.snapshot.readDoc<WorkerStatus>("workers", id)
+      return cached ? { value: cached.value, ...(cached.rev ? { rev: cached.rev } : {}) } : undefined
+    }
+    if (res.value) this.snapshot.putDoc("workers", id, res.value.value, res.value.rev)
+    else this.snapshot.removeDoc("workers", id)
+    return res.value
+  }
+
+  async listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> {
+    const res = await this.call(() => this.remote.listWorkerStatuses())
+    if (!res.ok) {
+      const cached = this.snapshot.readDocs<WorkerStatus>("workers")
+      return [...cached.values()]
+        .map((doc) => ({ value: doc.value, ...(doc.rev ? { rev: doc.rev } : {}) }))
+        .sort((a, b) => (a.value.id < b.value.id ? -1 : a.value.id > b.value.id ? 1 : 0))
+    }
+    this.snapshot.replaceDocs(
+      "workers",
+      new Map(res.value.map((doc) => [doc.value.id, doc] as const)),
+      this.now().toISOString(),
+    )
+    return res.value
+  }
+
   // --- The change feed ---
 
-  /** The changes of one work database since a cursor - the feed of the board. */
+  /** The changes of one work database since a cursor - the feed of the remote server. */
   async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
     return await this.remote.changesSince(db, since)
   }
 
   // --- Sync ---
 
-  /** Trigger a single-flight background replay whenever the board answers with pending writes queued. */
+  /** Trigger a single-flight background replay whenever the remote server answers with pending writes queued. */
   protected override onBoardAnswered(): void {
     if (
       !this.autoSyncEnabled ||

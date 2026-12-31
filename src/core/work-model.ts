@@ -3,6 +3,7 @@ import type { RoomPlan } from "./room-plan.js"
 import type { ShareLeftReading } from "./quotapus-limits.js"
 import type { TaskRequirementContext } from "./requirement-context.js"
 import type { TaskHandoff, TaskHandoffInput } from "./task-handoff.js"
+import type { TaskLink, TaskLinkInput } from "./task-links.js"
 import type { BatchMarking } from "./work-batch.js"
 
 export type { RequirementRefs, RequirementContext }
@@ -271,6 +272,8 @@ export interface Task extends TaskRequirementContext {
   wakeUp?: import("./task-wakeup.js").TaskWakeUp
   /** Optional structured handoff for an unfinished task (`SRQ-RAT-210`, `SRQ-RAT-211`). */
   handoff?: TaskHandoff
+  /** Optional bounded external artifact links keyed by stable short key (`SRQ-RAT-229`). */
+  links?: TaskLink[]
   /** Structured "done when" checks (addressed by 1-based index or exact check text; NO synthetic id). */
   verification: TaskVerificationItem[]
   /** Free-form append-only notes (problems hit, important info, handoff context; NO sessionId). */
@@ -323,6 +326,10 @@ export interface TaskPatch extends TaskRequirementContext {
   wakeUp?: import("./task-wakeup.js").TaskWakeUp | null
   /** Structured handoff on an unfinished task; `null` clears it (`SRQ-RAT-210`). */
   handoff?: TaskHandoffInput | null
+  /** External task links to upsert in place by `key` (`SRQ-RAT-229`). */
+  upsertLinks?: readonly unknown[]
+  /** External task link keys to remove (`SRQ-RAT-229`). */
+  removeLinkKeys?: readonly unknown[]
 }
 
 /** The change of the requirement context of a task. */
@@ -356,45 +363,4 @@ export interface Incident {
   resolvedAt?: string
 }
 
-/** Whether a claim still holds a valid, unexpired lease. */
-export function isClaimActive(claim: TaskClaim | undefined, nowMs: number): boolean {
-  if (!claim) return false
-  const expiry = Date.parse(claim.leaseExpiresAt)
-  return !Number.isNaN(expiry) && expiry > nowMs
-}
-
-/** Whether a reservation still holds its task. */
-export function isReservationActive(
-  reservation: TaskReservation | undefined,
-  nowMs: number,
-): reservation is TaskReservation {
-  return reservation !== undefined && Date.parse(reservation.expiresAt) > nowMs
-}
-
-function dateStamp(date: Date | string): string {
-  if (typeof date === "string") return date.trim()
-  return date.toISOString().slice(0, 10)
-}
-
-function slugify(slug: string): string {
-  return slug
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-}
-
-/** The moment of a creation as a part of an id: UTC to the millisecond, `:` and `.` as dashes. */
-function momentStamp(moment: Date): string {
-  return moment.toISOString().replace(/[:.]/g, "-")
-}
-
-/** Build the id of a task: `task:<moment>-<slug>`. */
-export function makeTaskId(moment: Date, slug: string): string {
-  return `task:${momentStamp(moment)}-${slugify(slug)}`
-}
-
-/** Build the id of an incident: `inc:<date>-<slug>`. */
-export function makeIncidentId(date: Date | string, slug: string): string {
-  return `inc:${dateStamp(date)}-${slugify(slug)}`
-}
+export { isClaimActive, isReservationActive, makeIncidentId, makeTaskId } from "./work-id.js"

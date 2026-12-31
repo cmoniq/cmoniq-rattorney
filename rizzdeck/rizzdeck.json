@@ -1656,7 +1656,7 @@
     {
       "id": "offline-mode",
       "label": "offline mode",
-      "purpose": "Guides the agent during sustained board outages (naming start time and health check) and announces recovery on the next prompt once the board answers again.",
+      "purpose": "Guides the agent during sustained remote server outages (naming start time and health check) and announces recovery on the next prompt once the remote server answers again.",
       "wireId": "offline-mode",
       "supersedesLegacyRuleId": "offline-mode",
       "on": [

@@ -2,7 +2,7 @@
 title: "PRQ-RAT-001 — Agents do what the developer asked for"
 draft_state: ai-generated
 verified: 2026-11-29
-ai_reason: "Written from the proposal that Simon approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
+ai_reason: "Written from the proposal that the developer approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
 ---
 
 # PRQ-RAT-001 — Agents do what the developer asked for
@@ -17,7 +17,7 @@ What agents do for the developer shall stay aligned with what the developer aske
 
 ## Rationale
 
-Simon writes "raise the timeout to 30 seconds" and does not say which one. An agent
+the developer writes "raise the timeout to 30 seconds" and does not say which one. An agent
 that guesses can build the wrong thing, and everything after that builds on the mistake. With
 several sessions, it is also easy to commit something that does not belong to the request.
 

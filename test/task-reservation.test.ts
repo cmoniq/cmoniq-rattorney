@@ -191,7 +191,7 @@ test("a reservation that cannot be saved leaves the task readable and says so", 
 for (const [name, through] of Object.entries({
   "the cached store": (client: Store) => client,
   "the split store": (client: Store) => new SplitStore({ local: new MemoryStore(), shared: client }),
-})) test(`through ${name} a reservation reaches the board at once, or not at all when the board is offline`, async (t) => {
+})) test(`through ${name} a reservation reaches the remote server at once, or not at all when the remote server is offline`, async (t) => {
   const board = new MemoryStore()
   await board.putTask(boardTask("task:offline:1"))
   await board.putTask(boardTask("task:offline:2"))

@@ -32,6 +32,7 @@ import { reportTaskNotFound, runTaskReadSubcommand } from "./task-read-commands.
 import { renderTaskExport } from "./task-render.js"
 import { readOptionalBody, runTaskUpdate } from "./task-update.js"
 import { runTaskHandoff } from "./task-handoff.js"
+import { runTaskLink } from "./task-link.js"
 import { runTaskSnooze } from "./task-snooze.js"
 import { readTaskFocusFlag, runTaskFocusStep } from "./task-focus-step.js"
 import { runTaskRenameCheck, runTaskVerify } from "./task-verification.js"
@@ -67,7 +68,7 @@ export async function runTaskSubcommand(
   const { flags, multi, positional } = args
   const engine = deps.engine
   if (!sub) {
-    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|handoff|update|snooze|focus-step|plan|verify|rename-check|note|edit|close|export> [options]"), TASK_REFUSED)
+    reportRefusal(usageRefusal("task", "rattorney task <create|list|maintenance|ready|show|history|supersede-attempt|delivery|confirm-delivery|record-merge|claim|renew|release|handoff|update|snooze|focus-step|plan|verify|rename-check|note|link|edit|close|export> [options]"), TASK_REFUSED)
     return 2
   }
   const explicitSession = strFlag(flags, "session") || deps.session
@@ -207,6 +208,10 @@ export async function runTaskSubcommand(
     return 0
   }
 
+  if (sub === "link") {
+    return await runTaskLink(positional[0], positional[1], flags, { engine, session })
+  }
+
   if (sub === "edit") {
     const id = positional[0]
     if (!id) {
@@ -266,7 +271,17 @@ export async function runTaskSubcommand(
       }
       return 1
     }
-    printResult(JSON.stringify(summarizeTask(res.value), null, 2))
+    printResult(
+      JSON.stringify(
+        {
+          ...summarizeTask(res.value),
+          ...(res.concludedStaleRequests?.length ? { concludedStaleRequests: res.concludedStaleRequests } : {}),
+          ...(res.openLinkedRequests?.length ? { openLinkedRequests: res.openLinkedRequests } : {}),
+        },
+        null,
+        2,
+      ),
+    )
     const advisory = evaluateCloseTaskCheckIn({ resolution, sessionId: session })
     if (advisory !== null) {
       process.stderr.write(`${advisory}\n`)

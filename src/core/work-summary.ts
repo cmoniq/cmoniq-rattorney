@@ -1,5 +1,6 @@
 import { cloneTaskDelivery, type TaskDelivery } from "./task-delivery.js"
 import { cloneTaskHandoff, type TaskHandoff } from "./task-handoff.js"
+import { cloneTaskLinks, type TaskLink } from "./task-links.js"
 import { deriveShortTaskId } from "./task-short-id.js"
 import {
   classifyTask,
@@ -120,6 +121,8 @@ export interface TaskSummary {
   wakeUp?: TaskWakeUp
   /** Compact structured handoff when present (`SRQ-RAT-211`). */
   handoff?: TaskHandoff
+  /** Bounded external task links when present (`SRQ-RAT-229`). */
+  links?: TaskLink[]
   /** Recorded developer veto hold when present (`SRQ-RAT-207`). */
   veto?: TaskVeto
   verificationSummary: TaskVerificationSummary
@@ -243,6 +246,7 @@ export function summarizeTask(
       : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
+    ...(task.links?.length ? { links: cloneTaskLinks(task.links) } : {}),
     ...(task.veto ? { veto: { ...task.veto } } : {}),
     verificationSummary: summarizeVerification(task.verification),
     createdAt: task.createdAt,

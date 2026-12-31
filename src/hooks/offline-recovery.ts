@@ -71,7 +71,7 @@ export async function findRecoverableApprovals(
     try {
       approvalToken = await store.getApprovalToken(checkout.gitDir, false)
     } catch {
-      // The slot of that checkout holds no approval while the board is down.
+      // The slot of that checkout holds no approval while the remote server is down.
       continue
     }
     if (!approvalToken?.requestId) continue

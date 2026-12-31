@@ -190,7 +190,7 @@ test("a store that does not answer never stops the call, and the renewal is trie
   assert.equal(await bench.remaining(), 30)
 })
 
-test("an outage of the board queues no renewal, and the lease returns after it (SRQ-RAT-215)", async (t) => {
+test("an outage of the remote server queues no renewal, and the lease returns after it (SRQ-RAT-215)", async (t) => {
   const bench = await makeBench(t)
   await bench.work.claimTask({ taskId: TASK, sessionId: "s1" })
   const before = await bench.task()

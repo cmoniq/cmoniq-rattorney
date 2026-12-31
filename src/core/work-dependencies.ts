@@ -14,7 +14,7 @@ import type { Task } from "./work-model.js"
  *
  * A predecessor that does not exist is a task that waits forever: it is never closed, so the
  * task behind it never becomes ready. The names are checked before the write, because a
- * dependency on nothing is a mistake of the caller, not a state of the board.
+ * dependency on nothing is a mistake of the caller, not a state of the remote server.
  */
 export async function missingPredecessorDetail(
   store: Store,

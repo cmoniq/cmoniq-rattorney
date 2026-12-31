@@ -1,6 +1,7 @@
 import type { MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import {
   ConflictError,
   SchemaVersionError,
@@ -264,6 +265,12 @@ async function dispatch(
       return (await store.getMemory(requireString(args, "id"))) ?? null
     case "listMemories":
       return await store.listMemories(optionalObject<MemoryFilter>(args, "filter"))
+    case "putWorkerStatus":
+      return await store.putWorkerStatus(requireObject<WorkerStatus>(args, "worker"))
+    case "getWorkerStatus":
+      return (await store.getWorkerStatus(requireString(args, "id"))) ?? null
+    case "listWorkerStatuses":
+      return await store.listWorkerStatuses()
     case "changesSince":
       return await runChangesSince(args, store)
     default:
@@ -273,7 +280,7 @@ async function dispatch(
 }
 
 /** The work databases the change feed knows. */
-const CHANGE_DBS: readonly ChangeDb[] = ["tasks", "incidents", "memories"]
+const CHANGE_DBS: readonly ChangeDb[] = ["tasks", "incidents", "memories", "workers"]
 
 /**
  * The change feed of one work database - the deltas since a cursor.

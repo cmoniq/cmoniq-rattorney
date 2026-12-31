@@ -153,7 +153,7 @@ test("offline-mode-policy.ts: transient blip, sustained outage, queued-overtaken
     stateDir,
   })
   assert.equal(recovery.action, "publish")
-  assert.match(recovery.facts.headline, /The board answers again/)
+  assert.match(recovery.facts.headline, /The remote server answers again/)
   assert.ok(recovery.facts.headline.includes(queuedStart))
   assert.ok(recovery.facts.details.join("\n").includes(BOARD_HEALTH_CHECK_COMMAND))
   writeOfflineModeState("claude-code", "s-real", { ...recovery.nextState, lastPublishedRevision: 61 }, undefined, stateDir)
@@ -340,7 +340,7 @@ test("live rizzstructions replay: transient, sustained, recovery, queued-overtak
     const hRec = await postPrompt(service1.url, "ses-outage", "o-4", "Back online")
     const recPrompt = hRec.placedPrompts.find((p) => p.id === "offline-mode")
     assert.ok(recPrompt, "first prompt after real outage must announce recovery")
-    assert.match(recPrompt.text, /The board answers again/)
+    assert.match(recPrompt.text, /The remote server answers again/)
     assert.ok(recPrompt.text.includes(blipSince))
 
     now += 10_000

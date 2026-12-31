@@ -1,6 +1,7 @@
 import type { EffectiveTaskStatus, TaskHoldReason } from "../core/task-classification.js"
 import type { TaskDelivery } from "../core/task-delivery.js"
 import type { TaskHandoff, TaskHandoffActor } from "../core/task-handoff.js"
+import type { TaskLink } from "../core/task-links.js"
 import type { TaskWakeUp } from "../core/task-wakeup.js"
 import type { Task, TaskNote, TaskResolution, TaskStatus, TaskVeto } from "../core/work-model.js"
 import type {
@@ -61,6 +62,7 @@ export interface TaskOverviewItem {
   readonly taskFocusSummary?: TaskFocusSummary
   readonly wakeUp?: TaskWakeUp
   readonly handoff?: TaskHandoff
+  readonly links?: readonly TaskLink[]
   readonly verificationSummary: TaskVerificationSummary
   readonly notesCount: number
   readonly latestNote?: TaskNote

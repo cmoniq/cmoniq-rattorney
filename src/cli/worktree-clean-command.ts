@@ -1,4 +1,5 @@
 import { basename, resolve } from "node:path"
+import { findOpenRequestsForRemovedWorktrees } from "../core/stale-task-requests.js"
 import { CLI_REFUSED, WORKTREE_CLEANED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
 import { markCallAnswered } from "../logging/outcome-line.js"
@@ -13,6 +14,7 @@ import {
   DEFAULT_UNTOUCHED_AGE_MS,
   type WorktreeAttentionEntry,
 } from "../worktree/clean-worktrees.js"
+import { listWorktrees } from "../worktree/list-worktrees.js"
 import { defaultSessionActivityDir, forgetIdleSessions, readSessionIdleMs } from "../worktree/session-activity.js"
 import { readWorktreeSession } from "../worktree/worktree-session.js"
 import { parseArgs, strFlag } from "./args.js"
@@ -106,6 +108,15 @@ export async function runWorktreeCleanCommand(
   const primary = primaryCheckoutPath(repoRoot) ?? repoRoot
   const isClaimed = await buildActiveClaimMatcher(store)
   const activityDir = defaultSessionActivityDir()
+  const sessionByWorktreePath = new Map<string, string>()
+  try {
+    for (const wt of listWorktrees(primary)) {
+      const sid = readWorktreeSession(wt.path)
+      if (sid) sessionByWorktreePath.set(resolve(wt.path), sid)
+    }
+  } catch {
+    // Best-effort pre-removal session capture; branch names still carry `session/<id>`.
+  }
   const result = cleanWorktrees({
     repoRoot: primary,
     apply,
@@ -120,7 +131,21 @@ export async function runWorktreeCleanCommand(
     ...(targetPath ? { targetPaths: new Set([resolve(targetPath)]) } : {}),
   })
   if (apply) forgetIdleSessions(activityDir, untouchedMinAgeMs)
-  const removedPaths = result.entries.filter((e) => e.removed).map((e) => e.path)
+  const removedEntries = result.entries.filter((e) => e.removed)
+  const removedPaths = removedEntries.map((e) => e.path)
+  const openRequestsOfRemovedSessions =
+    apply && removedEntries.length > 0
+      ? await findOpenRequestsForRemovedWorktrees(
+          store,
+          removedEntries.map((entry) => ({
+            path: entry.path,
+            branch: entry.branch,
+            ...(sessionByWorktreePath.has(resolve(entry.path))
+              ? { sessionId: sessionByWorktreePath.get(resolve(entry.path)) }
+              : {}),
+          })),
+        )
+      : []
   const keptEntries = result.entries
     .filter((e) => !e.removed)
     .map((e) => ({ path: e.path, reason: e.reason || "dry-run" }))
@@ -131,6 +156,9 @@ export async function runWorktreeCleanCommand(
     removed: removedPaths.length,
     kept: keptEntries.length,
     needsAttention: result.needsAttention.length,
+    ...(openRequestsOfRemovedSessions.length > 0
+      ? { openRequestsOfRemovedSessions: openRequestsOfRemovedSessions.length }
+      : {}),
     removedPaths,
     keptEntries,
   })
@@ -146,7 +174,18 @@ export async function runWorktreeCleanCommand(
             wayOut: WORKTREE_ATTENTION_WAY_OUT,
           }
         : {}
-    printResult(JSON.stringify({ apply, ...result, ...attentionMeta }, null, 2))
+    printResult(
+      JSON.stringify(
+        {
+          apply,
+          ...result,
+          ...(openRequestsOfRemovedSessions.length > 0 ? { openRequestsOfRemovedSessions } : {}),
+          ...attentionMeta,
+        },
+        null,
+        2,
+      ),
+    )
     return exitCode
   }
   const lines = result.entries.map((entry) =>
@@ -159,6 +198,12 @@ export async function runWorktreeCleanCommand(
   for (const attn of result.needsAttention) {
     lines.push(
       `Attention [${attn.kind}]: ${attn.path} (branch ${attn.branch}, idle ${Math.round(attn.idleSeconds / 60)}m) - ${attn.reason}`,
+    )
+  }
+  for (const req of openRequestsOfRemovedSessions) {
+    const label = req.title ? `"${req.title}"` : req.requestId
+    lines.push(
+      `Open request in removed worktree session ${req.session}: ${req.requestId} (${label}) - inspect with rattorney request open --triage`,
     )
   }
   printResult(

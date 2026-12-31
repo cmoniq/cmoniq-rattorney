@@ -5,6 +5,8 @@ import {
   type TaskClassification,
 } from "./task-classification.js"
 import { cloneTaskHandoff, matchesTaskHandoffFilter } from "./task-handoff.js"
+import { cloneTaskLinks } from "./task-links.js"
+import { projectWorkerStatusView } from "./worker-status.js"
 import { listReadyTaskRecords } from "./task-ready.js"
 import { deriveShortTaskId, isShortTaskId, resolveTaskId, ShortTaskIdError } from "./task-short-id.js"
 import { matchesTagsFilter } from "./tags.js"
@@ -24,6 +26,7 @@ import type {
   SuperviseTaskLookup,
   SuperviseTasksView,
   SuperviseTaskView,
+  SuperviseWorkersView,
 } from "./supervise-types.js"
 export { buildSuperviseActiveProjects } from "./supervise-active-projects.js"
 export type {
@@ -38,6 +41,7 @@ export type {
   SuperviseTaskLookup,
   SuperviseTasksView,
   SuperviseTaskView,
+  SuperviseWorkersView,
 } from "./supervise-types.js"
 
 /**
@@ -86,6 +90,7 @@ export function projectSuperviseTask(
     ...(task.taskFocus ? { taskFocus: task.taskFocus.map((step) => ({ ...step })) } : {}),
     ...(task.wakeUp ? { wakeUp: { ...task.wakeUp } } : {}),
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
+    ...(task.links?.length ? { links: cloneTaskLinks(task.links) } : {}),
     ...(task.requirements ? { requirements: task.requirements.map((r) => ({ ...r })) } : {}),
     commits: [...task.commits],
     veto: task.veto ? { ...task.veto } : null,
@@ -233,6 +238,19 @@ export async function buildSuperviseIncidents(
     .filter((incident) => matchesTagsFilter(incident.tags, filter?.tags))
     .map(projectSuperviseIncident)
   return { generatedAt: now.toISOString(), incidents }
+}
+
+/** List stored external worker statuses with server-computed staleness (`SRQ-RAT-200`, `SRQ-RAT-230`). */
+export async function buildSuperviseWorkers(
+  store: Store,
+  now: Date = new Date(),
+): Promise<SuperviseWorkersView> {
+  const nowMs = now.getTime()
+  const docs = await store.listWorkerStatuses()
+  const workers = docs
+    .map((doc) => projectWorkerStatusView(doc.value, nowMs))
+    .sort((a, b) => a.id.localeCompare(b.id))
+  return { generatedAt: now.toISOString(), workers }
 }
 
 /** Combined read-only supervision snapshot (tasks, incidents, active projects; zero message text). */

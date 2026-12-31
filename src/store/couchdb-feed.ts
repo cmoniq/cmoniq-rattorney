@@ -1,4 +1,4 @@
-import { assertMemorySchema, assertWorkSchema, StoreUnavailableError, type ChangeDb, type ChangeFeed } from "./types.js"
+import { assertMemorySchema, assertWorkSchema, assertWorkerStatusSchema, StoreUnavailableError, type ChangeDb, type ChangeFeed } from "./types.js"
 import { stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
 import type { CouchDbClient } from "./couchdb-client.js"
 
@@ -101,6 +101,7 @@ export function toChangeFeed(db: ChangeDb, feed: CouchChangeFeed): ChangeFeed {
       }
       const value = stripCouchMeta<Record<string, unknown>>(change.doc as CouchDoc)
       if (db === "memories") assertMemorySchema(value, change.id)
+      else if (db === "workers") assertWorkerStatusSchema(value, change.id)
       else assertWorkSchema(value, change.id)
       return {
         id: change.id,

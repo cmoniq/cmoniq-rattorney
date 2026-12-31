@@ -172,7 +172,7 @@ test("the claim and the release move the status, so both are versions", async ()
   assert.equal(history.current.status, "open")
 })
 
-test("several changes while the board is down reach the board with every earlier version", async (t) => {
+test("several changes while the remote server is down reach the remote server with every earlier version", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -180,7 +180,7 @@ test("several changes while the board is down reach the board with every earlier
   const store = makeClient(server.url, cacheDir, { value: Date.now() })
   const work = new WorkEngine(store)
 
-  // The task exists while the board is up.
+  // The task exists while the remote server is up.
   await work.createTask({
     id: "task:offline:history",
     title: "The first title",
@@ -189,7 +189,7 @@ test("several changes while the board is down reach the board with every earlier
   })
   await server.close()
 
-  // Three changes while the board is down.
+  // Three changes while the remote server is down.
   await work.updateTask("task:offline:history", { title: "The second title" }, { sessionId: "ses_offline_a" })
   await work.updateTask("task:offline:history", { title: "The third title" }, { sessionId: "ses_offline_b" })
   await work.updateTask("task:offline:history", { body: "The body of the third title" }, { sessionId: "ses_offline_c" })
@@ -199,7 +199,7 @@ test("several changes while the board is down reach the board with every earlier
   assert.ok(offline)
   assert.equal(offline.versions.length, 3, "the offline changes kept their earlier versions")
 
-  // The board comes back and the sync hands the queued write over.
+  // The remote server comes back and the sync hands the queued write over.
   const server2 = await startBoard(board, port)
   t.after(() => server2.close())
   const report = await store.sync()
@@ -207,10 +207,10 @@ test("several changes while the board is down reach the board with every earlier
   assert.equal(report.parked, 0)
   assert.equal(report.rejected, 0)
 
-  // The board holds every earlier version of the task.
+  // The remote server holds every earlier version of the task.
   const doc = await board.getTask("task:offline:history")
-  assert.ok(doc, "the task reached the board")
-  assert.equal(doc.value.versions?.length, 3, "the board holds the versions of the offline changes")
+  assert.ok(doc, "the task reached the remote server")
+  assert.equal(doc.value.versions?.length, 3, "the remote server holds the versions of the offline changes")
   assert.deepEqual(
     doc.value.versions?.map((version) => version.title),
     ["The first title", "The second title", "The third title"],
@@ -218,7 +218,7 @@ test("several changes while the board is down reach the board with every earlier
   assert.deepEqual(
     doc.value.versions?.map((version) => version.session),
     ["ses_offline_a", "ses_offline_b", "ses_offline_c"],
-    "the board holds the session of every offline change",
+    "the remote server holds the session of every offline change",
   )
 })
 

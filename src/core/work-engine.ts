@@ -23,6 +23,7 @@ import {
 import { TaskLease, type ClaimParams, type ReleaseParams, type RenewLeaseParams } from "./task-lease.js"
 import { recordMergedPrDelivery, type RecordMergedDeliveryInput } from "./task-delivery.js"
 import { clearTaskVeto, recordTaskVeto, type ClearVetoParams, type RecordVetoParams } from "./task-veto.js"
+import { removeTaskLinkRecord, upsertTaskLinkRecord } from "./task-links.js"
 import { applyApprovedDecision, type ApplyDecisionParams, type DecisionOutcome } from "./task-decision.js"
 import { snoozeTaskRecord, type SnoozeTaskParams } from "./task-wakeup.js"
 import { publishDeferredWakeups } from "./task-wakeup-publish.js"
@@ -39,6 +40,10 @@ import {
 import * as incidents from "./work-incident-engine.js"
 import type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
 import { findOpenRemediationTasks, type OpenRemediationTaskWarning } from "./incident-open-tasks.js"
+import {
+  handleStaleTaskRequestsOnTransition,
+  type StaleTaskRequestDeps,
+} from "./stale-task-requests.js"
 
 export type { CreateIncidentInput, IncidentPatch } from "./work-incident-engine.js"
 export type { ClaimParams, ReleaseParams } from "./task-lease.js"
@@ -55,6 +60,11 @@ export interface TaskListFilter extends TaskFilter {
   readonly host?: string
 }
 
+/** Optional focus and stale-request dependencies injectable into WorkEngine. */
+export interface WorkEngineOptions extends WorkEngineFocusOptions {
+  /** Override local live-session discovery when evaluating stale task-linked requests (`SRQ-RAT-232`). */
+  readonly staleTaskRequestDeps?: StaleTaskRequestDeps
+}
 /** Parameters for recording an atomic structured handoff (and releasing any active claim, `SRQ-RAT-210`). */
 export interface HandoffTaskParams extends Omit<ReleaseParams, "handoff"> {
   readonly handoff: TaskHandoffInput
@@ -90,16 +100,18 @@ export class WorkEngine {
   private readonly checklist: TaskChecklist
   private readonly focus: TaskFocusController
   private readonly publishEnv: NodeJS.ProcessEnv | undefined
+  private readonly staleTaskRequestDeps: StaleTaskRequestDeps | undefined
 
   constructor(
     private readonly store: Store,
     private readonly shareLeftReader: ShareLeftReader = readQuotapusWeeklyShare,
-    focusOptions: WorkEngineFocusOptions = {},
+    focusOptions: WorkEngineOptions = {},
   ) {
     this.focus = new TaskFocusController(store, focusOptions)
     this.leases = new TaskLease(store, shareLeftReader, (task) => this.focus.checkClaimCapabilities(task))
     this.checklist = new TaskChecklist(store, shareLeftReader)
     this.publishEnv = focusOptions.env
+    this.staleTaskRequestDeps = focusOptions.staleTaskRequestDeps
   }
 
   /** Evaluate required step capabilities of a task against this machine's ability catalog (SRQ-RAT-182). */
@@ -149,6 +161,20 @@ export class WorkEngine {
   /** Record the base-branch commit list of a merged pull request on a task (`SRQ-RAT-205`). */
   async recordMergedDelivery(input: RecordMergedDeliveryInput): Promise<WorkOutcome<Task>> {
     return await recordMergedPrDelivery(this.store, input)
+  }
+
+  /** Upsert one external link by key on a task (`SRQ-RAT-232`). */
+  async upsertTaskLink(
+    taskId: string,
+    link: unknown,
+    opts?: WriteOptions & { readonly pathKey?: string },
+  ): Promise<WorkOutcome<Task>> {
+    return await upsertTaskLinkRecord(this.store, taskId, link, opts)
+  }
+
+  /** Remove one external link by key from a task (`SRQ-RAT-232`). */
+  async removeTaskLink(taskId: string, key: unknown, opts?: WriteOptions): Promise<WorkOutcome<Task>> {
+    return await removeTaskLinkRecord(this.store, taskId, key, opts)
   }
 
   /** Record an explicit developer veto on a waiting, ongoing, or resolved task (`SRQ-RAT-201`, `SRQ-RAT-207`). */
@@ -215,13 +241,28 @@ export class WorkEngine {
 
   /** Give a claim back (optionally recording a structured handoff atomically, `SRQ-RAT-210`). */
   async releaseTask(params: ReleaseParams): Promise<WorkOutcome<Task>> {
+    const nowMs = clockMs(params.now)
     const { outcome, before } = await this.leases.release(params)
     if (outcome.ok && outcome.value) {
       await this.focus.onReleaseOrClose(outcome.value, {
-        callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
+        callerSessionId: params.sessionId, before, nowMs,
       })
       if (before?.wakeUp !== undefined || outcome.value.wakeUp !== undefined) {
         await publishDeferredWakeups(this.store, this.publishEnv)
+      }
+      const stale = await handleStaleTaskRequestsOnTransition({
+        store: this.store,
+        task: outcome.value,
+        before,
+        transition: { kind: "released", hasHandoff: params.handoff !== undefined },
+        callerSessionId: params.sessionId,
+        nowMs,
+        deps: this.staleTaskRequestDeps ?? (this.publishEnv ? { env: this.publishEnv } : undefined),
+      })
+      return {
+        ...outcome,
+        ...(stale.concludedStaleRequests.length > 0 ? { concludedStaleRequests: stale.concludedStaleRequests } : {}),
+        ...(stale.openLinkedRequests.length > 0 ? { openLinkedRequests: stale.openLinkedRequests } : {}),
       }
     }
     return outcome
@@ -254,13 +295,28 @@ export class WorkEngine {
 
   /** Close a task - the checklist and task focus decide whether it is done. */
   async closeTask(params: CloseTaskParams): Promise<WorkOutcome<Task>> {
+    const nowMs = clockMs(params.now)
     const { outcome, before } = await this.checklist.close(params)
     if (outcome.ok && outcome.value) {
       await this.focus.onReleaseOrClose(outcome.value, {
-        callerSessionId: params.sessionId, before, nowMs: clockMs(params.now),
+        callerSessionId: params.sessionId, before, nowMs,
       })
       if (before?.wakeUp !== undefined || outcome.value.wakeUp !== undefined) {
         await publishDeferredWakeups(this.store, this.publishEnv)
+      }
+      const stale = await handleStaleTaskRequestsOnTransition({
+        store: this.store,
+        task: outcome.value,
+        before,
+        transition: { kind: "closed", resolution: outcome.value.resolution ?? params.resolution ?? "completed" },
+        callerSessionId: params.sessionId,
+        nowMs,
+        deps: this.staleTaskRequestDeps ?? (this.publishEnv ? { env: this.publishEnv } : undefined),
+      })
+      return {
+        ...outcome,
+        ...(stale.concludedStaleRequests.length > 0 ? { concludedStaleRequests: stale.concludedStaleRequests } : {}),
+        ...(stale.openLinkedRequests.length > 0 ? { openLinkedRequests: stale.openLinkedRequests } : {}),
       }
     }
     return outcome

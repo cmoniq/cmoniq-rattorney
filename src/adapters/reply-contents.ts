@@ -37,7 +37,14 @@ function holdLabelOf(hold: OpenHoldSummary, currentRequests: readonly RequestEnt
 function settledLine(settled: readonly ContractStateSettledItem[]): string {
   return `*Settled from earlier:* ${settled
     .map((item) => {
-      const suffix = item.autoExpired ? `${item.kind}, no-reply default` : item.kind
+      const suffix =
+        item.autoExpired === "session-end-unvalidated"
+          ? `${item.kind}, session ended without validation`
+          : item.autoExpired === "task-transition"
+            ? `${item.kind}, linked task updated`
+            : item.autoExpired
+              ? `${item.kind}, no-reply default`
+              : item.kind
       return `**${item.title ?? "an earlier request without a title"}** (${suffix})`
     })
     .join(" · ")}`

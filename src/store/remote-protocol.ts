@@ -38,6 +38,9 @@ export const REMOTE_STORE_OPS = [
   "putMemory",
   "getMemory",
   "listMemories",
+  "putWorkerStatus",
+  "getWorkerStatus",
+  "listWorkerStatuses",
   "changesSince",
 ] as const
 

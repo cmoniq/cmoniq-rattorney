@@ -8,7 +8,7 @@ import { defaultCacheRoot, fingerprint, resolveLayout, type CacheLayout } from "
 import { agentSessionOf } from "@cmoniq/cmoniq-ide-adapter"
 
 export interface CachedStoreOptions {
-  /** The store of the board - the cache wraps it and never hides it. */
+  /** The store of the remote server - the cache wraps it and never hides it. */
   remote: RemoteHttpStore
   /** The root of the cache; the default is the cache home of the environment. */
   cacheDir?: string
@@ -18,7 +18,7 @@ export interface CachedStoreOptions {
   now?: () => Date
   /** Automatically drain pending outbox entries when a board call succeeds (default true). */
   autoSync?: boolean
-  /** Hears the start and the end of an outage of the board - once each, across all runs. */
+  /** Hears the start and the end of an outage of the remote server - once each, across all runs. */
   outage?: OutageListener
 }
 
@@ -26,7 +26,7 @@ export interface CachedStoreOptions {
  * Shared cache mechanics in front of the remote board for workstation-shared work items
  * (`tasks`, `incidents`, `memories`).
  *
- * Online, reads and writes talk to the board and refresh the snapshot. When the board is
+ * Online, reads and writes talk to the remote server and refresh the snapshot. When the remote server is
  * unreachable, the snapshot answers reads and writes queue in the single workstation outbox
  * until sync replays them.
  */
@@ -62,24 +62,24 @@ export abstract class CachedStoreBase {
     this.autoSyncEnabled = options.autoSync !== false
   }
 
-  /** The board behind the cache - the sync and tests need it. */
+  /** The remote server behind the cache - the sync and tests need it. */
   get board(): RemoteHttpStore {
     return this.remote
   }
 
-  /** The snapshot of the board, shared by every checkout of the service. */
+  /** The snapshot of the remote server, shared by every checkout of the service. */
   get snapshot(): SnapshotCache {
     return this.cache.snapshot
   }
 
-  /** The outbox of queued work-item writes not yet on the board. */
+  /** The outbox of queued work-item writes not yet on the remote server. */
   get outbox(): Outbox {
     return this.cache.outbox
   }
 
   /**
    * Whether the store is answering from the cache right now: the latch runs and the outage is
-   * still marked - a client that hears the board again ends it for every client (SRQ-RAT-128).
+   * still marked - a client that hears the remote server again ends it for every client (SRQ-RAT-128).
    */
   get degraded(): boolean {
     return this.outageGate.degraded
@@ -91,10 +91,10 @@ export abstract class CachedStoreBase {
   }
 
   /**
-   * One call against the board.
+   * One call against the remote server.
    *
    * A single failed call does not declare the machine offline: a follow-up health probe checks
-   * whether the board is still up. If health answers ok, the single call falls back to the
+   * whether the remote server is still up. If health answers ok, the single call falls back to the
    * cache without latching offline or writing the shared outage marker.
    */
   protected async call<T>(
@@ -144,12 +144,12 @@ export abstract class CachedStoreBase {
     this.outageGate.markOffline(cause)
   }
 
-  /** Release the offline latch: the board answered, so the store talks to it again. */
+  /** Release the offline latch: the remote server answered, so the store talks to it again. */
   protected releaseOffline(): void {
     this.outageGate.releaseLatch()
   }
 
-  /** One read of one document: through the board, or from the cache. */
+  /** One read of one document: through the remote server, or from the cache. */
   protected async read<T>(
     db: OfflineDb,
     recordId: string,
@@ -170,7 +170,7 @@ export abstract class CachedStoreBase {
     return this.cache.overlayDoc(db, recordId, res.value)
   }
 
-  /** One write of one document through the board, or not at all: nothing waits in the outbox. */
+  /** One write of one document through the remote server, or not at all: nothing waits in the outbox. */
   protected async writeOnline<T>(
     db: OfflineDb,
     recordId: string,
@@ -185,7 +185,7 @@ export abstract class CachedStoreBase {
     return res
   }
 
-  /** One write of one document: through the board, or into the outbox (keeps base rev, §10.1). */
+  /** One write of one document: through the remote server, or into the outbox (keeps base rev, §10.1). */
   protected async write<T>(
     db: OfflineDb,
     recordId: string,

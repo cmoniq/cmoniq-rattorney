@@ -39,7 +39,7 @@ export interface SyncReport {
 
 /** The pieces the sync works with. */
 export interface SyncContext {
-  /** The board behind the cache. */
+  /** The remote server behind the cache. */
   remote: RemoteHttpStore
   /** The durable cache: the snapshot and the outbox. */
   cache: OfflineCache
@@ -47,24 +47,24 @@ export interface SyncContext {
   sessionId: string
   /** The clock - a test can freeze it. */
   now: () => Date
-  /** Confirm and hold the offline latch when the board did not answer. */
+  /** Confirm and hold the offline latch when the remote server did not answer. */
   markOffline: (cause: OutageCause) => Promise<void> | void
-  /** Release the offline latch: the board answered. */
+  /** Release the offline latch: the remote server answered. */
   releaseOffline: () => void
 }
 
 /**
- * The deferred sync for shared work items (`tasks`, `incidents`, `memories`): the board takes
- * the queued writes, and the snapshot takes the board.
+ * The deferred sync for shared work items (`tasks`, `incidents`, `memories`): the remote server takes
+ * the queued writes, and the snapshot takes the remote server.
  *
- * A write the board refuses is parked with both versions: never overwritten, never lost, and
+ * A write the remote server refuses is parked with both versions: never overwritten, never lost, and
  * never decided by the tool.
  */
 export class OfflineSync {
   constructor(private readonly ctx: SyncContext) {}
 
   /**
-   * Replay the outbox and refresh the board snapshot.
+   * Replay the outbox and refresh the remote server snapshot.
    *
    * Replaying queued writes first guarantees that outbox entries drain even when a bulk
    * snapshot pull later times out. Passing `replayOnly: true` drains pending writes without
@@ -105,7 +105,7 @@ export class OfflineSync {
     }))
   }
 
-  /** Hand the queued writes to the board in the order they were made. */
+  /** Hand the queued writes to the remote server in the order they were made. */
   private async replay(): Promise<SyncOutcome[]> {
     const outcomes: SyncOutcome[] = []
     const pending = this.collectPending()
@@ -114,7 +114,7 @@ export class OfflineSync {
       const outcome = await this.push(entry)
       outcomes.push(outcome)
       if (outcome.state === "pending") {
-        // The board is unreachable again: the rest of the outbox waits.
+        // The remote server is unreachable again: the rest of the outbox waits.
         for (const rest of pending.slice(i + 1)) {
           outcomes.push({ db: rest.db, recordId: rest.recordId, state: "pending" })
         }
@@ -124,7 +124,7 @@ export class OfflineSync {
     return outcomes
   }
 
-  /** Hand one queued write to the board and record what the board answered. */
+  /** Hand one queued write to the remote server and record what the remote server answered. */
   private async push(
     entry: OutboxEntry,
     options: { allowTaskConflict?: boolean } = {},
@@ -169,7 +169,7 @@ export class OfflineSync {
       return undefined
     }
     const boardDoc = await this.ctx.remote.getTask(entry.recordId)
-    // Editing or renewing a task that is already `ongoing` on the board is never a new conflict.
+    // Editing or renewing a task that is already `ongoing` on the remote server is never a new conflict.
     if (boardDoc?.value.status === "ongoing") {
       await this.ctx.remote.putTaskIfMatch(sentTask, base)
       return undefined
@@ -191,7 +191,7 @@ export class OfflineSync {
     return undefined
   }
 
-  /** Park a queued offline claim that collides with an ongoing conflicting task on the board. */
+  /** Park a queued offline claim that collides with an ongoing conflicting task on the remote server. */
   private parkTaskClaimConflict(
     entry: OutboxEntry,
     sentTask: Task,
@@ -227,7 +227,7 @@ export class OfflineSync {
     return { db: entry.db, recordId: entry.recordId, state: "parked", reason }
   }
 
-  /** Classify an error returned by the board (§10.2). */
+  /** Classify an error returned by the remote server (§10.2). */
   private async classify(entry: OutboxEntry, err: unknown, now: string): Promise<SyncOutcome> {
     const cache = this.ctx.cache
     if (err instanceof StoreUnavailableError) {
@@ -276,7 +276,7 @@ export class OfflineSync {
     throw err
   }
 
-  /** The board's current version of the document a write wanted to change. */
+  /** The remote server's current version of the document a write wanted to change. */
   private async readBoardVersion(
     entry: OutboxEntry,
   ): Promise<{ value: unknown; rev?: string } | undefined> {

@@ -466,6 +466,50 @@ test("claimedOnly and excludeChains work identically across MemoryStore, SqliteS
 test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeChains into Mango selectors", async (t) => {
   const createdIndexes: Array<{ name: string; fields: string[]; partial?: Record<string, unknown> }> = []
   const findSelectors: Array<Record<string, unknown>> = []
+  const mockDocs: Array<Record<string, unknown>> = [
+    { _id: "task:unchained", id: "task:unchained", schemaVersion: 1, type: "task", title: "Unchained", status: "open", project: "p", blockedBy: [], verification: [], notes: [], commits: [], requestIds: [], createdAt: "2026-12-31T00:00:01.000Z", updatedAt: "2026-12-31T00:00:01.000Z" },
+    { _id: "task:null-chain", id: "task:null-chain", schemaVersion: 1, type: "task", title: "Null chain", status: "open", project: "p", chain: null, blockedBy: [], verification: [], notes: [], commits: [], requestIds: [], createdAt: "2026-12-31T00:00:02.000Z", updatedAt: "2026-12-31T00:00:02.000Z" },
+    { _id: "task:feature", id: "task:feature", schemaVersion: 1, type: "task", title: "Feature", status: "open", project: "p", chain: "feature-chain", blockedBy: [], verification: [], notes: [], commits: [], requestIds: [], createdAt: "2026-12-31T00:00:03.000Z", updatedAt: "2026-12-31T00:00:03.000Z" },
+    { _id: "task:audit", id: "task:audit", schemaVersion: 1, type: "task", title: "Audit", status: "open", project: "p", chain: "audit-plans", blockedBy: [], verification: [], notes: [], commits: [], requestIds: [], createdAt: "2026-12-31T00:00:04.000Z", updatedAt: "2026-12-31T00:00:04.000Z" },
+  ]
+  // Faithful CouchDB Mango matcher: `$ne`, `$nin`, and normalized `$not: { field: value }`
+  // all require the field to exist in the document (omitted fields never match `$ne`/`$nin`).
+  const matchesMango = (doc: Record<string, unknown>, selector: Record<string, unknown>): boolean => {
+    for (const [key, cond] of Object.entries(selector)) {
+      if (key === "$or") {
+        if (!(cond as Array<Record<string, unknown>>).some((branch) => matchesMango(doc, branch))) return false
+        continue
+      }
+      if (key === "$not") {
+        const inner = cond as Record<string, unknown>
+        const innerKeys = Object.keys(inner)
+        if (innerKeys.length === 1 && !Object.prototype.hasOwnProperty.call(doc, innerKeys[0]!)) return false
+        if (matchesMango(doc, inner)) return false
+        continue
+      }
+      const hasField = Object.prototype.hasOwnProperty.call(doc, key)
+      const val = doc[key]
+      if (cond !== null && typeof cond === "object" && !Array.isArray(cond)) {
+        const ops = cond as Record<string, unknown>
+        for (const [op, arg] of Object.entries(ops)) {
+          if (op === "$exists") {
+            if (hasField !== Boolean(arg)) return false
+          } else if (op === "$ne") {
+            if (!hasField || val === arg) return false
+          } else if (op === "$nin") {
+            if (!hasField || (arg as unknown[]).includes(val)) return false
+          } else if (op === "$in") {
+            if (!hasField || !(arg as unknown[]).includes(val)) return false
+          } else if (op === "$gt") {
+            if (!hasField || typeof val !== "string" || val <= String(arg)) return false
+          }
+        }
+      } else if (!hasField || val !== cond) {
+        return false
+      }
+    }
+    return true
+  }
   const server = createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on("data", (c) => chunks.push(c))
@@ -485,9 +529,10 @@ test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeCha
         return
       }
       if (url.endsWith("/_find")) {
-        findSelectors.push(body.selector as Record<string, unknown>)
+        const selector = body.selector as Record<string, unknown>
+        findSelectors.push(selector)
         res.writeHead(200, { "content-type": "application/json" })
-        res.end(JSON.stringify({ docs: [] }))
+        res.end(JSON.stringify({ docs: mockDocs.filter((doc) => matchesMango(doc, selector)) }))
         return
       }
       res.writeHead(200, { "content-type": "application/json" })
@@ -502,7 +547,12 @@ test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeCha
 
   const idxNames = createdIndexes.map((i) => i.name)
   assert.ok(idxNames.includes("idx-claimed-status"), `expected idx-claimed-status in ${idxNames.join(", ")}`)
-  assert.ok(idxNames.includes("idx-non-audit-status"), `expected idx-non-audit-status in ${idxNames.join(", ")}`)
+  const nonAuditIdx = createdIndexes.find((i) => i.name === "idx-non-audit-status-v2")
+  assert.ok(nonAuditIdx, `expected idx-non-audit-status-v2 in ${idxNames.join(", ")}`)
+  assert.deepEqual(nonAuditIdx.partial, {
+    type: "task",
+    $or: [{ chain: { $exists: false } }, { chain: { $ne: "audit-plans" } }],
+  })
 
   findSelectors.length = 0
   await couch.listTasks({ statuses: ["ongoing", "open", "blocked"], claimedOnly: true })
@@ -510,9 +560,24 @@ test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeCha
   assert.deepEqual(findSelectors[0]?.["claim.sessionId"], { $gt: "" })
 
   findSelectors.length = 0
-  await couch.listTasks({ excludeChains: ["audit-plans"] })
+  const singleExcluded = await couch.listTasks({ excludeChains: ["audit-plans"] })
   assert.equal(findSelectors.length, 1)
-  assert.deepEqual(findSelectors[0]?.$not, { chain: "audit-plans" })
+  assert.deepEqual(findSelectors[0]?.$or, [{ chain: { $exists: false } }, { chain: { $ne: "audit-plans" } }])
+  assert.deepEqual(
+    singleExcluded.map((d) => d.value.id),
+    ["task:unchained", "task:null-chain", "task:feature"],
+    "CouchDB excludeChains must keep unchained, null-chain, and other-chain tasks while excluding audit-plans",
+  )
+
+  findSelectors.length = 0
+  const multiExcluded = await couch.listTasks({ excludeChains: ["audit-plans", "feature-chain"] })
+  assert.equal(findSelectors.length, 1)
+  assert.deepEqual(findSelectors[0]?.$or, [{ chain: { $exists: false } }, { chain: { $nin: ["audit-plans", "feature-chain"] } }])
+  assert.deepEqual(
+    multiExcluded.map((d) => d.value.id),
+    ["task:unchained", "task:null-chain"],
+    "CouchDB multi-chain excludeChains must keep unchained and null-chain tasks",
+  )
 })
 
 test("buildActiveClaimMatcher passes claimedOnly=true and default task list / list_tasks push excludeChains=['audit-plans']", async () => {

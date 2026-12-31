@@ -63,5 +63,7 @@ export async function runReleaseTask(args: Record<string, unknown>, deps: Rattor
   return jsonResult({
     ...summarizeTask(res.value),
     ...(openHolds.length > 0 ? { openHolds } : {}),
+    ...(res.concludedStaleRequests?.length ? { concludedStaleRequests: res.concludedStaleRequests } : {}),
+    ...(res.openLinkedRequests?.length ? { openLinkedRequests: res.openLinkedRequests } : {}),
   })
 }

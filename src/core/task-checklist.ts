@@ -20,6 +20,7 @@ import { checkFence, type WorkOutcome } from "./work-outcome.js"
 import { writeTask } from "./work-store.js"
 import { findVerificationItem, renameVerificationItem } from "./verification-checklist.js"
 import { unfinishedFocusSteps } from "./task-focus.js"
+import { findSessionUnvalidatedTaskRequests, formatUnvalidatedTaskCloseRefusal } from "./unvalidated-session-end.js"
 
 /** Full Git commit SHA format (40-char SHA-1 or 64-char SHA-256 lowercase hex). */
 const FULL_COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -286,6 +287,19 @@ export class TaskChecklist {
               .join(", ")}.`,
           },
           before: task,
+        }
+      }
+      if (params.sessionId) {
+        const unvalidated = await findSessionUnvalidatedTaskRequests(this.store, params.sessionId, task)
+        if (unvalidated.length > 0) {
+          return {
+            outcome: {
+              ok: false,
+              reason: "unvalidated-request",
+              detail: formatUnvalidatedTaskCloseRefusal(task.id, unvalidated),
+            },
+            before: task,
+          }
         }
       }
     }

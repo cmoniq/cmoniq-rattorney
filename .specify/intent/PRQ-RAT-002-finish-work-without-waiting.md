@@ -2,7 +2,7 @@
 title: "PRQ-RAT-002 — Agents finish work without waiting for approval"
 draft_state: ai-generated
 verified: 2026-11-29
-ai_reason: "Written from the proposal that Simon approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
+ai_reason: "Written from the proposal that the developer approved on 2026-11-29, with his later decisions added. He has not reviewed this page itself."
 ---
 
 # PRQ-RAT-002 — Agents finish work without waiting for approval
@@ -18,7 +18,7 @@ step.
 
 ## Rationale
 
-Simon starts several sessions and does something else. If every step waits for him,
+the developer starts several sessions and does something else. If every step waits for him,
 he is the bottleneck. Most mistakes can be corrected later.
 
 ## Scope

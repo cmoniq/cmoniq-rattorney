@@ -5,6 +5,7 @@ import {
   buildSuperviseOverview,
   buildSuperviseTask,
   buildSuperviseTasks,
+  buildSuperviseWorkers,
 } from "../core/supervise-view.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import { EFFECTIVE_TASK_STATUSES, isEffectiveTaskStatus, type EffectiveTaskStatus } from "../core/task-classification.js"
@@ -203,6 +204,11 @@ export async function handleSuperviseRoute(
       ...(tags ? { tags } : {}),
     })
     respond(200, view)
+    return true
+  }
+
+  if (route === "/supervise/workers") {
+    respond(200, await buildSuperviseWorkers(store, now()))
     return true
   }
 

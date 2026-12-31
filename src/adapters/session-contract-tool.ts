@@ -13,6 +13,7 @@ import { RequestContractEngine } from "../core/engine.js"
 import { resolveGuardMode, type GuardMode, type WorktreeFacts } from "../core/main-guard.js"
 import type { MessageRecord } from "../core/model.js"
 import { detectRequirementSearch } from "../core/requirement-search.js"
+import { distinctParentSessionId, parentSessionIdOfPromptEvent } from "../core/subagent-session.js"
 import { toolChangesSomething } from "../core/write-detect.js"
 import { readCheckoutGuardMode, readWorktreeFacts } from "../hooks/git.js"
 import { createGitConfigCache, createWorktreeFactsCache } from "../hooks/git-facts-cache.js"
@@ -74,6 +75,7 @@ export interface SessionContractToolDeps {
 /** Build the IDE-agnostic rattorney session contract tool. */
 export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
   const sessionCwd = new Map<string, string>()
+  const subagentParents = new Map<string, string>()
   const warnings = createSessionWarningStore(deps.warningStateDir)
   /** Nothing else of a step waits for these notices: a store that does not answer costs only them. */
   const parallelWorkNotices = (sessionId: string): Promise<Action[]> =>
@@ -191,10 +193,14 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
 
       if (event.kind === "session.start") {
         if (event.cwd) sessionCwd.set(event.sessionId, event.cwd)
+        const parent = distinctParentSessionId(event.parentSessionId, event.sessionId)
+        if (parent) subagentParents.set(event.sessionId, parent)
         return []
       }
 
       if (event.kind === "prompt") {
+        const promptParent = parentSessionIdOfPromptEvent(event)
+        if (promptParent) subagentParents.set(event.sessionId, promptParent)
         return handlePromptEvent(event, {
           engine: deps.engine,
           host,
@@ -202,6 +208,7 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           standaloneContractCue: deps.standaloneContractCue,
           warnedOverlaps,
           priorIdleMs,
+          parentSessionId: subagentParents.get(event.sessionId),
           checkoutOf,
           requirementFacts,
           onPromptRecorded: deps.onPromptRecorded,
@@ -278,18 +285,24 @@ export function createSessionContractTool(deps: SessionContractToolDeps): Tool {
           requirementFacts,
           publishContract: deps.publishContract,
           publishWakeups: deps.publishWakeups,
+          parentSessionId: subagentParents.get(event.sessionId),
+          log: deps.log,
           onFailOpen: deps.onFailOpen,
         })
       }
 
       if (event.kind === "session.end") {
         warnings.clear(event.sessionId)
+        const parentSessionId =
+          distinctParentSessionId(event.parentSessionId, event.sessionId) ?? subagentParents.get(event.sessionId)
+        if (!endsOnlyTheTurn(event.ide, event.reason)) subagentParents.delete(event.sessionId)
         try {
           const checkout = await checkoutOf(event.sessionId)
           await handleSessionEnd({
             ide: event.ide,
             sessionId: event.sessionId,
             reason: event.reason,
+            parentSessionId,
             checkoutDir: checkout.dir,
             engine: deps.engine,
             store: deps.store,

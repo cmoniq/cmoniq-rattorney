@@ -14,10 +14,10 @@ import {
 import { inTransaction } from "./sqlite-transaction.js"
 
 /** The shared work-item databases whose documents the snapshot holds one by one. */
-export type DocumentDb = "tasks" | "incidents" | "memories"
+export type DocumentDb = "tasks" | "incidents" | "memories" | "workers"
 
 /** Every shared work-item database backed by the snapshot cache. */
-const DOCUMENT_DBS: readonly DocumentDb[] = ["tasks", "incidents", "memories"]
+const DOCUMENT_DBS: readonly DocumentDb[] = ["tasks", "incidents", "memories", "workers"]
 
 /** File permission mode matching the rest of the private offline cache. */
 const DB_FILE_MODE = 0o600
@@ -31,13 +31,13 @@ export interface SnapshotDoc<T> {
 /**
  * The changes of one database - the delta the change feed hands out.
  *
- * The upserts carry the revision the board gave them, so the next guarded write rests on
+ * The upserts carry the revision the remote server gave them, so the next guarded write rests on
  * it without a round trip per document; the deleted ids are the tombstones of the feed.
  */
 export interface SnapshotChanges<T> {
-  /** The documents that changed, with the revision the board gave them. */
+  /** The documents that changed, with the revision the remote server gave them. */
   upserts: Map<string, SnapshotDoc<T>>
-  /** The ids the board deleted - the tombstones of the feed. */
+  /** The ids the remote server deleted - the tombstones of the feed. */
   deleted: readonly string[]
   /** The cursor of the feed - the position the next pull starts from. */
   cursor: string
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS snapshot_ledger (
 `
 
   /**
-   * The snapshot of the board: what the service held the last time it answered (D1).
+   * The snapshot of the remote server: what the service held the last time it answered (D1).
    * Stored in WAL-mode SQLite (`snapshot.db`) so point reads and writes stay O(1).
    */
 export class SnapshotCache {
@@ -188,7 +188,7 @@ export class SnapshotCache {
   /**
    * Replace the documents of one database - the pull of a database.
    *
-   * The board is the only authority, so the pull is the truth: a document that is not in
+   * The remote server is the only authority, so the pull is the truth: a document that is not in
    * the pull does not exist any more, and the deletions come from the difference of the ids.
    */
   replaceDocs<T>(db: DocumentDb, docs: Map<string, SnapshotDoc<T>>, pulledAt: string): void {
@@ -198,9 +198,9 @@ export class SnapshotCache {
   /**
    * Merge documents into the snapshot, keeping the revisions that are already known.
    *
-   * A listing of the board does not carry the revisions (the board strips them), so the
+   * A listing of the remote server does not carry the revisions (the remote server strips them), so the
    * merge keeps what the cache knows: a revision that was learned from a guarded read is
-   * still the revision until the board says otherwise.
+   * still the revision until the remote server says otherwise.
    */
   mergeDocs<T>(db: DocumentDb, docs: Map<string, SnapshotDoc<T>>): void {
     const conn = this.open(true)!
@@ -244,8 +244,8 @@ export class SnapshotCache {
   /**
    * Apply the changes of one database - the incremental pull.
    *
-   * The upserts carry the revision of the board, so the next guarded write rests on it
-   * without a round trip per document; the tombstones remove the documents the board
+   * The upserts carry the revision of the remote server, so the next guarded write rests on it
+   * without a round trip per document; the tombstones remove the documents the remote server
    * deleted - the one change a full pull can only show as a difference of the ids.
    *
    * The cursor is written together with the documents, in one transaction: a cursor ahead
@@ -291,7 +291,7 @@ export class SnapshotCache {
     })
   }
 
-  /** Forget one document - the board no longer holds it. */
+  /** Forget one document - the remote server no longer holds it. */
   removeDoc(db: DocumentDb, id: string): void {
     const conn = this.open(false)
     if (!conn) return
@@ -338,7 +338,7 @@ export class SnapshotCache {
   /**
    * The cursor of the change feed of one database.
    *
-   * The cursor is the position of the board the snapshot stands at: the next pull asks for
+   * The cursor is the position of the remote server the snapshot stands at: the next pull asks for
    * the changes since it. A database without a cursor is one the snapshot never pulled
    * from the feed - it needs the full pull.
    */

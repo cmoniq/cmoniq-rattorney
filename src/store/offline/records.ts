@@ -6,7 +6,7 @@ const STORAGE_FIELDS = new Set(["_rev", "_id", "rev"])
  *
  * Two records are the same when their canonical forms are equal. The comparison is an
  * identity check and not a merge (offline-mode.md §10.2): it answers the one question the
- * board cannot answer for us - is the write that was refused already on the board?
+ * board cannot answer for us - is the write that was refused already on the remote server?
  */
 export function canonicalize(value: unknown): string {
   return JSON.stringify(sortValue(value))

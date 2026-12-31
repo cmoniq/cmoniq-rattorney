@@ -14,6 +14,7 @@ export interface StoreDatabases {
   tasksDb: string
   incidentsDb: string
   memoriesDb: string
+  workersDb: string
 }
 
 /**
@@ -34,6 +35,7 @@ export async function destroyTestDatabases(
     databases.tasksDb,
     databases.incidentsDb,
     databases.memoriesDb,
+    databases.workersDb,
   ].filter((db) => !db.toLowerCase().includes("test"))
   if (production.length > 0) {
     throw new Error(
@@ -45,4 +47,5 @@ export async function destroyTestDatabases(
   await client.request("DELETE", `/${encodeURIComponent(databases.tasksDb)}`)
   await client.request("DELETE", `/${encodeURIComponent(databases.incidentsDb)}`)
   await client.request("DELETE", `/${encodeURIComponent(databases.memoriesDb)}`)
+  await client.request("DELETE", `/${encodeURIComponent(databases.workersDb)}`)
 }

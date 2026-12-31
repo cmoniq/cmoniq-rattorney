@@ -214,7 +214,7 @@ async function readRequest(args: Record<string, unknown>, host: RequestToolHost)
   return { ok: true, text: renderMarkedOutput(plans.readingPlan(res), toolAcknowledgement(await withReplyContents(body, host.engine, session, []), res.record, extraAck)) }
 }
 
-/** Tool 2: record the questions that wait for the answer of Simon. */
+/** Tool 2: record the questions that wait for the answer of the developer. */
 async function clarifyRequest(args: Record<string, unknown>, host: RequestToolHost): Promise<RequestToolResult> {
   const session = host.session
   const questions = coerceJsonArray<string>(args.questions)?.filter((q): q is string => typeof q === "string")

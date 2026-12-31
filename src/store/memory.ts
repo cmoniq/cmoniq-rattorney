@@ -2,12 +2,14 @@ import { createHash } from "node:crypto"
 import { RECORD_SCHEMA_VERSION, type MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import { ledgerKey, tokenKey } from "./document-keys.js"
 import {
   ConflictError,
   SchemaVersionError,
   assertMemorySchema,
   assertWorkSchema,
+  assertWorkerStatusSchema,
   type ApprovalToken,
   type ChangeDb,
   type ChangeEntry,
@@ -34,6 +36,7 @@ export class MemoryStore implements Store {
   private readonly tasks = new Map<string, { value: Task; rev: string }>()
   private readonly incidents = new Map<string, { value: Incident; rev: string }>()
   private readonly memories = new Map<string, { value: Memory; rev: string }>()
+  private readonly workers = new Map<string, { value: WorkerStatus; rev: string }>()
   /** The change log of every work database - the feed the snapshot pulls its deltas from. */
   private readonly changeLog = new Map<ChangeDb, ChangeEntry[]>()
   private revisionCounter = 0
@@ -301,6 +304,31 @@ export class MemoryStore implements Store {
     })
   }
 
+  async putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> {
+    assertWorkerStatusSchema(worker, worker.id)
+    const saved = clone(worker)
+    const rev = this.nextRevision(saved.id)
+    this.workers.set(saved.id, { value: saved, rev })
+    this.recordChange("workers", saved.id, rev, saved)
+    return clone(saved)
+  }
+
+  async getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> {
+    const found = this.workers.get(id)
+    if (!found) return undefined
+    assertWorkerStatusSchema(found.value, id)
+    return { value: clone(found.value), rev: found.rev }
+  }
+
+  async listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> {
+    const out: StoredDoc<WorkerStatus>[] = []
+    for (const entry of this.workers.values()) {
+      assertWorkerStatusSchema(entry.value, entry.value.id)
+      out.push({ value: clone(entry.value), rev: entry.rev })
+    }
+    return out.sort((a, b) => (a.value.id < b.value.id ? -1 : a.value.id > b.value.id ? 1 : 0))
+  }
+
   /**
    * The changes of one work database since a cursor - the feed of the in-memory board.
    *
@@ -324,10 +352,10 @@ export class MemoryStore implements Store {
   }
 
   /**
-   * Remove a work document the way a deliberate act on the board removes it.
+   * Remove a work document the way a deliberate act on the remote server removes it.
    *
    * The store interface has no delete operation for the work databases (offline-mode.md
-   * §10.8): a document vanishes only through a deliberate act on the board. The in-memory
+   * §10.8): a document vanishes only through a deliberate act on the remote server. The in-memory
    * board offers that act, so the change feed and the tombstone it carries can be
    * exercised - the deletion is the one change a full pull cannot show.
    */
@@ -337,12 +365,15 @@ export class MemoryStore implements Store {
         ? this.tasks.get(id)
         : db === "incidents"
           ? this.incidents.get(id)
-          : this.memories.get(id)
+          : db === "memories"
+            ? this.memories.get(id)
+            : this.workers.get(id)
     if (!stored) return
     if (db === "tasks") this.tasks.delete(id)
     else if (db === "incidents") this.incidents.delete(id)
-    else this.memories.delete(id)
-    // The deletion is a change of its own, with a revision of its own - as on the board.
+    else if (db === "memories") this.memories.delete(id)
+    else this.workers.delete(id)
+    // The deletion is a change of its own, with a revision of its own - as on the remote server.
     this.recordChange(db, id, this.nextRevision(id), undefined, true)
   }
 }

@@ -522,8 +522,8 @@ test("engine refuses normalized copy-paste across distinct four-ears fields", as
 
   const duplicated = await engine.recordReading({
     session: "ses_dup_ears",
-    facts: "Simon asks to fix the hook order.",
-    "self-disclosure": "Simon wants to fix the hook order!",
+    facts: "the developer asks to fix the hook order.",
+    "self-disclosure": "the developer wants to fix the hook order!",
     requests: [
       {
         title: "Fix hook order",
@@ -652,7 +652,7 @@ test("engine accepts clean non-overlapping four-ears readings and bare-command r
   const cleanRes = await engine.recordReading({
     session: "ses_clean",
     facts: "Rizzstructions currently dispatches before rattorney writes contract state.",
-    "self-disclosure": "Simon insists on fixing root causes cleanly rather than tolerating recurring hook friction.",
+    "self-disclosure": "the developer insists on fixing root causes cleanly rather than tolerating recurring hook friction.",
     mood: [{ target: "recurring hook ordering failure", sentiment: "frustrated and emphatic" }],
     requests: [
       {

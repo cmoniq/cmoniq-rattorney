@@ -21,7 +21,7 @@ import { incident, makeClient, memory, scratchDir, SERVICE_TOKEN, startBoard, ta
 {
 /**
  * Proves the change feed of slice S5 (docs/offline-mode.md): the snapshot pulls the changes
- * since the cursor it holds, the tombstones remove the documents the board deleted, and a
+ * since the cursor it holds, the tombstones remove the documents the remote server deleted, and a
  * board that does not know the feed falls back to the full pull.
  */
 
@@ -36,14 +36,14 @@ function withoutChangeFeed(board: MemoryStore): Store {
   })
 }
 
-/** The calls the board received for the change feed. */
+/** The calls the remote server received for the change feed. */
 interface FeedCall {
   db: ChangeDb
   since: string | undefined
   count: number
 }
 
-/** Watch the change feed of the board and remember what it was asked for. */
+/** Watch the change feed of the remote server and remember what it was asked for. */
 function watchFeed(board: MemoryStore): FeedCall[] {
   const calls: FeedCall[] = []
   const original = board.changesSince.bind(board)
@@ -79,7 +79,7 @@ test("the service answers the change feed with the documents, the revisions, the
   const first = cold.body.results.find((entry) => entry.id === "task:feed:1")
   assert.ok(first, "the feed carries the changed document")
   assert.equal(first.deleted, false)
-  assert.equal(first.rev, rev, "the feed carries the revision of the board")
+  assert.equal(first.rev, rev, "the feed carries the revision of the remote server")
   assert.equal((first.doc as Task | undefined)?.title, "the offline task")
 
   // The cursor of the first pull starts the second one.
@@ -168,12 +168,12 @@ test("the second pull takes only what changed since the cursor", async (t) => {
 
   const changed = snapshot.readDocs<Task>("tasks").get("task:warm:2")
   assert.equal(changed?.value.title, "the second version")
-  assert.ok(changed?.rev, "the delta carries the revision of the board")
+  assert.ok(changed?.rev, "the delta carries the revision of the remote server")
   assert.notEqual(snapshot.cursor("tasks"), undefined)
   assert.notEqual(snapshot.cursor("tasks"), cursor, "the cursor moved on")
 })
 
-test("the incremental pull keeps the revision of the board and asks for no document twice", async (t) => {
+test("the incremental pull keeps the revision of the remote server and asks for no document twice", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -200,7 +200,7 @@ test("the incremental pull keeps the revision of the board and asks for no docum
   assert.equal(cached?.rev, onBoard.find((doc) => doc.value.id === "task:rev:1")?.rev)
 })
 
-test("a document the board deleted leaves the snapshot", async (t) => {
+test("a document the remote server deleted leaves the snapshot", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -357,7 +357,7 @@ test("the CouchDB board answers the change feed with the revisions and the tombs
   assert.notEqual(changed.rev, first.rev, "the change carries the new revision")
   assert.equal((changed.doc as Task | undefined)?.title, "the second version")
 
-  // A deletion on the board travels as a tombstone.
+  // A deletion on the remote server travels as a tombstone.
   const rev = (await store.getTask("task:feed:1"))?.rev
   assert.ok(rev)
   const auth = Buffer.from(`${fixture.username}:${fixture.adminPassword}`, "utf8").toString("base64")

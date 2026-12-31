@@ -24,6 +24,9 @@ const ALLOWED_KEY_SET: ReadonlySet<string> = new Set(ALLOWED_NO_REPLY_KEYS)
 /** Automatic trigger that concluded a request carrying a `no-reply default`. */
 export type NoReplyTrigger = "session-end" | "idle-timeout"
 
+/** Passive automatic decision triggers surfaced once on the next prompt (`SRQ-RAT-217`, `SRQ-RAT-228`, `SRQ-RAT-232`). */
+export type PassiveDecisionTrigger = NoReplyTrigger | "session-end-unvalidated" | "task-transition"
+
 /** Raw input shape supplied by `validate_request` / `clarify_request` / CLI `--on-no-reply`. */
 export interface NoReplyDefaultInput {
   readonly kind: "accepted" | "superseded"

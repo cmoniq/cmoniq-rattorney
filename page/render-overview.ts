@@ -1,21 +1,17 @@
 import type { ConflictKeepChoice } from "./action-client.js"
-import {
-  el,
-  formatPercent,
-  formatRelativeTime,
-  makeMetaChip,
-  makeTelemetryTag,
-  truncateText,
-} from "./element.js"
+import { el, formatRelativeTime, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
 import { effectiveStatusOf } from "./filters.js"
 import { getActiveDispatcher, type LaunchQuotapusSummary } from "./launch-types.js"
 import { correlateRunningWithLive } from "./live-task-relation.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
 import type { IncidentOverviewItem, IncidentOverviewResponse } from "./render-incidents.js"
+import { renderOverviewFooter } from "./render-overview-footer.js"
 import { phaseBadgeForLive, renderOverviewNeedsSection } from "./render-overview-needs.js"
+import { renderTaskLinkChipsRow } from "./render-links.js"
 import { formatLocalLiveBadge, primarySessionAction } from "./render-request-ticket.js"
 import type { LiveRequestItem, LiveRequestsResponse } from "./render-requests.js"
-import type { TaskOverviewItem, TaskOverviewResponse, ViewMode } from "./types.js"
+import { renderWorkersStripSection, workerStateBadge } from "./render-workers-strip.js"
+import type { TaskOverviewItem, TaskOverviewResponse, ViewMode, WorkerStatusView } from "./types.js"
 
 const MAX_OVERVIEW_READY = 5
 const MAX_OVERVIEW_RUNNING = 5
@@ -26,6 +22,7 @@ export interface OverviewRenderInput {
   readonly live: LiveRequestsResponse | null
   readonly incidents: IncidentOverviewResponse | null
   readonly quotapus: LaunchQuotapusSummary | null
+  readonly workers?: readonly WorkerStatusView[]
   readonly nowMs?: number
 }
 
@@ -102,6 +99,12 @@ export function renderOverviewView(
     }),
   )
 
+  // 1b. Conditional Workers status strip (Option A — omitted completely when zero workers exist)
+  const workersStrip = renderWorkersStripSection(input.workers, nowMs, {
+    onSelectTask: callbacks.onSelectTask,
+  })
+  if (workersStrip) container.appendChild(workersStrip)
+
   // 2. Tier 2 — Ready to start & Running now (2-column desktop split)
   const readyTasks = tasks
     .filter((item) => effectiveStatusOf(item) === "open")
@@ -113,6 +116,7 @@ export function renderOverviewView(
     nowMs,
     ACTIVE_LIVE_WINDOW_MS,
     activeDispatcher,
+    input.workers,
   )
 
   const columns = el("div", "overview-columns")
@@ -192,8 +196,10 @@ export function renderOverviewView(
     )
   }
   if (runningCorrelation.externalOngoingTasks.length > 0) {
+    const workerCount = runningCorrelation.externalOngoingTasks.filter((e) => e.kind === "worker").length
     const supCount = runningCorrelation.externalOngoingTasks.filter((e) => e.kind === "supervisor").length
-    const otherCount = runningCorrelation.externalOngoingTasks.length - supCount
+    const otherCount = runningCorrelation.externalOngoingTasks.length - workerCount - supCount
+    if (workerCount > 0) runMetaParts.push(`${workerCount} worker${workerCount === 1 ? "" : "s"}`)
     if (supCount > 0) runMetaParts.push(`${supCount} ${activeDispatcher ? activeDispatcher.label.toLowerCase() : "autonomous"}`)
     if (otherCount > 0) runMetaParts.push(`${otherCount} off-live`)
   }
@@ -258,6 +264,12 @@ export function renderOverviewView(
         }
         if (claimedTasks.length > 3) linked.appendChild(el("span", "lc-small-print", `+${claimedTasks.length - 3} more`))
         main.appendChild(linked)
+        const claimedLinks = claimedTasks.flatMap((t) => t.links ?? [])
+        const linksRow = renderTaskLinkChipsRow(claimedLinks, {
+          maxInline: 3,
+          onShowMore: () => callbacks.onSelectTask(claimedTasks[0]!.id),
+        })
+        if (linksRow) main.appendChild(linksRow)
       }
       li.appendChild(main)
 
@@ -298,7 +310,13 @@ export function renderOverviewView(
       const main = el("div", "overview-item-main")
       const meta = el("div", "chip-row")
       const tagClass =
-        ext.kind === "supervisor" ? "st-unimplemented" : ext.kind === "expired-lease" ? "st-stale" : "st-quiet"
+        ext.worker
+          ? workerStateBadge(ext.worker).cls
+          : ext.kind === "supervisor"
+            ? "st-unimplemented"
+            : ext.kind === "expired-lease"
+              ? "st-stale"
+              : "st-quiet"
       meta.appendChild(makeTelemetryTag(ext.label, tagClass))
       meta.appendChild(el("span", "lc-mono lc-small-print", task.shortId))
       const proj = el("span", "lc-kind-badge is-quiet", task.project)
@@ -312,6 +330,11 @@ export function renderOverviewView(
       titleBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
       main.appendChild(titleBtn)
       main.appendChild(el("p", "lc-small-print overview-snippet", ext.detail))
+      const extLinks = renderTaskLinkChipsRow(task.links, {
+        maxInline: 3,
+        onShowMore: () => callbacks.onSelectTask(task.id),
+      })
+      if (extLinks) main.appendChild(extLinks)
       li.appendChild(main)
 
       const actions = el("div", "overview-row-actions")
@@ -343,46 +366,5 @@ export function renderOverviewView(
   container.appendChild(columns)
 
   // 3. Tier 3 — Quiet cockpit footer strip
-  const counts = input.overview?.counts
-  const footer = el("section", "overview-footer lc-attn-quiet")
-  footer.dataset.overviewSection = "footer"
-  footer.setAttribute("aria-label", "More cockpit queues")
-
-  const jumps = el("div", "chip-row")
-  if (counts) {
-    const waitingBtn = el("button", "lc-text-button", `Waiting (${counts.byEffectiveStatus.waiting})`)
-    waitingBtn.type = "button"
-    waitingBtn.addEventListener("click", () => callbacks.onOpenTasksFilter("waiting"))
-    jumps.appendChild(waitingBtn)
-
-    const backlogBtn = el("button", "lc-text-button", `Backlog (${counts.byEffectiveStatus.backlog})`)
-    backlogBtn.type = "button"
-    backlogBtn.addEventListener("click", () => callbacks.onOpenTasksFilter("backlog"))
-    jumps.appendChild(backlogBtn)
-
-    const plannedBtn = el("button", "lc-text-button", "Planned")
-    plannedBtn.type = "button"
-    plannedBtn.addEventListener("click", () => callbacks.onSwitchView("planned"))
-    jumps.appendChild(plannedBtn)
-
-    const closedBtn = el("button", "lc-text-button", `Closed (${counts.terminal})`)
-    closedBtn.type = "button"
-    closedBtn.addEventListener("click", () => callbacks.onSwitchView("closed"))
-    jumps.appendChild(closedBtn)
-  }
-  footer.appendChild(jumps)
-
-  const topRec = input.quotapus?.state === "online" ? input.quotapus.recommended[0] : undefined
-  if (topRec) {
-    const poolSuffix = topRec.pool && topRec.pool !== "general" ? ` · ${topRec.pool}` : ""
-    const qBtn = el(
-      "button",
-      "lc-text-button",
-      `Quotapus: ${topRec.label}${poolSuffix} (${formatPercent(topRec.usableShareLeft)} left)`,
-    )
-    qBtn.type = "button"
-    qBtn.addEventListener("click", callbacks.onOpenQuotapus)
-    footer.appendChild(qBtn)
-  }
-  container.appendChild(footer)
+  container.appendChild(renderOverviewFooter(input, callbacks))
 }

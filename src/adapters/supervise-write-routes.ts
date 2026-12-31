@@ -32,6 +32,8 @@ import {
   parseVerificationList,
   resolveSuperviseBatchPatch,
 } from "./supervise-write-validation.js"
+import { handleSuperviseTaskLinkRoute } from "./supervise-link-routes.js"
+import { handleSuperviseWorkerWriteRoute } from "./supervise-worker-routes.js"
 
 /**
  * Supervision write routes under `/supervise/*` (`SRQ-RAT-201`, `SRQ-RAT-204`, `SRQ-RAT-207`).
@@ -59,7 +61,12 @@ function respondTaskOutcome(
     respond(statusForWorkRefusal(res.reason), { error: { kind: res.reason ?? "invalid_request", message: res.detail ?? fallback } })
     return true
   }
-  respond(successStatus, { task: projectSuperviseTask(res.value), ...(res.warning ? { warning: res.warning } : {}) })
+  respond(successStatus, {
+    task: projectSuperviseTask(res.value),
+    ...(res.warning ? { warning: res.warning } : {}),
+    ...(res.concludedStaleRequests?.length ? { concludedStaleRequests: res.concludedStaleRequests } : {}),
+    ...(res.openLinkedRequests?.length ? { openLinkedRequests: res.openLinkedRequests } : {}),
+  })
   return true
 }
 
@@ -81,6 +88,11 @@ export async function handleSuperviseWriteRoute(
   // Recording or mutating incidents is explicitly outside `supervise` scope (`SRQ-RAT-201`).
   if (route === "/supervise/incidents" || route.startsWith("/supervise/incidents/")) {
     respond(403, { error: "forbidden" })
+    return true
+  }
+
+  // PUT /supervise/workers/:id — overwritable external worker status heartbeats (`SRQ-RAT-230`)
+  if (await handleSuperviseWorkerWriteRoute(req, route, access, store, now, respond)) {
     return true
   }
 
@@ -138,6 +150,11 @@ export async function handleSuperviseWriteRoute(
   }
 
   const parts = route.slice("/supervise/tasks/".length).split("/")
+  if (parts.length === 3 && parts[1] === "links" && parts[2]) {
+    const rawTaskIdForLink = decodePathSegment(parts[0] ?? "")
+    if (!rawTaskIdForLink) return invalidRequest(respond, "Malformed task id encoding.")
+    return await handleSuperviseTaskLinkRoute(req, rawTaskIdForLink, parts[2], access, store, work, now, respond)
+  }
   if (parts.length === 0 || parts.length > 2) {
     respond(access === "supervise" ? 403 : 404, { error: access === "supervise" ? "forbidden" : "not found" })
     return true

@@ -4,9 +4,10 @@ import { dirname, join } from "node:path"
 import { xdgStateHome } from "@cmoniq/cmoniq-config"
 
 /**
- * Rattorney-owned board outage & `offline-mode` guidance policy (`t-459afd`).
+ * Rattorney-owned remote-server outage & `offline-mode` guidance policy (`t-459afd`).
  *
- * Distinguishes transient blips (`< 30 s`, silent) from sustained board outages (`>= 30 s`),
+ * Distinguishes transient blips (`< 30 s`, silent) from sustained outages of the remote server
+ * (`>= 30 s`),
  * announces one-shot recovery ONLY when offline guidance was actually delivered, and withdraws
  * silently if recovery overtakes a queued offline message before the host ever emits it.
  * State is strictly isolated per `(program, session)` and stays independent of `features.requests`
@@ -16,12 +17,12 @@ import { xdgStateHome } from "@cmoniq/cmoniq-config"
 /** Minimum sustained outage duration before injecting offline-mode guidance (default 30 s). */
 export const DEFAULT_MIN_OUTAGE_MS = 30_000
 
-/** Command an agent runs to verify whether the shared board answers again. */
+/** Command an agent runs to verify whether the remote server answers again. */
 export const BOARD_HEALTH_CHECK_COMMAND = "rattorney store health"
 
 export type OfflineGuidancePhase = "online" | "pending" | "offline" | "recovered"
 
-/** Persisted per-`(program, session)` board-outage guidance state. */
+/** Persisted per-`(program, session)` remote-outage guidance state. */
 export interface OfflineModeSessionState {
   readonly phase: OfflineGuidancePhase
   readonly firstSeenAt?: number
@@ -162,13 +163,13 @@ function resolveOutageStart(
 /** Build the sustained-outage facts rendered into `rattorney/offline-mode`. */
 export function buildOfflineFacts(sinceIso: string): OfflineModeFacts {
   return {
-    headline: `Offline mode is active (the shared board has been unreachable since ${sinceIso}; local SQLite handles session contracts and the commit ledger while shared work items queue in the local cache):`,
+    headline: `Offline mode is active (the remote server has been unreachable since ${sinceIso}; local SQLite handles session contracts and the commit ledger while shared work items queue in the local cache):`,
     details: [
-      `- Check whether the board answers again with \`${BOARD_HEALTH_CHECK_COMMAND}\` before assuming it is still down (do not probe raw ports or diagnose board containers).`,
+      `- Check whether the remote server answers again with \`${BOARD_HEALTH_CHECK_COMMAND}\` before assuming it is still down (do not probe raw ports or diagnose the containers of the remote server).`,
       `- Land normally with \`rattorney land\` when the git remote is reachable. If the git remote is also unreachable, keep commits safely on the session branch (never advance local \`main\` without pushing); start dependent follow-up work via \`rattorney worktree create <next> --from <current-branch>\`.`,
-      `- Do not report the offline board as a blocker or finding, and do not offer A/B options to start services — include a single-line notice only (e.g. \`Offline since ${sinceIso}: board unreachable; shared work items queued for rattorney sync.\`).`,
+      `- Do not report the unreachable remote server as a blocker or finding, and do not offer A/B options to start services — include a single-line notice only (e.g. \`Offline since ${sinceIso}: remote server unreachable; shared work items queued for rattorney sync.\`).`,
     ],
-    briefText: `Offline mode active (board down since ${sinceIso}; check with \`${BOARD_HEALTH_CHECK_COMMAND}\`): land via rattorney land if remote is reachable (otherwise keep commits on the session branch) and include a one-line offline notice.`,
+    briefText: `Offline mode active (remote server down since ${sinceIso}; check with \`${BOARD_HEALTH_CHECK_COMMAND}\`): land via rattorney land if remote is reachable (otherwise keep commits on the session branch) and include a one-line offline notice.`,
     nudgeText: `Offline mode (down since ${sinceIso}; check: \`${BOARD_HEALTH_CHECK_COMMAND}\`): land via rattorney land when online or keep commits on the session branch, with a one-line notice.`,
   }
 }
@@ -176,18 +177,18 @@ export function buildOfflineFacts(sinceIso: string): OfflineModeFacts {
 /** Build the one-shot recovery facts rendered into `rattorney/offline-mode`. */
 export function buildRecoveryFacts(sinceIso: string): OfflineModeFacts {
   return {
-    headline: `The board answers again (the outage since ${sinceIso} has ended) — offline mode is over.`,
+    headline: `The remote server answers again (the outage since ${sinceIso} has ended) — offline mode is over.`,
     details: [
-      "- Resume normal online operation: use the live task/request board and normal `rattorney land`.",
+      "- Resume normal online operation: use the live task and request service and normal `rattorney land`.",
       `- Run \`${BOARD_HEALTH_CHECK_COMMAND}\` if you need to check sync status or queued writes.`,
     ],
-    briefText: `The board answers again (outage since ${sinceIso} ended); resume normal online operation.`,
-    nudgeText: "Board answers again; offline mode is over.",
+    briefText: `The remote server answers again (outage since ${sinceIso} ended); resume normal online operation.`,
+    nudgeText: "Remote server answers again; offline mode is over.",
   }
 }
 
 /**
- * Evaluate board-outage guidance for `(program, session)`.
+ * Evaluate remote-outage guidance for `(program, session)`.
  *
  * - Transient outage (`< minOutageMs`): silent (`none`); clears quietly if recovered before threshold.
  * - Sustained outage (`>= minOutageMs`): publishes offline guidance once and lets `per-turn` cadence

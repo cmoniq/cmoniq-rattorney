@@ -35,11 +35,11 @@ export async function runOfflineCommand(
 }
 
 /**
- * `rattorney sync` - pull the board and hand the queued writes over.
+ * `rattorney sync` - pull the remote server and hand the queued writes over.
  *
- * The command is the one moment the session looks for the board: the pull replaces the
- * snapshot, the replay hands the writes of the outbox to the board in the order they were
- * made. A write the board refuses is parked with both versions - the command says so and
+ * The command is the one moment the session looks for the remote server: the pull replaces the
+ * snapshot, the replay hands the writes of the outbox to the remote server in the order they were
+ * made. A write the remote server refuses is parked with both versions - the command says so and
  * names the conflict.
  */
 async function runSyncCommand(
@@ -87,9 +87,9 @@ async function runSyncCommand(
 
 /**
  * `rattorney conflict list` and `rattorney conflict resolve` - the decision about a write
- * the board refused.
+ * the remote server refused.
  *
- * The park is local to the checkout (the board cannot hold a conflict document without a
+ * The park is local to the checkout (the remote server cannot hold a conflict document without a
  * new operation, and a board that cannot be changed must not be touched): the command
  * therefore works on the outbox of this checkout, and the id it prints is the one the
  * resolution takes.

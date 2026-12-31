@@ -347,11 +347,11 @@ test("the commit of a request that waits for judgement lands on the task and dec
     session: "ses_1",
     requestId,
     verdict: "judgement-needed",
-    evidence: "the judgement of Simon is missing",
+    evidence: "the judgement of the developer is missing",
   })
 
   const concluded = await engine.concludeByCommit({ requestId, sessionId: "ses_1", commitSha: "abc1234" })
-  assert.equal(concluded, false, "the commit of the agent is not the decision of Simon")
+  assert.equal(concluded, false, "the commit of the agent is not the decision of the developer")
   // The commit is a fact about the work: it is appended to the task, nothing is closed.
   assert.deepEqual(work.task("task:a").commits, ["abc1234"])
   assert.equal(work.task("task:a").status, "ongoing")

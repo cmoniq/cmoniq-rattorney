@@ -185,7 +185,7 @@ async function runCommitSubcommand(
     const sha = strFlag(flags, "sha")
     const entry = await getCommitLedgerEntry(deps.store, cwd, sha)
     // A commit the ledger does not hold is an answer, not a refusal: the landing asks for
-    // every commit it rewrites, and while the board is down none of them is there yet.
+    // every commit it rewrites, and while the remote server is down none of them is there yet.
     if (!entry) return 1
     // One field per line, so a script can read the value it needs without parsing prose.
     if (entry.requestId) printResult(`request ${entry.requestId}`)

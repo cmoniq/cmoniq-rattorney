@@ -750,7 +750,7 @@ test("open requests keep the question that waits for an answer visible across la
   })
   await callMcp(deps, "clarify_request", { session: "ses_qa", questions: ["Which timeout?"] })
 
-  // Simon writes about something else: the question of the earlier request stays visible.
+  // the developer writes about something else: the question of the earlier request stays visible.
   await tool.handle({
     kind: "prompt",
     ide: "opencode",

@@ -27,7 +27,7 @@ const CHECK = { context: "build", label: "the build", commitContains: "" }
 const SOURCE_BASE = {
   commit: "abc123",
   context: "build",
-  repository: "simon/simon_ide",
+  repository: "cmoniq/workspace_ide",
   timeoutMs: 5000,
 }
 
@@ -97,11 +97,11 @@ test("TST-RAT-166: wait reports success, failure, unknown status, no answer, tim
   const lines = pipelineLines([
     { context: "build", label: "the build", state: "success", detail: "", waitedSeconds: 0 },
     { context: "deploy", label: "the deployment", state: "failure", detail: "the deployment broke", waitedSeconds: 4 },
-    { context: "board", label: "the board", state: "unknown", detail: "the source did not answer", waitedSeconds: 60 },
+    { context: "board", label: "the remote server", state: "unknown", detail: "the source did not answer", waitedSeconds: 60 },
   ])
   assert.match(lines[0] ?? "", /The pipeline: the build succeeded\./)
   assert.match(lines[1] ?? "", /WARNING: the pipeline failed: the deployment failed - the deployment broke\./)
-  assert.match(lines[2] ?? "", /the state of the board is unknown - the source did not answer/)
+  assert.match(lines[2] ?? "", /the state of the remote server is unknown - the source did not answer/)
 
   const wait = pipelineWaitOf({
     repoRoot: "/tmp/a-repository-that-does-not-exist",
@@ -141,7 +141,7 @@ test("TST-RAT-166: forge source parses commit status, errors, empty statuses, an
       body: JSON.stringify({ state: "success", statuses: [{ context: "build", status: "success", description: "" }] }),
       path: "/api/v1/repos/{owner}/{name}/commits/{commit}/status",
       expectedState: "success",
-      expectUrl: /\/api\/v1\/repos\/simon\/simon_ide\/commits\/abc123\/status/,
+      expectUrl: /\/api\/v1\/repos\/cmoniq\/workspace_ide\/commits\/abc123\/status/,
     },
     {
       status: 200,

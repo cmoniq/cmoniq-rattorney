@@ -416,8 +416,12 @@ test("session.end records the final assistant answer on the request contract", a
   assert.equal(record?.response, reply)
 })
 
-test("session.end marks an unanswered turn as unconfirmed (both OpenCode and hook-per-process IDEs)", async () => {
-  for (const ide of ["opencode", "claude-code", "antigravity", "codex"] as const) {
+test("session.end marks per-turn unanswered turns as unconfirmed and concludes permanent session closes without sendProgramPrompt (SRQ-RAT-228)", async () => {
+  // Per-turn ends keep live sessions open and mark unanswered turns as unconfirmed.
+  for (const { ide, reason } of [
+    { ide: "opencode" as const, reason: "idle" },
+    { ide: "antigravity" as const, reason: "NO_TOOL_CALL" },
+  ]) {
     const store = new MemoryStore()
     const engine = new RequestContractEngine(store, new WorkEngine(store))
     const tool = createSessionContractTool({ engine, store })
@@ -443,10 +447,41 @@ test("session.end marks an unanswered turn as unconfirmed (both OpenCode and hoo
     })
     await engine.recordReading({ session: sessionId, requests: [SAMPLE_REQUEST] })
 
-    await tool.handle({ kind: "session.end", ide, sessionId, reason: "idle" })
+    await tool.handle({ kind: "session.end", ide, sessionId, reason })
 
     const record = await engine.currentRecord(sessionId)
-    assert.equal(record?.requests[0]?.state, "unconfirmed", `${ide}: unanswered turn is marked unconfirmed`)
+    assert.equal(record?.requests[0]?.state, "unconfirmed", `${ide} (${reason}): unanswered turn is marked unconfirmed`)
+  }
+
+  // Permanent session closes without sendProgramPrompt conclude open unvalidated requests as superseded.
+  for (const { ide, reason } of [
+    { ide: "claude-code" as const, reason: "prompt_input_exit" },
+    { ide: "codex" as const, reason: "exit" },
+    { ide: "antigravity" as const, reason: "USER_CANCEL" },
+    { ide: "opencode" as const, reason: "deleted" },
+  ]) {
+    const store = new MemoryStore()
+    const engine = new RequestContractEngine(store, new WorkEngine(store))
+    const tool = createSessionContractTool({ engine, store })
+
+    const sessionId = `ses_closed_${ide}`
+    await tool.handle({
+      kind: "prompt",
+      ide,
+      sessionId,
+      prompt: "do something",
+      origin: "user",
+      marks: [],
+      ideDetails: {},
+      sources: {},
+    })
+    await engine.recordReading({ session: sessionId, requests: [SAMPLE_REQUEST] })
+
+    await tool.handle({ kind: "session.end", ide, sessionId, reason })
+
+    const records = await engine.viewSession(sessionId)
+    assert.equal(records[0]?.requests[0]?.state, "superseded", `${ide} (${reason}): permanent close concludes unvalidated request`)
+    assert.equal(records[0]?.requests[0]?.decision?.trigger, "session-end-unvalidated")
   }
 })
 
@@ -602,8 +637,8 @@ test("the hooks the registry names cover the gate, the refusals, the publication
     { cwd: process.cwd() },
   )
 
-  // 1. The prompt of Simon is recorded, and the state of the contract is published.
-  await runHook({ adapter, tools: [contractHook], payload: promptEvent("Simon wants the notes.") })
+  // 1. The prompt of the developer is recorded, and the state of the contract is published.
+  await runHook({ adapter, tools: [contractHook], payload: promptEvent("the developer wants the notes.") })
   assert.ok(published.length > 0, "the state of the contract is published to the service")
   assert.ok(
     published.some((entry) => JSON.stringify(entry.body).includes(SESSION)),

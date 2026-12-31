@@ -15,6 +15,7 @@ import {
 import { effectiveStatusOf } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
 import { renderTaskSelectToggle } from "./launch-controls.js"
+import { renderTaskLinkChipsRow } from "./render-links.js"
 import { getSpecialChainSpec } from "./special-chains.js"
 import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
@@ -244,6 +245,13 @@ export function renderTaskTicket(item: TaskOverviewItem, options: RenderTicketOp
     pushChip(makeMetaChip(tag, undefined, "Tag"))
   }
   if (chips.childElementCount > 0) body.appendChild(chips)
+
+  const linksRow = renderTaskLinkChipsRow(item.links, {
+    maxInline: 3,
+    stopPropagation: true,
+    onShowMore: () => options.onSelectTask(item.id),
+  })
+  if (linksRow) body.appendChild(linksRow)
 
   if (item.handoff) {
     body.appendChild(el("p", "lc-small-print ticket-note", truncateText(item.handoff.summary, 140)))

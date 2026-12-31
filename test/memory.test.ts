@@ -607,10 +607,10 @@ test("memory kind is stored, parsed from front matter, filtered in CLI/MCP, expo
 
   // CLI add / list / search with --kind and refusal of invalid --kind.
   const cliAdded = await captureCli(
-    ["memory", "add", "--title", "Simon prefers concise replies", "--kind", "preference", "--date", "2026-12-26", "--body", "Short evidence-first replies."],
+    ["memory", "add", "--title", "The developer prefers concise replies", "--kind", "preference", "--date", "2026-12-26", "--body", "Short evidence-first replies."],
     store,
   )
-  assert.match(cliAdded, /mem_2026-12-26_simon-prefers-concise-replies/)
+  assert.match(cliAdded, /mem_2026-12-26_the-developer-prefers-concise-replies/)
   const cliListed = await captureCli(["memory", "list", "--kind", "preference"], store)
   assert.match(cliListed, /1 memories/)
   assert.match(cliListed, /\(preference\)/)

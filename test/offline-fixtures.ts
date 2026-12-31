@@ -25,14 +25,14 @@ import {
 
 export const SERVICE_TOKEN = "offline-test-token"
 export const SESSION = "ses_offline_test"
-export const REPO = "/tmp/simon-offline-test"
+export const REPO = "/tmp/workspace-offline-test"
 export const AT = "2026-12-02T20:00:00.000Z"
 
 /**
  * A scratch directory for the cache of one test.
  *
  * The cache is the deliverable of the offline mode, so every test gets its own: a test
- * that shares the cache with another test shares the state of the board with it.
+ * that shares the cache with another test shares the state of the remote server with it.
  */
 export function scratchDir(t: { after: (fn: () => void) => void }): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "rattorney-offline-")))
@@ -40,7 +40,7 @@ export function scratchDir(t: { after: (fn: () => void) => void }): string {
   return dir
 }
 
-/** The port the service listens on - the board has to come back on the same one. */
+/** The port the service listens on - the remote server has to come back on the same one. */
 export function portOf(url: string): number {
   return Number(new URL(url).port)
 }
@@ -133,7 +133,7 @@ async function acquireBoardProxy(requestedPort: number): Promise<BoardPortProxy>
 }
 
 /**
- * Start the board - the mock of the service, with its own database in memory.
+ * Start the remote server - the mock of the service, with its own database in memory.
  *
  * Keeps the outer loopback port bound across `close()` + `startBoard(board, port)` restarts
  * (dropping sockets immediately while down) so parallel test processes can never steal the

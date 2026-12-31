@@ -25,6 +25,7 @@ import { renderTaskWorkspaceView } from "./render-workspace-view.js"
 import { createLiveRequestsController } from "./requests-controller.js"
 import { startTheme } from "./theme.js"
 import type { TaskOverviewResponse, ViewMode, WorkspaceId } from "./types.js"
+import { createWorkersPoller } from "./workers-controller.js"
 import { createWorkRecordsController } from "./work-records-controller.js"
 
 const AUTO_REFRESH_MS = 15_000
@@ -48,21 +49,15 @@ function boot(): void {
     state.view === "planned" || state.view === "closed" || state.view === "changes" ? state.view : "chains"
 
   const launcher = createTaskLaunchController(dom.toastEl)
-  const drawer = createDetailDrawerController(
-    dom,
-    state,
-    () => { writeFilterStateToUrl(state); renderOverview() },
-    launcher,
-    {
-      onOpenSession: (sid, cockpits) => actions.openSession(sid, cockpits),
-      onViewInLive: (sid) => actions.openLiveSession(sid),
-      onResumeSession: (sid, ide) => actions.resumeSession(sid, ide),
-      getLiveSession: (sid) => findLiveSessionForClaim(liveRequests.getData()?.sessions, sid),
-      onTaskMutated: (_detail, message) => { launcher.showToast(message, "good"); void fetchOverview(true) },
-      getKnownHosts: () => (lastOverview?.hosts ?? []).map((host) => host.name),
-      onToast: (message, tone) => launcher.showToast(message, tone),
-    },
-  )
+  const drawer = createDetailDrawerController(dom, state, () => { writeFilterStateToUrl(state); renderOverview() }, launcher, {
+    onOpenSession: (sid, cockpits) => actions.openSession(sid, cockpits),
+    onViewInLive: (sid) => actions.openLiveSession(sid),
+    onResumeSession: (sid, ide) => actions.resumeSession(sid, ide),
+    getLiveSession: (sid) => findLiveSessionForClaim(liveRequests.getData()?.sessions, sid),
+    onTaskMutated: (_detail, message) => { launcher.showToast(message, "good"); void fetchOverview(true) },
+    getKnownHosts: () => (lastOverview?.hosts ?? []).map((host) => host.name),
+    onToast: (message, tone) => launcher.showToast(message, tone),
+  })
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id), {
     onConflictResolved: (_backend, message) => { launcher.showToast(message, "good"); void fetchOverview(true) },
     onToast: (message, tone) => launcher.showToast(message, tone),
@@ -200,7 +195,7 @@ function boot(): void {
       dom.loadingState.hidden = true
       hideAllWorkspaceViews(dom)
       dom.requestsView.hidden = false
-      liveRequests.render(state, lastOverview?.cockpits ?? {}, lastOverview?.tasks ?? [], lastOverview?.launcher?.dispatcher)
+      liveRequests.render(state, lastOverview?.cockpits ?? {}, lastOverview?.tasks ?? [], lastOverview?.launcher?.dispatcher, workersPoller.getWorkers())
       return
     }
 
@@ -210,16 +205,10 @@ function boot(): void {
       hideAllWorkspaceViews(dom)
       dom.overviewView.hidden = false
       const cockpits = lastOverview?.cockpits ?? {}
-      renderOverviewView(
-        dom.overviewView,
-        {
-          overview: lastOverview,
-          live: liveRequests.getData(),
-          incidents: workRecords.getIncidents(),
-          quotapus: quotapusSlider.getSummary(),
-        },
-        actions.buildOverviewCallbacks(cockpits),
-      )
+      renderOverviewView(dom.overviewView, {
+        overview: lastOverview, live: liveRequests.getData(), incidents: workRecords.getIncidents(),
+        quotapus: quotapusSlider.getSummary(), workers: workersPoller.getWorkers(),
+      }, actions.buildOverviewCallbacks(cockpits))
       return
     }
 
@@ -282,6 +271,11 @@ function boot(): void {
     })
   }
 
+  const workersPoller = createWorkersPoller(() => {
+    if (state.view === "overview" || state.view === "requests") renderOverview()
+  })
+  const fetchWorkers = (forceRefresh = false): Promise<void> => workersPoller.refresh(forceRefresh)
+
   let overviewSeq = 0
   const fetchOverview = async (forceRefresh = false): Promise<void> => {
     const seq = ++overviewSeq
@@ -343,6 +337,7 @@ function boot(): void {
     onSelectView: setView,
     onRefreshAll: () => {
       void fetchOverview(true)
+      void fetchWorkers(true)
       void liveRequests.refresh(true)
       void workRecords.preloadIncidents(true)
       void quotapusSlider.refresh(true)
@@ -376,14 +371,15 @@ function boot(): void {
     closeQuotapus: () => quotapusSlider.close(),
     isDrawerOpen: () => drawer.isOpen(),
     closeDrawer: () => drawer.close(),
-    onRefresh: () => { void fetchOverview(true); void liveRequests.refresh(true); void workRecords.preloadIncidents(true) },
+    onRefresh: () => { void fetchOverview(true); void fetchWorkers(true); void liveRequests.refresh(true); void workRecords.preloadIncidents(true) },
   })
 
   if (workspaceForView(state.view) === "requests") renderOverview()
   void fetchOverview()
+  void fetchWorkers()
   void workRecords.preloadIncidents(false)
   window.setInterval(() => {
-    if (autoRefreshEnabled && !document.hidden) { void fetchOverview(); void quotapusSlider.refresh(false) }
+    if (autoRefreshEnabled && !document.hidden) { void fetchOverview(); void fetchWorkers(); void quotapusSlider.refresh(false) }
   }, AUTO_REFRESH_MS)
 }
 

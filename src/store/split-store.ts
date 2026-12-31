@@ -1,6 +1,7 @@
 import type { MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import { CachedRemoteStore } from "./cached-remote.js"
 import { migrateLegacyLocalState } from "./offline/legacy-migration.js"
 import {
@@ -39,7 +40,7 @@ export interface SplitStoreOptions {
  * and no remote server process consumes them. Keeping them in the local WAL SQLite database
  * insulates `read_request`, `validate_request`, `pre-commit`, `post-commit`, `pre-push`, and
  * `rattorney land` from board/tunnel outages while tasks, incidents, and memories stay shared
- * across machines on the board (SRQ-RAT-128, SRQ-RAT-130, SRQ-RAT-132, SRQ-RAT-162).
+ * across machines on the remote server (SRQ-RAT-128, SRQ-RAT-130, SRQ-RAT-132, SRQ-RAT-162).
  */
 export class SplitStore implements Store {
   readonly shared: Store
@@ -277,12 +278,24 @@ export class SplitStore implements Store {
     return await this.shared.listMemories(filter)
   }
 
+  async putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> {
+    return await this.shared.putWorkerStatus(worker)
+  }
+
+  async getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> {
+    return await this.shared.getWorkerStatus(id)
+  }
+
+  async listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> {
+    return await this.shared.listWorkerStatuses()
+  }
+
   // --- The change feed (the shared board holds the work databases) ---
 
   /**
    * The changes of one work database since a cursor.
    *
-   * The feed belongs to the shared leg: the work databases live on the board, and the
+   * The feed belongs to the shared leg: the work databases live on the remote server, and the
    * local leg knows nothing of them.
    */
   async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {

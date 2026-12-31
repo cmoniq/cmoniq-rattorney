@@ -11,6 +11,7 @@ import {
 } from "../core/task-classification.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
 import { cloneTaskHandoff, matchesTaskHandoffFilter } from "../core/task-handoff.js"
+import { cloneTaskLinks } from "../core/task-links.js"
 import { cloneTaskWakeUp } from "../core/task-wakeup.js"
 import { ALL_TASK_STATUSES, type Task, type TaskNote, type TaskStatus } from "../core/work-model.js"
 import { summarizeTaskFocus, summarizeVerification } from "../core/work-summary.js"
@@ -135,6 +136,7 @@ function toOverviewItem(
     ...(task.taskFocus && task.taskFocus.length > 0 ? { taskFocusSummary: summarizeTaskFocus(task.taskFocus) } : {}),
     ...(task.wakeUp ? { wakeUp: cloneTaskWakeUp(task.wakeUp) } : {}),
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
+    ...(task.links?.length ? { links: cloneTaskLinks(task.links) } : {}),
     verificationSummary: summarizeVerification(task.verification),
     notesCount: task.notes.length,
     ...(latestNote ? { latestNote } : {}),

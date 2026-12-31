@@ -21,9 +21,9 @@ export const CLI_SRQ_MAP: Readonly<Record<string, readonly string[]>> = {
   "request status": ["SRQ-RAT-002"],
   // The health output names the degradation, the queued writes and the parked conflicts.
   "store health": ["SRQ-RAT-134", "SRQ-RAT-003"],
-  // The sync hands each queued write to the board in the order the writes were made.
+  // The sync hands each queued write to the remote server in the order the writes were made.
   sync: ["SRQ-RAT-130"],
-  // The conflicts are the writes the board refused, kept with the version of the board.
+  // The conflicts are the writes the remote server refused, kept with the version of the remote server.
   "conflict list": ["SRQ-RAT-131"],
 }
 

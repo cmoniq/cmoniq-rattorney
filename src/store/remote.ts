@@ -1,6 +1,7 @@
 import type { MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import {
   ConflictError,
   SchemaVersionError,
@@ -326,6 +327,30 @@ export class RemoteHttpStore implements Store {
 
   async listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]> {
     return await this.call<StoredDoc<Memory>[]>("listMemories", { filter: filter ?? {} })
+  }
+
+  // --- External worker status heartbeats ---
+
+  async putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> {
+    return await this.call<WorkerStatus>("putWorkerStatus", { worker })
+  }
+
+  async getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> {
+    try {
+      return RemoteHttpStore.absent(await this.call<StoredDoc<WorkerStatus> | null>("getWorkerStatus", { id }))
+    } catch (err) {
+      if (err instanceof UnknownOpError) return undefined
+      throw err
+    }
+  }
+
+  async listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> {
+    try {
+      return await this.call<StoredDoc<WorkerStatus>[]>("listWorkerStatuses")
+    } catch (err) {
+      if (err instanceof UnknownOpError) return []
+      throw err
+    }
   }
 
   // --- The change feed ---

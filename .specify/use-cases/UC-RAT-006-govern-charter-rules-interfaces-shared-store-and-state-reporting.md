@@ -17,7 +17,7 @@ ai_reason: "Created during Wave B4 requirements review (2026-12-10) by grouping 
 
 ## The story
 
-Simon wants one single source of truth for rattorney's rules (the charter), consistent tools and strict input validation across CLI, MCP, HTTP service, and `ide-adapter`, authenticated shared persistence, live contract-state updates to `rizzstructions`, and structured outcome logs for trace inspection.
+the developer wants one single source of truth for rattorney's rules (the charter), consistent tools and strict input validation across CLI, MCP, HTTP service, and `ide-adapter`, authenticated shared persistence, live contract-state updates to `rizzstructions`, and structured outcome logs for trace inspection.
 
 ## Actors
 

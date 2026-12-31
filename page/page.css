@@ -60,7 +60,14 @@ body { display: flex; flex-direction: column; min-block-size: 100dvh; margin: 0;
 }
 .overview-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); flex: 0 0 auto; }
 .overview-linked-tasks,
-.live-linked-tasks { gap: var(--space-1) var(--space-2); padding-block-start: 2px; }
+.live-linked-tasks,
+.task-links-row { gap: var(--space-1) var(--space-2); padding-block-start: 2px; }
+.task-link-chip { text-decoration: none; max-inline-size: 100%; }
+.worker-label-link,
+.drawer-link-anchor { overflow-wrap: anywhere; }
+.drawer-links-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.drawer-link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); }
+.drawer-link-main { display: grid; gap: 4px; min-inline-size: 0; flex: 1 1 200px; }
 .overview-linked-task-btn {
   padding: 0;
   text-align: start;
@@ -453,7 +460,8 @@ body.has-launch-dock .shell { padding-block-end: calc(var(--space-8) + var(--spa
   .topbar .lc-button,
   #filters-toggle-btn,
   .table-group-toggle,
-  .ticket-open-btn { min-block-size: 44px; }
+  .ticket-open-btn,
+  .task-link-chip { min-block-size: 44px; }
 }
 
 @media (max-width: 720px) {

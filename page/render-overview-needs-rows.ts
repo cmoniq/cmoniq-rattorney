@@ -1,5 +1,6 @@
 import { el, formatRelativeTime, labelForHoldReason, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
 import { appendIncidentTriageSignalChips } from "./triage-badges.js"
+import { renderTaskLinkChipsRow } from "./render-links.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
 import type { IncidentOverviewItem } from "./render-incidents.js"
 import type { OverviewNeedsCallbacks } from "./render-overview-needs.js"
@@ -125,6 +126,11 @@ export function renderBlockedTaskNeedRow(
   titleBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
   main.appendChild(titleBtn)
   main.appendChild(el("p", "lc-small-print overview-snippet", snippetForBlockedTask(task)))
+  const linksRow = renderTaskLinkChipsRow(task.links, {
+    maxInline: 3,
+    onShowMore: () => callbacks.onSelectTask(task.id),
+  })
+  if (linksRow) main.appendChild(linksRow)
   li.appendChild(main)
 
   const actions = el("div", "overview-row-actions")

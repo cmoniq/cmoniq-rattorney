@@ -57,7 +57,7 @@ describe("TST-RAT-208: canonical derived task classification (1A + 2A + 3A)", ()
     const vetoedOpen = makeRawTask({
       id: "task:veto-open",
       title: "Vetoed open task",
-      veto: { at: AT.toISOString(), reason: "Hold for review", by: "simon" },
+      veto: { at: AT.toISOString(), reason: "Hold for review", by: "operator" },
     })
     const quotaWaiting = makeRawTask({
       id: "task:quota-wait",

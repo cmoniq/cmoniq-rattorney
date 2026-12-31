@@ -12,7 +12,7 @@ import type {
   LiveSessionGroup,
   LiveStreamStatus,
 } from "./render-request-ticket.js"
-import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem } from "./types.js"
+import type { LaunchDispatcherInfo, SiblingCockpits, TaskOverviewItem, WorkerStatusView } from "./types.js"
 
 export type {
   LiveRequestFilterMode,
@@ -101,6 +101,7 @@ export function renderLiveRequestsView(
   nowMs: number = Date.now(),
   tasks: readonly TaskOverviewItem[] = [],
   dispatcher?: LaunchDispatcherInfo,
+  workers?: readonly WorkerStatusView[],
 ): void {
   container.replaceChildren()
 
@@ -124,7 +125,7 @@ export function renderLiveRequestsView(
 
   const freshSessionsTotal = data.sessions.filter((ses) => !isStaleSession(ses, nowMs)).length
   const staleSessionsTotal = data.sessions.length - freshSessionsTotal
-  const correlation = correlateRunningWithLive(tasks, data.sessions, nowMs, STALE_LIVE_SESSION_MS, dispatcher)
+  const correlation = correlateRunningWithLive(tasks, data.sessions, nowMs, STALE_LIVE_SESSION_MS, dispatcher, workers)
   const externalMatches = correlation.externalOngoingTasks.filter((ext) => {
     const needle = query.trim().toLowerCase()
     if (!needle) return true

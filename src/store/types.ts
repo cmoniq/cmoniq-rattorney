@@ -2,6 +2,16 @@ import type { MessageRecord } from "../core/model.js"
 import type { MessageState } from "../core/states.js"
 import { WORK_SCHEMA_VERSION, type Incident, type IncidentStatus, type Task, type TaskStatus } from "../core/work-model.js"
 import { MEMORY_SCHEMA_VERSION, type Memory, type MemoryFilter } from "../core/memory-model.js"
+import { WORKER_STATUS_SCHEMA_VERSION, type WorkerStatus } from "../core/worker-status.js"
+import { SchemaVersionError } from "./store-errors.js"
+export {
+  ConflictError,
+  SchemaVersionError,
+  StoreAuthError,
+  StoreUnavailableError,
+  UnknownOpError,
+  type StoreUnavailableContext,
+} from "./store-errors.js"
 
 /**
  * Who the approval came from.
@@ -48,55 +58,6 @@ export interface CommitLedgerEntry {
   approvedAt: string
 }
 
-/** Structured context describing why a store call could not reach the backing service. */
-export interface StoreUnavailableContext {
-  /** The store operation that failed (e.g. `listAllMessages`, `health`). */
-  readonly operation?: string
-  /** Concise reason for the failure (e.g. `timeout after 5000 ms`, `HTTP 503: ...`). */
-  readonly reason?: string
-}
-
-/** Raised when the backing store cannot be reached (used to enforce D14 fail-closed vs fail-open). */
-export class StoreUnavailableError extends Error {
-  readonly operation: string | undefined
-  readonly reason: string | undefined
-
-  constructor(message: string, public readonly cause?: unknown, context?: StoreUnavailableContext) {
-    super(message)
-    this.name = "StoreUnavailableError"
-    this.operation = context?.operation
-    this.reason = context?.reason
-  }
-}
-
-/**
- * Raised when the store refuses the credentials of the caller.
- *
- * The remote service rejected the bearer token: the request never reached the documents, so
- * this is not an outage - the configuration is wrong. The commit gate treats it like an
- * outage anyway, because a gate that cannot ask its question cannot approve a commit.
- */
-export class StoreAuthError extends Error {
-  constructor(message: string, public readonly cause?: unknown) {
-    super(message)
-    this.name = "StoreAuthError"
-  }
-}
-
-/** Raised when a document carries a schemaVersion newer than this package supports. */
-export class SchemaVersionError extends Error {
-  constructor(
-    public readonly foundVersion: number,
-    public readonly supportedVersion: number,
-    public readonly documentId: string,
-  ) {
-    super(
-      `Document ${documentId} has schemaVersion ${foundVersion}, newer than supported version ${supportedVersion}. Upgrade request-contract-attorney before writing.`,
-    )
-    this.name = "SchemaVersionError"
-  }
-}
-
 export interface StoreHealth {
   ok: boolean
   backend: string
@@ -113,18 +74,18 @@ export interface StoreHealth {
    *
    * The field names the degradation instead of hiding it: a session that works from the
    * cache has to be able to say so, with the age of what it reads and the number of the
-   * writes that wait for the board.
+   * writes that wait for the remote server.
    */
   offline?: {
     /** The cache is part of this store. */
     enabled: boolean
-    /** The board is unreachable and the cache answers. */
+    /** The remote server is unreachable and the cache answers. */
     degraded: boolean
     /** Where the cache lives. */
     cacheDir: string
     /** The age of the snapshot in seconds. */
     snapshotAgeSeconds?: number
-    /** The queued writes that are not on the board yet. */
+    /** The queued writes that are not on the remote server yet. */
     pendingWrites: number
     /** The parked conflicts that wait for a decision. */
     parkedConflicts: number
@@ -180,8 +141,8 @@ export interface StoredDoc<T> {
   rev?: string
 }
 
-/** The work databases a change feed can be asked for - the shared databases of the board. */
-export type ChangeDb = "tasks" | "incidents" | "memories"
+/** The work databases a change feed can be asked for - the shared databases of the remote server. */
+export type ChangeDb = "tasks" | "incidents" | "memories" | "workers"
 
 /**
  * One change of the feed: a document that changed, or the tombstone of a deleted one.
@@ -196,7 +157,7 @@ export interface ChangeEntry<T = unknown> {
   seq: string
   /** The revision of the document after the change. */
   rev?: string
-  /** The board deleted the document - the entry is a tombstone. */
+  /** The remote server deleted the document - the entry is a tombstone. */
   deleted: boolean
   /** The document after the change - absent for a tombstone. */
   doc?: T
@@ -206,41 +167,13 @@ export interface ChangeEntry<T = unknown> {
  * The answer of a change feed: the changes since a cursor, and the cursor of the next pull.
  *
  * The cursor is the position of the feed: the caller stores it and names it in the next
- * call, and the board answers with the changes that happened since.
+ * call, and the remote server answers with the changes that happened since.
  */
 export interface ChangeFeed<T = unknown> {
   /** The cursor the next pull starts from. */
   cursor: string
   /** The changes since the cursor the caller named. */
   results: ChangeEntry<T>[]
-}
-
-/**
- * Raised when a guarded write cannot land because the stored document changed under the
- * caller - the store raised this instead of writing over the other writer's change.
- */
-export class ConflictError extends Error {
-  constructor(
-    public readonly documentId: string,
-    message?: string,
-  ) {
-    super(message ?? `Document ${documentId} changed before the write landed.`)
-    this.name = "ConflictError"
-  }
-}
-
-/**
- * Raised when the store service does not know the operation the caller asked for.
- *
- * The service and the client are released apart: a client that speaks a newer protocol meets
- * a service that is still on the older one. The client then falls back to the operation the
- * older service knows, instead of failing the call as an outage.
- */
-export class UnknownOpError extends Error {
-  constructor(public readonly op: string, message?: string) {
-    super(message ?? `The store service does not know the operation ${op}.`)
-    this.name = "UnknownOpError"
-  }
 }
 
 /** Refuse a task or incident whose schema version is newer than this package supports. */
@@ -254,6 +187,13 @@ export function assertWorkSchema(doc: { schemaVersion?: number; id?: string }, f
 export function assertMemorySchema(doc: { schemaVersion?: number; id?: string }, fallbackId: string): void {
   if (typeof doc.schemaVersion === "number" && doc.schemaVersion > MEMORY_SCHEMA_VERSION) {
     throw new SchemaVersionError(doc.schemaVersion, MEMORY_SCHEMA_VERSION, doc.id ?? fallbackId)
+  }
+}
+
+/** Refuse a worker status document whose schema version is newer than this package supports. */
+export function assertWorkerStatusSchema(doc: { schemaVersion?: number; id?: string }, fallbackId: string): void {
+  if (typeof doc.schemaVersion === "number" && doc.schemaVersion > WORKER_STATUS_SCHEMA_VERSION) {
+    throw new SchemaVersionError(doc.schemaVersion, WORKER_STATUS_SCHEMA_VERSION, doc.id ?? fallbackId)
   }
 }
 
@@ -383,6 +323,14 @@ export interface Store {
   getMemory(id: string): Promise<StoredDoc<Memory> | undefined>
   /** All memories matching the filter, each with its revision. */
   listMemories(filter?: MemoryFilter): Promise<StoredDoc<Memory>[]>
+
+  // --- External worker status heartbeats (overwritable liveness records, SRQ-RAT-230) ---
+  /** Overwrite one external worker status record in the shared store. */
+  putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus>
+  /** Read one stored external worker status record by worker id. */
+  getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined>
+  /** List all stored external worker status records ordered by worker id. */
+  listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]>
 
   /**
    * The changes of one work database since a cursor.

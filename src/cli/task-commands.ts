@@ -30,7 +30,11 @@ export async function runTaskCommand(
   // A task may be named by its short id; the resolution happens once, here, so that every
   // subcommand accepts it the same way.
   try {
-    if (positional[0]) positional[0] = await resolveTaskId(deps.store, positional[0])
+    const taskPosIndex =
+      sub === "link" && (positional[0] === "set" || positional[0] === "remove") ? 1 : 0
+    if (positional[taskPosIndex]) {
+      positional[taskPosIndex] = await resolveTaskId(deps.store, positional[taskPosIndex])
+    }
     for (const flag of ["blocked-by", "conflicts-with"]) {
       const named = listFlag(flags, flag)
       if (named.length > 0) flags[flag] = (await resolveTaskIds(deps.store, named)).join(",")
@@ -41,5 +45,7 @@ export async function runTaskCommand(
   }
 
   // The task of the command names the lines that the command writes.
-  return withTaskContext(positional[0], () => runTaskSubcommand(sub, { flags, multi, positional }, deps))
+  const contextTaskId =
+    sub === "link" && (positional[0] === "set" || positional[0] === "remove") ? positional[1] : positional[0]
+  return withTaskContext(contextTaskId, () => runTaskSubcommand(sub, { flags, multi, positional }, deps))
 }

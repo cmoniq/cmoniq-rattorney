@@ -281,6 +281,8 @@ export async function handleHandoffRoute(
         {
           ok: true,
           ...buildTaskDetail(outcome.value, snapshot.tasks, deps.now()),
+          ...(outcome.concludedStaleRequests?.length ? { concludedStaleRequests: outcome.concludedStaleRequests } : {}),
+          ...(outcome.openLinkedRequests?.length ? { openLinkedRequests: outcome.openLinkedRequests } : {}),
           localHost: deps.localHost,
           cockpits: deps.readCockpits(),
           launcher: deps.readLauncherInfo(),

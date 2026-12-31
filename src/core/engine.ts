@@ -10,6 +10,9 @@ import { changedGoverning, type RequirementContextStatus, type RequirementLookup
 import { applyPostReadingLookup } from "./requirement-reading.js"
 import { Store } from "../store/types.js"
 import { consumePassiveExpiryNotices, expireIdleNoReplyDefaults, expireNoReplyOnSessionEnd, type ExpiredNoReplyItem, type ExpireNoReplyOptions } from "./no-reply-expiry.js"
+import { concludeSubagentOpenRequests as concludeSubagentOpenRequestsOf, type ConcludedSubagentRequest, type SubagentConclusionTrigger } from "./subagent-session.js"
+import { concludeUnvalidatedOnSessionEnd as concludeUnvalidatedOnSessionEndOf } from "./unvalidated-session-end.js"
+import type { AgenticIde } from "@cmoniq/cmoniq-ide-adapter"
 import { reportWrittenRecord } from "../logging/outcome-line.js"
 import { refusalMessage } from "../logging/refusal-message.js"
 import { RequestLifecycle } from "./request-lifecycle.js"
@@ -313,7 +316,7 @@ export class RequestContractEngine extends RequestLifecycle {
   /**
    * Commit-bridge conclusion: a commit approved by the user concludes its validated request.
    *
-   * The commit of the agent is not the decision of Simon (D13): a request that waits for his
+   * The commit of the agent is not the decision of the developer (D13): a request that waits for his
    * judgement keeps its place on the list of open requests - the commit is a fact about the
    * work and is linked to the work item, nothing more.
    */
@@ -361,6 +364,14 @@ export class RequestContractEngine extends RequestLifecycle {
   /** Conclude open requests armed with `onSessionEnd` when the session closes cleanly (`SRQ-RAT-217`). */
   async expireSessionNoReplyDefaults(session: string, nowMs?: number): Promise<ExpiredNoReplyItem[]> {
     return await expireNoReplyOnSessionEnd({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), session, nowMs })
+  }
+  /** Conclude remaining open unvalidated requests of a confirmed subagent session (`SRQ-RAT-227`). */
+  async concludeSubagentOpenRequests(params: { session: string; parentSessionId?: string; trigger: SubagentConclusionTrigger; nowMs?: number }): Promise<ConcludedSubagentRequest[]> {
+    return await concludeSubagentOpenRequestsOf({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), ...params })
+  }
+  /** Conclude open unvalidated non-question requests on permanent session close without `sendProgramPrompt` (`SRQ-RAT-228`). */
+  async concludeUnvalidatedOnSessionEnd(params: { session: string; ide: AgenticIde; reason?: string; nowMs?: number }): Promise<ExpiredNoReplyItem[]> {
+    return await concludeUnvalidatedOnSessionEndOf({ store: this.store, changeRecord: (id, m) => this.changeRecord(id, m), ...params })
   }
   /** Collect and mark noticed any passive expiry decisions for the session's next prompt (`SRQ-RAT-217`). */
   async consumeNoReplyNotices(session: string, nowIso?: string): Promise<ExpiredNoReplyItem[]> {

@@ -485,7 +485,7 @@ test("the tool refuses a name that the catalog does not hold", async (t) => {
  * The session of an OpenCode session, as the IDE sees it.
  *
  * The session id is known to the plugin that runs in the IDE, and the plugin records the
- * message of Simon in the store. The MCP server is another process: it learns the session of
+ * message of the developer in the store. The MCP server is another process: it learns the session of
  * the call from the workspace it runs in - the records of the checkout it works in.
  */
 const OPENCODE_SESSION = "ses_opencode_1"
@@ -516,7 +516,7 @@ async function callMcp(
 
 /** The reading of a message: the tool that records it. */
 const READING = {
-  facts: "Simon wants the notes.",
+  facts: "the developer wants the notes.",
   requests: [{ title: "Notes", "requested-action": "write notes.md", "expected-result": "notes.md exists" }],
 }
 
@@ -528,7 +528,7 @@ test("an MCP call of an OpenCode session lands in the record of that session", a
   const engine = new RequestContractEngine(store)
 
   // The hook of the contract runs in the plugin of the IDE: it records the message of
-  // Simon in the workspace of the session.
+  // the developer in the workspace of the session.
   const hook = createSessionContractTool({
     engine,
     store,
@@ -545,14 +545,14 @@ test("an MCP call of an OpenCode session lands in the record of that session", a
     tools: [hook],
     payload: {
       kind: "prompt",
-      payload: { sessionID: OPENCODE_SESSION, prompt: { text: "Simon wants the notes." } },
+      payload: { sessionID: OPENCODE_SESSION, prompt: { text: "the developer wants the notes." } },
     },
   })
 
   // The MCP server runs in the workspace of the session and is asked for a reading
   // without a session: the call has to land in the session that is talking.
   const deps = makeMcpDeps(store, tmp)
-  const text = await callMcp(deps, "read_request", { ...READING, prompt: "Simon wants the notes." })
+  const text = await callMcp(deps, "read_request", { ...READING, prompt: "the developer wants the notes." })
   assert.match(text, /reading is on record/)
 
   const records = await engine.viewSession(OPENCODE_SESSION)
@@ -572,7 +572,7 @@ test("the session of the call wins over the workspace the server runs in", async
   const engine = new RequestContractEngine(store)
   const deps = makeMcpDeps(store, tmp)
 
-  await callMcp(deps, "read_request", { ...READING, session: "ses_named", prompt: "Simon wants the notes." })
+  await callMcp(deps, "read_request", { ...READING, session: "ses_named", prompt: "the developer wants the notes." })
 
   assert.equal((await engine.viewSession("ses_named")).length, 1)
   assert.equal((await engine.viewSession("ses_default")).length, 0)
@@ -589,7 +589,7 @@ test("the environment names the session when the call names none", async (t) => 
   const previous = process.env.RATTORNEY_SESSION_ID
   process.env.RATTORNEY_SESSION_ID = "ses_from_env"
   try {
-    await callMcp(deps, "read_request", { ...READING, prompt: "Simon wants the notes." })
+    await callMcp(deps, "read_request", { ...READING, prompt: "the developer wants the notes." })
   } finally {
     if (previous === undefined) delete process.env.RATTORNEY_SESSION_ID
     else process.env.RATTORNEY_SESSION_ID = previous
@@ -702,9 +702,9 @@ test("the approval of a moved session binds to the checkout that holds its branc
   writeFileSync(join(currentWorktree, "notes.md"), "the work of the session\n", "utf8")
 
   const deps = { ...makeMcpDeps(new MemoryStore(), repo), requireSession: true }
-  await deps.engine.recordPrompt({ session, prompt: "Simon wants the notes.", repo })
+  await deps.engine.recordPrompt({ session, prompt: "the developer wants the notes.", repo })
   await deps.engine.recordWrittenPaths(session, ["notes.md"])
-  await callMcp(deps, "read_request", { ...READING, session, prompt: "Simon wants the notes." })
+  await callMcp(deps, "read_request", { ...READING, session, prompt: "the developer wants the notes." })
   const requestId = (await deps.engine.viewSession(session))[0].requests[0].id
 
   const text = await callMcp(deps, "validate_request", {

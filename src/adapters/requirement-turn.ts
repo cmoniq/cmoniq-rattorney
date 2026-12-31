@@ -106,7 +106,7 @@ export function requirementSearchesOfTurn(
   }
 }
 
-/** The searches of the turn are gone: a new message of Simon starts the question over. */
+/** The searches of the turn are gone: a new message of the developer starts the question over. */
 export function clearRequirementSearches(
   session: string,
   stateDir: string = defaultRequirementTurnDir(),

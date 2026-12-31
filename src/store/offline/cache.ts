@@ -6,7 +6,7 @@ import type { CacheLayout } from "./paths.js"
 
 /**
  * The durable half of the shared work-item offline cache: what the workstation reads and writes
- * for `tasks`, `incidents`, and `memories` while the board is unreachable (offline-mode.md D1).
+ * for `tasks`, `incidents`, and `memories` while the remote server is unreachable (offline-mode.md D1).
  */
 export class OfflineCache {
   constructor(
@@ -76,7 +76,7 @@ export class OfflineCache {
     return [...merged.values()]
   }
 
-  /** Drop an unsent pending outbox entry once a direct online write has superseded it on the board. */
+  /** Drop an unsent pending outbox entry once a direct online write has superseded it on the remote server. */
   clearPendingIfUnsent(db: OfflineDb, recordId: string): void {
     const pending = this.queued(db, recordId)
     if (pending && pending.sent === undefined) {
@@ -89,7 +89,7 @@ export class OfflineCache {
   /**
    * Queue one work-item write in the outbox.
    *
-   * One file per record (§10.7): a record written twice while the board is down keeps one
+   * One file per record (§10.7): a record written twice while the remote server is down keeps one
    * entry with the latest content and the revision it started from.
    */
   queue(
@@ -126,7 +126,7 @@ export class OfflineCache {
     })
   }
 
-  /** The queued write of one record - only a pending write hides the board's version. */
+  /** The queued write of one record - only a pending write hides the remote server's version. */
   queued(db: OfflineDb, recordId: string): OutboxEntry | undefined {
     const entry = this.outbox.get(db, recordId)
     return entry && entry.state === "pending" ? entry : undefined

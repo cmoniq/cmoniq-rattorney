@@ -1,19 +1,11 @@
 import { type MessageRecord } from "../core/model.js"
 import type { Incident, Task } from "../core/work-model.js"
 import type { Memory, MemoryFilter } from "../core/memory-model.js"
+import type { WorkerStatus } from "../core/worker-status.js"
 import {
-  ConflictError,
-  StoreUnavailableError,
-  assertMemorySchema,
-  assertWorkSchema,
-  type ChangeDb,
-  type ChangeFeed,
-  type IncidentFilter,
-  type MessageFilter,
-  type Store,
-  type StoreHealth,
-  type StoredDoc,
-  type TaskFilter,
+  ConflictError, StoreUnavailableError, assertMemorySchema, assertWorkSchema,
+  type ChangeDb, type ChangeFeed, type IncidentFilter, type MessageFilter,
+  type Store, type StoreHealth, type StoredDoc, type TaskFilter,
 } from "./types.js"
 import { matchesIncident, matchesMessage, matchesTask } from "./offline/filters.js"
 import { assertSupportedSchema, stripCouchMeta, type CouchDoc } from "./couchdb-document.js"
@@ -21,10 +13,12 @@ import { destroyTestDatabases } from "./couchdb-cleanup.js"
 import { toChangeFeed } from "./couchdb-feed.js"
 import {
   OPEN_REQUEST_SELECTOR,
+  buildExcludeChainsMangoClause,
   checkCouchDatabasesHealth,
   ensureCouchDatabasesAndIndexes,
 } from "./couchdb-indexes.js"
 import { CouchLedger } from "./couchdb-ledger.js"
+import { putCouchWorkerStatus, getCouchWorkerStatus, listCouchWorkerStatuses } from "./couchdb-workers.js"
 import { CouchDbClient } from "./couchdb-client.js"
 
 /** Extracts the message stamp prefix from canonical `<stamp>_r<n>` request IDs. */
@@ -42,6 +36,8 @@ export interface CouchDBStoreOptions {
   incidentsDb?: string
   /** Database of the memories (default "rattorney_memories"). */
   memoriesDb?: string
+  /** Database of external worker status heartbeats (default "rattorney_workers"). */
+  workersDb?: string
   timeoutMs?: number
 }
 
@@ -63,6 +59,7 @@ export class CouchDBStore extends CouchLedger implements Store {
   readonly tasksDb: string
   readonly incidentsDb: string
   readonly memoriesDb: string
+  readonly workersDb: string
   private readonly client: CouchDbClient
   private initPromise?: Promise<void>
 
@@ -75,6 +72,7 @@ export class CouchDBStore extends CouchLedger implements Store {
     this.tasksDb = options.tasksDb ?? "rattorney_tasks"
     this.incidentsDb = options.incidentsDb ?? "rattorney_incidents"
     this.memoriesDb = options.memoriesDb ?? "rattorney_memories"
+    this.workersDb = options.workersDb ?? "rattorney_workers"
     this.client = new CouchDbClient({
       url: this.url,
       username: options.username,
@@ -90,6 +88,7 @@ export class CouchDBStore extends CouchLedger implements Store {
       tasksDb: this.tasksDb,
       incidentsDb: this.incidentsDb,
       memoriesDb: this.memoriesDb,
+      workersDb: this.workersDb,
     }
   }
 
@@ -222,7 +221,7 @@ export class CouchDBStore extends CouchLedger implements Store {
       if (!filter?.excludeChains?.length) return selector
       return {
         ...selector,
-        $not: filter.excludeChains.length === 1 ? { chain: filter.excludeChains[0] } : { chain: { $in: [...filter.excludeChains] } },
+        ...buildExcludeChainsMangoClause(filter.excludeChains),
       }
     }
     let docs: StoredDoc<Task>[]
@@ -372,16 +371,13 @@ export class CouchDBStore extends CouchLedger implements Store {
     })
   }
 
-  /**
-   * The changes of one work database since a cursor - the `_changes` feed of CouchDB.
-   *
-   * The feed is the delta of the database: the changed documents with their revisions, the
-   * tombstones of the deleted ones, and the sequence the next call starts from. Without a
-   * cursor the feed starts at the beginning and carries the whole database.
-   */
+  putWorkerStatus(worker: WorkerStatus): Promise<WorkerStatus> { return putCouchWorkerStatus(this.client, this.workersDb, worker) }
+  getWorkerStatus(id: string): Promise<StoredDoc<WorkerStatus> | undefined> { return getCouchWorkerStatus(this.client, this.workersDb, id) }
+  listWorkerStatuses(): Promise<StoredDoc<WorkerStatus>[]> { return listCouchWorkerStatuses(this.client, this.workersDb) }
+
   async changesSince(db: ChangeDb, since: string | undefined): Promise<ChangeFeed> {
     const database =
-      db === "tasks" ? this.tasksDb : db === "incidents" ? this.incidentsDb : this.memoriesDb
+      db === "tasks" ? this.tasksDb : db === "incidents" ? this.incidentsDb : db === "memories" ? this.memoriesDb : this.workersDb
     return toChangeFeed(db, await this.client.changesSince(database, since))
   }
 

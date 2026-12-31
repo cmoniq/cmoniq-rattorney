@@ -524,7 +524,7 @@ test("the MCP server names a task by its short id and refuses an ambiguous one",
   assert.match(refused.error?.message ?? "", /names \d+ tasks/)
 })
 
-test("the offline cache resolves a short id like the board does", async (t) => {
+test("the offline cache resolves a short id like the remote server does", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)

@@ -142,7 +142,7 @@ function unknownRequestMessage(
     lines.push(`Session ${session} has no open request either: record the reading of the message first (the tool read_request).`)
   }
   lines.push(
-    "While the board is down, a checkout reads only the requests recorded in it: a request recorded in another worktree is found only there.",
+    "While the remote server is down, a checkout reads only the requests recorded in it: a request recorded in another worktree is found only there.",
   )
   return lines.join("\n")
 }

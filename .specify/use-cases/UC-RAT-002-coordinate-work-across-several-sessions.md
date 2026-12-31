@@ -17,7 +17,7 @@ ai_reason: "Updated during Wave B4 requirements review (2026-12-10): focused on 
 
 ## The story
 
-Simon wants to rebuild a multi-step release process across several sessions. *An agent breaks the work into dependent tasks (marking background tasks as batch tasks for `quotapus` room planning). One session claims the first ready task, works on it with automatic request and commit linking, records verification checks, and closes the task once every check passes.*
+the developer wants to rebuild a multi-step release process across several sessions. *An agent breaks the work into dependent tasks (marking background tasks as batch tasks for `quotapus` room planning). One session claims the first ready task, works on it with automatic request and commit linking, records verification checks, and closes the task once every check passes.*
 
 ## Actors
 

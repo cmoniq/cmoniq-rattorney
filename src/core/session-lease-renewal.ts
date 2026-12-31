@@ -31,7 +31,7 @@ function renewalDueMs(claim: TaskClaim): number {
  */
 export async function renewSessionLeases(store: Store, sessionId: string, nowMs: number): Promise<number | undefined> {
   const docs = await store.listTasks({ status: "ongoing", claimSession: sessionId })
-  // While the board is down a write waits in the outbox as a copy of the whole task, and that
+  // While the remote server is down a write waits in the outbox as a copy of the whole task, and that
   // copy would meet the changes of other sessions after the outage. The lease waits instead.
   if ((store as { readonly degraded?: boolean }).degraded === true) return undefined
   let nextDueMs: number | undefined

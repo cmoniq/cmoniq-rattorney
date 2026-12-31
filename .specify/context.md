@@ -3,7 +3,7 @@ title: "Context specification — rattorney"
 sidebar_position: 9
 description: "The context sections and the landmarks that rattorney writes into the context."
 draft_state: reviewed
-reviewed_by: Simon
+reviewed_by: The developer
 reviewed: 2026-12-07
 ---
 

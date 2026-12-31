@@ -25,15 +25,15 @@ test("the approval token lives in local SQLite and never touches the remote boar
   const store = makeSplitClient(server.url, cacheDir, { value: Date.now() })
 
   await server.close()
-  await store.putApprovalToken(approval("/tmp/simon-offline-repo"))
+  await store.putApprovalToken(approval("/tmp/workspace-offline-repo"))
 
-  assert.equal(await board.getApprovalToken("/tmp/simon-offline-repo"), undefined)
-  const localToken = await store.getApprovalToken("/tmp/simon-offline-repo")
-  assert.equal(localToken?.id, "token:/tmp/simon-offline-repo")
+  assert.equal(await board.getApprovalToken("/tmp/workspace-offline-repo"), undefined)
+  const localToken = await store.getApprovalToken("/tmp/workspace-offline-repo")
+  assert.equal(localToken?.id, "token:/tmp/workspace-offline-repo")
   assert.deepEqual(localToken?.paths, ["file.txt"])
 })
 
-test("the health output names the degradation while the board is down", async (t) => {
+test("the health output names the degradation while the remote server is down", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -43,7 +43,7 @@ test("the health output names the degradation while the board is down", async (t
   await store.sync()
 
   await server.close()
-  await store.putTask({ ...task("task:health:1"), title: "queued while the board was down" })
+  await store.putTask({ ...task("task:health:1"), title: "queued while the remote server was down" })
   const health = await store.health()
   assert.equal(health.ok, false)
   assert.equal(health.backend, "remote-cache")
@@ -57,7 +57,7 @@ test("the health output names the degradation while the board is down", async (t
   assert.ok((health.offline?.snapshotAgeSeconds ?? -1) >= 0)
 })
 
-test("the commit gate and pre-push both succeed from local SQLite while the board is down", async (t) => {
+test("the commit gate and pre-push both succeed from local SQLite while the remote server is down", async (t) => {
   const cacheDir = scratchDir(t)
   const repo = scratchRepo(t)
   const board = new MemoryStore()
@@ -322,7 +322,7 @@ test("without an approval elsewhere the refusal explains how to bind one without
 
 test("no refusal of the commit gate names a bypass the agent may take", () => {
   const texts = [
-    formatStoreUnavailableRefusal("pre-commit", new Error("the board is unreachable")),
+    formatStoreUnavailableRefusal("pre-commit", new Error("the remote server is unreachable")),
     formatRecoveryAdvice([], { cwd: "/tmp/checkout", stagedPaths: ["a.txt"], sessionId: "ses_1" }),
   ]
   for (const text of texts) {
@@ -395,7 +395,7 @@ async function callMcp(deps: RattorneyMcpDeps, name: string, args: Record<string
   return result.content?.[0]?.text ?? ""
 }
 
-test("3A: SplitStore shares local SQLite seamlessly across primary and worktree while the board is down", async (t) => {
+test("3A: SplitStore shares local SQLite seamlessly across primary and worktree while the remote server is down", async (t) => {
   const cacheDir = scratchDir(t)
   const dbPath = join(cacheDir, "rattorney.db")
   const primary = scratchRepo(t)
@@ -498,7 +498,7 @@ test("3A: SplitStore shares local SQLite seamlessly across primary and worktree 
   assert.equal(thread.chain[0]?.request?.decision?.kind, "accepted")
   assert.equal(thread.chain[0]?.request?.decision?.commit, headSha)
 
-  // pre-push succeeds immediately from local SQLite even while the board stays down.
+  // pre-push succeeds immediately from local SQLite even while the remote server stays down.
   assert.equal(await cliStore.isCommitApproved(gitCommonDir(primary), headSha), true)
   const push = await runPrePushHook(
     cliStore,
@@ -578,7 +578,7 @@ test("3B: task conflicts parked after worktree removal remain visible and resolv
   assert.equal((await board.getTask("task:wt-conflict:1"))?.value.title, "worktree edit")
 })
 
-test("the contract state publishes offline=true while the board is down and clears it on reconnect", async (t) => {
+test("the contract state publishes offline=true while the remote server is down and clears it on reconnect", async (t) => {
   const cacheDir = scratchDir(t)
   const primary = scratchRepo(t)
   const board = new MemoryStore()

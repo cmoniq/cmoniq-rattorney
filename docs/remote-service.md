@@ -123,9 +123,10 @@ token `--supervise-read-token` / `RATTORNEY_SUPERVISE_READ_TOKEN` reads these ro
 
 | Route | Answer |
 | :--- | :--- |
-| `GET /supervise/tasks` | The unfinished tasks with title, text, checks, tags, blockers, conflicting tasks, claim, notes, veto and delivery |
+| `GET /supervise/tasks` | The unfinished tasks with title, text, checks, tags, blockers, conflicting tasks, claim, notes, veto, external task links, and delivery |
 | `GET /supervise/tasks/<id>` | One task, by its full or its short id |
 | `GET /supervise/incidents` | The incidents; filters `project`, `status` and `tags` |
+| `GET /supervise/workers` | Stored external worker status records enriched with server-computed `ageSeconds` and `stale` (`SRQ-RAT-230`) |
 | `GET /supervise/projects/active` | The projects at work with their claims and sessions, and `unassignedSessions` |
 | `GET /supervise/overview` | Tasks, incidents and projects at work in one answer |
 
@@ -162,6 +163,9 @@ plus task lifecycle mutations under `/supervise/tasks`:
 | `POST /supervise/tasks/<id>/release` | Release an active claim (optionally recording `handoff`, `note`, and target `status` atomically) |
 | `POST /supervise/tasks/<id>/batch` | Mark a non-vetoed task as a batch task; always requires isolation (`requiresIsolation: true`) |
 | `POST /supervise/tasks/<id>/notes` | Append a task note (including validated `decision` notes carrying non-empty `approvalId` and 64-char lowercase hex SHA-256 `contentHash`) |
+| `PUT /supervise/tasks/<id>/links/<key>` | Idempotently upsert one bounded external task link (`kind`: `pr`\|`review`\|`ci`\|`doc`\|`other`, `label`, `http(s)`-only `url`, optional `state`; max 20 links per task, server-stamped `updatedAt`; `SRQ-RAT-229`) |
+| `DELETE /supervise/tasks/<id>/links/<key>` | Remove one external task link by `key` |
+| `PUT /supervise/workers/<id>` | Overwrite one generic external worker status heartbeat (`label`, optional `host`, `state`: `running`\|`idle`\|`paused`\|`degraded`, optional `activeTaskId`, `summary`, up to 6 `{ label, value }` `attributes`, optional `http(s)` `url`, optional `staleAfterSeconds` `10..86400`; server-stamped `heartbeatAt`; `SRQ-RAT-230`) |
 | `POST /supervise/tasks/<id>/close` | Close a task (`completed`, `dropped`, `declined`, `superseded`) |
 | `POST /supervise/tasks/<id>/veto` | Record a developer veto on a waiting, ongoing (even while claimed by another session), or resolved task |
 | `POST /supervise/tasks/<id>/delivery/merged` | Record the commits of a merged pull request: `landedCommits` (full SHAs, oldest first) and optionally `landedSha`, the last one |

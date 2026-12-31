@@ -2,7 +2,7 @@
 title: "VIS-RAT-001 — Accountable autonomous agent execution"
 draft_state: ai-generated
 verified: 2026-12-17
-ai_reason: "Written from the vision statement that Simon approved on 2026-12-17, but not yet reviewed as a page."
+ai_reason: "Written from the vision statement that the developer approved on 2026-12-17, but not yet reviewed as a page."
 ---
 
 # VIS-RAT-001 — Accountable autonomous agent execution

@@ -5,7 +5,7 @@ import {
   isRequestInProgress, phaseOfRequest, questionsOfRequest,
   type MessageRecord, type MoodEntry, type OpenHoldSummary, type RequestEntry, type RequestHold, type RequirementContextSource,
 } from "../core/model.js"
-import type { NoReplyDefault, NoReplyTrigger } from "../core/no-reply-default.js"
+import type { NoReplyDefault, PassiveDecisionTrigger } from "../core/no-reply-default.js"
 
 /** Generic neutral sentiments suppressed from the contract state so only genuine tone cues surface. */
 const NEUTRAL_SENTIMENTS: ReadonlySet<string> = new Set(["neutral", "none", "matter-of-fact", "calm", "normal", "n/a"])
@@ -78,8 +78,8 @@ export interface ContractStateSettledItem {
   readonly kind: "accepted" | "superseded"
   /** The validation of the request bound its commit approval (D1/D27). */
   readonly commitUnlocked: boolean
-  /** Passive trigger when settled automatically via a `no-reply default` (`SRQ-RAT-217`). */
-  readonly autoExpired?: NoReplyTrigger
+  /** Passive trigger when settled automatically via `no-reply default` (`SRQ-RAT-217`) or unvalidated session end (`SRQ-RAT-228`). */
+  readonly autoExpired?: PassiveDecisionTrigger
 }
 
 /** One request that is still in flight. */
@@ -170,7 +170,7 @@ export interface ContractStateSnapshot {
   readonly openHolds?: readonly OpenHoldSummary[]
   /** The facts about the requirements of the workspace (the adapter knows them). */
   readonly requirements?: ContractRequirementFacts
-  /** The store serves from its offline cache because the board is unreachable. */
+  /** The store serves from its offline cache because the remote server is unreachable. */
   readonly offline?: boolean
   /** ISO-8601 timestamp when the current board outage started, when known. */
   readonly offlineSince?: string

@@ -3,7 +3,7 @@
  * Import the Markdown task files of `07_agents_docs/tasks/{open,ongoing}` into `rattorney_tasks`.
  *
  * The Markdown files stay where they are: the script reads them and never deletes, moves or
- * `git rm`s anything. Retiring the folders is Simon's decision, after the backup of the
+ * `git rm`s anything. Retiring the folders is the developer's decision, after the backup of the
  * CouchDB databases is verified.
  *
  * The default is a dry run - nothing is written unless `--apply` is given. The id of a task
@@ -340,7 +340,7 @@ async function main() {
 	process.stdout.write(
 		`Applied: ${created} created, ${updated} updated, ${skipped} unchanged or kept.\n`,
 	)
-	process.stdout.write("The Markdown files stay untouched - retiring them is a decision of Simon.\n")
+	process.stdout.write("The Markdown files stay untouched - retiring them is a decision of the developer.\n")
 	return 0
 }
 

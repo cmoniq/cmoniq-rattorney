@@ -8,7 +8,7 @@ import type { IncidentFilter, MessageFilter, TaskFilter } from "../types.js"
 /**
  * The filters of the listings, applied to the cached documents.
  *
- * The cache has to answer a listing exactly as the board would answer it, so the rules
+ * The cache has to answer a listing exactly as the remote server would answer it, so the rules
  * live in one place and both use them.
  */
 

@@ -158,7 +158,7 @@ test("SplitStore routes tasks/incidents/memories through CachedRemoteStore and s
   assert.equal(health.ok, false)
   assert.equal(health.local?.ok, true)
   assert.equal(health.local?.backend, "sqlite")
-  assert.equal(health.offline?.pendingWrites, 3, "only tasks, incidents, and memories wait in the board outbox")
+  assert.equal(health.offline?.pendingWrites, 3, "only tasks, incidents, and memories wait in the remote server outbox")
 
   const server2 = await startBoard(board, port)
   t.after(() => server2.close())
@@ -188,7 +188,7 @@ const memoriesDb = `rattorney_test_memories_${suffix}`
  * The database the integration test runs against.
  *
  * The test brings its own container: the workstation's own database was retired with the
- * cutover to the board, and a test must never write into a store that carries records.
+ * cutover to the remote server, and a test must never write into a store that carries records.
  * Proves TST-RAT-003 — the system requirements whose proof this suite carries.
  */
 let fixture: CouchdbFixture | undefined

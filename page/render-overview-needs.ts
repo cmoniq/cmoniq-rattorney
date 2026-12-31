@@ -5,6 +5,7 @@ import { effectiveStatusOf } from "./filters.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
 import type { IncidentOverviewItem } from "./render-incidents.js"
 import { renderBlockedTaskNeedRow, renderConflictNeedRow, renderIncidentNeedRow } from "./render-overview-needs-rows.js"
+import { renderTaskLinkChipsRow } from "./render-links.js"
 import { formatLocalLiveBadge, primarySessionAction } from "./render-request-ticket.js"
 import type { LiveRequestItem } from "./render-requests.js"
 import type { TaskOverviewItem } from "./types.js"
@@ -248,6 +249,11 @@ export function renderOverviewNeedsSection(input: {
     if (task.handoff?.summary) {
       main.appendChild(el("p", "lc-small-print overview-snippet", truncateText(task.handoff.summary, 160)))
     }
+    const linksRow = renderTaskLinkChipsRow(task.links, {
+      maxInline: 3,
+      onShowMore: () => callbacks.onSelectTask(task.id),
+    })
+    if (linksRow) main.appendChild(linksRow)
     li.appendChild(main)
 
     const actions = el("div", "overview-row-actions")

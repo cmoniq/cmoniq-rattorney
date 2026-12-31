@@ -216,6 +216,26 @@ export const TASK_LEVEL: LevelNode = levelOf(
       "<id> --text \"<md>\" [--kind handoff|problem|info|decision] [--approval-id <id> --content-hash <sha256>]",
       [...TASK_GROUP_FLAGS, "--text", "--kind", "--approval-id", "--content-hash"],
     ),
+    levelOf(
+      "link",
+      "attach, update, or remove external artifact links on a task",
+      "<set|remove> <id> [options]",
+      [],
+      [
+        levelOf(
+          "set",
+          "upsert an external link on a task by key",
+          "<id> --key <key> --kind pr|review|ci|doc|other --label \"<label>\" --url <http(s)-url> [--state open|pending|approved|merged|closed|failed] [--session <id>] [--force]",
+          [...TASK_GROUP_FLAGS, "--key", "--kind", "--label", "--url", "--state", "--force", "--json", "--as-json"],
+        ),
+        levelOf(
+          "remove",
+          "remove an external link from a task by key",
+          "<id> --key <key> [--session <id>] [--force]",
+          [...TASK_GROUP_FLAGS, "--key", "--force", "--json", "--as-json"],
+        ),
+      ],
+    ),
     levelOf("edit", "edit the body of a task", "<id>", [...TASK_GROUP_FLAGS]),
     levelOf(
       "close",

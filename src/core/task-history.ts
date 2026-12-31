@@ -11,8 +11,8 @@ import type { Task, TaskHistory, TaskState, TaskVersion } from "./work-model.js"
  * the lease of a claim - leaves the history as it was.
  *
  * The versions live inside the task document: the offline outbox keeps one entry per
- * record and the newest content of it, so several changes made while the board is down
- * reach the board as one document that carries every version of them.
+ * record and the newest content of it, so several changes made while the remote server is down
+ * reach the remote server as one document that carries every version of them.
  */
 
 /**

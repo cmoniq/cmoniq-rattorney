@@ -15,7 +15,7 @@ import { SnapshotCache, type SnapshotDoc } from "../src/store/offline/snapshot.j
 // --- offline-outage.test.ts ---
 {
 /**
- * The outage of the board is told twice - when it begins and when it ends - however many
+ * The outage of the remote server is told twice - when it begins and when it ends - however many
  * runs meet it: every client of the machine shares the mark of the outage in the cache.
  * A single slow or failed call does not mark an outage when a follow-up health check succeeds.
  */
@@ -27,7 +27,7 @@ interface RecordedOutageEvent {
   readonly reason?: string
 }
 
-/** A client of the board that writes down what it hears of an outage. */
+/** A client of the remote server that writes down what it hears of an outage. */
 function listeningClient(
   url: string,
   cacheDir: string,
@@ -117,7 +117,7 @@ test("an outage is told once when it begins and once when it ends, across two cl
 
   const back = await startBoard(board, port)
   t.after(() => back.close())
-  // The latch keeps a client away from the board for half a minute after the outage.
+  // The latch keeps a client away from the remote server for half a minute after the outage.
   clock.value += 31_000
   const recoveredHealth = await second.health()
   assert.equal(recoveredHealth.ok, true)
@@ -173,18 +173,18 @@ test("a single slow call followed by a good health answer marks no outage", asyn
   })
 
   const client = listeningClient(server.url, cacheDir, clock, heard, 120)
-  // Warm the cache while the board answers normally.
+  // Warm the cache while the remote server answers normally.
   assert.equal((await client.listTasks()).length, 1)
 
   // Second call times out, but the follow-up health check succeeds.
   const fallback = await client.listTasks()
   assert.equal(fallback.length, 1, "the single slow call still falls back to the cache")
-  assert.equal(healthCalls, 1, "the client probed health before deciding whether the board is down")
+  assert.equal(healthCalls, 1, "the client probed health before deciding whether the remote server is down")
   assert.equal(client.degraded, false, "a healthy follow-up probe must not latch offline")
   assert.equal(hasOutageMarker(cacheDir), false, "no machine-wide outage marker is written")
   assert.deepEqual(heard, [], "no outage event is emitted")
 
-  // Third call hits the board directly without waiting for any 30 s offline latch.
+  // Third call hits the remote server directly without waiting for any 30 s offline latch.
   const live = await client.listTasks()
   assert.equal(live[0]?.value.title, "fresh board task")
 })
@@ -371,7 +371,7 @@ test("2B: shared work-item databases share one workstation outbox across worktre
   assert.equal((await board.getTask("task:shared:1"))?.value.status, "resolved")
 })
 
-test("auto-sync drains pending outboxes automatically once the board answers again", async (t) => {
+test("auto-sync drains pending outboxes automatically once the remote server answers again", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)

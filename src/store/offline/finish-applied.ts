@@ -6,7 +6,7 @@ import { isSameRecord } from "./records.js"
  * Finish an applied write without losing a concurrent change made while the sync was in flight.
  *
  * If the outbox still holds the version that was sent, remove it. If a newer write landed
- * in the outbox before the board answered, keep it pending and advance its base revision to
+ * in the outbox before the remote server answered, keep it pending and advance its base revision to
  * the revision just written so the follow-up sync lands cleanly.
  */
 export function finishApplied(

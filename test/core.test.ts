@@ -218,7 +218,7 @@ test("blocking ambiguity enforces blocked -> question -> next-message decision f
   assert.equal(thread[1].request.continues, reqId)
 })
 
-test("two clarification rounds: the successor continues the one Simon answered, and both rounds stay on record in order", async () => {
+test("two clarification rounds: the successor continues the one the developer answered, and both rounds stay on record in order", async () => {
   const store = new MemoryStore()
   const engine = new RequestContractEngine(store)
 
@@ -243,7 +243,7 @@ test("two clarification rounds: the successor continues the one Simon answered, 
   })
   assert.equal(question1.record?.state, STATE_QUESTION)
 
-  // Simon's answer leaves it open: the successor request continues the first one and asks again.
+  // the developer's answer leaves it open: the successor request continues the first one and asks again.
   // The question of the round it answers stays open until the reading records the resolution.
   await engine.recordPrompt({ session: "ses_rounds", prompt: "The one in the repo." })
   const second = await engine.recordReading({
@@ -268,7 +268,7 @@ test("two clarification rounds: the successor continues the one Simon answered, 
   })
   assert.equal(question2.record?.state, STATE_QUESTION)
 
-  // Simon answers again: the second round is concluded, the work is validated, the record reports.
+  // the developer answers again: the second round is concluded, the work is validated, the record reports.
   await engine.recordPrompt({ session: "ses_rounds", prompt: "The ones of the config." })
   const third = await engine.recordReading({
     session: "ses_rounds",

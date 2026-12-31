@@ -2,7 +2,9 @@ import type { ReservationTelemetryOrigin } from "./reservation-telemetry.js"
 import type { EffectiveTaskStatus, TaskHoldReason } from "./task-classification.js"
 import type { TaskDelivery } from "./task-delivery.js"
 import type { TaskHandoff, TaskHandoffActor } from "./task-handoff.js"
+import type { TaskLink } from "./task-links.js"
 import type { TaskWakeUp } from "./task-wakeup.js"
+import type { WorkerStatusView } from "./worker-status.js"
 import type {
   IncidentSeverity,
   IncidentStatus,
@@ -46,6 +48,7 @@ export interface SuperviseTaskView {
   readonly taskFocus?: readonly TaskFocusStep[]
   readonly wakeUp?: TaskWakeUp
   readonly handoff?: TaskHandoff
+  readonly links?: readonly TaskLink[]
   readonly requirements?: readonly RequirementRefs[]
   readonly commits: readonly string[]
   readonly veto: TaskVeto | null
@@ -99,6 +102,11 @@ export interface SuperviseActiveProject {
 export interface SuperviseTasksView {
   readonly generatedAt: string
   readonly tasks: readonly SuperviseTaskView[]
+}
+
+export interface SuperviseWorkersView {
+  readonly generatedAt: string
+  readonly workers: readonly WorkerStatusView[]
 }
 
 export interface SuperviseIncidentsView {

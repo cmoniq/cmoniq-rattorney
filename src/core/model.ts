@@ -4,7 +4,7 @@ import {
   STATE_QUESTION, STATE_READING, STATE_REPORTED, STATE_SUPERSEDED, STATE_UNVALIDATED,
   STATE_VALIDATED, STATE_WORKING,
 } from "./states.js"
-import type { NoReplyDefault, NoReplyTrigger } from "./no-reply-default.js"
+import type { NoReplyDefault, PassiveDecisionTrigger } from "./no-reply-default.js"
 import type { OpenHoldSummary, RequestHold, RequestHoldSource, RequestHoldState } from "./request-hold-model.js"
 
 export type { OpenHoldSummary, RequestHold, RequestHoldSource, RequestHoldState }
@@ -160,8 +160,8 @@ export interface Decision {
   at: string
   reason?: string
   commit?: string
-  /** Automatic passive trigger when concluded by a `no-reply default` (`SRQ-RAT-217`). */
-  trigger?: NoReplyTrigger
+  /** Automatic passive trigger when concluded by a `no-reply default` (`SRQ-RAT-217`) or unvalidated session end (`SRQ-RAT-228`). */
+  trigger?: PassiveDecisionTrigger
   /** ISO-8601 timestamp when a passive expiry notice was surfaced on the next prompt. */
   noticedAt?: string
 }
@@ -376,10 +376,10 @@ export function isChatOnlyRecord(record: Pick<MessageRecord, "message" | "reques
 }
 
 /**
- * Whether the validation of the request asks for the judgement of Simon (D13).
+ * Whether the validation of the request asks for the judgement of the developer (D13).
  *
  * Such a request is done as far as the work goes, but it waits for a decision: it stays on
- * the list of open requests until Simon decides or the agent reads a later message.
+ * the list of open requests until the developer decides or the agent reads a later message.
  */
 export function isJudgementNeeded(request: RequestEntry): boolean {
   if (!request.validation) return false
@@ -390,7 +390,7 @@ export function isJudgementNeeded(request: RequestEntry): boolean {
  * Whether an individual request is still open.
  *
  * A request without a decision is in flight. A validation that asks for the judgement of
- * Simon does not finish it (D13) - the decision of Simon or the reading of a later message
+ * the developer does not finish it (D13) - the decision of the developer or the reading of a later message
  * in the same session does.
  */
 export function isRequestInProgress(request: RequestEntry): boolean {

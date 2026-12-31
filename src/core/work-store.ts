@@ -84,7 +84,7 @@ export async function writeIncident(
  *
  * During an outage the offline cache answers only for the tasks it holds and refuses the
  * others as unavailable: such an id is not known to exist, so the write decides. Its queued
- * replay rests on "new", and the board refuses it when the task is there after all.
+ * replay rests on "new", and the remote server refuses it when the task is there after all.
  */
 export async function taskIsKnown(store: Store, id: string): Promise<boolean> {
   try {

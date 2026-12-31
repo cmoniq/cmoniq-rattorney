@@ -64,7 +64,7 @@ describe("SRQ-RAT-075: 3-class shell command enforcement in primary-checkout gua
     "gh pr view 42 --comments",
     "gh api repos/owner/repo/pulls --jq '.[].number'",
     'ssh board "docker ps -a"',
-    "ssh -o BatchMode=yes -o ConnectTimeout=6 simon@board 'docker logs --tail 20 api | grep ERROR'",
+    "ssh -o BatchMode=yes -o ConnectTimeout=6 operator@board 'docker logs --tail 20 api | grep ERROR'",
     "npm --prefix /tmp/pkg ls --depth=0",
     "pnpm ls --depth=0",
     "node --version",

@@ -78,7 +78,7 @@ test("a store that cannot be read is published as the failure of the namespace",
   const service = await startFakeService(t, stateDir)
   const brokenStore = {
     listMessagesBySession: async () => {
-      throw new Error("the board is unreachable")
+      throw new Error("the remote server is unreachable")
     },
   } as unknown as Store
 
@@ -91,7 +91,7 @@ test("a store that cannot be read is published as the failure of the namespace",
 
   assert.equal(service.publications.length, 1)
   const value = service.publications[0]!.value
-  assert.match(String(value.error), /the board is unreachable/, "the failure is the state of the namespace")
+  assert.match(String(value.error), /the remote server is unreachable/, "the failure is the state of the namespace")
   assert.equal(value.phase, undefined, "a failed namespace carries no state of its own")
 })
 
@@ -244,7 +244,7 @@ test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/se
   const savedFourEars = await engine.recordReading({
     session: "ses_four_ears",
     facts: "The gate flaked again.",
-    "self-disclosure": "Simon is frustrated by repeated false blocks.",
+    "self-disclosure": "the developer is frustrated by repeated false blocks.",
     mood: [{ target: "gate", sentiment: "frustrated" }],
     requests: [
       {
@@ -272,7 +272,7 @@ test("buildContractState surfaces higherGoal, ambiguity, and non-neutral mood/se
   const records = await engine.viewSession("ses_four_ears")
   const snap = await buildContractState({ engine, records, current: records[0]! })
   assert.deepEqual(snap.message, {
-    selfDisclosure: "Simon is frustrated by repeated false blocks.",
+    selfDisclosure: "the developer is frustrated by repeated false blocks.",
     mood: [{ target: "gate", sentiment: "frustrated" }],
   })
   assert.equal(snap.requests[0]!.higherGoal, "restore trust in pre-commit automation")

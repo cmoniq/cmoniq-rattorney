@@ -109,7 +109,7 @@ test("D13: shared validateAndApproveRequest binds commit approval for judgement-
 		requestId,
 		verdict: "judgement-needed",
 		expectedResult: "feature.txt updated",
-		evidence: "wrote feature.txt; awaiting Simon's check",
+		evidence: "wrote feature.txt; awaiting the developer's check",
 		repoRoot: repo,
 	})
 
@@ -377,14 +377,14 @@ test("a commit the ledger does not hold is answered with the exit code 1 and no 
 {
 const git = __m5_git
 /**
- * Proves TST-RAT-089 — while the board is down, a commit that a rebase replays reports a note,
+ * Proves TST-RAT-089 — while the remote server is down, a commit that a rebase replays reports a note,
  * and every other commit without a readable approval still warns.
  */
 
 /** A store whose board is down and whose cache holds no approval. */
 class UnreachableStore extends MemoryStore {
   override async getApprovalToken(repo: string): Promise<never> {
-    throw new StoreUnavailableError(`The board is unreachable and the offline cache holds no pending approval for ${repo}.`)
+    throw new StoreUnavailableError(`The remote server is unreachable and the offline cache holds no pending approval for ${repo}.`)
   }
 }
 

@@ -104,7 +104,7 @@ function shouldAdoptSessionRepo(currentRepoRoot: string | undefined, recordRepo:
  * When a global MCP server starts outside the session's workspace (e.g. a desktop IDE
  * launching `rattorney mcp` from a non-repo directory), IDE hooks stamp `record.repo` in
  * the local SQLite store. Adopting that repo keeps readings, validations, requirement lookups,
- * and contract publication aligned with the hooks whether the board is online or offline.
+ * and contract publication aligned with the hooks whether the remote server is online or offline.
  */
 export async function withMcpSessionCheckout<T>(
   deps: RattorneyMcpDeps,

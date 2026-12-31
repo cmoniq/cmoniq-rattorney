@@ -204,8 +204,8 @@ const SCRIPT = join(
 /**
  * The fixture of the canonical form.
  *
- * The same fixture and the same vectors are in the board's `tools/test-couchdb-backup.sh`:
- * the two implementations of the canonical form - this script and the board's
+ * The same fixture and the same vectors are in the remote server's `tools/test-couchdb-backup.sh`:
+ * the two implementations of the canonical form - this script and the remote server's
  * `tools/couchdb_logical_export.py` - have to agree on them, or the checksums of a migration
  * would mean two different things.
  */

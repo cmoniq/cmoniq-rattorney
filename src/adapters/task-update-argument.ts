@@ -10,6 +10,7 @@ import {
 import { readConflictsWith } from "./conflicts-with-argument.js"
 import { coerceJsonArray } from "./json-array.js"
 import { CHAIN_RULE, REQUIREMENT_ID_RULE } from "../core/input-patterns.js"
+import { TASK_REMOVE_LINK_KEYS_SCHEMA, TASK_UPSERT_LINKS_SCHEMA } from "./task-links-argument.js"
 import { TAG_LIST_SCHEMA } from "../core/tags.js"
 import { buildTaskRequirements } from "../core/requirement-context.js"
 import { reportInputRefusals } from "../logging/input-refusal.js"
@@ -91,6 +92,8 @@ export const TASK_UPDATE_ARGUMENT_SCHEMA = {
     focusStep: FOCUS_STEP_ARGUMENT_SCHEMA,
     wakeUp: WAKE_UP_UPDATE_SCHEMA,
     handoff: HANDOFF_UPDATE_SCHEMA,
+    upsertLinks: TASK_UPSERT_LINKS_SCHEMA,
+    removeLinkKeys: TASK_REMOVE_LINK_KEYS_SCHEMA,
   },
 }
 
@@ -138,6 +141,10 @@ export interface TaskUpdateArguments {
   wakeUp?: TaskWakeUpRead
   /** Structured handoff to set or clear (`null`) on an unfinished task. */
   handoff?: TaskHandoffRead
+  /** External task links to upsert in place by key. */
+  upsertLinks?: readonly unknown[]
+  /** External task link keys to remove. */
+  removeLinkKeys?: readonly unknown[]
 }
 
 /**
@@ -171,6 +178,10 @@ export async function readTaskUpdateArguments(
   const batch = await readBatchMarkingArgument(args, { project: options?.project })
   const wakeUp = readTaskWakeUpArgument(args.wakeUp, { allowNull: true })
   const handoff = readTaskHandoffArgument(args.handoff, { allowNull: true })
+  const upsertLinks =
+    args.upsertLinks !== undefined ? coerceJsonArray<unknown>(args.upsertLinks) ?? [args.upsertLinks] : undefined
+  const removeLinkKeys =
+    args.removeLinkKeys !== undefined ? coerceJsonArray<unknown>(args.removeLinkKeys) ?? [args.removeLinkKeys] : undefined
   const taskFocus =
     args.taskFocus !== undefined
       ? (coerceJsonArray<TaskFocusStepInput>(args.taskFocus) ?? (args.taskFocus as readonly TaskFocusStepInput[]))
@@ -199,6 +210,8 @@ export async function readTaskUpdateArguments(
     ...(focusStep !== undefined ? { focusStep } : {}),
     ...(wakeUp !== undefined ? { wakeUp } : {}),
     ...(handoff !== undefined ? { handoff } : {}),
+    ...(upsertLinks !== undefined ? { upsertLinks } : {}),
+    ...(removeLinkKeys !== undefined ? { removeLinkKeys } : {}),
   }
 }
 
@@ -272,6 +285,8 @@ export async function applyTaskUpdateArguments(
     ...(args.taskFocus !== undefined ? { taskFocus: args.taskFocus } : {}),
     ...(args.wakeUp && args.wakeUp.ok ? { wakeUp: args.wakeUp.value } : {}),
     ...(args.handoff && args.handoff.ok ? { handoff: args.handoff.value } : {}),
+    ...(args.upsertLinks !== undefined ? { upsertLinks: args.upsertLinks } : {}),
+    ...(args.removeLinkKeys !== undefined ? { removeLinkKeys: args.removeLinkKeys } : {}),
     ...(requirements.value.requirements ? { requirements: requirements.value.requirements } : {}),
     ...(requirements.value.context ? { requirementContext: requirements.value.context } : {}),
   }
@@ -285,7 +300,7 @@ export async function applyTaskUpdateArguments(
       ok: false,
       reason: "invalid-target",
       detail:
-        "Name what changes: status, blockedBy, conflictsWith, project, chain, tags, addTags, removeTags, requirements, batch, taskFocus, focusStep, wakeUp, handoff, note or verification.",
+        "Name what changes: status, blockedBy, conflictsWith, project, chain, tags, addTags, removeTags, requirements, batch, taskFocus, focusStep, wakeUp, handoff, upsertLinks, removeLinkKeys, note or verification.",
     }
   }
 

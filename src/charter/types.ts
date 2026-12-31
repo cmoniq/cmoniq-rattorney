@@ -120,7 +120,7 @@ export interface AttorneyConfig {
     local_path?: string
     /**
      * The offline cache: the snapshot and the outbox that keep the session working while
-     * the board is down (offline-mode.md D1).
+     * the remote server is down (offline-mode.md D1).
      *
      * The default is off, and the gate stays fail-closed without it: the cache changes what
      * a commit may do, so the developer turns it on deliberately.

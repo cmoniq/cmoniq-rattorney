@@ -4,6 +4,27 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.20.0 - 2026-12-31
+
+### Added
+
+- Conclude stale task-linked requests from dead sessions and surface live or unknown sessions during cleanup.
+- Add generic external task links, worker status heartbeats, store sync, and a conditional workers strip in the UI.
+- Block closing tasks with unvalidated requests and conclude unvalidated requests when a session permanently ends.
+- Prevent subagent prompt injection and conclude unvalidated subagent requests when subagents finish.
+
+### Changed
+
+- Use "remote server" terminology in offline-mode guidance and documentation.
+
+### Fixed
+
+- Preserve unchained tasks in the CouchDB `excludeChains` filter and partial indexes.
+
+### Documentation
+
+- Document stale task-linked request cleanup, external task links and worker heartbeats, the unvalidated task-close guard, and the subagent session request lifecycle.
+
 ## 0.19.0 - 2026-12-31
 
 ### added

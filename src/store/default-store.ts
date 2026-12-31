@@ -2,7 +2,7 @@
  * The store the adapter and the tools of the agentic IDEs talk to.
  *
  * The configuration decides the transport, exactly as it does for the CLI: a workstation that
- * reads the board's service over HTTP must not fall back to a local database, because a
+ * reads the remote server's service over HTTP must not fall back to a local database, because a
  * second store would split the records of the agent's sessions in two.
  */
 import { loadConfig } from "../charter/manager.js"

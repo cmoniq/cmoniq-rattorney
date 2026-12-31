@@ -83,7 +83,7 @@ process.env.CMONIQ_TOOLS_FILE = join(suiteToolsDir, "cmoniq-tools.json")
 process.env.RATTORNEY_QUOTAPUS_URL = "http://127.0.0.1:9"
 
 // The store and sibling services of the machine belong to the person who runs the tests as well:
-// a workstation that is wired to the board or a live rizzstructions/quotapus service would
+// a workstation that is wired to the remote server or a live rizzstructions/quotapus service would
 // otherwise answer from host state. Clear every ambient service/store variable so the suite
 // reads its own isolated SQLite database and never publishes to host services.
 for (const name of MACHINE_SERVICE_ENV) {

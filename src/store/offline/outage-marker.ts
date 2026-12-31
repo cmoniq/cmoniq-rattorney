@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path"
 import type { StoreHealth, StoreUnavailableError } from "../types.js"
 
-/** How long a client keeps answering from the cache before probing the board again. */
+/** How long a client keeps answering from the cache before probing the remote server again. */
 export const OUTAGE_RETRY_MS = 30_000
 /** Maximum wait for the follow-up health check that confirms a failed call is a real outage. */
 export const HEALTH_CONFIRM_TIMEOUT_MS = 2_000
@@ -26,16 +26,16 @@ export function outageCauseFromError(
   }
 }
 
-/** What a client hears of an outage of the board: its start, and its end. */
+/** What a client hears of an outage of the remote server: its start, and its end. */
 export interface OutageListener {
-  /** The board stopped answering; `since` is the time the outage was first seen. */
+  /** The remote server stopped answering; `since` is the time the outage was first seen. */
   started(since: string, cause: OutageCause): void
-  /** The board answers again after the outage that began at `since`. */
+  /** The remote server answers again after the outage that began at `since`. */
   ended(since: string): void
 }
 
 /**
- * The outage of the board, marked by one file in the cache.
+ * The outage of the remote server, marked by one file in the cache.
  *
  * Every run of every client (the CLI, the plugin, the service) shares the file, so an
  * outage is told once when it begins and once when it ends - not by every run that meets
@@ -61,7 +61,7 @@ export class OutageMarker {
     }
   }
 
-  /** Whether an outage is marked: no run has heard the board since a run marked it. */
+  /** Whether an outage is marked: no run has heard the remote server since a run marked it. */
   isMarked(): boolean {
     return existsSync(this.file)
   }
@@ -138,7 +138,7 @@ export class OutageGate {
   }
 
   /**
-   * Probe the board's health before declaring an outage.
+   * Probe the remote server's health before declaring an outage.
    *
    * When health answers ok, the single failed call does not trip the machine-wide outage
    * marker or latch this client offline. Only when health also fails is the outage marked.
@@ -159,7 +159,7 @@ export class OutageGate {
   /**
    * Run a health probe with one confirmation retry on failure.
    *
-   * Returns the healthy response when the board answers on either attempt (clearing any
+   * Returns the healthy response when the remote server answers on either attempt (clearing any
    * stale outage marker), or `undefined` when degraded or both probes fail.
    */
   async checkHealth(

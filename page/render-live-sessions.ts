@@ -1,6 +1,8 @@
 import { el, formatRelativeTime, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
 import { appendNoReplyDefaultChip, appendRequestStaleSignalChips } from "./triage-badges.js"
 import type { ExternalOngoingTask } from "./live-task-relation.js"
+import { renderTaskLinkChipsRow } from "./render-links.js"
+import { workerStateBadge } from "./render-workers-strip.js"
 import {
   formatCompactRequestId,
   formatConciseBranch,
@@ -153,7 +155,13 @@ export function renderExternalOngoingList(
     const main = el("div", "live-session-row-main")
     const meta = el("div", "chip-row")
     const tagClass =
-      ext.kind === "supervisor" ? "st-unimplemented" : ext.kind === "expired-lease" ? "st-stale" : "st-quiet"
+      ext.worker
+        ? workerStateBadge(ext.worker).cls
+        : ext.kind === "supervisor"
+          ? "st-unimplemented"
+          : ext.kind === "expired-lease"
+            ? "st-stale"
+            : "st-quiet"
     meta.appendChild(makeTelemetryTag(ext.label, tagClass))
     meta.appendChild(el("span", "lc-mono lc-small-print", task.shortId))
     const proj = el("span", "lc-kind-badge is-quiet", task.project)
@@ -167,6 +175,11 @@ export function renderExternalOngoingList(
     titleBtn.addEventListener("click", () => onSelectTask(task.id))
     main.appendChild(titleBtn)
     main.appendChild(el("p", "lc-small-print overview-snippet", ext.detail))
+    const extLinks = renderTaskLinkChipsRow(task.links, {
+      maxInline: 3,
+      onShowMore: () => onSelectTask(task.id),
+    })
+    if (extLinks) main.appendChild(extLinks)
     li.appendChild(main)
 
     const actions = el("div", "live-session-row-actions")

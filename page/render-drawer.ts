@@ -28,6 +28,7 @@ import {
 } from "./render-drawer-sections.js"
 import { phaseLabel, type LiveSessionGroup } from "./render-request-ticket.js"
 import { renderInteractiveVerificationSection } from "./render-verification-section.js"
+import { renderExternalLinksDrawerSection } from "./render-links.js"
 import { getSpecialChainSpec } from "./special-chains.js"
 import type { SiblingCockpits, TaskDetail, TaskDetailResponse, TaskRef } from "./types.js"
 
@@ -278,6 +279,8 @@ export function renderTaskDetailDrawer(
 
   const launch = renderDrawerLaunchSection(task, launcher)
   if (launch) bodyEl.appendChild(launch)
+  const externalLinks = renderExternalLinksDrawerSection(task.links, Date.now())
+  if (externalLinks) bodyEl.appendChild(externalLinks)
   bodyEl.appendChild(renderOverviewSection(task, cockpits))
   const wakeUp = renderWakeUpSection(task, extra.onToast)
   if (wakeUp) bodyEl.appendChild(wakeUp)

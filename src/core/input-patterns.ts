@@ -7,22 +7,16 @@
  * agent pays a turn for the difference.
  */
 
+import { HANDOFF_INPUT_RULES } from "./handoff-input-rules.js"
 import { HOLD_INPUT_RULES } from "./request-hold-model.js"
 import { TASK_FOCUS_INPUT_RULES } from "./task-focus-input-rules.js"
-export {
-  ADD_HOLD_KEYS_RULE, ALLOWED_ADD_HOLD_KEYS, ALLOWED_LIFT_HOLD_KEYS, ALLOWED_STANDALONE_LIFT_HOLD_KEYS,
-  HOLD_ANSWER_MAX_LENGTH, HOLD_ANSWER_RULE, HOLD_INPUT_RULES, HOLD_OPERATION_MAX_LENGTH, HOLD_OPERATION_RULE,
-  HOLD_PROVENANCE_RULE, LIFT_HOLD_ANSWER_RULE, LIFT_HOLD_KEYS_RULE, LIFT_HOLD_OPERATION_RULE, LIFT_HOLD_REQUEST_RULE,
-  LIFT_HOLDS_KEYS_RULE, PROGRAM_ORIGIN_LIFT_HOLD_RULE, REQUEST_HOLDS_RULE, normalizeHoldOperation,
-} from "./request-hold-model.js"
-export {
-  ALLOWED_FOCUS_STEP_ACTION_KEYS, ALLOWED_STEP_CAPABILITY_REF_KEYS, ALLOWED_TASK_FOCUS_STEP_KEYS,
-  FOCUS_STEP_ACTION_KEYS_RULE, FOCUS_STEP_EVIDENCE_RULE, FOCUS_STEP_LABEL_MAX_LENGTH,
-  FOCUS_STEP_PROFILE_MAX_LENGTH, FOCUS_STEP_REASON_RULE, FOCUS_STEP_REQUIRED_EVIDENCE_MAX_LENGTH,
-  TASK_FOCUS_ABILITY_RULE, TASK_FOCUS_CAPABILITY_KEYS_RULE, TASK_FOCUS_CONFLICT_RULE,
-  TASK_FOCUS_INPUT_RULES, TASK_FOCUS_LABEL_RULE, TASK_FOCUS_PROFILE_RULE,
-  TASK_FOCUS_REQUIRED_EVIDENCE_RULE, TASK_FOCUS_SEQUENCE_RULE, TASK_FOCUS_STEP_KEYS_RULE,
-} from "./task-focus-input-rules.js"
+import { TASK_LINK_INPUT_RULES } from "./task-link-rules.js"
+import { WORKER_STATUS_INPUT_RULES } from "./worker-status-rules.js"
+export * from "./handoff-input-rules.js"
+export * from "./request-hold-model.js"
+export * from "./task-focus-input-rules.js"
+export * from "./task-link-rules.js"
+export * from "./worker-status-rules.js"
 
 /** One rule of the input specification. */
 export interface InputRule {
@@ -64,36 +58,8 @@ export const CHAIN_RULE: InputRule = {
 
 /** Maximum character length of a single normalized Cmoniq item tag. */
 export const TAG_MAX_LENGTH = 64
-export const HANDOFF_SUMMARY_MAX_LENGTH = 240
-export const HANDOFF_HOST_MAX_LENGTH = 64
 /** Maximum character length of one repo-relative path or prefix in `blockedPaths`. */
 export const BLOCKED_PATH_MAX_LENGTH = 260
-export const ALLOWED_HANDOFF_KEYS = ["to", "summary", "host", "after"] as const
-
-export const HANDOFF_KEYS_RULE: InputRule = {
-  field: "handoff",
-  rule: `only recognized handoff keys are allowed: ${ALLOWED_HANDOFF_KEYS.join(", ")}`,
-  example: '{"to":"agent","host":"workstation-b","after":"2026-12-29T22:22:18Z","summary":"Verify 24h check history on build-host and close."}',
-}
-export const HANDOFF_ACTOR_RULE: InputRule = { field: "handoff.to", rule: 'must be "agent" or "human"', example: "agent" }
-export const HANDOFF_SUMMARY_RULE: InputRule = {
-  field: "handoff.summary",
-  maxLength: HANDOFF_SUMMARY_MAX_LENGTH,
-  rule: `non-empty string of at most ${HANDOFF_SUMMARY_MAX_LENGTH} characters (trimmed)`,
-  example: "Verify 24h check history on build-host and close.",
-}
-export const HANDOFF_HOST_RULE: InputRule = {
-  field: "handoff.host",
-  source: "^\\S+$",
-  maxLength: HANDOFF_HOST_MAX_LENGTH,
-  rule: `non-empty string of at most ${HANDOFF_HOST_MAX_LENGTH} characters without whitespace (trimmed)`,
-  example: "workstation-b",
-}
-export const HANDOFF_AFTER_RULE: InputRule = {
-  field: "handoff.after",
-  rule: "valid ISO-8601 calendar date (YYYY-MM-DD, interpreted as 00:00:00.000Z) or timezone-qualified ISO-8601 timestamp (Z or ±HH:MM)",
-  example: "2026-12-29T22:22:18Z",
-}
 
 /** The single-source rule of an item tag across rattorney (and sibling Cmoniq tools). */
 export const TAG_RULE: InputRule = {
@@ -171,11 +137,11 @@ export const SELF_DISCLOSURE_FILLER_RE =
 
 /** Desire or task-restatement leads that belong in `requests[]`, never in `self-disclosure`. */
 export const SELF_DISCLOSURE_DESIRE_RE =
-  /^(?:(?:(?:the\s+)?(?:user|developer)|simon)\s+)?(?:wants?|needs?|asks?|is\s+asking|requests?|is\s+requesting|would\s+like)\b/i
+  /^(?:(?:(?:the\s+)?(?:user|developer)|operator)\s+)?(?:wants?|needs?|asks?|is\s+asking|requests?|is\s+requesting|would\s+like)\b/i
 
 /** Leading speaker-appeal or option-choice wrapper stripped when detecting verbatim cross-ear copy-paste. */
 const SPEAKER_APPEAL_PREFIX_RE =
-  /^(?:simon|the user|user|the developer|developer)\s+(?:(?:asks?|asked|wants?|wanted|requests?|requested|needs?)\s+(?:(?:me|us)\s+)?(?:(?:to|for)\s+)?|(?:chose|selected|picked|confirmed|approved)\s+(?:option\s+)?[a-z0-9.#-]+\s*(?::|to)\s+)/i
+  /^(?:the operator|the user|user|the developer|developer)\s+(?:(?:asks?|asked|wants?|wanted|requests?|requested|needs?)\s+(?:(?:me|us)\s+)?(?:(?:to|for)\s+)?|(?:chose|selected|picked|confirmed|approved)\s+(?:option\s+)?[a-z0-9.#-]+\s*(?::|to)\s+)/i
 
 /** The rule of `mood[].target` (SRQ-RAT-143). */
 export const MOOD_TARGET_RULE: InputRule = {
@@ -227,9 +193,11 @@ export const INPUT_RULES: readonly InputRule[] = [
   READING_TOP_KEYS_RULE, READING_REQUEST_KEYS_RULE, REQUESTED_ACTION_RULE, EXPECTED_RESULT_RULE,
   PROGRAM_ORIGIN_SELF_DISCLOSURE_RULE, PROGRAM_ORIGIN_MOOD_RULE, MOOD_TARGET_RULE, MOOD_SENTIMENT_RULE,
   SELF_DISCLOSURE_FILLER_RULE, SELF_DISCLOSURE_DESIRE_RULE, CROSS_EAR_DUPLICATION_RULE,
-  HANDOFF_KEYS_RULE, HANDOFF_ACTOR_RULE, HANDOFF_SUMMARY_RULE, HANDOFF_HOST_RULE, HANDOFF_AFTER_RULE,
+  ...HANDOFF_INPUT_RULES,
   ...TASK_FOCUS_INPUT_RULES,
   ...HOLD_INPUT_RULES,
+  ...TASK_LINK_INPUT_RULES,
+  ...WORKER_STATUS_INPUT_RULES,
   BLOCKED_PATHS_RULE,
 ]
 

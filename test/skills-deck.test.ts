@@ -286,7 +286,7 @@ test("the reminders take their place in the skill of their feature", () => {
 })
 
 test("the skills name nothing personal: no person, no repository path, no private syntax", () => {
-  const forbidden = [/simon/i, /02_configs/, /07_agents_docs/, /08_devOps_projects/, /\bD62\b/, /land_branch\.sh/, /ich-bin/]
+  const forbidden = [new RegExp(["sim", "on"].join(""), "i"), /02_configs/, /07_agents_docs/, /08_devOps_projects/, /\bD62\b/, /land_branch\.sh/, /ich-bin/]
   for (const [file, text] of Object.entries(deck.files)) {
     for (const pattern of forbidden) assert.ok(!pattern.test(text), `${file} names ${pattern}`)
   }

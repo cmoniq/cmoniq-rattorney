@@ -108,7 +108,7 @@ test("a commit without an approval in the local SQLite ledger is not landed", as
   assert.notEqual(published, tip)
 })
 
-test("the attribution of a rebased commit is carried over in local SQLite even while the board is down", async (t) => {
+test("the attribution of a rebased commit is carried over in local SQLite even while the remote server is down", async (t) => {
   const fixture = makeFixture(t)
   const tip = tipOf(fixture)
   const store = offlineSplitStore(fixture)
@@ -138,7 +138,7 @@ test("the attribution of a rebased commit is carried over in local SQLite even w
   assert.equal(recorded?.sessionId, "ses-orig")
 })
 
-test("a conflict stops the landing and keeps the backup ref while the board is down", async (t) => {
+test("a conflict stops the landing and keeps the backup ref while the remote server is down", async (t) => {
   const fixture = makeFixture(t)
   const store = offlineSplitStore(fixture)
   const env = gitEnvironment()

@@ -19,6 +19,7 @@ import { resolveUiPageDir, serveUiStaticAsset } from "./static-assets.js"
 import { buildTaskAnalytics, type TaskAnalyticsResponse } from "./task-analytics.js"
 import { createUiTaskCache } from "./task-cache.js"
 import { buildTaskDetail, buildTaskOverview, type TaskOverviewResponse } from "./task-overview-model.js"
+import { handleWorkersRoute } from "./workers-model.js"
 import { buildIncidentOverview, buildMemoryOverview, createWorkRecordsReader } from "./work-records-model.js"
 
 export { resolveUiPageDir }
@@ -196,16 +197,8 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     }
 
     if (pathname === "/api/cockpits") {
-      const forceRefresh = parsedUrl.searchParams.get("refresh") === "1"
-      const live = await cockpitDiscovery.discover(forceRefresh)
-      sendJson(
-        res,
-        200,
-        { available: live.available, checkedAt: live.checkedAt, cockpits: readCockpits() },
-        headOnly,
-        {},
-        req.headers["accept-encoding"],
-      )
+      const live = await cockpitDiscovery.discover(parsedUrl.searchParams.get("refresh") === "1")
+      sendJson(res, 200, { available: live.available, checkedAt: live.checkedAt, cockpits: readCockpits() }, headOnly, {}, req.headers["accept-encoding"])
       return
     }
 
@@ -236,6 +229,14 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
       } catch (err) {
         sendStoreUnavailable(res, err, headOnly)
       }
+      return
+    }
+
+    if (pathname === "/api/workers") {
+      await handleWorkersRoute(
+        req, res, headOnly, parsedUrl.searchParams.get("refresh") === "1",
+        options.store, (force) => taskCache.getSnapshot({ forceRefresh: force }).then((s) => s.tasks), now(),
+      )
       return
     }
 
@@ -283,14 +284,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
           JSON.stringify(parsedFilter.filter),
           () => buildTaskOverview(snapshot.tasks, parsedFilter.filter, now(), localHost),
         )
-        sendJson(
-          res,
-          200,
-          { ...payload, cockpits: readCockpits(), launcher: readLauncherInfo(), backend },
-          headOnly,
-          {},
-          req.headers["accept-encoding"],
-        )
+        sendJson(res, 200, { ...payload, cockpits: readCockpits(), launcher: readLauncherInfo(), backend }, headOnly, {}, req.headers["accept-encoding"])
       } catch (err) {
         sendStoreUnavailable(res, err, headOnly)
       }
@@ -316,19 +310,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
           sendJson(res, 404, { error: "task_not_found", detail: `No task found for "${taskKey}".` }, headOnly)
           return
         }
-        sendJson(
-          res,
-          200,
-          {
-            ...buildTaskDetail(ctx.task, ctx.allTasks, now()),
-            localHost,
-            cockpits: readCockpits(),
-            launcher: readLauncherInfo(),
-          },
-          headOnly,
-          {},
-          req.headers["accept-encoding"],
-        )
+        sendJson(res, 200, { ...buildTaskDetail(ctx.task, ctx.allTasks, now()), localHost, cockpits: readCockpits(), launcher: readLauncherInfo() }, headOnly, {}, req.headers["accept-encoding"])
       } catch (err) {
         if (err instanceof ShortTaskIdError) {
           const ambiguous = /names \d+ tasks/.test(err.message)

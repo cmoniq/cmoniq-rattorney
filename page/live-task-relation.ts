@@ -1,7 +1,7 @@
 import { effectiveStatusOf } from "./filters.js"
 import type { LaunchDispatcherInfo } from "./launch-types.js"
 import type { LiveSessionGroup } from "./render-request-ticket.js"
-import type { TaskOverviewItem } from "./types.js"
+import type { TaskOverviewItem, WorkerStatusView } from "./types.js"
 
 const TASKYBARA_SESSION_PATTERN = /^taskybara(?:$|[-_])/i
 
@@ -19,13 +19,14 @@ export interface LiveSessionWithTasks {
   readonly claimedTasks: readonly TaskOverviewItem[]
 }
 
-export type ExternalOngoingKind = "supervisor" | "expired-lease" | "off-live"
+export type ExternalOngoingKind = "worker" | "supervisor" | "expired-lease" | "off-live"
 
 export interface ExternalOngoingTask {
   readonly task: TaskOverviewItem
   readonly kind: ExternalOngoingKind
   readonly label: string
   readonly detail: string
+  readonly worker?: WorkerStatusView
 }
 
 export interface RunningLiveCorrelation {
@@ -65,10 +66,34 @@ function isRecentLiveSession(ses: LiveSessionGroup, nowMs: number, activeWindowM
   return Number.isFinite(ts) && nowMs - ts < activeWindowMs
 }
 
+function matchWorkerForTask(
+  task: TaskOverviewItem,
+  workers: readonly WorkerStatusView[] | undefined,
+): WorkerStatusView | undefined {
+  if (!workers || workers.length === 0) return undefined
+  return workers.find((w) => w.activeTaskId === task.id || w.activeTaskId === task.shortId)
+}
+
 function classifyExternalOngoing(
   task: TaskOverviewItem,
   dispatcher?: LaunchDispatcherInfo,
+  workers?: readonly WorkerStatusView[],
 ): ExternalOngoingTask {
+  const matchedWorker = matchWorkerForTask(task, workers)
+  if (matchedWorker) {
+    const statusLabel = matchedWorker.stale ? "stale" : matchedWorker.state
+    const hostSuffix = matchedWorker.host ? ` @ ${matchedWorker.host}` : ""
+    const detail = matchedWorker.summary
+      ? matchedWorker.summary
+      : `${matchedWorker.label}${hostSuffix} (${statusLabel})`
+    return {
+      task,
+      kind: "worker",
+      label: matchedWorker.stale ? `${matchedWorker.label} · Stale` : matchedWorker.label,
+      detail,
+      worker: matchedWorker,
+    }
+  }
   const sessionId = task.claim?.sessionId
   if (task.leaseExpired) {
     return {
@@ -120,6 +145,7 @@ export function correlateRunningWithLive(
   nowMs: number,
   activeWindowMs: number,
   dispatcher?: LaunchDispatcherInfo,
+  workers?: readonly WorkerStatusView[],
 ): RunningLiveCorrelation {
   const ongoingTasks = tasks.filter((item) => effectiveStatusOf(item) === "ongoing")
   const sessionById = new Map<string, LiveSessionGroup>(sessions.map((ses) => [ses.session, ses]))
@@ -146,7 +172,7 @@ export function correlateRunningWithLive(
       if (bucket) bucket.push(task)
       else mutableTasksBySession.set(matched.session, [task])
     } else {
-      externalOngoingTasks.push(classifyExternalOngoing(task, dispatcher))
+      externalOngoingTasks.push(classifyExternalOngoing(task, dispatcher, workers))
     }
   }
 
@@ -171,11 +197,12 @@ export function correlateRunningWithLive(
     return b.session.updatedAt.localeCompare(a.session.updatedAt)
   })
 
-  // Prioritize live supervisor / off-live runs above expired leases.
+  // Prioritize active external workers and supervisor / off-live runs above expired leases.
   const externalOrder: Readonly<Record<ExternalOngoingKind, number>> = {
-    supervisor: 0,
-    "off-live": 1,
-    "expired-lease": 2,
+    worker: 0,
+    supervisor: 1,
+    "off-live": 2,
+    "expired-lease": 3,
   }
   externalOngoingTasks.sort(
     (a, b) => externalOrder[a.kind] - externalOrder[b.kind] || b.task.updatedAt.localeCompare(a.task.updatedAt),

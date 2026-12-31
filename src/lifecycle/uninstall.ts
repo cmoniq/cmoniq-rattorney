@@ -98,7 +98,7 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
   const charterFile = charterPath(env)
   // The local SQLite holds the records of the machine: the request contracts and the commit
   // ledger. The backend decides where the shared work items live, not whether the machine
-  // keeps a database of its own, so a machine on the board purges it as well.
+  // keeps a database of its own, so a machine on the remote server purges it as well.
   const localStore = localSqlitePathOf(cfg, env)
   if (!options.purge) {
     if (existsSync(configFile)) kept.push(configFile)
