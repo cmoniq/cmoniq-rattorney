@@ -183,6 +183,7 @@ const approvalsDb = `rattorney_test_app_${suffix}`
 const tasksDb = `rattorney_test_tasks_${suffix}`
 const incidentsDb = `rattorney_test_incidents_${suffix}`
 const memoriesDb = `rattorney_test_memories_${suffix}`
+const workersDb = `rattorney_test_workers_${suffix}`
 
 /**
  * The database the integration test runs against.
@@ -212,6 +213,7 @@ function makeStore(): CouchDBStore {
     tasksDb,
     incidentsDb,
     memoriesDb,
+    workersDb,
     timeoutMs: 5000,
   })
 }

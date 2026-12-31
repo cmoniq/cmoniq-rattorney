@@ -1,3 +1,4 @@
+// Proves WF-RAT-05: agent-turn request-contract gating through ide-adapter.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { type AgenticIde, createOpenCodeAdapter, createOpenCodeToolHost, runHook, type ToolHost, translateOpenCodePayload } from "@cmoniq/cmoniq-ide-adapter"

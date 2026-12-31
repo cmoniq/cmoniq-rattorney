@@ -161,7 +161,7 @@ function makeItem(overrides: Partial<TaskOverviewItem> & { id: string; title: st
   }
 }
 
-describe("rattorney UI triage views, canonical folding, handoff parity, and attention budget (SRQ-RAT-212, SRQ-RAT-213)", () => {
+describe("rattorney UI triage views, canonical folding, handoff parity, and attention budget (SRQ-RAT-212, SRQ-RAT-213, WF-RAT-03)", () => {
   it("contains zero continuous infinite rest animations in page.css (SRQ-RAT-212)", () => {
     const css = readFileSync(join(PACKAGE_ROOT, "page", "page.css"), "utf8")
     assert.equal(css.includes("live-dot-pulse"), false)

@@ -194,7 +194,7 @@ async function seedSessions(store: MemoryStore): Promise<void> {
   }
 }
 
-describe("rattorney UI local live session control via ide-adapter (SRQ-RAT-216)", () => {
+describe("rattorney UI local live session control via ide-adapter (SRQ-RAT-216, WF-RAT-01)", () => {
   it("exposes GET /api/live/local with TTL cache, 405 on mutations, and localControl enrichment on /api/requests and /api/sessions/:id", async () => {
     const store = new MemoryStore()
     await store.init()

@@ -14,7 +14,7 @@ import type { IncidentOverviewResponse, MemoryOverviewResponse } from "../src/ui
 
 const FIXTURE_AUTH = ["test", "conflict", "fixture"].join("-")
 
-describe("rattorney UI parked conflict inspector and read-only incidents/memories endpoints", () => {
+describe("rattorney UI parked conflict inspector and read-only incidents/memories endpoints (WF-RAT-04)", () => {
   it("exposes sanitized parked conflict summaries and CLI resolution commands in backend status", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rat-ui-conflicts-"))
     try {

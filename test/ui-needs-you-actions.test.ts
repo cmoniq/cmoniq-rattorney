@@ -30,7 +30,7 @@ function makeOpenMessage(overrides: Partial<MessageRecord> & { id: string; sessi
 }
 
 describe("rattorney UI Option 1A resolution routes and Needs you now pathways (SRQ-RAT-213, SRQ-RAT-214)", () => {
-  it("concludes open live requests via CSRF-guarded POST /api/requests/:id/close and refuses bad auth/payloads", async () => {
+  it("concludes open live requests via CSRF-guarded POST /api/requests/:id/close and refuses bad auth/payloads (WF-RAT-01)", async () => {
     const store = new MemoryStore()
     await store.init()
     const reqId = "2026-12-30T09-50-00-000Z_r1"
@@ -106,7 +106,7 @@ describe("rattorney UI Option 1A resolution routes and Needs you now pathways (S
     }
   })
 
-  it("updates verification checks via POST /api/tasks/:id/verification with active-lease 409 fencing and keeps non-allowlisted routes 405", async () => {
+  it("updates verification checks via POST /api/tasks/:id/verification with active-lease 409 fencing and keeps non-allowlisted routes 405 (WF-RAT-02)", async () => {
     const store = new MemoryStore()
     await store.init()
     const work = new WorkEngine(store)
@@ -193,7 +193,7 @@ describe("rattorney UI Option 1A resolution routes and Needs you now pathways (S
     }
   })
 
-  it("resolves parked offline conflicts via CSRF-guarded POST /api/backend/conflicts/resolve", async () => {
+  it("resolves parked offline conflicts via CSRF-guarded POST /api/backend/conflicts/resolve (WF-RAT-04)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rattorney-ui-conflict-resolve-"))
     try {
       const board = new MemoryStore()

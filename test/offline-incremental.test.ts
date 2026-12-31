@@ -331,6 +331,7 @@ test("the CouchDB board answers the change feed with the revisions and the tombs
     tasksDb,
     incidentsDb: `rattorney_test_feed_incidents_${suffix}`,
     memoriesDb: `rattorney_test_feed_memories_${suffix}`,
+    workersDb: `rattorney_test_feed_workers_${suffix}`,
     timeoutMs: 5000,
   })
   t.after(async () => {

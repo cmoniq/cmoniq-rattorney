@@ -8,7 +8,7 @@ import { isCommitFormatEnabled, loadConfig, MemoryStore, runCli, runCommitMsgHoo
 import { git, initScratchRepo } from "./cli-helpers.js"
 import { runCliCapture } from "./work-cli-helpers.js"
 
-// --- commit-msg-gate.test.ts ---
+// --- commit-msg-gate.test.ts (WF-RAT-07) ---
 {
 /**
  * Proves TST-RAT-149: optional declarative `commit-msg` syntax & bidirectional path-area gate,

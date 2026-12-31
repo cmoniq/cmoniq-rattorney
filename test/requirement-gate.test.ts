@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { recordRequirementSearch } from "../src/adapters/requirement-turn.js"
 
-// --- requirement-gate.test.ts ---
+// --- requirement-gate.test.ts (WF-RAT-05) ---
 {
 /**
  * TST-RAT-188: the requirement gate of a reading.

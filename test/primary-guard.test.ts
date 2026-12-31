@@ -1,3 +1,4 @@
+// Proves WF-RAT-07: primary checkout dirty-file protection and lossless auto-realign.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"

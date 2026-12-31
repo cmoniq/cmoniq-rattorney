@@ -1,3 +1,4 @@
+// Proves WF-RAT-05: scoped blockedPaths vs unscoped fail-closed blocking questions.
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"

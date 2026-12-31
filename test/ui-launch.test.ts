@@ -144,7 +144,7 @@ function runDetachedShell(
   })
 }
 
-describe("rattorney UI CSRF-protected IDE session launcher", () => {
+describe("rattorney UI CSRF-protected IDE session launcher (WF-RAT-03)", () => {
   afterEach(() => {
     while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true })
   })

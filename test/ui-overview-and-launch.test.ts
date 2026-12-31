@@ -120,7 +120,7 @@ function makeItem(overrides: Partial<TaskOverviewItem> & { id: string; title: st
   }
 }
 
-describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Live correlation (SRQ-RAT-212, SRQ-RAT-213)", () => {
+describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Live correlation (SRQ-RAT-212, SRQ-RAT-213, WF-RAT-03)", () => {
   it("renders lean Overview briefing, pool-labeled Quotapus options, card Hand back/Launch actions, and interactive/supervisor dispatch", async () => {
     await withStubDom(async () => {
       const overviewMod = await import(new URL("../page/render-overview.js", import.meta.url).href)

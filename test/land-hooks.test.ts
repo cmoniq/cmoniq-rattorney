@@ -1,3 +1,4 @@
+// Proves WF-RAT-07: serialized repo land lock and before/after_rebase/after/after_unlocked hooks.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"

@@ -8,7 +8,7 @@ import { MemoryStore, WorkEngine } from "../src/index.js"
 import { deriveShortTaskId } from "../src/core/task-short-id.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
-// --- task-landing.test.ts ---
+// --- task-landing.test.ts (WF-RAT-06) ---
 {
 test("TST-RAT-043: completion waits for the task patch on main even from another branch", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "task-landing-"))

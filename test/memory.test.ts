@@ -162,6 +162,7 @@ test("the CouchDB store holds a memory the same way, and every store reaches it"
     tasksDb: `rattorney_test_tasks_${suffix}`,
     incidentsDb: `rattorney_test_incidents_${suffix}`,
     memoriesDb: `rattorney_test_mem_${suffix}`,
+    workersDb: `rattorney_test_workers_${suffix}`,
     timeoutMs: 5000,
   })
   const storeB = new CouchDBStore({
@@ -173,6 +174,7 @@ test("the CouchDB store holds a memory the same way, and every store reaches it"
     tasksDb: `rattorney_test_tasks_${suffix}`,
     incidentsDb: `rattorney_test_incidents_${suffix}`,
     memoriesDb: `rattorney_test_mem_${suffix}`,
+    workersDb: `rattorney_test_workers_${suffix}`,
     timeoutMs: 5000,
   })
   t.after(async () => {

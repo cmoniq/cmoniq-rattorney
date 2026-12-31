@@ -1,3 +1,4 @@
+// Proves WF-RAT-07: rattorney land preconditions, conflict backup ref, and ledger rebase continuity.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"

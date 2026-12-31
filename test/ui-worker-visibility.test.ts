@@ -17,7 +17,7 @@ import {
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 
-describe("rattorney ui external task links & conditional Workers strip (SRQ-RAT-231)", () => {
+describe("rattorney ui external task links & conditional Workers strip (SRQ-RAT-231, WF-RAT-04)", () => {
   it("exposes task links on /api/tasks and /api/tasks/:id and conditional worker views on /api/workers", async () => {
     const store = new MemoryStore()
     const work = new WorkEngine(store)

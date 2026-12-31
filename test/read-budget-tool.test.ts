@@ -6,15 +6,16 @@
  */
 
 import { strict as assert } from "node:assert"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { createAntigravityAdapter, createClaudeCodeAdapter, createOpenCodeAdapter, runHook } from "@cmoniq/cmoniq-ide-adapter"
+import { createAntigravityAdapter, createClaudeCodeAdapter, createOpenCodeAdapter, loadRegisteredIdeTools, runHook } from "@cmoniq/cmoniq-ide-adapter"
 import { createDefaultReadBudgetTool, createReadBudgetTool } from "../src/adapters/read-budget-tool.js"
 import { readLimitOf } from "../src/adapters/read-budget.js"
 import { createSessionContractTool } from "../src/adapters/session-contract-tool.js"
+import { registerRattorney } from "../src/skills/registry-entry.js"
 import { DEFAULT_CHARTER } from "../src/charter/default-charter.js"
 import { DEFAULT_FEATURES } from "../src/charter/features.js"
 import { RequestContractEngine } from "../src/core/engine.js"
@@ -458,4 +459,169 @@ test("exhausted opt-in read budget still allows rattorney MCP tools, lazy schema
     },
   })
   assert.match(JSON.stringify(otherMcpRefused.answer), /"permissionDecision":"deny"/)
+})
+
+test("registerRattorney + loadRegisteredIdeTools enforces opt-in limit on attach-capable hosts and allows Antigravity past limit", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "rattorney-registry-hooks-"))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+
+  const configDir = join(tmp, "config")
+  const registryPath = join(tmp, "cmoniq-tools.json")
+  mkdirSync(configDir, { recursive: true })
+  const envOverrides: Record<string, string> = {
+    RATTORNEY_CONFIG_DIR: configDir,
+    RATTORNEY_STORE_BACKEND: "local",
+    RATTORNEY_SQLITE_PATH: join(tmp, "store.sqlite"),
+    RATTORNEY_READ_BUDGET_DIR: join(tmp, "read-budget"),
+    RATTORNEY_REQUIREMENT_SEARCH_DIR: join(tmp, "requirement-search"),
+    CMONIQ_TOOLS_FILE: registryPath,
+  }
+  const previousEnv = Object.fromEntries(Object.keys(envOverrides).map((key) => [key, process.env[key]]))
+  Object.assign(process.env, envOverrides)
+  t.after(() => {
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  registerRattorney(process.env, registryPath)
+
+  // 1. Default charter (limit: 0): both hooks load from cmoniq-tools.json and reads stay unlimited.
+  const defaultTools = await loadRegisteredIdeTools({ env: process.env })
+  assert.deepEqual(
+    defaultTools.map((tool) => tool.id),
+    ["rattorney-session-contract", "rattorney-read-budget"],
+  )
+  const ccAdapter = createClaudeCodeAdapter()
+  const ccDefaultSession = "ses_reg_default_cc"
+  await runHook({
+    adapter: ccAdapter,
+    tools: defaultTools,
+    payload: {
+      hook_event_name: "UserPromptSubmit",
+      session_id: ccDefaultSession,
+      prompt: "inspect the workspace",
+      cwd: tmp,
+    },
+  })
+  for (let i = 1; i <= 5; i++) {
+    const before = await runHook({
+      adapter: ccAdapter,
+      tools: defaultTools,
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: ccDefaultSession,
+        tool_name: "Read",
+        tool_input: { file_path: join(tmp, `file-${i}.txt`) },
+        cwd: tmp,
+      },
+    })
+    assert.equal(before.stdout.includes("deny"), false, `default charter read ${i} must pass`)
+  }
+
+  // 2. Opt-in positive limit (limit: 2): Claude Code confirms warning delivery via onHandoff and refuses read 3;
+  //    Antigravity cannot carry attach so read 3 stays allowed.
+  writeFileSync(
+    join(configDir, "charter.json"),
+    JSON.stringify({
+      schema_version: 1,
+      clauses: [{ id: "contract.reads-before-reading", limit: 2 }],
+    }),
+    "utf8",
+  )
+  const limitedTools = await loadRegisteredIdeTools({ env: process.env })
+  assert.equal(typeof limitedTools[1]?.onHandoff, "function", "loaded read-budget hook must retain onHandoff")
+
+  const ccLimitedSession = "ses_reg_limited_cc"
+  await runHook({
+    adapter: ccAdapter,
+    tools: limitedTools,
+    payload: {
+      hook_event_name: "UserPromptSubmit",
+      session_id: ccLimitedSession,
+      prompt: "check config",
+      cwd: tmp,
+    },
+  })
+  for (let i = 1; i <= 2; i++) {
+    const before = await runHook({
+      adapter: ccAdapter,
+      tools: limitedTools,
+      payload: {
+        hook_event_name: "PreToolUse",
+        session_id: ccLimitedSession,
+        tool_name: "Read",
+        tool_input: { file_path: join(tmp, `optin-${i}.txt`) },
+        cwd: tmp,
+      },
+    })
+    assert.equal(before.stdout.includes("deny"), false, `Claude Code opt-in read ${i} of 2 must pass`)
+    const after = await runHook({
+      adapter: ccAdapter,
+      tools: limitedTools,
+      payload: {
+        hook_event_name: "PostToolUse",
+        session_id: ccLimitedSession,
+        tool_name: "Read",
+        tool_input: { file_path: join(tmp, `optin-${i}.txt`) },
+        tool_response: { content: "ok" },
+        cwd: tmp,
+      },
+    })
+    assert.match(after.stdout, /read \d+ of 2/, `Claude Code read ${i} must carry attach warning`)
+  }
+  const ccRead3 = await runHook({
+    adapter: ccAdapter,
+    tools: limitedTools,
+    payload: {
+      hook_event_name: "PreToolUse",
+      session_id: ccLimitedSession,
+      tool_name: "Read",
+      tool_input: { file_path: join(tmp, "optin-3.txt") },
+      cwd: tmp,
+    },
+  })
+  assert.match(ccRead3.stdout, /"permissionDecision":"deny"/, "Claude Code read 3 past opt-in limit must refuse")
+  assert.match(ccRead3.stdout, /the read is not allowed/, "refusal must come from read-budget hook")
+
+  const agAdapter = createAntigravityAdapter()
+  const agLimitedSession = "ses_reg_limited_ag"
+  await runHook({
+    adapter: agAdapter,
+    tools: limitedTools,
+    payload: {
+      hookEventName: "PreInvocation",
+      conversationId: agLimitedSession,
+      invocationNum: 0,
+      lastUserInput: "check config on antigravity",
+      cwd: tmp,
+    },
+  })
+  for (let i = 1; i <= 3; i++) {
+    const before = await runHook({
+      adapter: agAdapter,
+      tools: limitedTools,
+      payload: {
+        hookEventName: "PreToolUse",
+        conversationId: agLimitedSession,
+        cwd: tmp,
+        toolCall: { id: `ag-${i}`, name: "read_file", args: { Path: join(tmp, `ag-${i}.txt`) } },
+      },
+    })
+    assert.equal(before.stdout.includes("deny"), false, `Antigravity read ${i} must pass without confirmed warning`)
+    const after = await runHook({
+      adapter: agAdapter,
+      tools: limitedTools,
+      payload: {
+        hookEventName: "PostToolUse",
+        conversationId: agLimitedSession,
+        cwd: tmp,
+        toolCall: { id: `ag-${i}`, name: "read_file", args: { Path: join(tmp, `ag-${i}.txt`) } },
+        toolResult: { output: "ok" },
+      },
+    })
+    const rbOutcome = after.outcomes.find((o) => o.tool === "rattorney-read-budget")
+    assert.equal(rbOutcome?.actions[0]?.status, "uncarried", `Antigravity read ${i} attach must be uncarried`)
+  }
 })

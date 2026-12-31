@@ -45,6 +45,7 @@ test("E2E invariant: prompt -> reading -> work -> validation -> approval -> real
   const tasksDb = `rattorney_test_${suffix}_tasks`
   const incidentsDb = `rattorney_test_${suffix}_incidents`
   const memoriesDb = `rattorney_test_${suffix}_memories`
+  const workersDb = `rattorney_test_${suffix}_workers`
 
   const fixture = await startCouchdbFixture()
   if (!fixture) {
@@ -61,6 +62,7 @@ test("E2E invariant: prompt -> reading -> work -> validation -> approval -> real
     tasksDb,
     incidentsDb,
     memoriesDb,
+    workersDb,
     timeoutMs: 3000,
   })
 

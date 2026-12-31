@@ -72,7 +72,7 @@ function makeLiveSnapshot(
   }
 }
 
-describe("SRQ-RAT-217 opt-in passive no-reply default (Decision 3A)", () => {
+describe("SRQ-RAT-217 opt-in passive no-reply default (Decision 3A, WF-RAT-05)", () => {
   it("validates strict onNoReply allowlist, refuses completed verdicts and invalid shapes across CLI and MCP", async () => {
     // Boundary & malformed inputs
     assert.equal(parseNoReplyDefault(null, T0_ISO).ok, false)

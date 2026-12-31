@@ -4,7 +4,7 @@ import { MemoryStore } from "../src/store/memory.js"
 import { DEFAULT_MODELS_CACHE_TTL_MS } from "../src/ui/launch-quotapus.js"
 import { startRattorneyUiServer } from "../src/ui/server.js"
 
-describe("rattorney UI quotapus slider endpoint", () => {
+describe("rattorney UI quotapus slider endpoint (WF-RAT-03)", () => {
   it("serves read-only GET /api/quotapus with structured burn-pace and excluded limits, rejecting mutations", async () => {
     const store = new MemoryStore()
     await store.init()

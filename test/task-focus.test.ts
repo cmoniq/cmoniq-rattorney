@@ -10,7 +10,7 @@ import { publishCatalog, seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 import { readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
 
-// --- task-focus.test.ts ---
+// --- task-focus.test.ts (WF-RAT-06) ---
 {
 const CATALOG: AbilityCatalogData = {
   abilities: [

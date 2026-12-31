@@ -58,7 +58,7 @@ async function seedComposerWorld() {
   }
 }
 
-describe("rattorney UI two-step multi-task Launch Composer and quotapus wiring", () => {
+describe("rattorney UI two-step multi-task Launch Composer and quotapus wiring (WF-RAT-03)", () => {
   it("builds coordinated multi-task prompts and appends extra instructions cleanly", async () => {
     const { task1, task2 } = await seedComposerWorld()
     const combined = buildTaskLaunchPrompt([task1, task2], "Run unit tests before landing.")

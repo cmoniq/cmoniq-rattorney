@@ -1,3 +1,4 @@
+// Proves WF-RAT-08: rattorney init, update, doctor, uninstall, and rizzler skill sync lifecycle.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -127,7 +128,11 @@ test("the install writes the configuration, the store, the charter and the skill
     assert.deepEqual(entry.mcpServer?.args, ["mcp"])
     assert.equal(entry.mcpServer?.ideOverrides?.["claude-code"]?.alwaysLoad, true)
     assert.deepEqual(entry.mcpServer?.ideOverrides?.["codex"]?.args, ["mcp", "--require-session"])
+    assert.equal(entry.ideHooks?.length, 2, "rattorney registers both session-contract and read-budget hooks")
+    assert.equal(entry.ideHooks?.[0]?.id, "rattorney")
     assert.equal(entry.ideHooks?.[0]?.create, "createDefaultSessionContractTool")
+    assert.equal(entry.ideHooks?.[1]?.id, "rattorney-read-budget")
+    assert.equal(entry.ideHooks?.[1]?.create, "createDefaultReadBudgetTool")
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true, "Claude Code plugin slot was not installed")
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
@@ -339,11 +344,29 @@ test("the update moves the configurations to the current format and leaves the d
       writeFileSync(join(machine.skillsDir, expectedSkills[1]!, "SKILL.md"), "drifted skill content\n", "utf8")
     }
 
+    // Downgrade ideHooks to the legacy single-hook shape and verify update restores the read-budget hook too.
+    const legacyRegistry = readCmoniqToolsRegistry(machine.registryPath)
+    const legacyEntry = legacyRegistry.tools["rattorney"]
+    if (legacyEntry?.ideHooks?.[0]) {
+      const updatedTools = {
+        ...legacyRegistry.tools,
+        rattorney: { ...legacyEntry, ideHooks: [legacyEntry.ideHooks[0]] },
+      }
+      writeFileSync(
+        machine.registryPath,
+        `${JSON.stringify({ ...legacyRegistry, tools: updatedTools }, null, 2)}\n`,
+        "utf8",
+      )
+    }
+
     const code = await withMachine(machine, async () => await runCli(["update", "--json"]))
     assert.equal(code, 0)
     assert.ok(existsSync(configPath(machine.env)), "the configuration of the user went away")
     const entry = readCmoniqToolsRegistry(machine.registryPath).tools["rattorney"]
     assert.ok(entry, "rattorney is not in the registry of the tools of the machine")
+    assert.equal(entry.ideHooks?.length, 2, "update did not restore the read-budget IDE hook")
+    assert.equal(entry.ideHooks?.[0]?.create, "createDefaultSessionContractTool")
+    assert.equal(entry.ideHooks?.[1]?.create, "createDefaultReadBudgetTool")
     assert.equal(entry.inputsHash, entryBefore.inputsHash, "the delivery through rizzler changed the hash of the inputs")
     assert.equal(existsSync(pluginSlotRoot("claude-code", machine.env)), true)
 

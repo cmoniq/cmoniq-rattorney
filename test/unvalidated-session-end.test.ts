@@ -74,7 +74,7 @@ async function callMcp(
   }
 }
 
-describe("SRQ-RAT-228: task-close unvalidated-request guard", () => {
+describe("SRQ-RAT-228: task-close unvalidated-request guard (WF-RAT-06)", () => {
   it("refuses closing a task as completed when the calling session has an open unvalidated task-linked request (full id, short id, or requestIds) and allows after validation", async () => {
     const store = new MemoryStore()
     const session = "bb8666b6-1896-4ab0-81ee-c25abfe8e121"

@@ -33,7 +33,7 @@ function makeStubSharedStore(endpoint: string, healthResponse: StoreHealth): Sto
   })
 }
 
-describe("rattorney UI backend topology & live status indicator", () => {
+describe("rattorney UI backend topology & live status indicator (WF-RAT-04)", () => {
   it("strips credentials, query strings, and fragments from URL endpoints while preserving paths", () => {
     const withAuth = ["http://", "u", ":", "p", "@", "db.example.test:5984/rattorney/?k=1#frag"].join("")
     assert.equal(sanitizeEndpoint(withAuth), "http://db.example.test:5984/rattorney")

@@ -317,14 +317,6 @@ export function createDefaultReadBudgetTool(): Tool {
   } catch {
     // Fail open when configuration cannot be read.
   }
-  const store = resolveDefaultStore()
-  const reqcoonActive = isReqcoonActive(features)
-  const engine = new RequestContractEngine(
-    store,
-    new WorkEngine(store),
-    reqcoonActive ? requirementProjectsFor(process.cwd()) : undefined,
-    reqcoonActive ? createRequirementLookup({ root: process.cwd() }) : undefined,
-  )
   let limit = 0
   if (features.requests) {
     try {
@@ -334,5 +326,19 @@ export function createDefaultReadBudgetTool(): Tool {
       limit = 0
     }
   }
+  if (limit <= 0) {
+    return {
+      id: "rattorney-read-budget",
+      handle: () => [],
+    }
+  }
+  const store = resolveDefaultStore()
+  const reqcoonActive = isReqcoonActive(features)
+  const engine = new RequestContractEngine(
+    store,
+    new WorkEngine(store),
+    reqcoonActive ? requirementProjectsFor(process.cwd()) : undefined,
+    reqcoonActive ? createRequirementLookup({ root: process.cwd() }) : undefined,
+  )
   return createReadBudgetTool({ engine, limit, stateDir: defaultReadBudgetStateDir() })
 }

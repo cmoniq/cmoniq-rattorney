@@ -33,7 +33,7 @@ function makeMessage(overrides: Partial<MessageRecord> & { id: string; session: 
   }
 }
 
-describe("rattorney UI live requests visualization API and SSE stream", () => {
+describe("rattorney UI live requests visualization API and SSE stream (WF-RAT-01)", () => {
   it("groups active sessions, prioritizes attention phases, and excludes concluded/chat-only messages", () => {
     const taskId = "task:2026-12-26T12-00-00-000Z-ui-polish"
     const messages: MessageRecord[] = [

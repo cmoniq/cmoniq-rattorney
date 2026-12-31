@@ -7,7 +7,7 @@ import { sweepOrphanTempFiles, writeJsonAtomic } from "../src/store/offline/file
 import { AT, incident, makeClient, memory, portOf, scratchDir, SERVICE_TOKEN, SESSION, startBoard, task } from "./offline-fixtures.js"
 import { captureStreams } from "./cli-capture.js"
 
-// --- offline-cache.test.ts ---
+// --- offline-cache.test.ts (WF-RAT-08) ---
 {
 /**
  * Proves TST-RAT-128, TST-RAT-129, TST-RAT-130 — shared work-item offline caching (`tasks`,

@@ -24,7 +24,7 @@ const SUP_READ_KEY = "sup-read-key-workers-test-02"
 const SUP_KEY = "sup-write-key-workers-test-03"
 const DECIDE_KEY = "decide-key-workers-test-04"
 
-describe("External worker status heartbeats (SRQ-RAT-230)", () => {
+describe("External worker status heartbeats (SRQ-RAT-230, WF-RAT-08)", () => {
   it("enforces PUT /supervise/workers/:id auth, strict allowlist, server-stamped heartbeatAt, stale detection, and GET /api/workers read-only 405", async () => {
     const store = new MemoryStore()
     const work = new WorkEngine(store)

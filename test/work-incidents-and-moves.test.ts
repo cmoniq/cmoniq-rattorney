@@ -197,6 +197,7 @@ test("the CouchDB store persists tasks and incidents like the memory store", asy
     tasksDb: `rattorney_test_work_tasks_${suffix}`,
     incidentsDb: `rattorney_test_work_incidents_${suffix}`,
     memoriesDb: `rattorney_test_work_memories_${suffix}`,
+    workersDb: `rattorney_test_work_workers_${suffix}`,
     timeoutMs: 5000,
   })
 

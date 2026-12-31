@@ -74,7 +74,7 @@ async function httpCall(
   })
 }
 
-describe("TST-RAT-210: structured task handoff validation, atomic release, clearing, and history", () => {
+describe("TST-RAT-210: structured task handoff validation, atomic release, clearing, and history (WF-RAT-06)", () => {
   it("validates every field strictly and refuses malformed handoffs across engine, schema, CLI, and MCP", async () => {
     const store = new MemoryStore()
     const work = new WorkEngine(store)

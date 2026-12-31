@@ -1,3 +1,4 @@
+// Proves WF-RAT-05: persistent open and lifted request holds across turns and sessions.
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"

@@ -1,3 +1,4 @@
+// Proves WF-RAT-08: constant-time narrow bearer token auth and /supervise/* scope isolation.
 import assert from "node:assert/strict"
 import test from "node:test"
 import {

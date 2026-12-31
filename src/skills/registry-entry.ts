@@ -35,6 +35,15 @@ const RATTORNEY_HOOK_FACTORY = "createDefaultSessionContractTool"
 /** Relative build path from the rizzdeck folder to the default IDE hook module. */
 const RATTORNEY_HOOK_MODULE_REL = "../dist/src/adapters/create-default-session-contract-tool.js"
 
+/** Hook identifier for rattorney's default IDE pre-reading read-budget hook (SRQ-RAT-140). */
+const RATTORNEY_READ_BUDGET_HOOK_ID = "rattorney-read-budget"
+
+/** Exported factory name for rattorney's default IDE pre-reading read-budget hook (SRQ-RAT-140). */
+const RATTORNEY_READ_BUDGET_HOOK_FACTORY = "createDefaultReadBudgetTool"
+
+/** Relative build path from the rizzdeck folder to the default IDE read-budget hook module. */
+const RATTORNEY_READ_BUDGET_HOOK_MODULE_REL = "../dist/src/adapters/read-budget-tool.js"
+
 /**
  * The permissions an agent needs to use rattorney: the tools of its MCP server.
  *
@@ -120,13 +129,18 @@ function namesAgentPermissions(entry: CmoniqToolEntry): boolean {
   )
 }
 
-/** Default IDE hook entry for rattorney's session contract tool. */
+/** Default IDE hook entries for rattorney's session-contract and read-budget tools (SRQ-RAT-140). */
 export function rattorneyDefaultIdeHooks(rizzdeck: string = rattorneyRizzdeckDir()): readonly CmoniqIdeHook[] {
   return [
     {
       id: RATTORNEY_TOOL,
       entry: resolve(rizzdeck, RATTORNEY_HOOK_MODULE_REL),
       create: RATTORNEY_HOOK_FACTORY,
+    },
+    {
+      id: RATTORNEY_READ_BUDGET_HOOK_ID,
+      entry: resolve(rizzdeck, RATTORNEY_READ_BUDGET_HOOK_MODULE_REL),
+      create: RATTORNEY_READ_BUDGET_HOOK_FACTORY,
     },
   ]
 }

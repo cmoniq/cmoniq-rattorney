@@ -82,7 +82,7 @@ async function seedHandoffTasks() {
   }
 }
 
-describe("rattorney UI narrow CSRF-guarded handoff actions (SRQ-RAT-214)", () => {
+describe("rattorney UI narrow CSRF-guarded handoff actions (SRQ-RAT-214, WF-RAT-02)", () => {
   it("records, updates, and clears handoffs via POST/DELETE /api/tasks/:id/handoff with immediate cache refresh", async () => {
     const { store, openTask, expiredClaimTask } = await seedHandoffTasks()
     const server = await startRattorneyUiServer({
