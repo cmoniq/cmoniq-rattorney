@@ -150,6 +150,17 @@ function evaluateForPrimaryRoot(
   const { linkDirs, safeCommands } = worktreeExemptionsOf(primaryRoot, worktreeDeclared)
   const ownWorktreeRoot = ctx.facts && !ctx.facts.isPrimaryCheckout ? resolve(ctx.facts.repoRoot) : undefined
   const exemptPaths = ownWorktreeIndexLockPaths(ctx, primaryRoot)
+  let cachedPrimaryFacts = knownPrimaryFacts
+  const resolvePrimaryFacts = (): WorktreeFacts => {
+    cachedPrimaryFacts ??= ctx.resolveFacts(primaryRoot) ?? {
+      repoRoot: primaryRoot,
+      repoCommon: ctx.facts?.repoCommon ?? join(primaryRoot, ".git"),
+      gitDir: join(primaryRoot, ".git"),
+      branch: "",
+      isPrimaryCheckout: true,
+    }
+    return cachedPrimaryFacts
+  }
   const write = findPrimaryCheckoutWrite({
     tool: ctx.tool,
     input: ctx.input,
@@ -158,6 +169,7 @@ function evaluateForPrimaryRoot(
     linkDirs,
     exemptPaths,
     safeCommands,
+    primaryBranch: () => resolvePrimaryFacts().branch || undefined,
     rawWrittenPaths: ctx.rawWrittenPaths,
     isNestedGitRepo: (absPath, root) => {
       if (ownWorktreeRoot) {
@@ -169,15 +181,7 @@ function evaluateForPrimaryRoot(
   })
   if (!write) return { verdict: { action: "allow" } }
 
-  const primaryFacts: WorktreeFacts =
-    knownPrimaryFacts ??
-    ctx.resolveFacts(primaryRoot) ?? {
-      repoRoot: primaryRoot,
-      repoCommon: ctx.facts?.repoCommon ?? join(primaryRoot, ".git"),
-      gitDir: join(primaryRoot, ".git"),
-      branch: "",
-      isPrimaryCheckout: true,
-    }
+  const primaryFacts = resolvePrimaryFacts()
   const mode = ctx.checkoutGuardModeOf(primaryFacts, worktreeDeclared)
   if (mode === "off") return { verdict: { action: "allow" } }
   const sessionWorktree = findSessionWorktree(primaryRoot, ctx.sessionId, ctx.facts)

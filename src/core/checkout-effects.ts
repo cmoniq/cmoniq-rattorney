@@ -24,6 +24,7 @@ import {
   type ShellText,
 } from "@cmoniq/cmoniq-ide-adapter"
 import { partsWithDirectory, type ShellPart } from "./command-scope.js"
+import { isMainPullGit } from "./checkout-main-pull.js"
 import {
   classifySshForCheckout,
   curlOutputs,
@@ -63,19 +64,40 @@ const FILELESS_COMMANDS = new Set([
 /** The head of a function: its body is judged where it stands. */
 const FUNCTION_HEAD = /^([A-Za-z_][\w-]*)\s*\(\)?\s*(?:\{\s*|$)/
 
+/** Branch value or lazy resolver for the primary checkout's current branch. */
+export type PrimaryBranchSource = string | (() => string | undefined)
+
+/** Optional checkout context used when judging shell effects. */
+export interface ShellEffectsOptions {
+  /** Current branch of the primary checkout (e.g. `"main"`), or a lazy resolver, when known. */
+  readonly primaryBranch?: PrimaryBranchSource | undefined
+}
+
 /** What one reading of a command shares between its parts. */
 interface Reading {
   readonly variables: ShellVariables
   readonly safeCommands: readonly string[]
+  /** Current branch of the primary checkout, or lazy resolver, when known. */
+  readonly primaryBranch: PrimaryBranchSource | undefined
   /** The functions the command defines, with the directory their body was judged in. */
   readonly functions: Map<string, string | undefined>
 }
 
 /** The places a shell command writes to (empty when strictly proven read-only for the checkout). */
-export function shellEffects(command: string, cwd: string, safeCommands: readonly string[] = []): CheckoutEffect[] {
+export function shellEffects(
+  command: string,
+  cwd: string,
+  safeCommands: readonly string[] = [],
+  options?: ShellEffectsOptions,
+): CheckoutEffect[] {
   const read = readShellText(command)
   if (!read) return [uncertainEffect(command, cwd)]
-  return effectsOf(read, cwd, { variables: new ShellVariables(), safeCommands, functions: new Map() })
+  return effectsOf(read, cwd, {
+    variables: new ShellVariables(),
+    safeCommands,
+    primaryBranch: options?.primaryBranch,
+    functions: new Map(),
+  })
 }
 
 function effectsOf(read: ShellText, dir: string | undefined, reading: Reading): CheckoutEffect[] {
@@ -106,17 +128,18 @@ function partEffects({ text, dir, shellDir, heredocs }: ShellPart, reading: Read
   if (!invocation) return redirected
   // A function was judged with its body, as long as it is called in the same directory.
   if (reading.functions.has(invocation.name) && reading.functions.get(invocation.name) === dir) return redirected
-  return [...redirected, ...invocationEffects(taken.command, invocation, dir, reading.safeCommands, heredocs.at(-1))]
+  return [...redirected, ...invocationEffects(taken.command, invocation, dir, reading, heredocs.at(-1))]
 }
 
 function invocationEffects(
   command: string,
   invocation: Invocation,
   dir: string | undefined,
-  safeCommands: readonly string[],
+  reading: Reading,
   heredoc?: HeredocBody,
 ): CheckoutEffect[] {
   const { name, args } = invocation
+  const { safeCommands } = reading
   if (name === "rattorney" || safeCommands.includes(name) || FILELESS_COMMANDS.has(name)) return []
   const operands = args.filter((arg) => !arg.startsWith("-"))
   const place = (words: readonly string[]) => words.flatMap((word) => placeEffect(command, word, dir))
@@ -146,27 +169,123 @@ function invocationEffects(
   if (name === "sed" && classifySed(args) === "write" && !args.some((arg) => /^(?:-\w*[ef]|--expression|--file)/.test(arg)) && operands.length > 1) {
     return place(operands.slice(1))
   }
-  if (name === "xargs") return xargsEffects(command, args, dir, safeCommands)
+  if (name === "xargs") return xargsEffects(command, args, dir, reading)
+  if (isWslInvocation(name)) {
+    const unwrapped = wslEffects(args, dir, reading)
+    if (unwrapped !== undefined) return unwrapped
+  }
   if (isVersionOrHelpProbe(name, args)) return []
   if (isReadingJsPackageQuery(name, args)) return []
   if (isReadingLinter(name, args)) return []
   if ((name === "python" || name === "python3") && isReadingPython(command, args, heredoc)) return []
-  if (name === "git" && isCheckoutNeutralGit(args)) return []
+  if (name === "git" && isCheckoutNeutralGit(args, reading.primaryBranch)) return []
   const commandClass = classifyCommand(command)
   if (commandClass === "read") return []
   return commandClass === "write" ? [knownWriteEffect(command, dir)] : [uncertainEffect(command, dir)]
 }
 
-/** `git fetch` moves only remote branches, which all worktrees share; `clean -n` only lists. */
-function isCheckoutNeutralGit(args: string[]): boolean {
+/** `git fetch` moves only remote branches; `clean -n` only lists; pulling `main` is exempt from the primary-checkout guard. */
+function isCheckoutNeutralGit(args: string[], primaryBranch: PrimaryBranchSource | undefined): boolean {
   const { sub, rest } = gitSubCommand(args)
   // A refspec with a colon writes a local branch.
   if (sub === "fetch") return !rest.some((arg) => arg.includes(":") && !arg.includes("://") && !arg.includes("@"))
+  if (sub === "pull") {
+    const resolvedBranch = typeof primaryBranch === "function" ? primaryBranch() : primaryBranch
+    return isMainPullGit(args, resolvedBranch)
+  }
   return sub === "clean" && rest.some((arg) => arg === "--dry-run" || /^-[a-z]*n/.test(arg))
 }
 
+/** WSL flags that consume the following argument and only select execution context. */
+const WSL_VALUE_FLAGS = new Set(["-d", "--distribution", "-u", "--user", "--cd", "--shell-type"])
+/** WSL flags that begin direct execution of the inner command without a wrapper shell. */
+const WSL_DIRECT_EXEC_FLAGS = new Set(["-e", "--exec"])
+/** Inner shells unwrapped when invoked strictly with safe flags and `-c <script>`. */
+const WSL_INNER_SHELLS = new Set(["bash", "sh"])
+/** Long flags accepted on the inner shell before `-c <script>`. */
+const WSL_SAFE_SHELL_LONG_FLAGS = new Set(["--login", "--norc", "--noprofile"])
+/** Short flag characters accepted on the inner shell (`-i`, `-l`, `-c`). */
+const WSL_SAFE_SHELL_SHORT_CHARS = new Set(["i", "l", "c"])
+
+function isWslInvocation(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower === "wsl" || lower === "wsl.exe"
+}
+
+/**
+ * Unwrap safe `wsl` / `wsl.exe` invocations so checkout-level exemptions (such as pulling `main`)
+ * and directory scoping apply inside the wrapped Linux command. Returns `undefined` to fall back
+ * to `classifyCommand` when flags or syntax are unrecognized.
+ */
+function wslEffects(args: string[], dir: string | undefined, reading: Reading): CheckoutEffect[] | undefined {
+  let idx = 0
+  let directExec = false
+  let wslDir = dir
+  while (idx < args.length) {
+    const arg = args[idx]
+    if (arg === "--") {
+      idx += 1
+      break
+    }
+    if (WSL_DIRECT_EXEC_FLAGS.has(arg)) {
+      directExec = true
+      idx += 1
+      break
+    }
+    if (WSL_VALUE_FLAGS.has(arg)) {
+      if (idx + 1 >= args.length) return undefined
+      if (arg === "--cd") wslDir = resolveNormalizedPath(dir ?? "/", normalizeWindowsPath(args[idx + 1]))
+      idx += 2
+      continue
+    }
+    if (arg.startsWith("--") && arg.includes("=")) {
+      const flag = arg.slice(0, arg.indexOf("="))
+      if (!WSL_VALUE_FLAGS.has(flag)) return undefined
+      if (flag === "--cd") wslDir = resolveNormalizedPath(dir ?? "/", normalizeWindowsPath(arg.slice(flag.length + 1)))
+      idx += 1
+      continue
+    }
+    if (arg.startsWith("-")) return undefined
+    break
+  }
+  const innerArgs = args.slice(idx)
+  if (innerArgs.length === 0) return undefined
+  const innerProgram = innerArgs[0].slice(Math.max(innerArgs[0].lastIndexOf("/"), innerArgs[0].lastIndexOf("\\")) + 1)
+  if (WSL_INNER_SHELLS.has(innerProgram)) {
+    const shellArgs = innerArgs.slice(1)
+    let scriptIndex = -1
+    for (let i = 0; i < shellArgs.length; i += 1) {
+      const flag = shellArgs[i]
+      if (WSL_SAFE_SHELL_LONG_FLAGS.has(flag)) continue
+      if (flag.startsWith("-") && !flag.startsWith("--") && flag.length > 1) {
+        let cCount = 0
+        for (const ch of flag.slice(1)) {
+          if (!WSL_SAFE_SHELL_SHORT_CHARS.has(ch)) return undefined
+          if (ch === "c") cCount += 1
+        }
+        if (cCount > 1) return undefined
+        if (cCount === 1) {
+          scriptIndex = i + 1
+          break
+        }
+        continue
+      }
+      return undefined
+    }
+    if (scriptIndex < 0 || scriptIndex !== shellArgs.length - 1) return undefined
+    const script = shellArgs[scriptIndex]
+    if (script.includes("$") || script.includes("`")) return undefined
+    const innerRead = readShellText(script)
+    return innerRead ? effectsOf(innerRead, wslDir, reading) : undefined
+  }
+  if (!directExec) return undefined
+  const innerInvocation = unwrapInvocation(innerArgs)
+  if (!innerInvocation) return undefined
+  return invocationEffects(innerArgs.join(" "), innerInvocation, wslDir, reading)
+}
+
 /** `xargs` runs a command on words nobody sees here: known write commands stay `"write"`, others delegate. */
-function xargsEffects(command: string, args: string[], dir: string | undefined, safeCommands: readonly string[]): CheckoutEffect[] {
+function xargsEffects(command: string, args: string[], dir: string | undefined, reading: Reading): CheckoutEffect[] {
   let i = 0
   while (i < args.length && args[i].startsWith("-")) i += /^-[nPILsdEa]$/.test(args[i]) ? 2 : 1
   const inner = args.slice(i)
@@ -176,7 +295,7 @@ function xargsEffects(command: string, args: string[], dir: string | undefined, 
   if (COMMANDS_WITH_ALL_PATHS.has(invocation.name) || COMMANDS_WITH_LAST_PATH.has(invocation.name)) {
     return [knownWriteEffect(command, dir)]
   }
-  return invocationEffects(inner.join(" "), invocation, dir, safeCommands)
+  return invocationEffects(inner.join(" "), invocation, dir, reading)
 }
 
 function knownWriteEffect(part: string, dir: string | undefined): CheckoutEffect {

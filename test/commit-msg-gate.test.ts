@@ -8,7 +8,7 @@ import { isCommitFormatEnabled, loadConfig, MemoryStore, runCli, runCommitMsgHoo
 import { git, initScratchRepo } from "./cli-helpers.js"
 import { runCliCapture } from "./work-cli-helpers.js"
 
-// --- commit-msg-gate.test.ts (WF-RAT-07) ---
+// --- commit-msg-gate.test.ts ---
 {
 /**
  * Proves TST-RAT-149: optional declarative `commit-msg` syntax & bidirectional path-area gate,
@@ -243,7 +243,7 @@ test("TST-RAT-149: structured header pinpoint diagnostics and bidirectional area
   assert.equal(runCommitMsgHook(repo, { commitSha: seedSha, env }).exitCode, 1)
 })
 
-test("TST-RAT-149: E2E rattorney hook install --local --commit-msg enforces real git commit", async (t) => {
+test("TST-RAT-149, WF-RAT-07: E2E rattorney hook install --local --commit-msg enforces real git commit", async (t) => {
   const { env } = setupEnv(t)
   const repo = initScratchRepo()
   t.after(() => rmSync(repo, { recursive: true, force: true }))

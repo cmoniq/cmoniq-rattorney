@@ -275,6 +275,53 @@ describe("rattorney UI CSRF-protected IDE session launcher (WF-RAT-03)", () => {
       })
       assert.equal(wrongPortOrigin.status, 403)
 
+      // Proxied http://rattorney.localhost (port 80 and non-default proxy port) allowed only with matching X-Forwarded-Host
+      for (const badProxiedHeaders of [
+        { Origin: "http://rattorney.localhost" },
+        { Origin: "http://rattorney.localhost:9999", "X-Forwarded-Host": "rattorney.localhost", "X-Forwarded-Proto": "http" },
+        { Origin: "http://other.localhost", "X-Forwarded-Host": "other.localhost", "X-Forwarded-Proto": "http" },
+        { Origin: "http://other.localhost", "X-Forwarded-Host": "rattorney.localhost", "X-Forwarded-Proto": "http" },
+        { Origin: "https://rattorney.localhost", "X-Forwarded-Host": "rattorney.localhost", "X-Forwarded-Proto": "http" },
+        { Origin: "http://rattorney.localhost", "X-Forwarded-Host": "rattorney.localhost", "X-Forwarded-Proto": "https" },
+        {
+          Origin: `http://127.0.0.1:${server.port + 1}`,
+          "X-Forwarded-Host": `127.0.0.1:${server.port + 1}`,
+          "X-Forwarded-Proto": "http",
+        },
+      ] as ReadonlyArray<Record<string, string>>) {
+        const refusedProxied = await fetch(`${server.url}api/launch`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": server.csrfToken,
+            "Sec-Fetch-Site": "same-origin",
+            ...badProxiedHeaders,
+          },
+          body: JSON.stringify({ taskId: readyTask.id, ide: "opencode" }),
+        })
+        assert.equal(refusedProxied.status, 403)
+        assert.equal(((await refusedProxied.json()) as { error: string }).error, "forbidden_origin")
+      }
+
+      for (const validProxiedHeaders of [
+        { Origin: "http://rattorney.localhost", "X-Forwarded-Host": "rattorney.localhost", "X-Forwarded-Proto": "http" },
+        { Origin: "http://rattorney.localhost:4176", "X-Forwarded-Host": "rattorney.localhost:4176", "X-Forwarded-Proto": "http" },
+      ] as ReadonlyArray<Record<string, string>>) {
+        // Passes origin/CSRF guard and reaches body validation (400 unknown IDE without spawning)
+        const allowedProxied = await fetch(`${server.url}api/launch`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": server.csrfToken,
+            "Sec-Fetch-Site": "same-origin",
+            ...validProxiedHeaders,
+          },
+          body: JSON.stringify({ taskId: readyTask.id, ide: "vim" }),
+        })
+        assert.equal(allowedProxied.status, 400)
+        assert.equal(((await allowedProxied.json()) as { error: string }).error, "unknown_ide")
+      }
+
       const crossSite = await fetch(`${server.url}api/launch`, {
         method: "POST",
         headers: {

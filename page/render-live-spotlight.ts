@@ -1,10 +1,13 @@
 import { makeRequirementBadge } from "./cockpit-urls.js"
 import { el, formatRelativeTime, formatTimestamp, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
-import { appendNoReplyDefaultChip, appendRequestStaleSignalChips } from "./triage-badges.js"
+import {
+  appendLiveRequestContextChips,
+  buildLiveContextSummaryLine,
+  openHoldsOf,
+} from "./render-decision-context.js"
 import {
   formatCompactRequestId,
   formatConciseBranch,
-  formatLocalLiveBadge,
   phaseLabel,
   primarySessionAction,
   telemetryClassForPhase,
@@ -33,10 +36,7 @@ export function renderLiveAttentionCard(
   const top = el("div", "drawer-section-head")
   const meta = el("div", "chip-row")
   meta.appendChild(makeTelemetryTag(phaseLabel(req.phase), telemetryClassForPhase(req.phase)))
-  const liveBadge = formatLocalLiveBadge(req.localControl)
-  if (liveBadge) meta.appendChild(makeMetaChip(liveBadge.label, liveBadge.tone))
-  appendNoReplyDefaultChip(meta, req.noReplyDefault)
-  appendRequestStaleSignalChips(meta, req.staleSignals)
+  appendLiveRequestContextChips(meta, req, 4)
   if (req.ide) meta.appendChild(makeMetaChip(req.ide, "accent"))
   if (req.repoName) meta.appendChild(makeMetaChip(req.repoName))
   const idChip = el("span", "lc-mono lc-small-print", formatCompactRequestId(req.id))
@@ -44,9 +44,10 @@ export function renderLiveAttentionCard(
   meta.appendChild(idChip)
   top.appendChild(meta)
 
-  const age = el("time", "lc-small-print", formatRelativeTime(req.updatedAt, nowMs))
-  age.dateTime = req.updatedAt
-  age.title = `Started ${formatTimestamp(req.receivedAt)} · Updated ${formatTimestamp(req.updatedAt)}`
+  const activityIso = req.triage?.lastActivityAt ?? req.updatedAt
+  const age = el("time", "lc-small-print", formatRelativeTime(activityIso, nowMs))
+  age.dateTime = activityIso
+  age.title = `Started ${formatTimestamp(req.receivedAt)} · Last activity ${formatTimestamp(activityIso)}`
   top.appendChild(age)
   card.appendChild(top)
 
@@ -55,10 +56,21 @@ export function renderLiveAttentionCard(
   titleBtn.addEventListener("click", () => callbacks.onSelectRequest(req))
   card.appendChild(titleBtn)
 
+  const openHolds = openHoldsOf(req)
+  if (openHolds.length > 0) {
+    const hBox = el("div", "lc-explain-box")
+    hBox.dataset.tone = "bad"
+    hBox.dataset.spotlightHold = req.id
+    const extra = openHolds.length > 1 ? ` (+${openHolds.length - 1} more)` : ""
+    hBox.appendChild(el("p", "note-body", `Hold: ${truncateText(openHolds[0]!.operation, 200)}${extra}`))
+    card.appendChild(hBox)
+  }
+
   if (req.awaitingQuestions.length > 0) {
     const qBox = el("div", "lc-explain-box")
     qBox.dataset.tone = "bad"
-    qBox.appendChild(el("p", "note-body", truncateText(req.awaitingQuestions[0]!, 220)))
+    const extra = req.awaitingQuestions.length > 1 ? ` (+${req.awaitingQuestions.length - 1} more)` : ""
+    qBox.appendChild(el("p", "note-body", `${truncateText(req.awaitingQuestions[0]!, 220)}${extra}`))
     card.appendChild(qBox)
   } else if (req.ambiguity) {
     const aBox = el("div", "lc-explain-box")
@@ -67,8 +79,15 @@ export function renderLiveAttentionCard(
     card.appendChild(aBox)
   } else if (req.validation?.evidence) {
     card.appendChild(el("p", "lc-small-print ticket-note", truncateText(req.validation.evidence, 220)))
-  } else if (req.requestedAction && req.requestedAction !== req.title) {
+  } else if (openHolds.length === 0 && req.requestedAction && req.requestedAction !== req.title) {
     card.appendChild(el("p", "lc-small-print ticket-note", truncateText(req.requestedAction, 180)))
+  }
+
+  const contextLine = buildLiveContextSummaryLine(req, nowMs)
+  if (contextLine) {
+    const ctxEl = el("p", "lc-small-print decision-context-line", contextLine)
+    ctxEl.dataset.liveContextSummary = req.id
+    card.appendChild(ctxEl)
   }
 
   const contextChips = el("div", "chip-row")

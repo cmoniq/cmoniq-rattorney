@@ -1,4 +1,4 @@
-// Proves WF-RAT-07: primary checkout dirty-file protection and lossless auto-realign.
+// Proves primary checkout dirty-file protection and lossless auto-realign.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"
@@ -354,7 +354,7 @@ test("online landing surfaces primary sync failure and skips after-hooks when lo
   assert.match(result.afterRuns[0]?.output ?? "", /skipped because the primary checkout did not advance/)
 })
 
-test("online landing refuses realignment and skips after-hooks when primary has overlapping dirty file", async (t) => {
+test("WF-RAT-07: online landing refuses realignment and skips after-hooks when primary has overlapping dirty file", async (t) => {
   const fixture = makeFixture(t)
   writeFileSync(join(fixture.repo, "feature.txt"), "dirty primary version\n")
   const beforeMain = shaOf(fixture.repo, "main")

@@ -409,7 +409,7 @@ describe("rattorney UI local live session control via ide-adapter (SRQ-RAT-216, 
       const stoppedFocus = await fetch(`${server.url}api/sessions/ses-claude-stopped/focus`, { method: "POST", headers, body: "{}" })
       assert.equal(stoppedFocus.status, 409)
 
-      // Live messaging: OpenCode & Codex succeed (200); Claude & Antigravity refuse with 409 (zero forks)
+      // Live messaging: OpenCode & Codex succeed (200), including via proxied http://rattorney.localhost; Claude & Antigravity refuse with 409 (zero forks)
       const ocMsg = await fetch(`${server.url}api/sessions/ses-opencode-live/message`, {
         method: "POST",
         headers,
@@ -417,6 +417,20 @@ describe("rattorney UI local live session control via ide-adapter (SRQ-RAT-216, 
       })
       assert.equal(ocMsg.status, 200)
       assert.deepEqual(liveSpawnCalls[0]?.args, ["run", "--session", "ses-opencode-live", "Ship Option 1A"])
+
+      const proxiedOcMsg = await fetch(`${server.url}api/sessions/ses-opencode-live/message`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          Origin: "http://rattorney.localhost",
+          "X-Forwarded-Host": "rattorney.localhost",
+          "X-Forwarded-Proto": "http",
+          "Sec-Fetch-Site": "same-origin",
+        },
+        body: JSON.stringify({ message: "Via rattorney.localhost" }),
+      })
+      assert.equal(proxiedOcMsg.status, 200)
+      assert.deepEqual(liveSpawnCalls[1]?.args, ["run", "--session", "ses-opencode-live", "Via rattorney.localhost"])
 
       const cxMsg = await fetch(`${server.url}api/sessions/ses-codex-live/message`, {
         method: "POST",

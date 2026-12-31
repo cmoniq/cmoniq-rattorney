@@ -2,55 +2,18 @@
 import type { LauncherInfo } from "./launch-types.js"
 import type { BackendTopologyStatus } from "./render-backend.js"
 export type {
-  LaunchDispatcherInfo,
-  LaunchEffort,
-  LaunchIdeCapabilities,
-  LaunchIdeDetailedInfo,
-  LaunchIdeId,
-  LaunchIdeInfo,
-  LaunchMode,
-  LaunchModelOption,
-  LaunchOptionsResponse,
-  LaunchQuotaExclusion,
-  LaunchQuotaRecommendation,
-  LaunchQuotapusSummary,
-  LaunchTaskResponse,
-  LaunchTaskWarning,
-  LaunchTaskWarningKind,
-  LauncherInfo,
-  QueuedLaunchTask,
+  LaunchDispatcherInfo, LaunchEffort, LaunchIdeCapabilities, LaunchIdeDetailedInfo, LaunchIdeId,
+  LaunchIdeInfo, LaunchMode, LaunchModelOption, LaunchOptionsResponse, LaunchQuotaExclusion,
+  LaunchQuotaRecommendation, LaunchQuotapusSummary, LaunchTaskResponse, LaunchTaskWarning,
+  LaunchTaskWarningKind, LauncherInfo, QueuedLaunchTask,
 } from "./launch-types.js"
 
-export type TaskStatus =
-  | "backlog"
-  | "open"
-  | "ongoing"
-  | "blocked"
-  | "resolved"
-  | "dropped"
-  | "declined"
-  | "superseded"
-
-export type EffectiveTaskStatus =
-  | "blocked"
-  | "ongoing"
-  | "open"
-  | "waiting"
-  | "backlog"
-  | "closed"
-
+export type TaskStatus = "backlog" | "open" | "ongoing" | "blocked" | "resolved" | "dropped" | "declined" | "superseded"
+export type EffectiveTaskStatus = "blocked" | "ongoing" | "open" | "waiting" | "backlog" | "closed"
 export type TaskHoldReason =
-  | "manual-block"
-  | "deadlocked-predecessor"
-  | "blocked-predecessor"
-  | "vetoed"
-  | "predecessors"
-  | "quota-window"
-  | "stale-lease"
-  | "wake-up"
-  | "handoff-wait"
-  | "human-handoff"
-  | "conflicting-task"
+  | "manual-block" | "deadlocked-predecessor" | "blocked-predecessor" | "vetoed"
+  | "predecessors" | "quota-window" | "stale-lease" | "wake-up"
+  | "handoff-wait" | "human-handoff" | "conflicting-task"
 
 export type TaskHandoffActor = "agent" | "human"
 
@@ -113,6 +76,9 @@ export interface TaskRef {
   readonly title: string
   readonly status: TaskStatus
   readonly effectiveStatus?: EffectiveTaskStatus
+  readonly resolution?: string
+  readonly verificationSummary?: TaskVerificationSummary
+  readonly claimActive?: boolean
 }
 
 export interface TaskClaim {
@@ -250,6 +216,7 @@ export interface TaskOverviewItem {
   readonly chain?: string
   readonly tags: readonly string[]
   readonly blockedBy: readonly string[]
+  readonly predecessors?: readonly TaskRef[]
   readonly unresolvedBlockersCount: number
   readonly deadlockedBlockersCount: number
   readonly blockedPredecessorsCount: number
@@ -265,6 +232,8 @@ export interface TaskOverviewItem {
   readonly handoff?: TaskHandoff
   readonly links?: readonly TaskLink[]
   readonly verificationSummary: TaskVerificationSummary
+  readonly pendingChecks?: readonly string[]
+  readonly failedChecks?: readonly string[]
   readonly notesCount: number
   readonly latestNote?: TaskNote
   readonly commitsCount: number

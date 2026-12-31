@@ -1,7 +1,13 @@
 import { resolveParkedConflict, type ConflictKeepChoice } from "./action-client.js"
 import { el, formatDurationHours, formatRelativeTime, formatTimestamp, makeMetaChip } from "./element.js"
 import type { PageElements } from "./page-elements.js"
+import type { ParkedConflictSummary } from "./render-conflict-drawer.js"
 import { renderConflictsInspector } from "./render-conflicts.js"
+
+export type {
+  ConflictFieldCategory, ConflictFieldChange, ConflictSideSummary,
+  ParkedConflictDiffSummary, ParkedConflictSummary,
+} from "./render-conflict-drawer.js"
 
 export type BackendMode = "split" | "local" | "couchdb" | "remote" | "memory"
 export type BackendOverallState = "healthy" | "attention" | "degraded" | "offline"
@@ -18,19 +24,6 @@ export interface BackendLegStatus {
   readonly upstreamEndpoint?: string
   readonly detail?: string
   readonly roleSummary: string
-}
-
-export interface ParkedConflictSummary {
-  readonly conflictId: string
-  readonly db: "tasks" | "incidents" | "memories"
-  readonly recordId: string
-  readonly shortId?: string
-  readonly title?: string
-  readonly reason: string
-  readonly at: string
-  readonly session?: string
-  readonly resolveCommand: string
-  readonly keepCommand: string
 }
 
 export interface BackendOfflineDetails {
@@ -199,6 +192,7 @@ export function createBackendStatusController(
   dom: PageElements,
   onSelectTask?: (taskId: string) => void,
   callbacks: {
+    readonly onInspectConflict?: (conflict: ParkedConflictSummary) => void
     readonly onConflictResolved?: (backend: BackendTopologyStatus, message: string) => void
     readonly onToast?: (message: string, tone?: "good" | "bad" | "accent") => void
   } = {},
@@ -309,7 +303,7 @@ export function createBackendStatusController(
           )
         })
       }
-      body.appendChild(renderConflictsInspector(latest.offline.conflicts, onSelectTask, handleResolve, callbacks.onToast))
+      body.appendChild(renderConflictsInspector(latest.offline.conflicts, onSelectTask, handleResolve, callbacks.onToast, callbacks.onInspectConflict))
     }
 
     const legsGrid = el("div", "backend-legs")

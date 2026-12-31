@@ -6,7 +6,11 @@ import { correlateRunningWithLive } from "./live-task-relation.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
 import type { IncidentOverviewItem, IncidentOverviewResponse } from "./render-incidents.js"
 import { renderOverviewFooter } from "./render-overview-footer.js"
-import { phaseBadgeForLive, renderOverviewNeedsSection } from "./render-overview-needs.js"
+import {
+  phaseBadgeForLive,
+  renderOverviewNeedsSection,
+  type OverviewStaleActionResult,
+} from "./render-overview-needs.js"
 import { renderTaskLinkChipsRow } from "./render-links.js"
 import { formatLocalLiveBadge, primarySessionAction } from "./render-request-ticket.js"
 import type { LiveRequestItem, LiveRequestsResponse } from "./render-requests.js"
@@ -32,12 +36,15 @@ export interface OverviewCallbacks {
   readonly onHandBackTask: (task: TaskOverviewItem) => void
   readonly onSelectLiveRequest: (req: LiveRequestItem) => void
   readonly onAcceptLiveRequest?: (req: LiveRequestItem) => void
+  readonly onDismissLiveRequest?: (req: LiveRequestItem) => Promise<OverviewStaleActionResult> | void
+  readonly onDismissStaleRequests?: (requests: readonly LiveRequestItem[]) => Promise<OverviewStaleActionResult> | void
   readonly onLoadSession: (sessionId: string, highlightRequestId?: string) => void
   readonly onOpenLiveSession?: (sessionId: string) => void
   readonly onFocusSession?: (sessionId: string, ide?: string) => void
   readonly onResumeSession: (sessionId: string, ide?: string) => void
   readonly onSelectIncident: (inc: IncidentOverviewItem) => void
   readonly onResolveConflict?: (conflict: ParkedConflictSummary, keep: ConflictKeepChoice) => void
+  readonly onInspectConflict?: (conflict: ParkedConflictSummary) => void
   readonly onOpenLiveAttention: () => void
   readonly onOpenLiveWorkspace: () => void
   readonly onOpenTasksFilter: (preset: "all" | "human" | "open" | "waiting" | "backlog") => void
@@ -57,15 +64,33 @@ function compareReadyForHost(localHost: string | undefined): (a: TaskOverviewIte
   return (a, b) => score(a) - score(b) || b.updatedAt.localeCompare(a.updatedAt)
 }
 
-/** Compute the unified `Needs you` count badged on the `Overview` workspace tab (matches `Needs you now` panel). */
+export interface OverviewAttentionCounts {
+  readonly active: number
+  readonly stale: number
+}
+
+/** Compute active vs folded-stale attention counts for the `Overview` tab badge (`SRQ-RAT-212`, `SRQ-RAT-218`). */
+export function computeOverviewAttentionCounts(input: {
+  readonly overview: TaskOverviewResponse | null
+  readonly liveNeedsAttention: number
+  readonly liveStaleNeedsAttention?: number
+  readonly activeIncidents: number
+}): OverviewAttentionCounts {
+  const blockedTotal = input.overview?.counts.byEffectiveStatus.blocked ?? input.overview?.counts.blocked ?? 0
+  const parkedConflicts = input.overview?.backend?.offline?.parkedConflicts ?? 0
+  const stale = Math.max(0, Math.min(input.liveNeedsAttention, input.liveStaleNeedsAttention ?? 0))
+  const activeLive = Math.max(0, input.liveNeedsAttention - stale)
+  return { active: activeLive + blockedTotal + parkedConflicts + input.activeIncidents, stale }
+}
+
+/** Compute the unified active `Needs you` count badged on the `Overview` workspace tab. */
 export function computeOverviewAttentionCount(input: {
   readonly overview: TaskOverviewResponse | null
   readonly liveNeedsAttention: number
+  readonly liveStaleNeedsAttention?: number
   readonly activeIncidents: number
 }): number {
-  const blockedTotal = input.overview?.counts.byEffectiveStatus.blocked ?? input.overview?.counts.blocked ?? 0
-  const parkedConflicts = input.overview?.backend?.offline?.parkedConflicts ?? 0
-  return input.liveNeedsAttention + blockedTotal + parkedConflicts + input.activeIncidents
+  return computeOverviewAttentionCounts(input).active
 }
 
 /**

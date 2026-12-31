@@ -1,4 +1,4 @@
-// Proves WF-RAT-08: rattorney init, update, doctor, uninstall, and rizzler skill sync lifecycle.
+// Proves rattorney init, update, doctor, uninstall, and rizzler skill sync lifecycle.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -107,7 +107,7 @@ interface DoctorPayload {
   readonly checks: ReadonlyArray<{ name: string; ok: boolean; detail: string; remediation?: string }>
 }
 
-test("the install writes the configuration, the store, the charter and the skills of rattorney", async () => {
+test("WF-RAT-08: the install writes the configuration, the store, the charter and the skills of rattorney", async () => {
   const machine = newMachine()
   try {
     const code = await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))
@@ -194,7 +194,7 @@ test("a second install changes nothing", async () => {
   }
 })
 
-test("the doctor answers with one entry per check and names the command that repairs a failing one", async () => {
+test("WF-RAT-08: the doctor answers with one entry per check and names the command that repairs a failing one", async () => {
   const machine = newMachine()
   try {
     await withMachine(machine, async () => await runCli(["init", "--yes", "--json"]))

@@ -35,6 +35,9 @@ export interface TaskRef {
   readonly title: string
   readonly status: TaskStatus
   readonly effectiveStatus?: EffectiveTaskStatus
+  readonly resolution?: TaskResolution
+  readonly verificationSummary?: TaskVerificationSummary
+  readonly claimActive?: boolean
 }
 
 /** Task row returned by `GET /api/tasks` for both Table and Status Board views. */
@@ -49,6 +52,7 @@ export interface TaskOverviewItem {
   readonly chain?: string
   readonly tags: readonly string[]
   readonly blockedBy: readonly string[]
+  readonly predecessors?: readonly TaskRef[]
   readonly unresolvedBlockersCount: number
   readonly deadlockedBlockersCount: number
   readonly blockedPredecessorsCount: number
@@ -64,6 +68,8 @@ export interface TaskOverviewItem {
   readonly handoff?: TaskHandoff
   readonly links?: readonly TaskLink[]
   readonly verificationSummary: TaskVerificationSummary
+  readonly pendingChecks?: readonly string[]
+  readonly failedChecks?: readonly string[]
   readonly notesCount: number
   readonly latestNote?: TaskNote
   readonly commitsCount: number

@@ -17,7 +17,7 @@ import {
 } from "./page-elements.js"
 import { createBackendStatusController } from "./render-backend.js"
 import { mountLaunchComposer } from "./render-launch-composer.js"
-import { computeOverviewAttentionCount, renderOverviewView } from "./render-overview.js"
+import { computeOverviewAttentionCounts, renderOverviewView } from "./render-overview.js"
 import { createQuotapusSliderController } from "./render-quotapus-drawer.js"
 import { renderIncidentDrawer } from "./render-record-drawer.js"
 import { renderFilterGroups, renderSummaryStrip } from "./render-summary.js"
@@ -40,7 +40,7 @@ function boot(): void {
 
   let lastOverview: TaskOverviewResponse | null = null
   let autoRefreshEnabled = true
-  let lastLiveCounts = { total: 0, needsAttention: 0 }
+  let lastLiveCounts = { total: 0, needsAttention: 0, staleNeedsAttention: 0 }
   let lastActiveIncidents = 0
 
   let lastTasksSubView: "tickets" | "board" | "table" =
@@ -59,6 +59,7 @@ function boot(): void {
     onToast: (message, tone) => launcher.showToast(message, tone),
   })
   const backendStatus = createBackendStatusController(dom, (id) => void drawer.open(id), {
+    onInspectConflict: (conflict) => actions.openConflictInDrawer(conflict),
     onConflictResolved: (_backend, message) => { launcher.showToast(message, "good"); void fetchOverview(true) },
     onToast: (message, tone) => launcher.showToast(message, tone),
   })
@@ -72,13 +73,19 @@ function boot(): void {
     dom.metaEl.textContent = `${autoRefreshEnabled ? "Live" : "Paused"} · ${ts}`
   }
 
-  const updateOverviewBadge = (): void => syncOverviewNavBadge(
-    dom.overviewNavCount,
-    computeOverviewAttentionCount({ overview: lastOverview, liveNeedsAttention: lastLiveCounts.needsAttention, activeIncidents: lastActiveIncidents }),
-  )
+  const updateOverviewBadge = (): void => {
+    const attn = computeOverviewAttentionCounts({
+      overview: lastOverview,
+      liveNeedsAttention: lastLiveCounts.needsAttention,
+      liveStaleNeedsAttention: lastLiveCounts.staleNeedsAttention,
+      activeIncidents: lastActiveIncidents,
+    })
+    syncOverviewNavBadge(dom.overviewNavCount, attn.active, attn.stale)
+  }
 
   const updateAttentionBanner = (): void => {
-    syncTasksAttentionBanner(dom, lastOverview, state, lastLiveCounts.needsAttention, {
+    const activeLive = Math.max(0, lastLiveCounts.needsAttention - lastLiveCounts.staleNeedsAttention)
+    syncTasksAttentionBanner(dom, lastOverview, state, activeLive, {
       onOpenLiveAttention: () => { liveRequests.setSelectedSession(""); liveRequests.setFilterMode("attention"); setView("requests") },
       onFilterChanged: () => { writeFilterStateToUrl(state); renderOverview() },
       onOpenBackend: () => backendStatus.setOpen(true),
@@ -92,7 +99,11 @@ function boot(): void {
     onResumeSession: (sid, ide) => actions.resumeSession(sid, ide),
     onSelectTask: (id) => void drawer.open(id),
     onCountsChange: (counts) => {
-      lastLiveCounts = { total: counts.total, needsAttention: counts.needsAttention }
+      lastLiveCounts = {
+        total: counts.total,
+        needsAttention: counts.needsAttention,
+        staleNeedsAttention: counts.staleNeedsAttention ?? 0,
+      }
       syncLiveNavBadge(dom.liveNavCount, counts)
       updateOverviewBadge()
       updateAttentionBanner()

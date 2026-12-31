@@ -1,4 +1,5 @@
 import { makeMetaChip } from "./element.js"
+import type { LiveRequestTriageSummary } from "./render-request-ticket.js"
 
 const REQUEST_STALE_SIGNAL_LABELS: Readonly<Record<string, { readonly label: string; readonly tone: "warn" | "bad" }>> = {
   "linked-task-closed": { label: "Task closed", tone: "warn" },
@@ -41,13 +42,57 @@ function appendSignalChips(
   }
 }
 
+function enrichStaleSignalMeta(
+  sig: string,
+  base: { readonly label: string; readonly tone: "warn" | "bad" },
+  triage: LiveRequestTriageSummary | undefined,
+): { readonly label: string; readonly tone: "warn" | "bad"; readonly title: string } {
+  const lt = triage?.linkedTask
+  if (sig === "linked-task-closed" && lt) {
+    const why = lt.resolution ?? lt.status
+    return {
+      label: why && why !== "resolved" ? `Task ${why}` : "Task closed",
+      tone: base.tone,
+      title: `Linked task ${lt.shortId} is closed (${why})`,
+    }
+  }
+  if (sig === "linked-task-reclaimed" && lt) {
+    return { label: base.label, tone: base.tone, title: `Linked task ${lt.shortId} is claimed by another session` }
+  }
+  if (sig === "linked-task-handed-off" && lt) {
+    return {
+      label: lt.handoffTo ? `Task → ${lt.handoffTo}` : base.label,
+      tone: base.tone,
+      title: `Linked task ${lt.shortId} was handed off${lt.handoffTo ? ` to ${lt.handoffTo}` : ""}`,
+    }
+  }
+  if (sig === "worktree-missing" && triage?.worktree.path) {
+    return { label: base.label, tone: base.tone, title: `Session worktree missing: ${triage.worktree.path}` }
+  }
+  return { ...base, title: `Advisory triage signal: ${sig}` }
+}
+
 /** Append compact read-only advisory `staleSignals` chips onto a live request row (`SRQ-RAT-218`). */
 export function appendRequestStaleSignalChips(
   container: HTMLElement,
   signals: readonly string[] | undefined,
   maxShown = 2,
+  triage?: LiveRequestTriageSummary,
 ): void {
-  appendSignalChips(container, signals, REQUEST_STALE_SIGNAL_LABELS, "staleSignal", maxShown)
+  if (!signals || signals.length === 0) return
+  for (const sig of signals.slice(0, maxShown)) {
+    const base = REQUEST_STALE_SIGNAL_LABELS[sig] ?? { label: sig, tone: "warn" as const }
+    const enriched = enrichStaleSignalMeta(sig, base, triage)
+    const chip = makeMetaChip(enriched.label, enriched.tone)
+    chip.dataset.staleSignal = sig
+    chip.title = enriched.title
+    container.appendChild(chip)
+  }
+  if (signals.length > maxShown) {
+    const extra = makeMetaChip(`+${signals.length - maxShown} more`, "warn")
+    extra.title = signals.slice(maxShown).join(", ")
+    container.appendChild(extra)
+  }
 }
 
 /** Append compact read-only advisory `triageSignals` chips onto an incident view (`SRQ-RAT-219`). */

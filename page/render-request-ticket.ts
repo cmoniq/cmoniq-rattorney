@@ -62,6 +62,37 @@ export function primarySessionAction(
   return undefined
 }
 
+export interface LiveRequestHold {
+  readonly operation: string
+  readonly state: "open" | "lifted"
+  readonly createdAt: string
+  readonly answer?: string
+  readonly liftedAt?: string
+}
+
+export interface LiveRequestTriageSummary {
+  readonly processState: "running-busy" | "running-idle" | "not-running" | "unknown"
+  readonly worktree: {
+    readonly state: "present-clean" | "present-dirty" | "landed" | "missing" | "unknown"
+    readonly path?: string
+    readonly commitsAhead?: number
+  }
+  readonly linkedTask?: {
+    readonly id: string
+    readonly shortId: string
+    readonly status: string
+    readonly effectiveStatus: string
+    readonly resolution?: string
+    readonly closedAt?: string
+    readonly claimedByOtherSession: boolean
+    readonly handoffAt?: string
+    readonly handoffTo?: "agent" | "human"
+  }
+  readonly lastActivityAt: string
+  readonly idleMs: number
+  readonly continuedByCount: number
+}
+
 export interface LiveRequestItem {
   readonly id: string
   readonly messageId: string
@@ -79,6 +110,8 @@ export interface LiveRequestItem {
   readonly messageState: string
   readonly needsAttention: boolean
   readonly awaitingQuestions: readonly string[]
+  readonly blockedPaths?: readonly string[]
+  readonly holds?: readonly LiveRequestHold[]
   readonly ambiguity?: { readonly text: string; readonly verdict: "blocking" | "unimportant" }
   readonly validation?: { readonly verdict: "completed" | "judgement needed"; readonly evidence?: string }
   readonly taskId?: string
@@ -93,6 +126,7 @@ export interface LiveRequestItem {
   readonly updatedAt: string
   readonly localControl?: LocalSessionControlSummary
   readonly staleSignals?: readonly string[]
+  readonly triage?: LiveRequestTriageSummary
   readonly noReplyDefault?: {
     readonly kind: "accepted" | "superseded"
     readonly reason: string
@@ -126,6 +160,7 @@ export interface LiveRequestsCounts {
   readonly sessions: number
   readonly total: number
   readonly needsAttention: number
+  readonly staleNeedsAttention?: number
   readonly byPhase: Readonly<Record<LiveRequestPhase, number>>
 }
 

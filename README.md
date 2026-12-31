@@ -33,7 +33,7 @@
 **rattorney** (`@cmoniq/cmoniq-rattorney`) anchors coding agents in a local SQLite store of explicit request contracts, tasks, memories, and incidents — keeping every session in its own linked git worktree until its work is validated. A tree-bound commit gate and safe landing flow ensure only verified, approved changes reach your base branch.
 
 <!-- generated: public-kit.readme-glance -->
-- **Why** — Intent before the first edit · Memory within and across sessions · Evidence before closing · Isolated worktrees and verified commits → [more](#why-rattorney)
+- **Why** — Intent and ambiguity before the first edit · Cross-session continuity · Evidence before closing · Isolated worktrees and verified commits → [more](#why-rattorney)
 - **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" /> reqcoon → [gains](#better-with-cmoniq)
 - **Start** — `npm install -g @cmoniq/cmoniq-rattorney` then `rattorney init --yes` → [Get Started](#get-started)
 - **Surface** — `rattorney mcp` · `rattorney <command>` · `rattorney hook install` → [Interface Surface](#interface-surface)
@@ -45,13 +45,13 @@
 </p>
 
 ```text
-WITHOUT rattorney — agent starts editing immediately, drifts across turns, commits unverified files:
-  prompt -> edits files in primary checkout -> forgets second half of prompt -> git commit
+WITHOUT rattorney — agent guesses on ambiguity, edits the primary checkout, and commits unverified claims:
+  prompt -> edits files in primary checkout -> skips checks or adds unasked changes -> git commit
 
-WITH rattorney — every turn follows an explicit, verifiable contract:
-  1. read_request      captures every distinct request & expected result before the first edit
-  2. worktree + task   isolates edits in a linked worktree; keeps tasks, memories & incidents in SQLite
-  3. validate_request  records observed test/check evidence against each expected result
+WITH rattorney — explicit scope, isolation, observed proof, and verified landing:
+  1. read_request      records explicit scope, expected results, and blocking ambiguities before editing
+  2. worktree + task   isolates edits in a linked worktree; persists tasks, memories & incidents across sessions
+  3. validate_request  records observed test/check evidence against each expected result before closing
   4. commit + land     tree-bound pre-commit gate accepts only approved trees; rattorney land rebases & lands
 ```
 
@@ -59,8 +59,8 @@ WITH rattorney — every turn follows an explicit, verifiable contract:
 
 ## Why rattorney
 
-- **Intent before the first edit** — every user message is recorded as explicit, atomic requests (`read_request` / `clarify_request`) with expected results before file edits proceed.
-- **Memory within and across sessions** — request threads keep multi-turn intent intact inside a session, while tasks, incidents, and searchable memories persist across sessions in local SQLite (`~/.local/state/rattorney/rattorney.db`).
+- **Intent and ambiguity before the first edit** — every request is recorded with explicit scope and verifiable expected results (`read_request` / `clarify_request`), stopping on blocking ambiguities instead of guessing.
+- **Cross-session continuity** — tasks, verification checklists, handoffs, incidents, and searchable memories persist across sessions in local SQLite (`~/.local/state/rattorney/rattorney.db`), while request threads keep scope and decisions auditable.
 - **Evidence before closing** — `validate_request` checks each request against its expected result with observed evidence before replying or releasing a commit approval.
 - **Isolated worktrees and verified commits** — linked session worktrees keep parallel sessions off the primary checkout, a tree-bound `pre-commit` gate blocks unapproved trees, and `rattorney land` rebases and lands cleanly.
 

@@ -1,4 +1,4 @@
-// Proves WF-RAT-07: rattorney land preconditions, conflict backup ref, and ledger rebase continuity.
+// Proves rattorney land preconditions, conflict backup ref, and ledger rebase continuity.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"
@@ -218,7 +218,7 @@ test("dry run on a dirty branch reports problems, names the resolving command, a
   assert.match(dirtyPayload.problems.join("\n"), /git stash/)
 })
 
-test("landing pushes to remote, removes worktree and backup ref, and --keep-worktree preserves checkout", async (t) => {
+test("WF-RAT-07: landing pushes to remote, removes worktree and backup ref, and --keep-worktree preserves checkout", async (t) => {
   const env = gitEnvironment()
 
   // Default landing pushes & removes worktree
@@ -247,7 +247,7 @@ test("landing pushes to remote, removes worktree and backup ref, and --keep-work
   }
 })
 
-test("conflict and push refusal preserve backup ref, abort cleanly, and name rattorney land way-out", async (t) => {
+test("WF-RAT-07: conflict and push refusal preserve backup ref, abort cleanly, and name rattorney land way-out", async (t) => {
   const env = gitEnvironment()
 
   // Conflict

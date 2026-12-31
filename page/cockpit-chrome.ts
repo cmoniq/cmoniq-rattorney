@@ -3,15 +3,34 @@ import { isTypingTarget, workspaceForView, type PageElements } from "./page-elem
 import { renderAttentionBanner } from "./render-summary.js"
 import type { TaskOverviewResponse, ViewMode } from "./types.js"
 
-/** Update the `Overview` workspace tab badge with total items needing developer attention (`SRQ-RAT-212`). */
-export function syncOverviewNavBadge(badgeEl: HTMLElement, totalAttention: number): void {
-  badgeEl.textContent = String(totalAttention)
-  badgeEl.hidden = totalAttention <= 0
+/** Update the `Overview` workspace tab badge with active vs folded-stale items needing attention (`SRQ-RAT-212`, `SRQ-RAT-218`). */
+export function syncOverviewNavBadge(
+  badgeEl: HTMLElement,
+  activeAttention: number,
+  staleAttention = 0,
+): void {
+  const active = Math.max(0, activeAttention)
+  const stale = Math.max(0, staleAttention)
+  if (active > 0) {
+    badgeEl.textContent = String(active)
+    badgeEl.hidden = false
+    badgeEl.dataset.tone = "bad"
+    const staleNote =
+      stale > 0 ? ` (+ ${stale} stale/not-running request${stale === 1 ? "" : "s"} folded)` : ""
+    badgeEl.title = `${active} active item${active === 1 ? "" : "s"} needing attention right now${staleNote}`
+    return
+  }
+  if (stale > 0) {
+    badgeEl.textContent = String(stale)
+    badgeEl.hidden = false
+    badgeEl.dataset.tone = "warn"
+    badgeEl.title = `${stale} stale/not-running request${stale === 1 ? "" : "s"} folded in Overview`
+    return
+  }
+  badgeEl.textContent = "0"
+  badgeEl.hidden = true
   badgeEl.dataset.tone = "bad"
-  badgeEl.title =
-    totalAttention > 0
-      ? `${totalAttention} item${totalAttention === 1 ? "" : "s"} needing attention right now`
-      : "Nothing needing attention right now"
+  badgeEl.title = "Nothing needing attention right now"
 }
 
 /** Update the `Live` workspace tab badge to show `needsAttention` when non-zero (`SRQ-RAT-212`). */

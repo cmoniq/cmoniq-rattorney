@@ -1,13 +1,65 @@
 import type { BackendTopologyStatus } from "./render-backend.js"
 import type { TaskDetailResponse, VerificationStatus } from "./types.js"
 
+const GATEWAY_UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504])
+
 function readCsrfToken(): string {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="rattorney-csrf"]')
   return meta?.content.trim() ?? ""
 }
 
+export function buildActionHeaders(csrfToken: string, hasJsonBody = true): Record<string, string> {
+  return {
+    Accept: "application/json",
+    ...(hasJsonBody ? { "Content-Type": "application/json" } : {}),
+    "X-CSRF-Token": csrfToken,
+  }
+}
+
+export type ParsedActionJson<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
+
+export async function readActionJson<T>(res: Response): Promise<ParsedActionJson<T>> {
+  const raw = await res.text()
+  if (!raw.trim()) {
+    return {
+      ok: false,
+      status: res.status,
+      error: res.ok ? "invalid_response" : "http_error",
+      detail: `Server returned an empty response (HTTP ${res.status}) — rattorney UI may be restarting; wait a moment and try again.`,
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        status: res.status,
+        error: "invalid_response",
+        detail: `Server returned an unexpected response (HTTP ${res.status}) — reload the page and try again.`,
+      }
+    }
+    return { ok: true, data: parsed as T }
+  } catch {
+    const hint = GATEWAY_UNAVAILABLE_STATUSES.has(res.status)
+      ? "rattorney UI is temporarily unavailable or restarting — wait a moment and try again."
+      : "Server returned a non-JSON response — reload the page and try again."
+    return {
+      ok: false,
+      status: res.status,
+      error: res.ok ? "invalid_response" : "http_error",
+      detail: `HTTP ${res.status}: ${hint}`,
+    }
+  }
+}
+
 export type CloseLiveRequestResult =
   | { readonly ok: true; readonly requestId: string; readonly kind: "accepted" | "superseded" }
+  | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
+
+export type DismissStaleRequestsResult =
+  | { readonly ok: true; readonly kind: "superseded"; readonly closed: readonly string[]; readonly missing: readonly string[]; readonly count: number }
   | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
 
 export type VerificationMutationResult =
@@ -44,14 +96,51 @@ export async function closeLiveRequest(
   try {
     const res = await fetch(`/api/requests/${encodeURIComponent(requestId)}/close`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify(payload),
     })
-    const data = (await res.json()) as { ok?: boolean; requestId?: string; kind?: "accepted" | "superseded"; error?: string; detail?: string }
+    const parsed = await readActionJson<{ ok?: boolean; requestId?: string; kind?: "accepted" | "superseded"; error?: string; detail?: string }>(res)
+    if (!parsed.ok) return parsed
+    const data = parsed.data
     if (!res.ok || !data.ok) {
       return { ok: false, status: res.status, error: data.error ?? "request_failed", detail: data.detail ?? `HTTP ${res.status}` }
     }
     return { ok: true, requestId: data.requestId ?? requestId, kind: data.kind ?? payload.kind }
+  } catch (err) {
+    return { ok: false, status: 0, error: "network_error", detail: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Bulk-dismiss stale/not-running open live requests as `superseded` via CSRF-guarded `POST /api/requests/dismiss-stale`. */
+export async function dismissStaleLiveRequests(
+  requestIds: readonly string[],
+  reason?: string,
+): Promise<DismissStaleRequestsResult> {
+  const csrfToken = readCsrfToken()
+  if (!csrfToken) {
+    return { ok: false, status: 403, error: "missing_csrf", detail: "Missing CSRF token — reload the page and try again." }
+  }
+  try {
+    const res = await fetch("/api/requests/dismiss-stale", {
+      method: "POST",
+      headers: buildActionHeaders(csrfToken),
+      body: JSON.stringify({ requestIds, ...(reason ? { reason } : {}) }),
+    })
+    const parsed = await readActionJson<{
+      ok?: boolean
+      closed?: readonly string[]
+      missing?: readonly string[]
+      count?: number
+      error?: string
+      detail?: string
+    }>(res)
+    if (!parsed.ok) return parsed
+    const data = parsed.data
+    if (!res.ok || !data.ok) {
+      return { ok: false, status: res.status, error: data.error ?? "request_failed", detail: data.detail ?? `HTTP ${res.status}` }
+    }
+    const closed = data.closed ?? []
+    return { ok: true, kind: "superseded", closed, missing: data.missing ?? [], count: data.count ?? closed.length }
   } catch (err) {
     return { ok: false, status: 0, error: "network_error", detail: err instanceof Error ? err.message : String(err) }
   }
@@ -69,10 +158,12 @@ export async function updateTaskVerification(
   try {
     const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/verification`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify(payload),
     })
-    const data = (await res.json()) as TaskDetailResponse & { ok?: boolean; error?: string; detail?: string }
+    const parsed = await readActionJson<TaskDetailResponse & { ok?: boolean; error?: string; detail?: string }>(res)
+    if (!parsed.ok) return parsed
+    const data = parsed.data
     if (!res.ok || !data.task) {
       return { ok: false, status: res.status, error: data.error ?? "request_failed", detail: data.detail ?? `HTTP ${res.status}` }
     }
@@ -94,10 +185,10 @@ export async function resolveParkedConflict(
   try {
     const res = await fetch("/api/backend/conflicts/resolve", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify({ id: conflictId, keep }),
     })
-    const data = (await res.json()) as {
+    const parsed = await readActionJson<{
       ok?: boolean
       id?: string
       keep?: ConflictKeepChoice
@@ -105,7 +196,9 @@ export async function resolveParkedConflict(
       backend?: BackendTopologyStatus
       error?: string
       detail?: string
-    }
+    }>(res)
+    if (!parsed.ok) return parsed
+    const data = parsed.data
     if (!res.ok || !data.ok || !data.backend) {
       return { ok: false, status: res.status, error: data.error ?? "request_failed", detail: data.detail ?? `HTTP ${res.status}` }
     }
@@ -128,21 +221,23 @@ export async function replyToLiveSession(
   try {
     const res = await fetch("/api/launch/session", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify({
         sessionId,
         ...(ide ? { ide } : {}),
         ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
       }),
     })
-    const payload = (await res.json()) as {
+    const parsed = await readActionJson<{
       ok?: boolean
       ide?: string
       label?: string
       terminal?: string
       detail?: string
       recovery?: string
-    }
+    }>(res)
+    if (!parsed.ok) return { ok: false, detail: parsed.detail }
+    const payload = parsed.data
     if (!res.ok || !payload.ok) {
       return { ok: false, detail: [payload.detail || `HTTP ${res.status}`, payload.recovery].filter(Boolean).join(" — ") }
     }
@@ -161,16 +256,18 @@ export async function focusLiveSession(sessionId: string, ide?: string): Promise
   try {
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/focus`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify(ide ? { ide } : {}),
     })
-    const payload = (await res.json()) as {
+    const parsed = await readActionJson<{
       ok?: boolean
       method?: "window" | "terminal-attach"
       detail?: string
       recovery?: string
       sharedTerminalWindow?: boolean
-    }
+    }>(res)
+    if (!parsed.ok) return { ok: false, status: parsed.status, detail: parsed.detail }
+    const payload = parsed.data
     if (!res.ok || !payload.ok) {
       return {
         ok: false,
@@ -202,15 +299,17 @@ export async function sendLiveSessionMessage(
   try {
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/message`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      headers: buildActionHeaders(csrfToken),
       body: JSON.stringify({ message, ...(ide ? { ide } : {}) }),
     })
-    const payload = (await res.json()) as {
+    const parsed = await readActionJson<{
       ok?: boolean
       method?: "opencode-run" | "codex-queue"
       detail?: string
       recovery?: string
-    }
+    }>(res)
+    if (!parsed.ok) return { ok: false, status: parsed.status, detail: parsed.detail }
+    const payload = parsed.data
     if (!res.ok || !payload.ok) {
       return {
         ok: false,

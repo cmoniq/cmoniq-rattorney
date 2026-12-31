@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { recordRequirementSearch } from "../src/adapters/requirement-turn.js"
 
-// --- requirement-gate.test.ts (WF-RAT-05) ---
+// --- requirement-gate.test.ts ---
 {
 /**
  * TST-RAT-188: the requirement gate of a reading.
@@ -563,7 +563,7 @@ async function callMcp(deps: RattorneyMcpDeps, name: string, args: Record<string
   return result.content?.[0]?.text ?? ""
 }
 
-test("a tracked write in a workspace that registers requirements waits for a requirement lookup while reading passes freely", async (t) => {
+test("WF-RAT-05: a tracked write in a workspace that registers requirements waits for a requirement lookup while reading passes freely", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "rattorney-requirements-"))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
   const previous = process.env.RATTORNEY_REQUIREMENT_SEARCH_DIR

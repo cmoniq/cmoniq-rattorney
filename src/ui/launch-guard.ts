@@ -6,6 +6,9 @@ const MAX_LAUNCH_TASKS = 10
 const MAX_MODEL_CHARS = 160
 const MAX_EXTRA_CHARS = 4_000
 const MAX_PROMPT_OVERRIDE_CHARS = 16_000
+const HTTP_DEFAULT_PORT = "80"
+const HTTPS_DEFAULT_PORT = "443"
+const PROXIED_LOCALHOST_HOSTNAME = "rattorney.localhost"
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 
 export type GuardResult =
@@ -27,13 +30,33 @@ export type LaunchBodyResult =
   | { readonly ok: false; readonly status: number; readonly error: string; readonly detail: string }
 
 function parseHostHeader(rawHost: string | undefined): { hostname: string; port: string } | undefined {
-  if (!rawHost || !rawHost.trim()) return undefined
+  if (!rawHost) return undefined
+  const trimmed = rawHost.trim()
+  if (!trimmed || /[\s/?#@]/.test(trimmed)) return undefined
   try {
-    const parsed = new URL(`http://${rawHost.trim()}`)
+    const parsed = new URL(`http://${trimmed}`)
+    if (parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      return undefined
+    }
     return { hostname: parsed.hostname.toLowerCase(), port: parsed.port }
   } catch {
     return undefined
   }
+}
+
+function isPermittedProxiedOrigin(req: IncomingMessage, originHost: string, originPort: string): boolean {
+  if (originHost !== PROXIED_LOCALHOST_HOSTNAME) return false
+  const rawProto = req.headers["x-forwarded-proto"]
+  if (Array.isArray(rawProto)) return false
+  if (typeof rawProto === "string" && rawProto.trim() !== "" && rawProto.trim().toLowerCase() !== "http") {
+    return false
+  }
+  const rawForwardedHost = req.headers["x-forwarded-host"]
+  if (typeof rawForwardedHost !== "string") return false
+  const forwardedHost = parseHostHeader(rawForwardedHost)
+  if (!forwardedHost || forwardedHost.hostname !== PROXIED_LOCALHOST_HOSTNAME) return false
+  const forwardedPort = forwardedHost.port || HTTP_DEFAULT_PORT
+  return forwardedPort === originPort
 }
 
 function tokensMatch(actual: string, expected: string): boolean {
@@ -44,8 +67,9 @@ function tokensMatch(actual: string, expected: string): boolean {
 }
 
 /**
- * Enforce strict local-only security on `POST /api/launch`:
- * loopback Host header, same-origin loopback Origin/Sec-Fetch-Site, and constant-time CSRF token.
+ * Enforce strict local-only security on `POST /api/launch` and other guarded UI mutations:
+ * loopback Host header, same-origin loopback (or proxied `rattorney.localhost`) Origin/Sec-Fetch-Site,
+ * and constant-time CSRF token.
  */
 export function validateLaunchRequest(
   req: IncomingMessage,
@@ -78,15 +102,30 @@ export function validateLaunchRequest(
 
   const originHeader = req.headers.origin
   if (typeof originHeader === "string" && originHeader.trim() !== "") {
+    const trimmedOrigin = originHeader.trim()
     let originUrl: URL
     try {
-      originUrl = new URL(originHeader)
+      originUrl = new URL(trimmedOrigin)
     } catch {
       return { ok: false, status: 403, error: "forbidden_origin", detail: "Malformed Origin header." }
     }
+    if (
+      trimmedOrigin.endsWith("/") ||
+      originUrl.username !== "" ||
+      originUrl.password !== "" ||
+      originUrl.pathname !== "/" ||
+      originUrl.search !== "" ||
+      originUrl.hash !== ""
+    ) {
+      return { ok: false, status: 403, error: "forbidden_origin", detail: "Malformed Origin header." }
+    }
     const originHost = originUrl.hostname.toLowerCase()
-    const originPort = originUrl.port || (originUrl.protocol === "https:" ? "443" : "80")
-    if (originUrl.protocol !== "http:" || !LOOPBACK_HOSTNAMES.has(originHost) || originPort !== String(boundPort)) {
+    const originPort = originUrl.port || (originUrl.protocol === "https:" ? HTTPS_DEFAULT_PORT : HTTP_DEFAULT_PORT)
+    const isDirectLoopbackOrigin =
+      originUrl.protocol === "http:" && LOOPBACK_HOSTNAMES.has(originHost) && originPort === String(boundPort)
+    const isProxiedLoopbackOrigin =
+      originUrl.protocol === "http:" && isPermittedProxiedOrigin(req, originHost, originPort)
+    if (!isDirectLoopbackOrigin && !isProxiedLoopbackOrigin) {
       return {
         ok: false,
         status: 403,

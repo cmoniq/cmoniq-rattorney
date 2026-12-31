@@ -4,29 +4,35 @@ import {
   isJudgementNeeded,
   phaseOfRequest,
   questionsOfRequest,
-  type Ambiguity,
   type MessageRecord,
   type RequestEntry,
-  type RequirementRefs,
 } from "../core/model.js"
 import {
   REQUEST_ACCEPTED, REQUEST_SUPERSEDED, STATE_BLOCKED, STATE_QUESTION,
-  STATE_READING, STATE_UNVALIDATED, STATE_VALIDATED, STATE_WORKING, type MessageState,
+  STATE_READING, STATE_UNVALIDATED, STATE_VALIDATED, STATE_WORKING,
 } from "../core/states.js"
-import type { NoReplyDefault } from "../core/no-reply-default.js"
-import type { RequestStaleSignal } from "../core/request-triage.js"
 import { deriveShortTaskId } from "../core/task-short-id.js"
-import type { LocalSessionControlSummary } from "./live-session-control.js"
+import type {
+  LiveRequestHold,
+  LiveRequestItem,
+  LiveRequestPhase,
+  LiveRequestsCounts,
+  LiveRequestsResponse,
+  LiveRequestTagLookup,
+  LiveRequestTriageSummary,
+  LiveSessionGroup,
+} from "./requests-types.js"
 
-/** Live operational phase of an in-flight request in the UI pipeline. */
-export type LiveRequestPhase =
-  | "reading"
-  | "working"
-  | "question"
-  | "blocked"
-  | "unvalidated"
-  | "judgement-needed"
-  | "validated"
+export type {
+  LiveRequestHold,
+  LiveRequestItem,
+  LiveRequestPhase,
+  LiveRequestsCounts,
+  LiveRequestsResponse,
+  LiveRequestTagLookup,
+  LiveRequestTriageSummary,
+  LiveSessionGroup,
+}
 
 const PHASE_PRIORITY: Readonly<Record<LiveRequestPhase, number>> = {
   question: 0,
@@ -47,84 +53,6 @@ const ATTENTION_PHASES: ReadonlySet<LiveRequestPhase> = new Set([
 
 const MAX_RECENT_PATHS = 20
 const MAX_PROMPT_PREVIEW_CHARS = 180
-
-/** One active/in-flight request rendered in the Live Requests visualization. */
-export interface LiveRequestItem {
-  readonly id: string
-  readonly messageId: string
-  readonly session: string
-  readonly ide?: string
-  readonly branch?: string
-  readonly repo?: string
-  readonly repoName?: string
-  readonly title: string
-  readonly requestedAction?: string
-  readonly expectedResult?: string
-  readonly higherGoal?: string
-  readonly promptPreview: string
-  readonly phase: LiveRequestPhase
-  readonly messageState: MessageState
-  readonly needsAttention: boolean
-  readonly awaitingQuestions: readonly string[]
-  readonly ambiguity?: Ambiguity
-  readonly validation?: {
-    readonly verdict: "completed" | "judgement needed"
-    readonly evidence?: string
-  }
-  readonly taskId?: string
-  readonly taskShortId?: string
-  readonly incidentId?: string
-  readonly tags: readonly string[]
-  readonly continues?: string
-  readonly requirements: readonly RequirementRefs[]
-  readonly pathsCount: number
-  readonly paths: readonly string[]
-  readonly receivedAt: string
-  readonly updatedAt: string
-  readonly localControl?: LocalSessionControlSummary
-  readonly staleSignals?: readonly RequestStaleSignal[]
-  readonly noReplyDefault?: NoReplyDefault
-}
-
-/** One active agent session grouping its current in-flight requests. */
-export interface LiveSessionGroup {
-  readonly session: string
-  readonly ide?: string
-  readonly branch?: string
-  readonly repo?: string
-  readonly repoName?: string
-  readonly messageId: string
-  readonly messageState: MessageState
-  readonly promptPreview: string
-  readonly pathsCount: number
-  readonly paths: readonly string[]
-  readonly updatedAt: string
-  readonly receivedAt: string
-  readonly needsAttentionCount: number
-  readonly workingCount: number
-  readonly requests: readonly LiveRequestItem[]
-  readonly localControl?: LocalSessionControlSummary
-  readonly staleSignals?: readonly RequestStaleSignal[]
-  readonly noReplyDefault?: NoReplyDefault
-}
-
-/** Phase-level pipeline counts for the live visualization header. */
-export interface LiveRequestsCounts {
-  readonly sessions: number
-  readonly total: number
-  readonly needsAttention: number
-  readonly byPhase: Readonly<Record<LiveRequestPhase, number>>
-}
-
-/** Full JSON payload answered by `GET /api/requests` and pushed on `GET /api/requests/stream`. */
-export interface LiveRequestsResponse {
-  readonly generatedAt: string
-  readonly readOnly: true
-  readonly digest: string
-  readonly counts: LiveRequestsCounts
-  readonly sessions: readonly LiveSessionGroup[]
-  readonly requests: readonly LiveRequestItem[]
-}
 
 function isRequestConcluded(request: RequestEntry): boolean {
   if (request.decision !== undefined && request.decision !== null) return true
@@ -182,12 +110,6 @@ function deriveRequestTitle(request: RequestEntry, promptPreview: string): strin
   return promptPreview
 }
 
-/** Optional tag lookup tables used to inherit tags from linked tasks and incidents. */
-export interface LiveRequestTagLookup {
-  readonly taskTags?: ReadonlyMap<string, readonly string[]>
-  readonly incidentTags?: ReadonlyMap<string, readonly string[]>
-}
-
 function collectInheritedTags(
   taskId: string | undefined,
   incidentId: string | undefined,
@@ -222,6 +144,21 @@ function buildLiveItem(
   const paths = (message.paths ?? []).slice(0, MAX_RECENT_PATHS)
   const repoName = deriveRepoName(message.repo)
   const awaitingQuestions = questionsOfRequest(request)
+  const holds: LiveRequestHold[] | undefined =
+    request.holds && request.holds.length > 0
+      ? request.holds.map((h) => ({
+          operation: h.operation,
+          state: h.state,
+          createdAt: h.createdAt,
+          ...(h.answer ? { answer: h.answer } : {}),
+          ...(h.liftedAt ? { liftedAt: h.liftedAt } : {}),
+        }))
+      : undefined
+  const hasOpenHold = Boolean(holds?.some((h) => h.state === "open"))
+  const blockedPaths = [
+    ...(request.blockedPaths ?? []),
+    ...(request.reading?.ambiguity?.blockedPaths ?? []),
+  ].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx)
   const validation = request.validation
     ? {
         verdict: isJudgementNeeded(request) ? ("judgement needed" as const) : ("completed" as const),
@@ -244,8 +181,10 @@ function buildLiveItem(
     promptPreview,
     phase,
     messageState: message.state,
-    needsAttention: ATTENTION_PHASES.has(phase),
+    needsAttention: ATTENTION_PHASES.has(phase) || hasOpenHold,
     awaitingQuestions,
+    ...(blockedPaths.length > 0 ? { blockedPaths } : {}),
+    ...(holds ? { holds } : {}),
     ...(request.reading?.ambiguity ? { ambiguity: request.reading.ambiguity } : {}),
     ...(validation ? { validation } : {}),
     ...(request.noReplyDefault ? { noReplyDefault: request.noReplyDefault } : {}),
@@ -377,11 +316,13 @@ export function buildLiveRequestsOverview(
     return b.updatedAt.localeCompare(a.updatedAt)
   })
 
-  const needsAttention =
-    byPhase.question + byPhase.blocked + byPhase["judgement-needed"] + byPhase.unvalidated
+  const needsAttention = allRequests.filter((r) => r.needsAttention).length
 
   const digest = allRequests
-    .map((r) => `${r.id}:${r.phase}:${r.updatedAt}:${r.pathsCount}:${r.awaitingQuestions.length}:${r.tags.join(",")}`)
+    .map(
+      (r) =>
+        `${r.id}:${r.phase}:${r.updatedAt}:${r.pathsCount}:${r.awaitingQuestions.length}:${r.holds?.filter((h) => h.state === "open").length ?? 0}:${r.tags.join(",")}`,
+    )
     .join("|")
 
   return {

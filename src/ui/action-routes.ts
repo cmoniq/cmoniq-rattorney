@@ -23,6 +23,8 @@ import { buildTaskDetail } from "./task-overview-model.js"
 const ALLOWED_VERIFICATION_STATUSES: ReadonlySet<string> = new Set(["pending", "passed", "failed", "skipped"])
 const ALLOWED_CLOSE_KINDS: ReadonlySet<string> = new Set(["accepted", "superseded"])
 const ALLOWED_CONFLICT_KEEP: ReadonlySet<string> = new Set(["remote", "local", "board", "client"])
+const MAX_BULK_DISMISS_REQUESTS = 100
+const MAX_REQUEST_ID_LENGTH = 200
 
 export interface ActionRouteDeps {
   readonly store: Store
@@ -35,6 +37,18 @@ export interface ActionRouteDeps {
   readonly readLauncherInfo: () => LauncherInfo
   readonly readBackendStatus: (force?: boolean) => Promise<BackendTopologyStatus>
   readonly env?: NodeJS.ProcessEnv
+}
+
+function refuseAction(
+  res: ServerResponse,
+  pathname: string,
+  status: number,
+  error: string,
+  detail: string,
+  extra: Record<string, string> = {},
+): void {
+  logActionRefusal("POST", pathname, status, error, detail, extra)
+  sendJson(res, status, { error, detail }, false)
 }
 
 function httpStatusForTaskOutcome(outcome: WorkOutcome<Task>): { readonly status: number; readonly error: string } {
@@ -62,29 +76,23 @@ async function handleRequestClose(
   try {
     requestId = decodeURIComponent(rawId).trim()
   } catch {
-    logActionRefusal("POST", pathname, 400, "invalid_request_id", "Request identifier is not valid URI encoding.")
-    sendJson(res, 400, { error: "invalid_request_id", detail: "Request identifier is not valid URI encoding." }, false)
+    refuseAction(res, pathname, 400, "invalid_request_id", "Request identifier is not valid URI encoding.")
     return
   }
   const body = await readStrictJsonObject(req, new Set(["kind", "reason"]))
   if (!body.ok) {
-    logActionRefusal("POST", pathname, body.status, body.error, body.detail, { cmon_request: requestId })
-    sendJson(res, body.status, { error: body.error, detail: body.detail }, false)
+    refuseAction(res, pathname, body.status, body.error, body.detail, { cmon_request: requestId })
     return
   }
   const kind = typeof body.record.kind === "string" ? body.record.kind.trim() : ""
   if (!ALLOWED_CLOSE_KINDS.has(kind)) {
-    const detail = `Field \`kind\` must be "accepted" or "superseded".`
-    logActionRefusal("POST", pathname, 400, "invalid_kind", detail, { cmon_request: requestId })
-    sendJson(res, 400, { error: "invalid_kind", detail }, false)
+    refuseAction(res, pathname, 400, "invalid_kind", `Field \`kind\` must be "accepted" or "superseded".`, { cmon_request: requestId })
     return
   }
   let reason: string | undefined
   if (body.record.reason !== undefined) {
     if (typeof body.record.reason !== "string" || body.record.reason.trim().length > 400) {
-      const detail = "Field `reason` must be a string of at most 400 characters."
-      logActionRefusal("POST", pathname, 400, "invalid_reason", detail, { cmon_request: requestId })
-      sendJson(res, 400, { error: "invalid_reason", detail }, false)
+      refuseAction(res, pathname, 400, "invalid_reason", "Field `reason` must be a string of at most 400 characters.", { cmon_request: requestId })
       return
     }
     reason = body.record.reason.trim() || undefined
@@ -97,9 +105,7 @@ async function handleRequestClose(
       ...(reason ? { reason } : { reason: kind === "accepted" ? "accepted in rattorney ui" : "dismissed in rattorney ui" }),
     })
     if (outcome.closed.length === 0) {
-      const detail = `No open request found for "${requestId}".`
-      logActionRefusal("POST", pathname, 404, "request_not_found", detail, { cmon_request: requestId })
-      sendJson(res, 404, { error: "request_not_found", detail }, false)
+      refuseAction(res, pathname, 404, "request_not_found", `No open request found for "${requestId}".`, { cmon_request: requestId })
       return
     }
     getLogger().info(`UI concluded live request ${outcome.closed[0]} (${kind})`, {
@@ -108,6 +114,70 @@ async function handleRequestClose(
       decision_kind: kind,
     })
     sendJson(res, 200, { ok: true, requestId: outcome.closed[0], kind, ...(reason ? { reason } : {}) }, false)
+  } catch (err) {
+    sendStoreUnavailable(res, err, false)
+  }
+}
+
+async function handleDismissStaleRequests(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  deps: ActionRouteDeps,
+): Promise<void> {
+  if (!requirePostAndCsrf(req, res, pathname, deps.getBoundPort, deps.csrfToken)) return
+  const body = await readStrictJsonObject(req, new Set(["requestIds", "reason"]))
+  if (!body.ok) {
+    refuseAction(res, pathname, body.status, body.error, body.detail)
+    return
+  }
+  const rawIds = body.record.requestIds
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BULK_DISMISS_REQUESTS) {
+    refuseAction(res, pathname, 400, "invalid_request_ids", `Field \`requestIds\` must be an array of 1 to ${MAX_BULK_DISMISS_REQUESTS} non-empty request IDs.`)
+    return
+  }
+  const uniqueIds: string[] = []
+  const seen = new Set<string>()
+  for (const item of rawIds) {
+    if (typeof item !== "string" || item.includes("\0")) {
+      refuseAction(res, pathname, 400, "invalid_request_ids", "Every entry in `requestIds` must be a non-empty string without NUL bytes.")
+      return
+    }
+    const trimmed = item.trim()
+    if (!trimmed || trimmed.length > MAX_REQUEST_ID_LENGTH) {
+      refuseAction(res, pathname, 400, "invalid_request_ids", `Every entry in \`requestIds\` must be 1 to ${MAX_REQUEST_ID_LENGTH} characters.`)
+      return
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed)
+      uniqueIds.push(trimmed)
+    }
+  }
+  let reason: string | undefined
+  if (body.record.reason !== undefined) {
+    if (typeof body.record.reason !== "string" || body.record.reason.includes("\0") || body.record.reason.trim().length > 400) {
+      refuseAction(res, pathname, 400, "invalid_reason", "Field `reason` must be a string of at most 400 characters without NUL bytes.")
+      return
+    }
+    reason = body.record.reason.trim() || undefined
+  }
+  try {
+    const engine = new RequestContractEngine(deps.store)
+    const effectiveReason = reason ?? "dismissed stale request in rattorney ui"
+    const outcome = await engine.closeRequests({ requestIds: uniqueIds, kind: "superseded", reason: effectiveReason })
+    if (outcome.closed.length === 0) {
+      refuseAction(res, pathname, 404, "request_not_found", "No matching open requests were found to dismiss.")
+      return
+    }
+    const closedSet = new Set(outcome.closed)
+    const missing = uniqueIds.filter((id) => !closedSet.has(id))
+    getLogger().info(`UI bulk-dismissed ${outcome.closed.length} stale live request(s) (superseded)`, {
+      event: UI_REQUEST_CLOSED,
+      decision_kind: "superseded",
+      closed_count: outcome.closed.length,
+      bulk: true,
+    })
+    sendJson(res, 200, { ok: true, kind: "superseded", closed: outcome.closed, missing, count: outcome.closed.length, reason: effectiveReason }, false)
   } catch (err) {
     sendStoreUnavailable(res, err, false)
   }
@@ -125,43 +195,33 @@ async function handleTaskVerification(
   try {
     taskKey = decodeURIComponent(rawKey).trim()
   } catch {
-    logActionRefusal("POST", pathname, 400, "invalid_task_id", "Task identifier is not valid URI encoding.")
-    sendJson(res, 400, { error: "invalid_task_id", detail: "Task identifier is not valid URI encoding." }, false)
+    refuseAction(res, pathname, 400, "invalid_task_id", "Task identifier is not valid URI encoding.")
     return
   }
   const body = await readStrictJsonObject(req, new Set(["index", "check", "status", "comment"]))
   if (!body.ok) {
-    logActionRefusal("POST", pathname, body.status, body.error, body.detail)
-    sendJson(res, body.status, { error: body.error, detail: body.detail }, false)
+    refuseAction(res, pathname, body.status, body.error, body.detail)
     return
   }
   const rawStatus = typeof body.record.status === "string" ? body.record.status.trim() : ""
   if (!ALLOWED_VERIFICATION_STATUSES.has(rawStatus)) {
-    const detail = "Field `status` must be one of: pending, passed, failed, skipped."
-    logActionRefusal("POST", pathname, 400, "invalid_status", detail)
-    sendJson(res, 400, { error: "invalid_status", detail }, false)
+    refuseAction(res, pathname, 400, "invalid_status", "Field `status` must be one of: pending, passed, failed, skipped.")
     return
   }
   const index = body.record.index
   const check = typeof body.record.check === "string" ? body.record.check.trim() : undefined
   if (index !== undefined && (!Number.isInteger(index) || (index as number) < 1)) {
-    const detail = "Field `index` must be a positive 1-based integer."
-    logActionRefusal("POST", pathname, 400, "invalid_index", detail)
-    sendJson(res, 400, { error: "invalid_index", detail }, false)
+    refuseAction(res, pathname, 400, "invalid_index", "Field `index` must be a positive 1-based integer.")
     return
   }
   if (index === undefined && !check) {
-    const detail = "Provide either 1-based `index` or exact `check` text."
-    logActionRefusal("POST", pathname, 400, "missing_selector", detail)
-    sendJson(res, 400, { error: "missing_selector", detail }, false)
+    refuseAction(res, pathname, 400, "missing_selector", "Provide either 1-based `index` or exact `check` text.")
     return
   }
   let comment: string | undefined
   if (body.record.comment !== undefined) {
     if (typeof body.record.comment !== "string" || body.record.comment.trim().length > 1000) {
-      const detail = "Field `comment` must be a string of at most 1000 characters."
-      logActionRefusal("POST", pathname, 400, "invalid_comment", detail)
-      sendJson(res, 400, { error: "invalid_comment", detail }, false)
+      refuseAction(res, pathname, 400, "invalid_comment", "Field `comment` must be a string of at most 1000 characters.")
       return
     }
     comment = body.record.comment.trim()
@@ -170,15 +230,11 @@ async function handleTaskVerification(
   try {
     const ctx = await deps.taskCache.getTaskWithContext(taskKey)
     if (!ctx) {
-      const detail = `No task found for "${taskKey}".`
-      logActionRefusal("POST", pathname, 404, "task_not_found", detail)
-      sendJson(res, 404, { error: "task_not_found", detail }, false)
+      refuseAction(res, pathname, 404, "task_not_found", `No task found for "${taskKey}".`)
       return
     }
     if (isTerminalStatus(ctx.task.status)) {
-      const detail = `Task ${ctx.task.id} is ${ctx.task.status} (terminal) and its checklist cannot be updated.`
-      logActionRefusal("POST", pathname, 400, "invalid_target", detail, { cmon_task: ctx.task.id })
-      sendJson(res, 400, { error: "invalid_target", detail }, false)
+      refuseAction(res, pathname, 400, "invalid_target", `Task ${ctx.task.id} is ${ctx.task.status} (terminal) and its checklist cannot be updated.`, { cmon_task: ctx.task.id })
       return
     }
     const engine = new WorkEngine(deps.store, undefined, { ...(deps.env ? { env: deps.env } : {}) })
@@ -194,9 +250,7 @@ async function handleTaskVerification(
     })
     if (!outcome.ok || !outcome.value) {
       const mapped = httpStatusForTaskOutcome(outcome)
-      const detail = outcome.detail ?? "Could not update verification check."
-      logActionRefusal("POST", pathname, mapped.status, mapped.error, detail, { cmon_task: ctx.task.id })
-      sendJson(res, mapped.status, { error: mapped.error, detail }, false)
+      refuseAction(res, pathname, mapped.status, mapped.error, outcome.detail ?? "Could not update verification check.", { cmon_task: ctx.task.id })
       return
     }
     deps.taskCache.upsertLocalTask(outcome.value)
@@ -223,10 +277,7 @@ async function handleTaskVerification(
   } catch (err) {
     if (err instanceof ShortTaskIdError) {
       const ambiguous = /names \d+ tasks/.test(err.message)
-      const status = ambiguous ? 409 : 404
-      const error = ambiguous ? "ambiguous_task_id" : "task_not_found"
-      logActionRefusal("POST", pathname, status, error, err.message)
-      sendJson(res, status, { error, detail: err.message }, false)
+      refuseAction(res, pathname, ambiguous ? 409 : 404, ambiguous ? "ambiguous_task_id" : "task_not_found", err.message)
       return
     }
     sendStoreUnavailable(res, err, false)
@@ -242,39 +293,29 @@ async function handleConflictResolve(
   if (!requirePostAndCsrf(req, res, pathname, deps.getBoundPort, deps.csrfToken)) return
   const body = await readStrictJsonObject(req, new Set(["id", "keep"]))
   if (!body.ok) {
-    logActionRefusal("POST", pathname, body.status, body.error, body.detail)
-    sendJson(res, body.status, { error: body.error, detail: body.detail }, false)
+    refuseAction(res, pathname, body.status, body.error, body.detail)
     return
   }
   const id = typeof body.record.id === "string" ? body.record.id.trim() : ""
   const keep = typeof body.record.keep === "string" ? body.record.keep.trim() : ""
   if (!id || !id.includes("/")) {
-    const detail = "Field `id` must be a conflict key `<db>/<recordId>`."
-    logActionRefusal("POST", pathname, 400, "invalid_conflict_id", detail)
-    sendJson(res, 400, { error: "invalid_conflict_id", detail }, false)
+    refuseAction(res, pathname, 400, "invalid_conflict_id", "Field `id` must be a conflict key `<db>/<recordId>`.")
     return
   }
   if (!ALLOWED_CONFLICT_KEEP.has(keep)) {
-    const detail = `Field \`keep\` must be "remote" or "local".`
-    logActionRefusal("POST", pathname, 400, "invalid_keep", detail)
-    sendJson(res, 400, { error: "invalid_keep", detail }, false)
+    refuseAction(res, pathname, 400, "invalid_keep", `Field \`keep\` must be "remote" or "local".`)
     return
   }
   const cached = unwrapCachedRemoteStore(deps.store)
   if (!cached) {
-    const detail = "Offline cache is not active on this rattorney UI store."
-    logActionRefusal("POST", pathname, 400, "offline_cache_disabled", detail)
-    sendJson(res, 400, { error: "offline_cache_disabled", detail }, false)
+    refuseAction(res, pathname, 400, "offline_cache_disabled", "Offline cache is not active on this rattorney UI store.")
     return
   }
   try {
     const result = await cached.resolveConflict(id, keep as "remote" | "local" | "board" | "client")
     if (!result.ok) {
       const notFound = /no entry|no parked conflict/i.test(result.message)
-      const status = notFound ? 404 : 409
-      const error = notFound ? "conflict_not_found" : "conflict_resolve_failed"
-      logActionRefusal("POST", pathname, status, error, result.message)
-      sendJson(res, status, { error, detail: result.message }, false)
+      refuseAction(res, pathname, notFound ? 404 : 409, notFound ? "conflict_not_found" : "conflict_resolve_failed", result.message)
       return
     }
     try {
@@ -297,6 +338,7 @@ async function handleConflictResolve(
 /**
  * Handle narrow CSRF-guarded UI resolution routes (`SRQ-RAT-214`):
  * - `POST /api/requests/:id/close` — accept or dismiss (supersede) an open live request
+ * - `POST /api/requests/dismiss-stale` — bulk-dismiss 1–100 stale open requests strictly as `superseded`
  * - `POST /api/tasks/:id/verification` — update a verification checklist item on an unfinished task
  * - `POST /api/backend/conflicts/resolve` — resolve a parked offline sync conflict (`remote` or `local`)
  */
@@ -306,6 +348,10 @@ export async function handleActionRoute(
   pathname: string,
   deps: ActionRouteDeps,
 ): Promise<boolean> {
+  if (pathname === "/api/requests/dismiss-stale") {
+    await handleDismissStaleRequests(req, res, pathname, deps)
+    return true
+  }
   const closeReqId = parseInnerSegment(pathname, "/api/requests/", "/close")
   if (closeReqId !== undefined) {
     await handleRequestClose(req, res, pathname, closeReqId, deps)

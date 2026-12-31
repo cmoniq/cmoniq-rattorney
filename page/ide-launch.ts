@@ -1,6 +1,13 @@
 import type { LaunchComposerState, OpenComposerOptions, TaskLaunchController } from "./launch-controller-types.js"
 import { executeInteractiveLaunch, executeSupervisorDispatch } from "./launch-dispatch.js"
-import { buildCombinedPromptPreview, pickInitialModelForIde, queuedTaskChanged, toQueuedTask } from "./launch-prompt.js"
+import {
+  buildCombinedPromptPreview,
+  buildLaunchOptionsUrl,
+  pickDefaultLaunchSelection,
+  pickInitialModelForIde,
+  queuedTaskChanged,
+  toQueuedTask,
+} from "./launch-prompt.js"
 import {
   getActiveDispatcher,
   type HumanHandoverResolution,
@@ -99,33 +106,28 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     toastTimer = window.setTimeout(() => { toastEl.hidden = true; toastTimer = undefined }, 5500)
   }
 
+  let lastFitKey = ""
+  const currentFitKey = (): string => selectedTasks.map((t) => t.id).join(",")
+
   const refreshOptions = async (force = false): Promise<void> => {
-    if (!force && optionsData && !optionsError) return
+    const fitKey = currentFitKey()
+    if (!force && optionsData && !optionsError && fitKey === lastFitKey) return
     optionsLoading = true
     optionsError = undefined
     emit()
     const seq = ++optionsReqSeq
     try {
-      const res = await fetch(force ? "/api/launch/options?refresh=1" : "/api/launch/options", { cache: "no-store" })
+      const res = await fetch(buildLaunchOptionsUrl(force, fitKey), { cache: "no-store" })
       const payload = (await res.json()) as LaunchOptionsResponse & { detail?: string }
       if (seq !== optionsReqSeq) return
       if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`)
       optionsData = payload
+      lastFitKey = fitKey
       launcherInfo = payload.launcher
       if (!getActiveDispatcher(launcherInfo) && target === "supervisor") target = "interactive"
       if (!userPickedIde) {
-        const top = payload.quotapus.topSuggestion
-        const topIdeAvailable = top && payload.ides.some((i) => i.id === top.ide && i.available)
-        if (top && topIdeAvailable) {
-          ide = top.ide
-          model = top.model ?? pickInitialModelForIde(top.ide, payload, selectedTasks)
-        } else {
-          const firstAvail = payload.ides.find((i) => i.available)
-          if (firstAvail) {
-            ide = firstAvail.id
-            model = pickInitialModelForIde(firstAvail.id, payload, selectedTasks)
-          }
-        }
+        const picked = pickDefaultLaunchSelection(payload, selectedTasks)
+        if (picked) { ide = picked.ide; model = picked.model }
         pendingRecommendedModel = false
       } else if (pendingRecommendedModel && !useCustomModel && !model) {
         model = pickInitialModelForIde(ide, payload, selectedTasks)
@@ -137,10 +139,7 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
       if (seq !== optionsReqSeq) return
       optionsError = err instanceof Error ? err.message : String(err)
     } finally {
-      if (seq === optionsReqSeq) {
-        optionsLoading = false
-        emit()
-      }
+      if (seq === optionsReqSeq) { optionsLoading = false; emit() }
     }
   }
 
@@ -167,6 +166,7 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     dispatchError = undefined
     refreshGeneratedPrompt()
     emit()
+    if (composerOpen) void refreshOptions(false)
   }
 
   const removeTask = (taskId: string): void => {
@@ -176,6 +176,7 @@ export function createTaskLaunchController(toastEl: HTMLElement): TaskLaunchCont
     dispatchError = undefined
     refreshGeneratedPrompt()
     emit()
+    if (composerOpen) void refreshOptions(false)
   }
 
   const launchSelected = async (): Promise<void> => {

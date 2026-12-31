@@ -338,4 +338,130 @@ describe("rattorney UI narrow CSRF-guarded handoff actions (SRQ-RAT-214, WF-RAT-
       await server.close()
     }
   })
+
+  it("mutation clients (action-client, handoff-client, launch-dispatch) send Accept: application/json and handle non-JSON/empty responses safely", async () => {
+    const prevDoc = (globalThis as { document?: unknown }).document
+    const prevFetch = globalThis.fetch
+    ;(globalThis as { document?: unknown }).document = {
+      querySelector: (selector: string) =>
+        selector === 'meta[name="rattorney-csrf"]' ? { content: "csrf-test-token" } : null,
+    }
+    const calls: Array<{ url: string; method: string; headers: Record<string, string> }> = []
+    const html502Response = () =>
+      new Response("<!doctype html><html><body>502 Bad Gateway</body></html>", {
+        status: 502,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      })
+    try {
+      const actionClient = (await import(new URL("../page/action-client.js", import.meta.url).href)) as {
+        resolveParkedConflict: (id: string, keep: "remote" | "local") => Promise<{
+          ok: boolean
+          status?: number
+          error?: string
+          detail?: string
+        }>
+        closeLiveRequest: (id: string, payload: { kind: "accepted" | "superseded" }) => Promise<{
+          ok: boolean
+          status?: number
+          error?: string
+          detail?: string
+        }>
+      }
+      const handoffClient = (await import(new URL("../page/handoff-client.js", import.meta.url).href)) as {
+        submitTaskHandoff: (
+          taskId: string,
+          payload: { to: "human" | "agent"; summary: string },
+        ) => Promise<{ ok: boolean; status?: number; detail?: string }>
+        clearTaskHandoff: (taskId: string) => Promise<{ ok: boolean; status?: number; detail?: string }>
+      }
+      const launchDispatch = (await import(new URL("../page/launch-dispatch.js", import.meta.url).href)) as {
+        executeInteractiveLaunch: (input: {
+          selectedTasks: readonly { id: string; shortId: string; title: string; project: string }[]
+          ide: string
+          chosenModel: string
+          effort: ""
+          mode: "default"
+          extraInstructions: string
+          promptText: string
+          promptEdited: boolean
+          handoverResolution: "keep-handoff"
+          handoverSummary: string
+        }) => Promise<{ ok: boolean; error?: string }>
+      }
+
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: init?.method ?? "GET",
+          headers: (init?.headers ?? {}) as Record<string, string>,
+        })
+        return html502Response()
+      }) as typeof fetch
+
+      const conflictRes = await actionClient.resolveParkedConflict("tasks/task%3A1", "remote")
+      assert.equal(conflictRes.ok, false)
+      assert.equal(conflictRes.status, 502)
+      assert.doesNotMatch(conflictRes.detail ?? "", /JSON\.parse|Unexpected token/i)
+      assert.match(conflictRes.detail ?? "", /502/)
+
+      const submitHandoffRes = await handoffClient.submitTaskHandoff("task:1", { to: "human", summary: "Review" })
+      assert.equal(submitHandoffRes.ok, false)
+      assert.equal(submitHandoffRes.status, 502)
+      assert.doesNotMatch(submitHandoffRes.detail ?? "", /JSON\.parse|Unexpected token/i)
+      assert.match(submitHandoffRes.detail ?? "", /502/)
+
+      const clearHandoffRes = await handoffClient.clearTaskHandoff("task:1")
+      assert.equal(clearHandoffRes.ok, false)
+      assert.equal(clearHandoffRes.status, 502)
+      assert.doesNotMatch(clearHandoffRes.detail ?? "", /JSON\.parse|Unexpected token/i)
+      assert.match(clearHandoffRes.detail ?? "", /502/)
+
+      const launchRes = await launchDispatch.executeInteractiveLaunch({
+        selectedTasks: [{ id: "task:1", shortId: "t-111111", title: "Fix bug", project: "rattorney" }],
+        ide: "opencode",
+        chosenModel: "",
+        effort: "",
+        mode: "default",
+        extraInstructions: "",
+        promptText: "",
+        promptEdited: false,
+        handoverResolution: "keep-handoff",
+        handoverSummary: "",
+      })
+      assert.equal(launchRes.ok, false)
+      assert.doesNotMatch(launchRes.error ?? "", /JSON\.parse|Unexpected token/i)
+      assert.match(launchRes.error ?? "", /502/)
+
+      assert.equal(calls.length, 4)
+      for (const call of calls) {
+        assert.equal(call.headers["Accept"], "application/json", `expected Accept header on ${call.method} ${call.url}`)
+      }
+      assert.equal(calls[2]?.headers["Content-Type"], undefined, "DELETE without body should not set Content-Type")
+
+      // Empty 503 response & structured JSON 502 response
+      globalThis.fetch = (async () => new Response("", { status: 503 })) as typeof fetch
+      const empty503 = await actionClient.closeLiveRequest("req-1", { kind: "accepted" })
+      assert.equal(empty503.ok, false)
+      assert.equal(empty503.status, 503)
+      assert.doesNotMatch(empty503.detail ?? "", /JSON\.parse|Unexpected end/i)
+      assert.match(empty503.detail ?? "", /503/)
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            error: "upstream_unavailable",
+            detail: "rattorney is not running or is restarting — wait a moment and try again.",
+          }),
+          { status: 502, headers: { "Content-Type": "application/json; charset=utf-8" } },
+        )) as typeof fetch
+      const json502 = await actionClient.resolveParkedConflict("tasks/task%3A1", "remote")
+      assert.equal(json502.ok, false)
+      assert.equal(json502.status, 502)
+      assert.equal(json502.error, "upstream_unavailable")
+      assert.match(json502.detail ?? "", /restarting/)
+    } finally {
+      globalThis.fetch = prevFetch
+      ;(globalThis as { document?: unknown }).document = prevDoc
+    }
+  })
 })

@@ -1,4 +1,4 @@
-// Proves WF-RAT-07: serialized repo land lock and before/after_rebase/after/after_unlocked hooks.
+// Proves serialized repo land lock and before/after_rebase/after/after_unlocked hooks.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync } from "node:child_process"
@@ -117,7 +117,7 @@ test("a file that cannot be read is a refusal that names the file", () => {
   assert.throws(() => readLandHooksConfig(fixture.worktree), /must be an array of non-empty commands/)
 })
 
-test("a command that runs before the landing and fails refuses the landing", async () => {
+test("WF-RAT-07: a command that runs before the landing and fails refuses the landing", async () => {
   const fixture = makeFixture()
   writeHooks(fixture, { before: ["exit 3"], after: [] })
   const before = baseOf(fixture)
@@ -150,7 +150,7 @@ test("the commands that run after the landing read the landing from the environm
   assert.match(values.slice(3).join("\n"), /feature\.txt/)
 })
 
-test("a command that runs after the landing and fails is a warning that names the command", async () => {
+test("WF-RAT-07: a command that runs after the landing and fails is a warning that names the command", async () => {
   const fixture = makeFixture()
   writeHooks(fixture, { before: [], after: ["exit 4"] })
   const result = await land(fixture, { hooks: readLandHooksConfig(fixture.worktree) })

@@ -17,7 +17,7 @@ import { ConflictError, type Store } from "../src/store/types.js"
 
 import { cloneScratchRepo } from "./git-worktree-template.js"
 
-// --- approval-tree.test.ts (WF-RAT-07) ---
+// --- approval-tree.test.ts ---
 {
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
@@ -578,7 +578,7 @@ test("pre-commit approved_content_changed lists the exact changed paths between 
   assert.doesNotMatch(outcome.stderr ?? "", /beta\.ts/)
 })
 
-test("commit approve --staged approves staged paths explicitly, refuses when empty, and bare refusal lists staged files", async (t) => {
+test("WF-RAT-07: commit approve --staged approves staged paths explicitly, refuses when empty, and bare refusal lists staged files", async (t) => {
   const repo = initScratchRepo()
   t.after(() => rmSync(repo, { recursive: true, force: true }))
   const store = new MemoryStore()

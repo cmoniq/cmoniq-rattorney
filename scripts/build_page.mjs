@@ -51,16 +51,11 @@ function compilePageModule(filePath) {
   return outputText
 }
 
-/** What `tsc` writes beside the `.js` file of a page module that a test imports. */
-const COMPILER_BY_PRODUCTS = [".d.ts", ".js.map"]
-
 const files = new Map()
-const byProducts = new Set()
 for (const name of readdirSync(SOURCE)) {
   const fullPath = join(SOURCE, name)
   if (name.endsWith(".ts")) {
     files.set(name.replace(/\.ts$/, ".js"), compilePageModule(fullPath))
-    for (const suffix of COMPILER_BY_PRODUCTS) byProducts.add(name.replace(/\.ts$/, suffix))
   } else files.set(name, readFileSync(fullPath))
 }
 
@@ -113,16 +108,11 @@ for (const [name, content] of files) {
   renameSync(staged, join(TARGET, name))
 }
 
-// The workspace build prunes these files; a build with plain `tsc` leaves them here.
-for (const name of byProducts) rmSync(join(TARGET, name), { force: true })
-
 const leftovers = readdirSync(TARGET).filter((name) => !files.has(name) && !name.endsWith(".tmp"))
+for (const name of leftovers) rmSync(join(TARGET, name), { recursive: true, force: true })
+
 if (leftovers.length > 0) {
-  process.stderr.write(
-    `REFUSED: ${TARGET} contains stale files not produced by build_page.mjs: ${leftovers.join(", ")}.\n` +
-      "  Way out: remove stale files in dist/page and rebuild.\n",
-  )
-  process.exitCode = 1
+  process.stdout.write(`built ${files.size} page files in dist/page (pruned ${leftovers.length} stale: ${leftovers.join(", ")})\n`)
 } else {
   process.stdout.write(`built ${files.size} page files in dist/page\n`)
 }

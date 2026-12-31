@@ -181,7 +181,7 @@ describe("rattorney read-only task overview UI", () => {
         ok: true,
         service: "rattorney",
         readOnly: false,
-        narrowActions: ["handoff", "request-close", "verification", "conflict-resolve"],
+        narrowActions: ["handoff", "request-close", "request-dismiss-stale", "verification", "conflict-resolve"],
       })
       const healthHead = await fetch(`${server.url}healthz`, { method: "HEAD" })
       assert.equal(healthHead.status, 200)

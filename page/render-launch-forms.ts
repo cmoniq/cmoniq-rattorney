@@ -7,23 +7,15 @@ import {
   type LaunchMode,
   type LaunchTarget,
 } from "./launch-types.js"
-import { activeIdeInfo, formatIdeQuotaWindowLabel, quotaForIde, toneForPace } from "./render-launch-sections.js"
+import { activeIdeInfo, formatIdeQuotaWindowLabel, makeIdeFitChip, quotaForIde, toneForPace } from "./render-launch-sections.js"
 
 const CUSTOM_MODEL_SENTINEL = "__custom__"
 
 const MODE_LABELS: Readonly<Record<LaunchMode, string>> = {
-  default: "IDE default",
-  "accept-edits": "Accept edits",
-  auto: "Auto-approve",
-  plan: "Plan / Read-only",
+  default: "IDE default", "accept-edits": "Accept edits", auto: "Auto-approve", plan: "Plan / Read-only",
 }
-
 const EFFORT_LABELS: Readonly<Record<LaunchEffort, string>> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
+  low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max",
 }
 
 function makeField(id: string, label: string): HTMLDivElement {
@@ -282,6 +274,8 @@ export function renderOptionsForm(state: LaunchComposerState, controller: TaskLa
       const tone = qInfo.excl.kind === "exhausted" || qInfo.excl.kind === "rate_limited" ? "bad" : "other"
       meta.appendChild(makeMetaChip(qInfo.excl.kind.replace("_", " "), tone))
     }
+    const fitChip = makeIdeFitChip(state, ideEntry.id)
+    if (fitChip) meta.appendChild(fitChip)
     if (ideEntry.models.length > 0) {
       meta.appendChild(el("span", "lc-small-print", `${ideEntry.models.length} model${ideEntry.models.length === 1 ? "" : "s"}`))
     }

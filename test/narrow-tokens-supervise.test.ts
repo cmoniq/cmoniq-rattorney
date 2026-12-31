@@ -1,4 +1,4 @@
-// Proves WF-RAT-08: constant-time narrow bearer token auth and /supervise/* scope isolation.
+// Proves constant-time narrow bearer token auth and /supervise/* scope isolation.
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
@@ -273,7 +273,7 @@ test("vetoed tasks are excluded from ready tasks and refuse every claim includin
   }
 })
 
-test("supervise executes task writes, isolated batch marks, and vetoes while refusing veto clear, vetoed batch-mark, and incidents (SRQ-RAT-201)", async () => {
+test("WF-RAT-08: supervise executes task writes, isolated batch marks, and vetoes while refusing veto clear, vetoed batch-mark, and incidents (SRQ-RAT-201)", async () => {
   const store = new MemoryStore()
   const clock = { now: new Date("2026-12-28T23:00:00.000Z") }
   const work = new WorkEngine(store, undefined, {

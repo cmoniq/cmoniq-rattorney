@@ -15,6 +15,11 @@ import { cloneTaskLinks } from "../core/task-links.js"
 import { cloneTaskWakeUp } from "../core/task-wakeup.js"
 import { ALL_TASK_STATUSES, type Task, type TaskNote, type TaskStatus } from "../core/work-model.js"
 import { summarizeTaskFocus, summarizeVerification } from "../core/work-summary.js"
+import {
+  buildEnrichedTaskRef,
+  buildPredecessorRefs,
+  collectOverviewCheckTitles,
+} from "./task-overview-context.js"
 import type {
   TaskDetail,
   TaskDetailResponse,
@@ -64,16 +69,6 @@ function buildReverseDependencies(allTasks: readonly Task[]): Map<string, Task[]
   return blocksById
 }
 
-function toTaskRef(task: Task, classification?: TaskClassification): TaskRef {
-  return {
-    id: task.id,
-    shortId: deriveShortTaskId(task.id),
-    title: task.title,
-    status: task.status,
-    ...(classification ? { effectiveStatus: classification.effectiveStatus } : {}),
-  }
-}
-
 const MAX_OVERVIEW_NOTE_CHARS = 240
 
 function compactLatestNote(note: TaskNote | undefined): TaskNote | undefined {
@@ -85,11 +80,16 @@ function compactLatestNote(note: TaskNote | undefined): TaskNote | undefined {
 function toOverviewItem(
   task: Task,
   classification: TaskClassification,
+  byId: ReadonlyMap<string, Task>,
+  classifications: ReadonlyMap<string, TaskClassification>,
   blocksById: ReadonlyMap<string, readonly Task[]>,
   nowMs: number,
 ): TaskOverviewItem {
   const latestNote = compactLatestNote(task.notes.length > 0 ? task.notes[task.notes.length - 1] : undefined)
   const requirementIds = collectRequirementIds(task)
+  const predecessors =
+    task.blockedBy.length > 0 ? buildPredecessorRefs(task, byId, classifications, nowMs) : undefined
+  const checkTitles = collectOverviewCheckTitles(task)
   return {
     id: task.id,
     shortId: deriveShortTaskId(task.id),
@@ -101,6 +101,7 @@ function toOverviewItem(
     ...(task.chain ? { chain: task.chain } : {}),
     tags: [...(task.tags ?? [])],
     blockedBy: [...task.blockedBy],
+    ...(predecessors ? { predecessors } : {}),
     unresolvedBlockersCount: classification.unresolvedBlockersCount,
     deadlockedBlockersCount: classification.deadlockedBlockersCount,
     blockedPredecessorsCount: classification.blockedPredecessorsCount,
@@ -138,6 +139,7 @@ function toOverviewItem(
     ...(task.handoff ? { handoff: cloneTaskHandoff(task.handoff) } : {}),
     ...(task.links?.length ? { links: cloneTaskLinks(task.links) } : {}),
     verificationSummary: summarizeVerification(task.verification),
+    ...checkTitles,
     notesCount: task.notes.length,
     ...(latestNote ? { latestNote } : {}),
     commitsCount: task.commits.length,
@@ -243,7 +245,7 @@ export function buildTaskOverview(
     : allTasks.filter((task) => task.chain !== AUDIT_PLANS_CHAIN)
   const classifications = classifyTasks(scopedTasks, byId, nowMs)
   const scopedItems = scopedTasks.map((task) =>
-    toOverviewItem(task, classifications.get(task.id)!, blocksById, nowMs),
+    toOverviewItem(task, classifications.get(task.id)!, byId, classifications, blocksById, nowMs),
   )
 
   const byStatus = Object.fromEntries(ALL_TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>
@@ -349,19 +351,9 @@ export function buildTaskDetail(
   const byId = new Map<string, Task>(allTasks.map((entry) => [entry.id, entry]))
   const blocksById = buildReverseDependencies(allTasks)
   const classification = classifyTask(task, byId, nowMs)
-  const predecessors: TaskRef[] = task.blockedBy.map((predId) => {
-    const found = byId.get(predId)
-    if (found) return toTaskRef(found, classifyTask(found, byId, nowMs))
-    return {
-      id: predId,
-      shortId: deriveShortTaskId(predId),
-      title: "(missing task)",
-      status: "blocked",
-      effectiveStatus: "blocked",
-    }
-  })
+  const predecessors: TaskRef[] = buildPredecessorRefs(task, byId, undefined, nowMs)
   const unresolvedBlockers = predecessors.filter((pred) => pred.status !== "resolved")
-  const blocks = (blocksById.get(task.id) ?? []).map((dep) => toTaskRef(dep, classifyTask(dep, byId, nowMs)))
+  const blocks = (blocksById.get(task.id) ?? []).map((dep) => buildEnrichedTaskRef(dep, classifyTask(dep, byId, nowMs)))
 
   return {
     generatedAt: new Date(nowMs).toISOString(),

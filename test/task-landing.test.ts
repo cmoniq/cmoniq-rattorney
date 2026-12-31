@@ -8,7 +8,7 @@ import { MemoryStore, WorkEngine } from "../src/index.js"
 import { deriveShortTaskId } from "../src/core/task-short-id.js"
 import { parseMarkedJson, runCliCapture } from "./work-cli-helpers.js"
 
-// --- task-landing.test.ts (WF-RAT-06) ---
+// --- task-landing.test.ts ---
 {
 test("TST-RAT-043: completion waits for the task patch on main even from another branch", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "task-landing-"))
@@ -332,7 +332,7 @@ async function landedWithFailedActivation(t: { after: (fn: () => void) => void }
   return { engine, id, short, landed, cmd, confirm }
 }
 
-test("TST-RAT-190: a landed task stopped at activation is confirmed by hand with a reason and then closes", async t => {
+test("TST-RAT-190, WF-RAT-06: a landed task stopped at activation is confirmed by hand with a reason and then closes", async t => {
   const { engine, id, landed, cmd, confirm } = await landedWithFailedActivation(t)
   const refused = await engine.closeTask({ taskId: id })
   assert.equal(refused.ok, false)
@@ -635,7 +635,7 @@ test("TST-RAT-186: replacement is explicit, exact and rechecked without touching
   assert.ok((await engine.closeTask({ taskId: id })).ok)
 })
 
-test("TST-RAT-186: changed code cannot inherit a pass from another delivery revision", async t => {
+test("TST-RAT-186, WF-RAT-06: changed code cannot inherit a pass from another delivery revision", async t => {
   const { dir, engine, id, commit } = await setup(t)
   const headSha = commit("first")
   const lease = { taskId: id, sessionId: "worker", worktree: dir, branch: "main" }

@@ -20,6 +20,8 @@ and the changelog cannot drift apart.
 ### Fixed
 
 - Preserve unchained tasks in the CouchDB `excludeChains` filter and partial indexes.
+- Register the read-budget IDE hook in default IDE hook profiles and short-circuit when the read-budget limit is `0`.
+- Permit proxied local `Origin` headers matching `X-Forwarded-Host` in the UI CSRF check.
 
 ### Documentation
 

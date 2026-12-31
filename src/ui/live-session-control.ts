@@ -29,7 +29,7 @@ import {
   toControlSummary,
   type LocalSessionControlSummary,
 } from "./live-session-helpers.js"
-import type { LiveRequestsResponse } from "./requests-model.js"
+import { hasDeadSessionStaleSignal, toLiveRequestTriageSummary, type LiveRequestsResponse } from "./requests-types.js"
 import type { SessionTimelineResponse } from "./session-model.js"
 
 export { extractLocalSessionHints, type LocalSessionControlSummary }
@@ -136,18 +136,22 @@ export function createLiveSessionControl(deps: LiveSessionControlDeps): LiveSess
       const localControl = toControlSummary(snapshot.bySessionId[ses.session])
       const sesSignals = new Set<RequestStaleSignal>()
       const enrichedReqs = ses.requests.map((req) => {
-        const signals = triageMap.get(req.id)?.staleSignals
+        const info = triageMap.get(req.id)
+        const signals = info?.staleSignals
+        const triage = toLiveRequestTriageSummary(info)
         if (signals) for (const sig of signals) sesSignals.add(sig)
         return {
           ...req,
           ...(localControl ? { localControl } : {}),
           ...(signals && signals.length > 0 ? { staleSignals: signals } : {}),
+          ...(triage ? { triage } : {}),
         }
       })
       const staleList = [...sesSignals]
-      if (localControl || staleList.length > 0) {
+      const leadTriage = enrichedReqs[0]?.triage
+      if (localControl || staleList.length > 0 || leadTriage) {
         controlParts.push(
-          `${ses.session}:${localControl?.running ? 1 : 0}:${localControl?.focusKind ?? ""}:${localControl?.messageKind ?? ""}:${localControl?.status ?? ""}:${staleList.join("+")}`,
+          `${ses.session}:${localControl?.running ? 1 : 0}:${localControl?.focusKind ?? ""}:${localControl?.messageKind ?? ""}:${localControl?.status ?? ""}:${leadTriage?.processState ?? ""}:${leadTriage?.worktree.state ?? ""}:${leadTriage?.linkedTask?.status ?? ""}:${staleList.join("+")}`,
         )
       }
       return {
@@ -159,15 +163,19 @@ export function createLiveSessionControl(deps: LiveSessionControlDeps): LiveSess
     })
     const requests = payload.requests.map((req) => {
       const localControl = toControlSummary(snapshot.bySessionId[req.session])
-      const signals = triageMap.get(req.id)?.staleSignals
+      const info = triageMap.get(req.id)
+      const signals = info?.staleSignals
+      const triage = toLiveRequestTriageSummary(info)
       return {
         ...req,
         ...(localControl ? { localControl } : {}),
         ...(signals && signals.length > 0 ? { staleSignals: signals } : {}),
+        ...(triage ? { triage } : {}),
       }
     })
+    const staleNeedsAttention = requests.filter((r) => r.needsAttention && hasDeadSessionStaleSignal(r.staleSignals)).length
     const digest = controlParts.length > 0 ? `${payload.digest}|local:${controlParts.sort().join(",")}` : payload.digest
-    return { ...payload, digest, sessions, requests }
+    return { ...payload, digest, counts: { ...payload.counts, staleNeedsAttention }, sessions, requests }
   }
 
   const enrichSessionTimeline = async (

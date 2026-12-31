@@ -92,6 +92,35 @@ export interface LaunchQuotaExclusion {
   readonly fiveHourResetHours?: number
 }
 
+export type LaunchFitVerdict = "allow" | "refuse_fit" | "unknown"
+export type LaunchFitTightWindow = "5h" | "week" | "lease" | "unknown" | null
+
+export interface LaunchQuotaFitProvider {
+  readonly subscription: string
+  readonly label: string
+  readonly pool?: string
+  readonly ide?: LaunchIdeId
+  readonly suggestedModel?: string
+  readonly canFinish: boolean
+  readonly verdict: LaunchFitVerdict
+  readonly requiredShare?: number
+  readonly remaining5hShare?: number
+  readonly remainingWeekShare?: number
+  readonly tightWindow: LaunchFitTightWindow
+  readonly nextResetAt?: string
+  readonly reason: string
+}
+
+export interface LaunchQuotaFitSummary {
+  readonly state: "evaluated" | "unavailable"
+  readonly verdict?: LaunchFitVerdict
+  readonly canFinish?: boolean
+  readonly safetyFactor?: number
+  readonly providers: readonly LaunchQuotaFitProvider[]
+  readonly recommendedAlternatives: readonly LaunchQuotaFitProvider[]
+  readonly reason: string
+}
+
 export interface LaunchQuotapusSummary {
   readonly state: "online" | "offline"
   readonly baseUrl: string
@@ -108,6 +137,7 @@ export interface LaunchQuotapusSummary {
     readonly label: string
     readonly reason: string
   }
+  readonly fit?: LaunchQuotaFitSummary
   readonly reason?: string
 }
 

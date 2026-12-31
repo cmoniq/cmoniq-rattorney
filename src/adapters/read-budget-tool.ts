@@ -236,7 +236,7 @@ export function createReadBudgetTool(deps: ReadBudgetToolDeps): Tool {
             return [{ kind: "refuse", reason: readBudgetRefusal(deps.limit, recordId) }]
           }
           // Never refuse a read before a warning notice reached a confirmed host boundary
-          // (hosts without `attach` such as Antigravity, unattachable tool results, or parallel
+          // (hosts without `attach`, unattachable tool results, or parallel
           // reads before `tool.after` completes — SRQ-RAT-140).
           recordHookGateEvent({
             gate: "read_limit",

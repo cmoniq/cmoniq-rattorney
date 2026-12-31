@@ -10,7 +10,7 @@ import { publishCatalog, seedBatchFocusCatalog } from "./seed-focus-catalog.js"
 import { readFocus, writeFocus } from "@cmoniq/cmoniq-ide-adapter"
 import { runLockedFocusWork } from "../src/adapters/mcp-focus-work.js"
 
-// --- task-focus.test.ts (WF-RAT-06) ---
+// --- task-focus.test.ts ---
 {
 const CATALOG: AbilityCatalogData = {
   abilities: [
@@ -423,7 +423,7 @@ function makeEngine(env: NodeJS.ProcessEnv) {
   return { store, work, published }
 }
 
-test("SRQ-RAT-182: full multi-step lifecycle (claim, focus_work lock, strict order, conclude/skip, unload, close)", async (t) => {
+test("SRQ-RAT-182, WF-RAT-06: full multi-step lifecycle (claim, focus_work lock, strict order, conclude/skip, unload, close)", async (t) => {
   const env = makeIsolatedFocusEnv(t)
   const { work, published } = makeEngine(env)
   const session = "ses_lifecycle"

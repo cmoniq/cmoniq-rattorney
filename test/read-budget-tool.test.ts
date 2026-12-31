@@ -194,7 +194,7 @@ test("a read past an opt-in limit is refused only after a warning reaches a conf
   assert.match(refusal, /REFUSED: the read is not allowed/)
 })
 
-test("file-backed state persists read counts, confirmed warning delivery, and attach-less host exemption across subprocesses", async (t) => {
+test("file-backed state persists read counts, confirmed warning delivery, and the refusal in Antigravity across subprocesses", async (t) => {
   const stateDir = mkdtempSync(join(tmpdir(), "rattorney-read-budget-"))
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
   const engine = engineWithMissingReading()
@@ -283,7 +283,7 @@ test("file-backed state persists read counts, confirmed warning delivery, and at
   })
   assert.match(JSON.stringify(afterWakeup.answer), /"permissionDecision":"deny"/)
 
-  // Antigravity cannot carry attach: even with an explicit opt-in limit=4 (or limit=1), read 5+ passes without refusal.
+  // In Antigravity the warning waits for the next call of the model: read 5 is refused after the confirmed warnings.
   const agAdapter = createAntigravityAdapter()
   for (let i = 1; i <= 5; i++) {
     const agBefore = await runHook({
@@ -296,7 +296,11 @@ test("file-backed state persists read counts, confirmed warning delivery, and at
         toolCall: { id: `t${i}`, name: "read_file", args: { Path: `/repo/file-${i}.ts` } },
       },
     })
-    assert.equal(agBefore.answer, undefined, `Antigravity read ${i} must pass without confirmed attach warning`)
+    if (i === 5) {
+      assert.match(JSON.stringify(agBefore.answer), /"decision":"deny"/, "read 5 is past the limit of 4")
+      break
+    }
+    assert.equal(agBefore.answer, undefined, `Antigravity read ${i} is within the limit`)
     const agAfter = await runHook({
       adapter: agAdapter,
       tools: [createReadBudgetTool({ engine, limit: 4, stateDir })],
@@ -308,7 +312,9 @@ test("file-backed state persists read counts, confirmed warning delivery, and at
         toolResult: { output: "file contents" },
       },
     })
-    assert.equal(agAfter.outcomes[0]?.actions[0]?.status, "uncarried")
+    assert.deepEqual(agAfter.outcomes[0]?.actions.map(({ status, boundary }) => ({ status, boundary })), [
+      { status: "emitted", boundary: "next-model-call" },
+    ])
   }
 })
 
@@ -461,7 +467,7 @@ test("exhausted opt-in read budget still allows rattorney MCP tools, lazy schema
   assert.match(JSON.stringify(otherMcpRefused.answer), /"permissionDecision":"deny"/)
 })
 
-test("registerRattorney + loadRegisteredIdeTools enforces opt-in limit on attach-capable hosts and allows Antigravity past limit", async (t) => {
+test("registerRattorney + loadRegisteredIdeTools enforces the opt-in limit in Claude Code and in Antigravity", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "rattorney-registry-hooks-"))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
 
@@ -609,7 +615,8 @@ test("registerRattorney + loadRegisteredIdeTools enforces opt-in limit on attach
         toolCall: { id: `ag-${i}`, name: "read_file", args: { Path: join(tmp, `ag-${i}.txt`) } },
       },
     })
-    assert.equal(before.stdout.includes("deny"), false, `Antigravity read ${i} must pass without confirmed warning`)
+    assert.equal(before.stdout.includes("deny"), i === 3, `Antigravity read ${i} against the limit of 2`)
+    if (i === 3) break
     const after = await runHook({
       adapter: agAdapter,
       tools: limitedTools,
@@ -622,6 +629,6 @@ test("registerRattorney + loadRegisteredIdeTools enforces opt-in limit on attach
       },
     })
     const rbOutcome = after.outcomes.find((o) => o.tool === "rattorney-read-budget")
-    assert.equal(rbOutcome?.actions[0]?.status, "uncarried", `Antigravity read ${i} attach must be uncarried`)
+    assert.equal(rbOutcome?.actions[0]?.status, "emitted", `Antigravity read ${i} brings its warning`)
   }
 })

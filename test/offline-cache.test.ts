@@ -7,7 +7,7 @@ import { sweepOrphanTempFiles, writeJsonAtomic } from "../src/store/offline/file
 import { AT, incident, makeClient, memory, portOf, scratchDir, SERVICE_TOKEN, SESSION, startBoard, task } from "./offline-fixtures.js"
 import { captureStreams } from "./cli-capture.js"
 
-// --- offline-cache.test.ts (WF-RAT-08) ---
+// --- offline-cache.test.ts ---
 {
 /**
  * Proves TST-RAT-128, TST-RAT-129, TST-RAT-130 — shared work-item offline caching (`tasks`,
@@ -164,7 +164,7 @@ test("a second client that starts during the outage shares the service snapshot 
   assert.equal(second.outbox.list().length, 0)
 })
 
-test("the sync hands queued writes to the remote server in the order they were made", async (t) => {
+test("WF-RAT-08: the sync hands queued writes to the remote server in the order they were made", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)
@@ -338,7 +338,7 @@ test("a write the remote server already holds is not a conflict", async (t) => {
   assert.equal(store.outbox.list().length, 0)
 })
 
-test("the CLI runs the sync and names the conflicts that wait for a decision", async (t) => {
+test("WF-RAT-08: the CLI runs the sync and names the conflicts that wait for a decision", async (t) => {
   const cacheDir = scratchDir(t)
   const board = new MemoryStore()
   const server = await startBoard(board)

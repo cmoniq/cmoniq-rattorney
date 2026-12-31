@@ -433,7 +433,7 @@ test("all 6 IDE hook gates emit structured refusal and success denominator event
     }
 
     // 6. Read limit gate (allowed denominator -> confirmed warning -> refused on attach-capable host;
-    //    no_confirmed_warning allow on attach-less host Antigravity)
+    //    no_confirmed_warning allow before the first warning)
     await engine.recordPrompt({ session: "s-read", prompt: "inspect files", repo: "/repo" })
     const readRecord = await engine.governingRecord("s-read")
     assert.ok(readRecord)
@@ -496,7 +496,7 @@ test("all 6 IDE hook gates emit structured refusal and success denominator event
       },
     )
 
-    // Antigravity cannot carry attach: read 2 passes with reason no_confirmed_warning (never refused).
+    // Read 2 starts before the warning of read 1 is confirmed: it passes with reason no_confirmed_warning.
     await engine.recordPrompt({ session: "s-read-ag", prompt: "inspect files", repo: "/repo" })
     const agReadRecord = await engine.governingRecord("s-read-ag")
     assert.ok(agReadRecord)
@@ -509,17 +509,6 @@ test("all 6 IDE hook gates emit structured refusal and success denominator event
         conversationId: "s-read-ag",
         cwd: "/repo",
         toolCall: { id: "r1", name: "read_file", args: { Path: "/repo/a.ts" } },
-      },
-    })
-    await runHook({
-      adapter: agAdapter,
-      tools: [budgetTool],
-      payload: {
-        hookEventName: "PostToolUse",
-        conversationId: "s-read-ag",
-        cwd: "/repo",
-        toolCall: { id: "r1", name: "read_file", args: { Path: "/repo/a.ts" } },
-        toolResult: { output: "ok" },
       },
     })
     const agRead2 = await runHook({

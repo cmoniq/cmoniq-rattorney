@@ -2,13 +2,16 @@ import type { ConflictKeepChoice } from "./action-client.js"
 import { el, formatTimestamp, makeMetaChip } from "./element.js"
 import { makeCliCopyRow } from "./handoff-client.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
+import { appendConflictDecisionContext } from "./render-decision-context.js"
 
-/** Render parked offline conflicts with 1-click Keep remote / Keep local actions and copyable CLI fallback (`SRQ-RAT-214`). */
+/** Render parked offline conflicts with remote-vs-local diff context, 1-click resolution, and copyable CLI fallback (`SRQ-RAT-214`). */
 export function renderConflictsInspector(
   conflicts: readonly ParkedConflictSummary[],
   onSelectTask?: (taskId: string) => void,
   onResolve?: (conflictId: string, keep: ConflictKeepChoice, buttons: HTMLButtonElement[], errorBox: HTMLElement) => void,
   onToast?: (message: string, tone?: "good" | "bad" | "accent") => void,
+  onInspectConflict?: (conflict: ParkedConflictSummary) => void,
+  nowMs: number = Date.now(),
 ): HTMLDetailsElement {
   const fold = el("details", "lc-fold-card")
   fold.open = true
@@ -31,6 +34,13 @@ export function renderConflictsInspector(
     if (item.shortId) left.appendChild(el("span", "lc-mono", item.shortId))
     head.appendChild(left)
     const right = el("div", "chip-row")
+    if (onInspectConflict) {
+      const diffBtn = el("button", "lc-text-button", "Inspect diff")
+      diffBtn.type = "button"
+      diffBtn.dataset.action = "conflict-inspect-diff"
+      diffBtn.addEventListener("click", () => onInspectConflict(item))
+      right.appendChild(diffBtn)
+    }
     if (item.db === "tasks" && onSelectTask) {
       const openBtn = el("button", "lc-text-button", "Inspect task")
       openBtn.type = "button"
@@ -40,12 +50,19 @@ export function renderConflictsInspector(
     right.appendChild(el("span", "lc-small-print", formatTimestamp(item.at)))
     head.appendChild(right)
     card.appendChild(head)
-    card.appendChild(
-      el("p", "lc-small-print", `${item.reason}${item.session ? ` · session ${item.session}` : ""}`),
-    )
+
+    appendConflictDecisionContext(left, card, item, nowMs)
+    if (item.session) {
+      card.appendChild(el("p", "lc-small-print", `${item.reason} · session ${item.session}`))
+    }
     if (onResolve) {
       const actionRow = el("div", "chip-row")
-      const keepRemoteBtn = el("button", "lc-button lc-button-small", "Keep remote")
+      const preferRemote = Boolean(item.diff?.remoteClosed && item.diff?.metadataOnlyLocal)
+      const keepRemoteBtn = el(
+        "button",
+        `lc-button lc-button-small${preferRemote ? " lc-button-primary" : ""}`,
+        "Keep remote",
+      )
       keepRemoteBtn.type = "button"
       keepRemoteBtn.dataset.action = "conflict-keep-remote"
       const keepLocalBtn = el("button", "lc-button lc-button-small", "Keep local")

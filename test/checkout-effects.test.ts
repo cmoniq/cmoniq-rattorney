@@ -14,7 +14,7 @@ import { pythonOnlyReads } from "../src/core/python-reads.js"
 const PRIMARY = "/repo/primary"
 const WORKTREE = "/repo/worktree"
 
-function findWrite(command: string, cwd = PRIMARY) {
+function findWrite(command: string, cwd = PRIMARY, primaryBranch?: string) {
   return findPrimaryCheckoutWrite({
     tool: "bash",
     input: { command },
@@ -22,6 +22,7 @@ function findWrite(command: string, cwd = PRIMARY) {
     primaryRoot: PRIMARY,
     linkDirs: ["shared"],
     safeCommands: ["wotter"],
+    primaryBranch,
     rawWrittenPaths: [],
   })
 }
@@ -246,6 +247,60 @@ describe("SRQ-RAT-075: the refusal names the part it is about", () => {
     const { reason } = checkoutGuardVerdict(facts, "block", { write: findWrite("ls && touch a") })
     assert.match(reason ?? "", /The part that writes there: `touch a`/)
   })
+})
+
+describe("SRQ-RAT-075: pulling main is exempt from the primary-checkout guard", () => {
+  for (const command of [
+    "git pull",
+    "git pull --ff-only",
+    "git pull --rebase",
+    "git pull --rebase=merges",
+    "git pull -q --ff-only origin",
+    "git pull origin main",
+    "git pull --ff-only origin main",
+    "git pull origin refs/heads/main",
+    `git -C ${PRIMARY} pull --ff-only origin main`,
+    `wsl -e bash -lc "cd ${PRIMARY} && git pull --ff-only origin main"`,
+    "wsl -e git pull --ff-only origin main",
+    "wsl.exe -d Ubuntu -- bash -lc 'git pull origin main'",
+  ]) {
+    it(`allows on main: ${command}`, () => {
+      assert.equal(findWrite(command, PRIMARY, "main"), undefined)
+    })
+  }
+
+  it("allows explicit origin main even when primaryBranch is omitted, while refusing bare git pull", () => {
+    assert.equal(findWrite("git pull --ff-only origin main", PRIMARY), undefined)
+    assert.ok(findWrite("git pull", PRIMARY))
+    assert.ok(findWrite("git pull origin", PRIMARY))
+  })
+
+  for (const command of [
+    "git pull origin feature",
+    "git pull origin main:other",
+    "git pull origin main extra",
+    "git -c core.sshCommand=evil pull origin main",
+    "git --config-env=core.sshCommand=EVIL pull origin main",
+    "git pull --upload-pack=evil origin main",
+    "git pull -u evil origin main",
+    "git pull --unknown-flag origin main",
+    "git pull origin main > out.txt",
+    "git pull origin main && rm README.md",
+    "git pull origin main $(touch leak)",
+    `wsl -e bash -lc "cd ${PRIMARY} && git pull origin feature"`,
+    `wsl -e bash -lc "cd ${PRIMARY} && git pull origin main && rm README.md"`,
+    'wsl -e bash -lc "git pull origin $BRANCH"',
+  ]) {
+    it(`refuses even on main: ${command}`, () => {
+      assert.ok(findWrite(command, PRIMARY, "main"))
+    })
+  }
+
+  for (const command of ["git pull", "git pull origin", "git pull origin main", "git pull --ff-only origin main"]) {
+    it(`refuses when primary checkout is on a non-main branch: ${command}`, () => {
+      assert.ok(findWrite(command, PRIMARY, "feature/other"))
+    })
+  }
 })
 
 describe("python code that only reads", () => {

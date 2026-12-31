@@ -5,6 +5,7 @@ import type {
   LaunchIdeDetailedInfo,
   LaunchIdeId,
   LaunchQuotaExclusion,
+  LaunchQuotaFitProvider,
   LaunchQuotaRecommendation,
   LaunchTaskWarning,
 } from "./launch-types.js"
@@ -43,10 +44,20 @@ export function activeIdeInfo(state: LaunchComposerState): LaunchIdeDetailedInfo
 export function quotaForIde(
   state: LaunchComposerState,
   ideId: LaunchIdeId,
-): { rec?: LaunchQuotaRecommendation; excl?: LaunchQuotaExclusion } {
+): { rec?: LaunchQuotaRecommendation; excl?: LaunchQuotaExclusion; fit?: LaunchQuotaFitProvider } {
   const rec = state.options?.quotapus.recommended.find((r) => r.ide === ideId)
   const excl = state.options?.quotapus.excluded.find((e) => e.ide === ideId)
-  return { ...(rec ? { rec } : {}), ...(excl ? { excl } : {}) }
+  const fitMatches = (state.options?.quotapus.fit?.providers ?? []).filter((p) => p.ide === ideId)
+  const fit = fitMatches.find((p) => p.canFinish) ?? fitMatches[0]
+  return { ...(rec ? { rec } : {}), ...(excl ? { excl } : {}), ...(fit ? { fit } : {}) }
+}
+
+/** Build a compact per-provider task-fit chip for an IDE card when pre-start fit was evaluated. */
+export function makeIdeFitChip(state: LaunchComposerState, ideId: LaunchIdeId): HTMLElement | undefined {
+  const fit = quotaForIde(state, ideId).fit
+  if (!fit) return undefined
+  if (fit.canFinish) return makeMetaChip("Fits task", "good")
+  return makeMetaChip(fit.verdict === "refuse_fit" ? "Won't fit" : "Fit unknown", fit.verdict === "refuse_fit" ? "bad" : "warn")
 }
 
 /** Build a distinct display label for a Quotapus recommendation, adding `pool` when non-generic or duplicated. */
@@ -299,7 +310,35 @@ export function renderQuotapusSection(
   section.appendChild(strip)
 
   const selectedQuota = quotaForIde(state, state.ide)
-  if (selectedQuota.excl) {
+  const fitSummary = q.fit?.state === "evaluated" ? q.fit : undefined
+  if (fitSummary && ((selectedQuota.fit && !selectedQuota.fit.canFinish) || (!selectedQuota.fit && !fitSummary.canFinish))) {
+    const providerFit = selectedQuota.fit
+    const isHard = (providerFit?.verdict ?? fitSummary.verdict) === "refuse_fit"
+    const warn = el("div", "lc-card is-compact")
+    warn.dataset.tone = isHard ? "bad" : "warn"
+    warn.dataset.quotaFitWarning = "true"
+    const msg = providerFit
+      ? `${providerFit.label} cannot finish this task (${providerFit.verdict.replace("_", " ")}): ${providerFit.reason}`
+      : `No provider confirmed to finish this task: ${fitSummary.reason}`
+    warn.appendChild(el("p", "lc-small-print composer-empty-note", msg))
+    const alts = fitSummary.recommendedAlternatives.filter(
+      (alt) => alt.canFinish && alt.ide && alt.ide !== state.ide && state.options?.ides.some((i) => i.id === alt.ide && i.available),
+    )
+    if (alts.length > 0) {
+      const altRow = el("div", "chip-row")
+      altRow.appendChild(el("span", "lc-small-print", "Fitting alternatives:"))
+      for (const alt of alts) {
+        const label = alt.pool ? `${alt.label} · ${alt.pool}` : alt.label
+        const switchBtn = el("button", "lc-button lc-button-small", `Use ${label}`)
+        switchBtn.type = "button"
+        switchBtn.dataset.fitAlternative = alt.subscription
+        switchBtn.addEventListener("click", () => controller.applyRecommendation(alt.ide!, alt.suggestedModel))
+        altRow.appendChild(switchBtn)
+      }
+      warn.appendChild(altRow)
+    }
+    section.appendChild(warn)
+  } else if (selectedQuota.excl) {
     const isHard = selectedQuota.excl.kind === "exhausted" || selectedQuota.excl.kind === "rate_limited"
     const warn = el("div", "lc-card is-compact")
     warn.dataset.tone = isHard ? "bad" : "warn"

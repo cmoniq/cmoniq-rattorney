@@ -1,6 +1,10 @@
 import { makeRequirementBadge, makeSessionBadge } from "./cockpit-urls.js"
 import { el, formatRelativeTime, formatTimestamp, makeMetaChip, makeTelemetryTag } from "./element.js"
 import { appendIncidentTriageSignalChips, appendNoReplyDefaultChip } from "./triage-badges.js"
+import {
+  renderLiveRequestHoldsSection,
+  renderLiveRequestTriageSection,
+} from "./render-decision-context.js"
 import type { IncidentOverviewItem, IncidentSeverity, IncidentStatus } from "./render-incidents.js"
 import type { MemoryOverviewItem } from "./render-memories.js"
 import { formatCompactRequestId, formatConciseBranch, phaseLabel } from "./render-request-ticket.js"
@@ -237,7 +241,11 @@ export function renderLiveRequestDrawer(
   titleEl.textContent = req.title
   bodyEl.replaceChildren()
 
-  // 1. Decision context first (questions, ambiguities, judgement validation)
+  // 1. Decision context first (holds, questions, ambiguities, judgement validation)
+  const nowMs = Date.now()
+  const holdsSec = renderLiveRequestHoldsSection(req, nowMs)
+  if (holdsSec) bodyEl.appendChild(holdsSec)
+
   if (req.awaitingQuestions.length > 0) {
     const qSec = makeSection("Awaiting Clarification")
     for (const q of req.awaitingQuestions) {
@@ -245,6 +253,9 @@ export function renderLiveRequestDrawer(
       box.dataset.tone = "bad"
       box.appendChild(el("p", "note-body", q))
       qSec.appendChild(box)
+    }
+    if (req.blockedPaths && req.blockedPaths.length > 0) {
+      qSec.appendChild(el("p", "lc-small-print lc-mono", `Blocked paths: ${req.blockedPaths.join(", ")}`))
     }
     bodyEl.appendChild(qSec)
   }
@@ -255,6 +266,9 @@ export function renderLiveRequestDrawer(
     box.dataset.tone = req.ambiguity.verdict === "blocking" ? "bad" : "warn"
     box.appendChild(el("p", "note-body", req.ambiguity.text))
     ambSec.appendChild(box)
+    if (req.awaitingQuestions.length === 0 && req.blockedPaths && req.blockedPaths.length > 0) {
+      ambSec.appendChild(el("p", "lc-small-print lc-mono", `Blocked paths: ${req.blockedPaths.join(", ")}`))
+    }
     bodyEl.appendChild(ambSec)
   }
 
@@ -274,6 +288,10 @@ export function renderLiveRequestDrawer(
     sec.appendChild(el("p", "record-prose", req.noReplyDefault.reason))
     bodyEl.appendChild(sec)
   }
+
+  // 1b. Session liveness, linked task, worktree, and full stale-signal triage context
+  const triageSec = renderLiveRequestTriageSection(req, nowMs, onSelectTask)
+  if (triageSec) bodyEl.appendChild(triageSec)
 
   // 2. Direct in-UI Respond & Resolve pathway right beneath what is needed
   bodyEl.appendChild(

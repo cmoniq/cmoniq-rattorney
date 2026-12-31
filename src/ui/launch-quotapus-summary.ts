@@ -1,6 +1,30 @@
 import type { LauncherInfo } from "./ide-launcher.js"
 import type { LaunchIdeCapabilities, LaunchIdeId } from "./launch-args.js"
 import { ideForSubscription, pickSuggestedModel, type LaunchModelOption } from "./launch-models.js"
+import {
+  buildFitSummary,
+  type LaunchFitQuery,
+  type LaunchFitSize,
+  type LaunchFitTightWindow,
+  type LaunchFitVerdict,
+  type LaunchQuotaFitProvider,
+  type LaunchQuotaFitSummary,
+  type RawFitCandidate,
+  type RawFitPayload,
+  type RawQuotapusFitInput,
+} from "./launch-quotapus-fit.js"
+
+export type {
+  LaunchFitQuery,
+  LaunchFitSize,
+  LaunchFitTightWindow,
+  LaunchFitVerdict,
+  LaunchQuotaFitProvider,
+  LaunchQuotaFitSummary,
+  RawFitCandidate,
+  RawFitPayload,
+  RawQuotapusFitInput,
+}
 
 export interface LaunchIdeDetailedInfo {
   readonly id: LaunchIdeId
@@ -65,6 +89,7 @@ export interface LaunchQuotapusSummary {
     readonly label: string
     readonly reason: string
   }
+  readonly fit?: LaunchQuotaFitSummary
   readonly reason?: string
 }
 
@@ -136,8 +161,11 @@ export function buildQuotapusSummary(
   snapshot: RawQuotapusSnapshot,
   idesDetailed: readonly LaunchIdeDetailedInfo[],
   nowMs: number,
+  fitInput?: RawQuotapusFitInput,
 ): LaunchQuotapusSummary {
   const { safeUrl, readAtFallback, adviseOutcome, limitsOutcome, servedModels } = snapshot
+  const byIdeId = new Map(idesDetailed.map((i) => [i.id, i]))
+  const fit = fitInput ? buildFitSummary(fitInput, byIdeId, servedModels) : undefined
   if (!adviseOutcome.ok) {
     return {
       state: "offline",
@@ -146,12 +174,12 @@ export function buildQuotapusSummary(
       servedModels,
       recommended: [],
       excluded: [],
+      ...(fit ? { fit } : {}),
       reason: adviseOutcome.reason,
     }
   }
 
   const raw = adviseOutcome.data
-  const byIdeId = new Map(idesDetailed.map((i) => [i.id, i]))
   const recommended: LaunchQuotaRecommendation[] = (raw.recommended ?? [])
     .filter((c) => typeof c.subscription === "string" && c.subscription.trim().length > 0)
     .map((c, idx) => {
@@ -249,5 +277,6 @@ export function buildQuotapusSummary(
           },
         }
       : {}),
+    ...(fit ? { fit } : {}),
   }
 }

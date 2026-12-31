@@ -1,4 +1,4 @@
-// Proves WF-RAT-05: scoped blockedPaths vs unscoped fail-closed blocking questions.
+// Proves scoped blockedPaths vs unscoped fail-closed blocking questions.
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -219,7 +219,7 @@ test("MCP and CLI reject invalid blockedPaths and unimportant ambiguity blockedP
   assert.deepEqual(parsed.blockedPaths, ["migrations/"])
 })
 
-test("importer example: blocking question on migrations/ allows importer and docs while holding migrations and uncertain writes across IDEs", async () => {
+test("WF-RAT-05: importer example: blocking question on migrations/ allows importer and docs while holding migrations and uncertain writes across IDEs", async () => {
   const ides: readonly AgenticIde[] = ["opencode", "claude-code", "antigravity"]
 
   for (const ide of ides) {

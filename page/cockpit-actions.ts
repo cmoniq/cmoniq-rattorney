@@ -1,8 +1,15 @@
-import { closeLiveRequest, focusLiveSession, resolveParkedConflict, type ConflictKeepChoice } from "./action-client.js"
+import {
+  closeLiveRequest,
+  dismissStaleLiveRequests,
+  focusLiveSession,
+  resolveParkedConflict,
+  type ConflictKeepChoice,
+} from "./action-client.js"
 import type { DetailDrawerController } from "./drawer-controller.js"
 import type { FilterState } from "./filters.js"
 import { toQueuedTask, type TaskLaunchController } from "./ide-launch.js"
 import type { BackendStatusController, ParkedConflictSummary } from "./render-backend.js"
+import { renderConflictDrawer } from "./render-conflict-drawer.js"
 import type { OverviewCallbacks } from "./render-overview.js"
 import { renderIncidentDrawer, renderLiveRequestDrawer, renderMemoryDrawer } from "./render-record-drawer.js"
 import type { LiveRequestItem } from "./render-request-ticket.js"
@@ -28,6 +35,7 @@ export interface CockpitActions {
   readonly openSession: (sessionId: string, cockpits: SiblingCockpits, highlightId?: string) => void
   readonly openLiveSession: (sessionId: string) => void
   readonly openLiveRequestInDrawer: (req: LiveRequestItem, cockpits: SiblingCockpits) => void
+  readonly openConflictInDrawer: (conflict: ParkedConflictSummary) => void
   readonly openMemoryInDrawer: (
     mem: Parameters<typeof renderMemoryDrawer>[3],
     allMemories: Parameters<typeof renderMemoryDrawer>[4],
@@ -85,6 +93,34 @@ export function createCockpitActions(deps: CockpitActionDeps): CockpitActions {
     })
   }
 
+  const dismissSingleLiveRequest = async (
+    req: LiveRequestItem,
+  ): Promise<{ readonly ok: boolean; readonly detail?: string }> => {
+    const res = await closeLiveRequest(req.id, { kind: "superseded", reason: "dismissed stale request from Overview" })
+    if (!res.ok) {
+      showToast(`Could not dismiss request: ${res.detail}`, "bad")
+      return { ok: false, detail: res.detail }
+    }
+    onRequestClosed(req, "superseded")
+    return { ok: true }
+  }
+
+  const dismissStaleBatch = async (
+    requests: readonly LiveRequestItem[],
+  ): Promise<{ readonly ok: boolean; readonly detail?: string }> => {
+    const ids = requests.map((r) => r.id)
+    if (ids.length === 0) return { ok: true }
+    const res = await dismissStaleLiveRequests(ids, "dismissed stale requests from Overview")
+    if (!res.ok) {
+      showToast(`Could not dismiss stale requests: ${res.detail}`, "bad")
+      return { ok: false, detail: res.detail }
+    }
+    showToast(`Dismissed ${res.count} stale request${res.count === 1 ? "" : "s"}`, "good")
+    if (deps.drawer.isOpen()) deps.drawer.close()
+    await deps.liveRequests.refresh(true)
+    return { ok: true }
+  }
+
   const resolveConflictInline = (conflict: ParkedConflictSummary, keep: ConflictKeepChoice): void => {
     void resolveParkedConflict(conflict.conflictId, keep).then((res) => {
       if (!res.ok) {
@@ -116,6 +152,24 @@ export function createCockpitActions(deps: CockpitActionDeps): CockpitActions {
     })
   }
 
+  const openConflictInDrawer = (conflict: ParkedConflictSummary): void => {
+    deps.drawer.openCustom((badges, titleEl, bodyEl) => {
+      renderConflictDrawer(badges, titleEl, bodyEl, conflict, Date.now(), {
+        onSelectTask: (taskId) => void deps.drawer.open(taskId, false),
+        onResolved: (backend, keep) => {
+          deps.backendStatus.update(backend)
+          showToast(
+            `Resolved conflict on ${conflict.shortId ?? conflict.recordId} (kept ${keep === "remote" || keep === "board" ? "remote" : "local"})`,
+            "good",
+          )
+          if (deps.drawer.isOpen()) deps.drawer.close()
+          void deps.refreshTasks(true)
+        },
+        onToast: showToast,
+      })
+    })
+  }
+
   const openMemoryInDrawer = (
     mem: Parameters<typeof renderMemoryDrawer>[3],
     allMemories: Parameters<typeof renderMemoryDrawer>[4],
@@ -131,6 +185,8 @@ export function createCockpitActions(deps: CockpitActionDeps): CockpitActions {
     onHandBackTask: (task) => deps.launcher.openComposer(toQueuedTask(task), { replaceSelection: true }),
     onSelectLiveRequest: (req) => openLiveRequestInDrawer(req, cockpits),
     onAcceptLiveRequest: quickAcceptLiveRequest,
+    onDismissLiveRequest: dismissSingleLiveRequest,
+    onDismissStaleRequests: dismissStaleBatch,
     onLoadSession: (sid, hid) => openSession(sid, cockpits, hid),
     onOpenLiveSession: openLiveSession,
     onFocusSession: focusSession,
@@ -145,6 +201,7 @@ export function createCockpitActions(deps: CockpitActionDeps): CockpitActions {
       )
     },
     onResolveConflict: resolveConflictInline,
+    onInspectConflict: openConflictInDrawer,
     onOpenLiveAttention: () => {
       deps.liveRequests.setSelectedSession("")
       deps.liveRequests.setFilterMode("attention")
@@ -167,6 +224,7 @@ export function createCockpitActions(deps: CockpitActionDeps): CockpitActions {
     openSession,
     openLiveSession,
     openLiveRequestInDrawer,
+    openConflictInDrawer,
     openMemoryInDrawer,
     buildOverviewCallbacks,
   }

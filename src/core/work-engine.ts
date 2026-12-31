@@ -7,6 +7,7 @@ import {
   type TaskHandoffInput,
 } from "./task-handoff.js"
 import { readQuotapusWeeklyShare, type ShareLeftReader } from "./quotapus-limits.js"
+import { reportCompletedTaskObservation, type TaskObservationReporter } from "./quotapus-observations.js"
 import type { ReservationTelemetryOrigin } from "./reservation-telemetry.js"
 import { nowMs as clockMs } from "./work-clock.js"
 import type { RoomPlan } from "./room-plan.js"
@@ -60,10 +61,14 @@ export interface TaskListFilter extends TaskFilter {
   readonly host?: string
 }
 
-/** Optional focus and stale-request dependencies injectable into WorkEngine. */
+/** Optional focus, stale-request, and quotapus observation dependencies injectable into WorkEngine. */
 export interface WorkEngineOptions extends WorkEngineFocusOptions {
   /** Override local live-session discovery when evaluating stale task-linked requests (`SRQ-RAT-232`). */
   readonly staleTaskRequestDeps?: StaleTaskRequestDeps
+  /** Override best-effort completed-task observation reporting to quotapus (`SRQ-RAT-233`). */
+  readonly taskObservationReporter?: TaskObservationReporter
+  /** Override fetch implementation for best-effort quotapus observation pushes (`SRQ-RAT-233`). */
+  readonly observationFetch?: typeof fetch
 }
 /** Parameters for recording an atomic structured handoff (and releasing any active claim, `SRQ-RAT-210`). */
 export interface HandoffTaskParams extends Omit<ReleaseParams, "handoff"> {
@@ -101,6 +106,8 @@ export class WorkEngine {
   private readonly focus: TaskFocusController
   private readonly publishEnv: NodeJS.ProcessEnv | undefined
   private readonly staleTaskRequestDeps: StaleTaskRequestDeps | undefined
+  private readonly taskObservationReporter: TaskObservationReporter | undefined
+  private readonly observationFetch: typeof fetch | undefined
 
   constructor(
     private readonly store: Store,
@@ -112,6 +119,8 @@ export class WorkEngine {
     this.checklist = new TaskChecklist(store, shareLeftReader)
     this.publishEnv = focusOptions.env
     this.staleTaskRequestDeps = focusOptions.staleTaskRequestDeps
+    this.taskObservationReporter = focusOptions.taskObservationReporter
+    this.observationFetch = focusOptions.observationFetch
   }
 
   /** Evaluate required step capabilities of a task against this machine's ability catalog (SRQ-RAT-182). */
@@ -259,6 +268,10 @@ export class WorkEngine {
         nowMs,
         deps: this.staleTaskRequestDeps ?? (this.publishEnv ? { env: this.publishEnv } : undefined),
       })
+      await reportCompletedTaskObservation({
+        task: outcome.value, before, sessionId: params.sessionId,
+        reporter: this.taskObservationReporter, env: this.publishEnv, fetchImpl: this.observationFetch,
+      })
       return {
         ...outcome,
         ...(stale.concludedStaleRequests.length > 0 ? { concludedStaleRequests: stale.concludedStaleRequests } : {}),
@@ -312,6 +325,10 @@ export class WorkEngine {
         callerSessionId: params.sessionId,
         nowMs,
         deps: this.staleTaskRequestDeps ?? (this.publishEnv ? { env: this.publishEnv } : undefined),
+      })
+      await reportCompletedTaskObservation({
+        task: outcome.value, before, sessionId: params.sessionId,
+        reporter: this.taskObservationReporter, env: this.publishEnv, fetchImpl: this.observationFetch,
       })
       return {
         ...outcome,

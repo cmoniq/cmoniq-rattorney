@@ -54,13 +54,28 @@ function renderTaskRefList(
     btn.type = "button"
     const main = el("span", "lc-row-main")
     main.appendChild(el("span", "lc-row-name", ref.title))
-    main.appendChild(el("span", "lc-row-detail", ref.shortId))
+    const detailParts = [ref.shortId]
+    if (ref.verificationSummary && ref.verificationSummary.total > 0) {
+      detailParts.push(`Checks ${ref.verificationSummary.passed}/${ref.verificationSummary.total}`)
+    }
+    if (ref.resolution && ref.resolution !== ref.status) detailParts.push(ref.resolution)
+    main.appendChild(el("span", "lc-row-detail", detailParts.join(" · ")))
     btn.appendChild(main)
-    btn.appendChild(
+    const right = el("span", "chip-row")
+    if (ref.verificationSummary && ref.verificationSummary.total > 0) {
+      right.appendChild(
+        makeMetaChip(
+          `${ref.verificationSummary.passed}/${ref.verificationSummary.total}`,
+          ref.verificationSummary.failed > 0 ? "bad" : ref.verificationSummary.passed === ref.verificationSummary.total ? "good" : "warn",
+        ),
+      )
+    }
+    right.appendChild(
       ref.effectiveStatus && ref.effectiveStatus !== "closed"
         ? makeEffectiveStatusTag(ref.effectiveStatus)
         : makeStatusTag(ref.status),
     )
+    btn.appendChild(right)
     btn.addEventListener("click", () => onSelectTask(ref.id))
     li.appendChild(btn)
     ul.appendChild(li)
@@ -266,9 +281,19 @@ export function renderTaskDetailDrawer(
   const veto = renderVetoSection(task, extra.onToast)
   if (veto) bodyEl.appendChild(veto)
   const handoff = renderHandoffDrawerSection(task, handoffOptions)
-  if (handoff) bodyEl.appendChild(handoff)
   const manualUnblock = renderManualUnblockSection(task, handoffOptions)
+  const blockersPromoted = task.unresolvedBlockers.length > 0
+  const blockersSection = blockersPromoted ? (() => {
+    const { section } = makeSection("Blocking Predecessors", `${task.unresolvedBlockers.length}/${task.predecessors.length}`)
+    section.dataset.promotedBlockers = task.id
+    section.appendChild(renderTaskRefList(task.unresolvedBlockers, onSelectTask))
+    return section
+  })() : undefined
+
+  if (task.handoff && handoff) bodyEl.appendChild(handoff)
   if (manualUnblock) bodyEl.appendChild(manualUnblock)
+  if (blockersSection) bodyEl.appendChild(blockersSection)
+  if (!task.handoff && handoff) bodyEl.appendChild(handoff)
 
   const verificationSection = renderInteractiveVerificationSection(task, {
     ...(extra.onTaskUpdated ? { onTaskUpdated: extra.onTaskUpdated } : {}),
@@ -294,11 +319,22 @@ export function renderTaskDetailDrawer(
   if (focus) bodyEl.appendChild(focus)
   if (!verificationPromoted) bodyEl.appendChild(verificationSection)
 
-  if (task.predecessors.length > 0 || task.blocks.length > 0) {
+  const resolvedPredecessors = blockersPromoted
+    ? task.predecessors.filter((pred) => pred.status === "resolved")
+    : task.predecessors
+  if (resolvedPredecessors.length > 0 || task.blocks.length > 0) {
     const { section } = makeSection("Dependencies")
-    if (task.predecessors.length > 0) {
-      section.appendChild(el("p", "lc-small-print", `Blocked by (${task.predecessors.length})`))
-      section.appendChild(renderTaskRefList(task.predecessors, onSelectTask))
+    if (resolvedPredecessors.length > 0) {
+      section.appendChild(
+        el(
+          "p",
+          "lc-small-print",
+          blockersPromoted
+            ? `Resolved predecessors (${resolvedPredecessors.length})`
+            : `Blocked by (${resolvedPredecessors.length})`,
+        ),
+      )
+      section.appendChild(renderTaskRefList(resolvedPredecessors, onSelectTask))
     }
     if (task.blocks.length > 0) {
       section.appendChild(el("p", "lc-small-print", `Blocks (${task.blocks.length})`))

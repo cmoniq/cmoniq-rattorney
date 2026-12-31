@@ -232,30 +232,26 @@ export class CouchDBStore extends CouchLedger implements Store {
     } else if (filter?.claimSession) {
       const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, withExclusions({ type: "task", "claim.sessionId": filter.claimSession }))
       docs = fetched.filter((doc) => matchesTask(doc.value, filter))
-    } else if (filter?.claimedOnly) {
-      const selector: Record<string, unknown> = { type: "task", "claim.sessionId": { $gt: "" } }
-      if (filter.project) selector.project = filter.project
-      if (filter.chain) selector.chain = filter.chain
-      const fetched = await this.client.findWorkDocs<Task>(this.tasksDb, withExclusions(selector))
-      docs = fetched.filter((doc) => matchesTask(doc.value, filter))
     } else if (filter?.statuses !== undefined) {
       const statuses = filter.status ? (filter.statuses.includes(filter.status) ? [filter.status] : []) : [...new Set(filter.statuses)]
       if (statuses.length === 0) return []
       const base = withExclusions({
         type: "task",
+        ...(filter.claimedOnly ? { "claim.sessionId": { $gt: "" } } : {}),
         ...(filter.project ? { project: filter.project } : {}),
         ...(filter.chain ? { chain: filter.chain } : {}),
-        ...(filter.tags?.length ? { tags: { $all: [...filter.tags] } } : {}),
+        ...(filter.tags?.length && !filter.claimedOnly ? { tags: { $all: [...filter.tags] } } : {}),
       })
       const batches = await Promise.all(statuses.map((status) => this.client.findWorkDocs<Task>(this.tasksDb, { ...base, status })))
       docs = batches.flat().filter((doc) => matchesTask(doc.value, filter))
     } else {
       const selector = withExclusions({
         type: "task",
+        ...(filter?.claimedOnly ? { "claim.sessionId": { $gt: "" } } : {}),
         ...(filter?.project ? { project: filter.project } : {}),
         ...(filter?.chain ? { chain: filter.chain } : {}),
         ...(filter?.status ? { status: filter.status } : {}),
-        ...(filter?.tags?.length ? { tags: { $all: [...filter.tags] } } : {}),
+        ...(filter?.tags?.length && !filter?.claimedOnly ? { tags: { $all: [...filter.tags] } } : {}),
       })
       docs = (await this.client.findWorkDocs<Task>(this.tasksDb, selector)).filter((doc) => matchesTask(doc.value, filter))
     }

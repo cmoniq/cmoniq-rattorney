@@ -1,13 +1,27 @@
 import { existsSync } from "node:fs"
 import { configPath, loadConfig } from "../charter/config.js"
-import { deriveShortTaskId } from "../core/task-short-id.js"
 import { CouchDBStore } from "../store/couchdb.js"
 import { MemoryStore } from "../store/memory.js"
-import { outboxKey, type OfflineDb } from "../store/offline/outbox.js"
 import { RemoteHttpStore } from "../store/remote.js"
 import { SplitStore, unwrapCachedRemoteStore } from "../store/split-store.js"
 import { SqliteStore } from "../store/sqlite/sqlite-store.js"
 import type { Store, StoreHealth } from "../store/types.js"
+import {
+  buildParkedConflictSummary,
+  type ConflictFieldCategory,
+  type ConflictFieldChange,
+  type ConflictSideSummary,
+  type ParkedConflictDiffSummary,
+  type ParkedConflictSummary,
+} from "./conflict-diff.js"
+
+export type {
+  ConflictFieldCategory,
+  ConflictFieldChange,
+  ConflictSideSummary,
+  ParkedConflictDiffSummary,
+  ParkedConflictSummary,
+}
 
 export type BackendMode = "split" | "local" | "couchdb" | "remote" | "memory"
 export type BackendOverallState = "healthy" | "attention" | "degraded" | "offline"
@@ -24,19 +38,6 @@ export interface BackendLegStatus {
   readonly upstreamEndpoint?: string
   readonly detail?: string
   readonly roleSummary: string
-}
-
-export interface ParkedConflictSummary {
-  readonly conflictId: string
-  readonly db: OfflineDb
-  readonly recordId: string
-  readonly shortId?: string
-  readonly title?: string
-  readonly reason: string
-  readonly at: string
-  readonly session?: string
-  readonly resolveCommand: string
-  readonly keepCommand: string
 }
 
 export interface BackendOfflineDetails {
@@ -185,27 +186,9 @@ function readParkedConflicts(cachedStore: ReturnType<typeof unwrapCachedRemoteSt
     .filter((e) => e.state === "parked")
     .sort((a, b) => (b.conflict?.at ?? b.updatedAt).localeCompare(a.conflict?.at ?? a.updatedAt))
   if (parked.length === 0) return undefined
-  return parked.slice(0, 50).map((e) => {
-    const title =
-      (typeof (e.latest as { title?: unknown })?.title === "string" ? (e.latest as { title: string }).title : undefined) ??
-      (typeof (e.conflict?.boardValue as { title?: unknown })?.title === "string"
-        ? (e.conflict!.boardValue as { title: string }).title
-        : undefined)
-    const shortId = e.db === "tasks" ? deriveShortTaskId(e.recordId) : undefined
-    const conflictId = outboxKey(e.db, e.recordId)
-    return {
-      conflictId,
-      db: e.db,
-      recordId: e.recordId,
-      ...(shortId ? { shortId } : {}),
-      ...(title ? { title } : {}),
-      reason: e.conflict?.reason ?? e.reason ?? "Write conflicted with remote revision",
-      at: e.conflict?.at ?? e.updatedAt,
-      ...(e.conflict?.session ? { session: e.conflict.session } : {}),
-      resolveCommand: `rattorney conflict resolve --id ${conflictId} --keep remote`,
-      keepCommand: `rattorney conflict resolve --id ${conflictId} --keep local`,
-    }
-  })
+  return parked
+    .slice(0, 50)
+    .map((e) => buildParkedConflictSummary(e, cachedStore.snapshot.readDoc(e.db, e.recordId)?.value))
 }
 
 /**

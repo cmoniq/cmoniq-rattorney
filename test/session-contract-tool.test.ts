@@ -1,4 +1,4 @@
-// Proves WF-RAT-05: agent-turn request-contract gating through ide-adapter.
+// Proves agent-turn request-contract gating through ide-adapter.
 import assert from "node:assert/strict"
 import test from "node:test"
 import { type AgenticIde, createOpenCodeAdapter, createOpenCodeToolHost, runHook, type ToolHost, translateOpenCodePayload } from "@cmoniq/cmoniq-ide-adapter"
@@ -42,7 +42,7 @@ function setup(overrides?: Partial<Parameters<typeof createSessionContractTool>[
 }
 
 for (const ide of ["opencode", "claude-code", "antigravity"] as const) {
-  test(`${ide}: prompt records message, publishes contract state, and gates writes until reading`, async () => {
+  test(`WF-RAT-05, WF-HRN-01: ${ide}: prompt records message, publishes contract state, and gates writes until reading`, async () => {
     const { engine, tool, published } = setup()
 
     await tool.handle({ kind: "session.start", ide, sessionId: "s1", cwd: "/repo" })

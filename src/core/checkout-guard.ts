@@ -23,7 +23,7 @@ import {
   shellWords,
   unwrapInvocation,
 } from "@cmoniq/cmoniq-ide-adapter"
-import { shellEffects, type CheckoutEffectClass } from "./checkout-effects.js"
+import { shellEffects, type CheckoutEffectClass, type PrimaryBranchSource } from "./checkout-effects.js"
 import type { GuardAction, GuardMode, WorktreeFacts } from "./main-guard.js"
 import { normalizeWindowsPath, resolveNormalizedPath } from "./normalize-windows-path.js"
 
@@ -201,6 +201,8 @@ export interface PrimaryCheckoutTargetInput {
   /** Exact file paths exempt from primary-checkout refusal (e.g. own worktree `index.lock`). */
   readonly exemptPaths?: readonly string[]
   readonly safeCommands?: readonly string[]
+  /** Current branch of the primary checkout (e.g. `"main"`), or a lazy resolver, used for the pulling-`main` exception. */
+  readonly primaryBranch?: PrimaryBranchSource | undefined
   readonly rawWrittenPaths: readonly string[]
   /** Optional predicate returning true when `absPath` belongs to an independent git repo nested below `primaryRoot`. */
   readonly isNestedGitRepo?: (absPath: string, primaryRoot: string) => boolean
@@ -243,7 +245,9 @@ export function findPrimaryCheckoutWrite(params: PrimaryCheckoutTargetInput): Pr
   const normalizedPrimary = normalizeWindowsPath(primaryRoot)
   const hits = (path: string) => hitsPrimary(path, normalizedPrimary, linkDirs, exemptPaths, isNestedGitRepo)
   if (isShellTool(tool)) {
-    const hitting = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands).filter((candidate) => {
+    const hitting = shellEffects(shellCommandOf(input), normalizedCwd, params.safeCommands, {
+      primaryBranch: params.primaryBranch,
+    }).filter((candidate) => {
       const path = candidate.path ?? normalizedCwd
       return hits(path) || (candidate.beginning && isInsideDir(normalizedPrimary, path))
     })

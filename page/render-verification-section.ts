@@ -17,7 +17,9 @@ export function renderInteractiveVerificationSection(
   options: VerificationSectionOptions = {},
 ): HTMLElement {
   const sum = task.verificationSummary
-  const { section } = makeSection("Verification Checklist", `${sum.passed}/${sum.total}`)
+  const { section, head } = makeSection("Verification Checklist", `${sum.passed}/${sum.total}`)
+  if (sum.failed > 0) head.appendChild(makeMetaChip(`${sum.failed} failed`, "bad"))
+  if (sum.pending > 0) head.appendChild(makeMetaChip(`${sum.pending} pending`, "warn"))
   if (task.verification.length === 0) {
     section.appendChild(el("p", "lc-small-print", "No verification checks recorded."))
     return section

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { CouchDBStore, RequestContractEngine, gitCommitApprove } from "../src/index.js"
+import { CouchDbClient } from "../src/store/couchdb-client.js"
 import { gitEnvironment } from "../src/core/git-environment.js"
 import { startCouchdbFixture } from "./couchdb-fixture.js"
 import { parseMarkedJson } from "./work-cli-helpers.js"
@@ -293,4 +294,94 @@ test("E2E invariant: prompt -> reading -> work -> validation -> approval -> real
   })
   assert.notEqual(refused.status, 0)
   assert.match(refused.stderr, /not approved/)
+})
+
+test("SRQ-RAT-003, SRQ-RAT-150: real CouchDB 3.5.3 excludeChains preserves unchained tasks alongside legacy $not partial indexes", async (t) => {
+  const fixture = await startCouchdbFixture()
+  if (!fixture) {
+    t.skip("docker is not reachable; CouchDB excludeChains test skipped")
+    return
+  }
+  t.after(() => fixture.stop())
+
+  const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`
+  const tasksDb = `rattorney_excl_tasks_${suffix}`
+  // Pre-seed legacy 0.19.0 broken `$not` partial indexes to prove real CouchDB 3.5.3 still returns
+  // unchained tasks once the fixed `-v2` `$or` selector runs on an upgraded live database.
+  const rawClient = new CouchDbClient({
+    url: fixture.url,
+    username: fixture.username,
+    couchdbPassword: fixture.adminPassword,
+  })
+  await rawClient.ensureDatabase(tasksDb)
+  await rawClient.ensureIndex(tasksDb, "idx-non-audit-status", ["type", "status"], {
+    type: "task",
+    $not: { chain: "audit-plans" },
+  })
+  await rawClient.ensureIndex(tasksDb, "idx-non-audit-project", ["type", "project"], {
+    type: "task",
+    $not: { chain: "audit-plans" },
+  })
+
+  const store = new CouchDBStore({
+    url: fixture.url,
+    username: fixture.username,
+    couchdbPassword: fixture.adminPassword,
+    requestsDb: `rattorney_excl_req_${suffix}`,
+    approvalsDb: `rattorney_excl_app_${suffix}`,
+    tasksDb,
+    incidentsDb: `rattorney_excl_inc_${suffix}`,
+    memoriesDb: `rattorney_excl_mem_${suffix}`,
+    workersDb: `rattorney_excl_wrk_${suffix}`,
+  })
+  await store.init()
+
+  const base = {
+    schemaVersion: 1 as const,
+    type: "task" as const,
+    status: "open" as const,
+    body: "",
+    project: "demo-workspace",
+    blockedBy: [] as string[],
+    verification: [],
+    notes: [],
+    commits: [],
+    requestIds: [],
+    createdAt: "2026-12-31T00:00:01.000Z",
+    updatedAt: "2026-12-31T00:00:01.000Z",
+  }
+  await store.putTask({ ...base, id: "task:unchained-redmain", title: "Fix pre-existing [abc123def456]", tags: ["red-main", "ci"] })
+  await store.putTask({ ...base, id: "task:unchained-release", title: "release demo-tool" })
+  await store.putTask({ ...base, id: "task:chained-launch", title: "Launch", chain: "launch" })
+  await store.putTask({ ...base, id: "task:chained-audit", title: "Audit", chain: "audit-plans" })
+
+  const defaultListed = await store.listTasks({
+    project: "demo-workspace",
+    statuses: ["open", "ongoing", "blocked"],
+    excludeChains: ["audit-plans"],
+  })
+  assert.deepEqual(
+    defaultListed.map((d) => d.value.id).sort(),
+    ["task:chained-launch", "task:unchained-redmain", "task:unchained-release"],
+    "real CouchDB must preserve unchained red-main and release tasks when excludeChains=['audit-plans']",
+  )
+
+  const taggedListed = await store.listTasks({
+    project: "demo-workspace",
+    tags: ["red-main"],
+    excludeChains: ["audit-plans"],
+  })
+  assert.deepEqual(
+    taggedListed.map((d) => d.value.id),
+    ["task:unchained-redmain"],
+  )
+
+  const multiExcluded = await store.listTasks({
+    project: "demo-workspace",
+    excludeChains: ["audit-plans", "launch"],
+  })
+  assert.deepEqual(
+    multiExcluded.map((d) => d.value.id).sort(),
+    ["task:unchained-redmain", "task:unchained-release"],
+  )
 })

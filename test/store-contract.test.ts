@@ -556,8 +556,27 @@ test("CouchDBStore creates partial indexes and pushes claimedOnly and excludeCha
 
   findSelectors.length = 0
   await couch.listTasks({ statuses: ["ongoing", "open", "blocked"], claimedOnly: true })
-  assert.equal(findSelectors.length, 1, "claimedOnly should issue a single indexed _find query")
+  assert.equal(findSelectors.length, 3, "claimedOnly with statuses should issue one idx-claimed-status _find query per status")
+  assert.deepEqual(
+    findSelectors.map((s) => s.status).sort(),
+    ["blocked", "ongoing", "open"],
+    "each claimedOnly status query must bind status so CouchDB uses idx-claimed-status",
+  )
+  for (const selector of findSelectors) {
+    assert.deepEqual(selector["claim.sessionId"], { $gt: "" })
+  }
+
+  findSelectors.length = 0
+  await couch.listTasks({ status: "ongoing", claimedOnly: true })
+  assert.equal(findSelectors.length, 1, "claimedOnly with single status should issue one indexed _find query")
+  assert.equal(findSelectors[0]?.status, "ongoing")
   assert.deepEqual(findSelectors[0]?.["claim.sessionId"], { $gt: "" })
+
+  findSelectors.length = 0
+  await couch.listTasks({ claimedOnly: true })
+  assert.equal(findSelectors.length, 1, "bare claimedOnly should issue a single indexed _find query")
+  assert.deepEqual(findSelectors[0]?.["claim.sessionId"], { $gt: "" })
+  assert.equal(findSelectors[0]?.status, undefined)
 
   findSelectors.length = 0
   const singleExcluded = await couch.listTasks({ excludeChains: ["audit-plans"] })

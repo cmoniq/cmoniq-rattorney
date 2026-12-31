@@ -1,3 +1,4 @@
+import { buildActionHeaders, readActionJson } from "./action-client.js"
 import { el } from "./element.js"
 import type { TaskDetailResponse, TaskHandoffActor } from "./types.js"
 
@@ -66,13 +67,12 @@ export async function submitTaskHandoff(
   try {
     const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/handoff`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrf,
-      },
+      headers: buildActionHeaders(csrf),
       body: JSON.stringify(payload),
     })
-    const body = (await res.json()) as Partial<TaskDetailResponse> & { ok?: boolean; detail?: string }
+    const parsed = await readActionJson<Partial<TaskDetailResponse> & { ok?: boolean; detail?: string }>(res)
+    if (!parsed.ok) return { ok: false, status: parsed.status, detail: parsed.detail }
+    const body = parsed.data
     if (!res.ok || !body.ok || !body.task) {
       return { ok: false, status: res.status, detail: body.detail || `Handoff failed (HTTP ${res.status}).` }
     }
@@ -91,9 +91,11 @@ export async function clearTaskHandoff(taskId: string): Promise<HandoffMutationR
   try {
     const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/handoff`, {
       method: "DELETE",
-      headers: { "X-CSRF-Token": csrf },
+      headers: buildActionHeaders(csrf, false),
     })
-    const body = (await res.json()) as Partial<TaskDetailResponse> & { ok?: boolean; detail?: string }
+    const parsed = await readActionJson<Partial<TaskDetailResponse> & { ok?: boolean; detail?: string }>(res)
+    if (!parsed.ok) return { ok: false, status: parsed.status, detail: parsed.detail }
+    const body = parsed.data
     if (!res.ok || !body.ok || !body.task) {
       return { ok: false, status: res.status, detail: body.detail || `Clear handoff failed (HTTP ${res.status}).` }
     }

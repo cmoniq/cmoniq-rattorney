@@ -170,7 +170,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
       getAllTasksForLaunch: async () => (await taskCache.getSnapshot()).tasks,
       getSessionMessages: (sessionId) => options.store.listMessagesBySession(sessionId),
       now,
-      inspectLaunchOptions: (forceRefresh) => launchOptionsInspector.inspect(forceRefresh),
+      inspectLaunchOptions: (forceRefresh, fitQuery) => launchOptionsInspector.inspect(forceRefresh, fitQuery),
       inspectQuotapus: (forceRefresh) => launchOptionsInspector.inspectQuotapus(forceRefresh),
     })) return
 
@@ -191,7 +191,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     if (pathname === "/healthz") {
       sendJson(res, 200, {
         ok: true, service: "rattorney", readOnly: false,
-        narrowActions: ["handoff", "request-close", "verification", "conflict-resolve"],
+        narrowActions: ["handoff", "request-close", "request-dismiss-stale", "verification", "conflict-resolve"],
       }, headOnly)
       return
     }

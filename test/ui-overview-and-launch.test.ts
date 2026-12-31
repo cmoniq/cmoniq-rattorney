@@ -9,6 +9,7 @@ interface StubNode {
   id: string
   className: string
   textContent: string
+  title: string
   value: string
   hidden: boolean
   disabled: boolean
@@ -34,6 +35,7 @@ function makeStubEl(tagName: string): StubNode {
     id: "",
     className: "",
     textContent: "",
+    title: "",
     value: "",
     hidden: false,
     disabled: false,
@@ -582,5 +584,173 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
       assert.equal(drawerOpenedSession, "ses-live-shared")
       assert.equal(drawerViewedLive, "ses-live-shared")
     })
+  })
+
+  it("folds stale/dead live requests in Overview Needs you now, aligns Overview tab badges, and reports staleNeedsAttention (SRQ-RAT-212, SRQ-RAT-218, WF-RAT-01)", async () => {
+    await withStubDom(async () => {
+      const needsMod = await import(new URL("../page/render-overview-needs.js", import.meta.url).href)
+      const staleMod = await import(new URL("../page/render-overview-stale.js", import.meta.url).href)
+      const overviewMod = await import(new URL("../page/render-overview.js", import.meta.url).href)
+      const chromeMod = await import(new URL("../page/cockpit-chrome.js", import.meta.url).href)
+
+      const mkReq = (id: string, session: string, title: string, staleSignals?: string[]) => ({
+        id,
+        messageId: `msg:${id}`,
+        session,
+        ide: "claude-code",
+        repoName: "demo",
+        title,
+        promptPreview: title,
+        phase: "question" as const,
+        messageState: "question",
+        needsAttention: true,
+        awaitingQuestions: ["Which option?"],
+        ...(staleSignals ? { staleSignals } : {}),
+        tags: [],
+        requirements: [],
+        pathsCount: 0,
+        paths: [],
+        receivedAt: "2026-12-30T09:50:00.000Z",
+        updatedAt: "2026-12-30T09:55:00.000Z",
+      })
+
+      const activeRunning = mkReq("req-active-1", "ses-active", "Live running question")
+      const idleOnlyLive = mkReq("req-idle-only", "ses-idle", "Running overnight question", ["idle-over-24h"])
+      const deadProcess = mkReq("req-dead-proc", "ses-dead-1", "Stopped terminal question", ["process-not-running"])
+      const closedTask = mkReq("req-dead-task", "ses-dead-2", "Closed task question", ["linked-task-closed"])
+      const reclaimedTask = mkReq("req-dead-reclaimed", "ses-dead-3", "Reclaimed task question", ["linked-task-reclaimed"])
+      const missingWt = mkReq("req-dead-wt", "ses-dead-4", "Gone worktree question", ["worktree-missing"])
+
+      const part = staleMod.partitionOverviewLiveRequests(
+        [activeRunning, idleOnlyLive, deadProcess, closedTask, reclaimedTask, missingWt],
+        BASE_NOW_MS,
+      )
+      assert.deepEqual(part.active.map((r: { id: string }) => r.id), ["req-active-1", "req-idle-only"])
+      assert.deepEqual(
+        part.stale.map((r: { id: string }) => r.id),
+        ["req-dead-proc", "req-dead-task", "req-dead-reclaimed", "req-dead-wt"],
+      )
+
+      const baseCallbacks = {
+        onSelectTask: () => {}, onLaunchTask: () => {}, onHandBackTask: () => {}, onSelectLiveRequest: () => {},
+        onResumeSession: () => {}, onSelectIncident: () => {}, onOpenLiveAttention: () => {},
+        onOpenTasksFilter: () => {}, onOpenBackend: () => {},
+      }
+
+      // 1 active + 2 stale: red Needs you now badge counts ONLY active (1), stale fold is a collapsed sibling (not nested)
+      const mixed = needsMod.renderOverviewNeedsSection({
+        tasks: [], liveRequests: [activeRunning, deadProcess, closedTask], incidents: [],
+        parkedConflictsCount: 0, conflicts: [], nowMs: BASE_NOW_MS, callbacks: baseCallbacks,
+      })
+      assert.equal(mixed.className, "overview-needs-stack")
+      assert.equal(mixed.children.length, 2, "primary panel and stale fold-card must be direct siblings (no nested cards)")
+      const primaryPanel = mixed.children[0]!
+      const staleFold = mixed.children[1]!
+      assert.ok(primaryPanel.className.includes("lc-panel") && staleFold.className.includes("lc-fold-card"))
+      assert.equal(staleFold.open, false)
+      assert.equal(flatten(primaryPanel).find((n) => n.className === "lc-count")?.textContent, "1")
+      assert.match(textOf(primaryPanel), /2 stale folded/)
+      assert.equal(flatten(primaryPanel).filter((n) => n.dataset.attentionKind === "live").length, 1)
+      assert.equal(flatten(staleFold).filter((n) => n.dataset.attentionKind === "live-stale").length, 2)
+
+      // 0 active + 2 stale: calm all-clear card above collapsed stale fold-card (zero red Needs you now panel)
+      const staleOnly = needsMod.renderOverviewNeedsSection({
+        tasks: [], liveRequests: [deadProcess, closedTask], incidents: [],
+        parkedConflictsCount: 0, conflicts: [], nowMs: BASE_NOW_MS, callbacks: baseCallbacks,
+      })
+      assert.equal(staleOnly.className, "overview-needs-stack")
+      assert.ok(staleOnly.children[0]!.className.includes("overview-calm-note"))
+      assert.ok(staleOnly.children[1]!.className.includes("overview-stale-fold") && staleOnly.children[1]!.open === false)
+
+      // Overview tab badge math & tone alignment
+      const badgeEl = makeStubEl("span")
+      const mixedCounts = overviewMod.computeOverviewAttentionCounts({
+        overview: null, liveNeedsAttention: 3, liveStaleNeedsAttention: 2, activeIncidents: 0,
+      })
+      assert.deepEqual(mixedCounts, { active: 1, stale: 2 })
+      chromeMod.syncOverviewNavBadge(badgeEl, mixedCounts.active, mixedCounts.stale)
+      assert.equal(badgeEl.hidden, false)
+      assert.equal(badgeEl.textContent, "1")
+      assert.equal(badgeEl.dataset.tone, "bad")
+      assert.match(badgeEl.title, /2 stale\/not-running/)
+
+      const staleOnlyCounts = overviewMod.computeOverviewAttentionCounts({
+        overview: null, liveNeedsAttention: 2, liveStaleNeedsAttention: 2, activeIncidents: 0,
+      })
+      assert.deepEqual(staleOnlyCounts, { active: 0, stale: 2 })
+      chromeMod.syncOverviewNavBadge(badgeEl, staleOnlyCounts.active, staleOnlyCounts.stale)
+      assert.equal(badgeEl.hidden, false)
+      assert.equal(badgeEl.textContent, "2")
+      assert.equal(badgeEl.dataset.tone, "warn")
+
+      chromeMod.syncOverviewNavBadge(badgeEl, 0, 0)
+      assert.equal(badgeEl.hidden, true)
+    })
+
+    // End-to-end GET /api/requests reports counts.staleNeedsAttention for dead-session requests only
+    const { RECORD_SCHEMA_VERSION } = await import("../src/core/model.js")
+    const { REQUEST_OPEN, STATE_QUESTION } = await import("../src/core/states.js")
+    const { MemoryStore } = await import("../src/store/memory.js")
+    const { startRattorneyUiServer } = await import("../src/ui/server.js")
+
+    const store = new MemoryStore()
+    await store.init()
+    await store.putMessage({
+      schemaVersion: RECORD_SCHEMA_VERSION,
+      type: "message",
+      id: "msg:2026-12-30T09-40-00-000Z:ses-dead-srv",
+      session: "ses-dead-srv",
+      stamp: "2026-12-30T09-40-00-000Z",
+      ide: "opencode",
+      repo: "/nonexistent/demo/.worktrees/gone-wt",
+      received: "2026-12-30T09:40:00.000Z",
+      updatedAt: "2026-12-30T09:45:00.000Z",
+      state: STATE_QUESTION,
+      prompt: "Dead prompt",
+      requests: [{ id: "2026-12-30T09-40-00-000Z_r1", state: REQUEST_OPEN, reading: { title: "Dead req" }, awaiting: ["?"] }],
+    })
+    await store.putMessage({
+      schemaVersion: RECORD_SCHEMA_VERSION,
+      type: "message",
+      id: "msg:2026-12-30T09-55-00-000Z:ses-alive-srv",
+      session: "ses-alive-srv",
+      stamp: "2026-12-30T09-55-00-000Z",
+      ide: "opencode",
+      repo: "/tmp",
+      received: "2026-12-30T09:55:00.000Z",
+      updatedAt: "2026-12-30T09:58:00.000Z",
+      state: STATE_QUESTION,
+      prompt: "Alive prompt",
+      requests: [{ id: "2026-12-30T09-55-00-000Z_r1", state: REQUEST_OPEN, reading: { title: "Alive req" }, awaiting: ["?"] }],
+    })
+
+    const server = await startRattorneyUiServer({
+      store,
+      host: "127.0.0.1",
+      port: 0,
+      now: () => BASE_NOW_MS,
+      liveSessionDeps: {
+        platform: "linux",
+        env: { DISPLAY: ":0", PATH: "/usr/bin" },
+        findBinary: (cmd) => `/usr/bin/${cmd}`,
+        readProcess: () => null,
+        execCommand: async (binary) => {
+          if (binary.endsWith("/opencode")) {
+            return { ok: true, exitCode: 0, stdout: JSON.stringify([{ id: "ses-alive-srv", status: "idle" }]), stderr: "" }
+          }
+          if (binary.endsWith("/claude")) return { ok: true, exitCode: 0, stdout: "[]", stderr: "" }
+          return { ok: true, exitCode: 0, stdout: "", stderr: "" }
+        },
+      },
+    })
+    try {
+      const payload = (await (await fetch(`${server.url}api/requests`)).json()) as {
+        counts: { needsAttention: number; staleNeedsAttention?: number }
+      }
+      assert.equal(payload.counts.needsAttention, 2)
+      assert.equal(payload.counts.staleNeedsAttention, 1)
+    } finally {
+      await server.close()
+    }
   })
 })

@@ -1,4 +1,4 @@
-// Proves WF-RAT-05: persistent open and lifted request holds across turns and sessions.
+// Proves persistent open and lifted request holds across turns and sessions.
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -443,7 +443,7 @@ test("replay covers changed request (file format change preserves unrelated deci
   assert.equal(successorView.openHolds?.[0]?.operation, "run the migration")
 })
 
-test("mid-turn add_request_hold, standalone lift_request_hold (messageId & decision approvalId), CLI parity, and query views (SRQ-RAT-226)", async (t) => {
+test("WF-RAT-05: mid-turn add_request_hold, standalone lift_request_hold (messageId & decision approvalId), CLI parity, and query views (SRQ-RAT-226)", async (t) => {
   const store = new MemoryStore()
   const work = new WorkEngine(store)
   const { deps, call } = makeMcpEnv(t, store, work, "ses-1")

@@ -190,6 +190,33 @@ export function pickInitialModelForIde(
   return ""
 }
 
+/** Build the `/api/launch/options` URL including active task IDs for pre-start fit checks. */
+export function buildLaunchOptionsUrl(force: boolean, taskIdsKey: string): string {
+  const params = new URLSearchParams()
+  if (force) params.set("refresh", "1")
+  if (taskIdsKey) params.set("taskIds", taskIdsKey)
+  const query = params.toString()
+  return query ? `/api/launch/options?${query}` : "/api/launch/options"
+}
+
+/** Pick the preferred available IDE + model from fit alternatives, top quotapus advice, or first available IDE. */
+export function pickDefaultLaunchSelection(
+  payload: LaunchOptionsResponse,
+  selectedTasks: readonly QueuedLaunchTask[],
+): { readonly ide: LaunchIdeId; readonly model: string } | undefined {
+  const fittingAlt = payload.quotapus.fit?.recommendedAlternatives.find(
+    (alt) => alt.ide && payload.ides.some((i) => i.id === alt.ide && i.available),
+  )
+  const top = fittingAlt?.ide
+    ? { ide: fittingAlt.ide, model: fittingAlt.suggestedModel }
+    : payload.quotapus.topSuggestion
+  if (top && payload.ides.some((i) => i.id === top.ide && i.available)) {
+    return { ide: top.ide, model: top.model ?? pickInitialModelForIde(top.ide, payload, selectedTasks) }
+  }
+  const firstAvail = payload.ides.find((i) => i.available)
+  return firstAvail ? { ide: firstAvail.id, model: pickInitialModelForIde(firstAvail.id, payload, selectedTasks) } : undefined
+}
+
 function cleanLine(text: string): string {
   return text.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
 }

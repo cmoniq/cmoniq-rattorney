@@ -1,3 +1,4 @@
+import { buildActionHeaders, readActionJson } from "./action-client.js"
 import { clearTaskHandoff, submitTaskHandoff } from "./handoff-client.js"
 import type {
   HumanHandoverResolution,
@@ -69,7 +70,7 @@ export async function executeInteractiveLaunch(input: {
 
     const res = await fetch("/api/launch", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfNonce },
+      headers: buildActionHeaders(csrfNonce),
       body: JSON.stringify({
         taskIds: input.selectedTasks.map((t) => t.id),
         ide: input.ide,
@@ -80,11 +81,17 @@ export async function executeInteractiveLaunch(input: {
         ...(sendPromptOverride ? { promptOverride: sendPromptOverride } : {}),
       }),
     })
-    const payload = (await res.json()) as Partial<LaunchTaskResponse> & {
-      error?: string
-      detail?: string
-      recovery?: string
+    const parsed = await readActionJson<
+      Partial<LaunchTaskResponse> & {
+        error?: string
+        detail?: string
+        recovery?: string
+      }
+    >(res)
+    if (!parsed.ok) {
+      return { ok: false, error: parsed.detail }
     }
+    const payload = parsed.data
     if (!res.ok || !payload.ok) {
       const msg = [payload.detail || `Launch failed (HTTP ${res.status})`, payload.recovery]
         .filter(Boolean)

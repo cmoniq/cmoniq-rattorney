@@ -37,9 +37,11 @@ test("the page build removes what the compiler wrote for a page module", () => {
   assert.deepEqual(result.built.filter((name) => name.endsWith(".d.ts") || name.endsWith(".js.map")), [])
 })
 
-test("the page build still refuses the files of a page module that no longer exists", () => {
-  const result = buildPageWith(["removed-module.js", "removed-module.d.ts"])
-  assert.equal(result.status, 1)
-  assert.match(result.stderr, /removed-module\.js/)
-  assert.match(result.stderr, /removed-module\.d\.ts/)
+test("the page build prunes stale files from removed page modules and assets", () => {
+  const result = buildPageWith(["removed-module.js", "removed-module.d.ts", "brand-lockup-removed-dark.svg"])
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.built.includes("types.js"))
+  assert.equal(result.built.includes("removed-module.js"), false)
+  assert.equal(result.built.includes("removed-module.d.ts"), false)
+  assert.equal(result.built.includes("brand-lockup-removed-dark.svg"), false)
 })

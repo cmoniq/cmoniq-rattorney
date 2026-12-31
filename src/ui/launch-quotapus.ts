@@ -7,21 +7,31 @@ import { readUiLaunchConfig, type UiLaunchConfig } from "./launch-cwd.js"
 import { defaultDiscoverCliModels, mergeLaunchModels, type LaunchModelOption } from "./launch-models.js"
 import {
   buildQuotapusSummary,
+  type LaunchFitQuery,
+  type LaunchFitSize,
   type LaunchIdeDetailedInfo,
   type LaunchOptionsResponse,
   type LaunchQuotaExclusion,
+  type LaunchQuotaFitProvider,
+  type LaunchQuotaFitSummary,
   type LaunchQuotaRecommendation,
   type LaunchQuotapusSummary,
   type RawAdvisePayload,
+  type RawFitPayload,
   type RawLimitsPayload,
+  type RawQuotapusFitInput,
   type RawQuotapusSnapshot,
 } from "./launch-quotapus-summary.js"
 
 export type {
+  LaunchFitQuery,
+  LaunchFitSize,
   LaunchIdeDetailedInfo,
   LaunchModelOption,
   LaunchOptionsResponse,
   LaunchQuotaExclusion,
+  LaunchQuotaFitProvider,
+  LaunchQuotaFitSummary,
   LaunchQuotaRecommendation,
   LaunchQuotapusSummary,
 }
@@ -185,6 +195,43 @@ export function createLaunchOptionsInspector(deps: LaunchOptionsInspectorDeps = 
       }
     })
 
+  const fetchFitAnswer = async (fitQuery: LaunchFitQuery): Promise<RawQuotapusFitInput> => {
+    const baseUrl = resolveQuotapusBaseUrl(env)
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      ...(buildQuotapusRequestHeaders({ env }) ?? {}),
+    }
+    const body: Record<string, unknown> = {
+      ...(fitQuery.provider ? { provider: fitQuery.provider } : {}),
+      ...(fitQuery.taskClass ? { taskClass: fitQuery.taskClass } : {}),
+      ...(fitQuery.project ? { project: fitQuery.project } : {}),
+      ...(fitQuery.size ? { size: fitQuery.size } : {}),
+      ...(fitQuery.estimatedTokens !== undefined ? { estimatedTokens: fitQuery.estimatedTokens } : {}),
+      ...(fitQuery.roomEstimate !== undefined ? { roomEstimate: fitQuery.roomEstimate } : {}),
+    }
+    try {
+      connectTo("quotapus", "http")
+      const response = await fetchImpl(`${baseUrl}/v1/fit`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(QUOTAPUS_FETCH_TIMEOUT_MS),
+      })
+      if (!response.ok) {
+        return {
+          query: fitQuery,
+          outcome: { ok: false, reason: `quotapus /v1/fit answered HTTP ${response.status}` },
+        }
+      }
+      return { query: fitQuery, outcome: { ok: true, data: (await response.json()) as RawFitPayload } }
+    } catch (err) {
+      return {
+        query: fitQuery,
+        outcome: { ok: false, reason: err instanceof Error ? err.message : String(err) },
+      }
+    }
+  }
+
   return {
     async inspectQuotapus(forceRefresh = false): Promise<LaunchQuotapusSummary> {
       const config = deps.launcherOptions?.config ?? readUiLaunchConfig(env)
@@ -194,15 +241,16 @@ export function createLaunchOptionsInspector(deps: LaunchOptionsInspectorDeps = 
       return buildQuotapusSummary(snapshot, ides, now())
     },
 
-    async inspect(forceRefresh = false): Promise<LaunchOptionsResponse> {
+    async inspect(forceRefresh = false, fitQuery?: LaunchFitQuery): Promise<LaunchOptionsResponse> {
       const config = deps.launcherOptions?.config ?? readUiLaunchConfig(env)
       const launcher = inspectLauncher({ ...deps.launcherOptions, env, config })
-      const [cliByIde, snapshot] = await Promise.all([
+      const [cliByIde, snapshot, fitInput] = await Promise.all([
         readModelsByIde(launcher, config, forceRefresh),
         fetchRawQuotapus(forceRefresh),
+        fitQuery ? fetchFitAnswer(fitQuery) : Promise.resolve(undefined),
       ])
       const ides = buildDetailedIdes(launcher, config, cliByIde, snapshot.servedModels)
-      const quotapus = buildQuotapusSummary(snapshot, ides, now())
+      const quotapus = buildQuotapusSummary(snapshot, ides, now(), fitInput)
       return { readOnly: true, launcher, ides, quotapus }
     },
   }
