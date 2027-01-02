@@ -33,6 +33,7 @@ export const DEFAULT_UI_PORT = 4175
 const ALLOWED_METHODS = "GET, HEAD"
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"])
 const BACKEND_STATUS_TTL_MS = 10_000
+const DEFAULT_CLOSE_GRACE_MS = 500
 
 /** Whether a bind address is strictly loopback-only. */
 export function isLoopbackHost(host: string): boolean {
@@ -66,6 +67,10 @@ export interface RattorneyUiServerOptions {
   readonly localHost?: string
   /** Optional local live-session discovery/control dependency overrides (used by deterministic tests, `SRQ-RAT-216`). */
   readonly liveSessionDeps?: LocalLiveSessionsDeps
+  /** Optional poll interval override for `/api/requests/stream` SSE broadcasts (default `2000` ms). */
+  readonly requestStreamPollMs?: number
+  /** Optional grace window before force-closing active sockets during `close()` (default `500` ms). */
+  readonly closeGraceMs?: number
 }
 
 export interface RattorneyUiServer {
@@ -151,6 +156,7 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
       ),
       enrichLiveRequests: (payload, messages) => liveSessionControl.enrichLiveRequests(payload, messages),
       enrichSessionTimeline: (payload, messages) => liveSessionControl.enrichSessionTimeline(payload, messages),
+      ...(options.requestStreamPollMs !== undefined ? { pollIntervalMs: options.requestStreamPollMs } : {}),
     },
   )
 
@@ -359,7 +365,13 @@ export async function startRattorneyUiServer(options: RattorneyUiServerOptions):
     if (!closing) {
       closing = new Promise<void>((resolveClose, rejectClose) => {
         server.closeIdleConnections?.()
+        const graceMs = Math.max(0, options.closeGraceMs ?? DEFAULT_CLOSE_GRACE_MS)
+        const forceTimer = setTimeout(() => {
+          server.closeAllConnections?.()
+        }, graceMs)
+        forceTimer.unref()
         server.close((err) => {
+          clearTimeout(forceTimer)
           resolveClosed()
           if (err) rejectClose(err)
           else resolveClose()

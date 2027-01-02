@@ -1,3 +1,4 @@
+import type { AbilityCatalogData } from "../core/task-focus.js"
 import { readBatchMarking, type BatchMarking } from "../core/work-batch.js"
 import type { WorkEngine } from "../core/work-engine.js"
 import { isClaimActive, type VerificationStatus } from "../core/work-model.js"
@@ -109,6 +110,57 @@ export function parseLeaseMs(
     return { ok: false, message: "leaseMinutes must be a positive number." }
   }
   return { ok: true, leaseMs: raw * 60 * 1000 }
+}
+
+const MAX_CATALOG_ABILITIES = 5000
+const MAX_CATALOG_PROFILES = 500
+
+export function parseAbilityCatalog(
+  raw: unknown,
+): { readonly ok: true; readonly catalog?: AbilityCatalogData } | { readonly ok: false; readonly message: string } {
+  if (raw === undefined) return { ok: true }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, message: "abilityCatalog must be an object with an abilities array." }
+  }
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.abilities)) {
+    return { ok: false, message: "abilityCatalog.abilities must be an array of non-empty strings." }
+  }
+  if (obj.abilities.length > MAX_CATALOG_ABILITIES) {
+    return { ok: false, message: `abilityCatalog.abilities exceeds the limit of ${MAX_CATALOG_ABILITIES} entries.` }
+  }
+  const abilities: string[] = []
+  for (const item of obj.abilities) {
+    if (typeof item !== "string" || !item.trim()) {
+      return { ok: false, message: "Every entry in abilityCatalog.abilities must be a non-empty string." }
+    }
+    abilities.push(item.trim())
+  }
+
+  const focusProfiles: Record<string, readonly string[]> = {}
+  if (obj.focusProfiles !== undefined) {
+    if (!obj.focusProfiles || typeof obj.focusProfiles !== "object" || Array.isArray(obj.focusProfiles)) {
+      return { ok: false, message: "abilityCatalog.focusProfiles must be an object mapping profile names to string arrays." }
+    }
+    const entries = Object.entries(obj.focusProfiles as Record<string, unknown>)
+    if (entries.length > MAX_CATALOG_PROFILES) {
+      return { ok: false, message: `abilityCatalog.focusProfiles exceeds the limit of ${MAX_CATALOG_PROFILES} profiles.` }
+    }
+    for (const [profileName, rawList] of entries) {
+      if (!profileName.trim() || !Array.isArray(rawList)) {
+        return { ok: false, message: `abilityCatalog.focusProfiles["${profileName}"] must be an array of non-empty strings.` }
+      }
+      const list: string[] = []
+      for (const entry of rawList) {
+        if (typeof entry !== "string" || !entry.trim()) {
+          return { ok: false, message: `Every ability in abilityCatalog.focusProfiles["${profileName}"] must be a non-empty string.` }
+        }
+        list.push(entry.trim())
+      }
+      focusProfiles[profileName.trim()] = list
+    }
+  }
+  return { ok: true, catalog: { abilities, focusProfiles } }
 }
 
 export function parseVerificationList(

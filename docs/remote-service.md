@@ -158,7 +158,7 @@ plus task lifecycle mutations under `/supervise/tasks`:
 | :--- | :--- |
 | `POST /supervise/tasks` | Create a task (including open revert tasks and optional `handoff` and `conflictsWith`) |
 | `PATCH /supervise/tasks/<id>` | Update allowlisted task fields (including `handoff` or `handoff: null`, and `conflictsWith` with the full ids of the whole set, `[]` to empty it; never clears a veto; `batch: null` clears a batch mark on any task for `full`, and strictly on unclaimed non-audit tasks with `requiresIsolation: true` for `supervise` — `403` on non-isolated/unmarked/`audit-plans`, `409` if actively claimed) |
-| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task (optional `ignoreHandoff: true`). A task that is reserved for another session or has an `ongoing` conflicting task answers `409`; `parallel` is not accepted here, because the user decides about parallel work in a session |
+| `POST /supervise/tasks/<id>/claim` | Claim a non-vetoed task (optional `ignoreHandoff: true`, optional caller `abilityCatalog: { abilities, focusProfiles }` used to evaluate `taskFocus` required capabilities for remote workers when the server holds no local `abilities.json`). A task that is reserved for another session, has an `ongoing` conflicting task, or requires capabilities missing from the evaluated catalog answers `409`; `parallel` is not accepted here, because the user decides about parallel work in a session |
 | `POST /supervise/tasks/<id>/renew` | Extend an active claim lease |
 | `POST /supervise/tasks/<id>/release` | Release an active claim (optionally recording `handoff`, `note`, and target `status` atomically) |
 | `POST /supervise/tasks/<id>/batch` | Mark a non-vetoed task as a batch task; always requires isolation (`requiresIsolation: true`) |

@@ -162,8 +162,11 @@ export async function runUiCommand(rest: string[], options: UiCommandOptions = {
   try {
     await (options.waitForSignal ?? waitForShutdown)()
   } finally {
-    registration.cleanup()
-    await server.close()
+    try {
+      registration.cleanup()
+    } finally {
+      await server.close()
+    }
   }
   return 0
 }

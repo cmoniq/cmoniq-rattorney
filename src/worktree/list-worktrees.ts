@@ -23,18 +23,8 @@ export interface WorktreeEntry {
   readonly prunable?: boolean
 }
 
-/**
- * The worktrees of a repository.
- *
- * The answer is empty when the directory is not a repository.
- */
-export function listWorktrees(repoRoot: string): WorktreeEntry[] {
-  let output = ""
-  try {
-    output = git(repoRoot, ["worktree", "list", "--porcelain"])
-  } catch {
-    return []
-  }
+/** Parse `git worktree list --porcelain` stdout into structured entries. */
+export function parseWorktreeListOutput(output: string): WorktreeEntry[] {
   const entries: WorktreeEntry[] = []
   let path = ""
   let branch = ""
@@ -75,4 +65,19 @@ export function listWorktrees(repoRoot: string): WorktreeEntry[] {
   }
   flush()
   return entries
+}
+
+/**
+ * The worktrees of a repository.
+ *
+ * The answer is empty when the directory is not a repository.
+ */
+export function listWorktrees(repoRoot: string): WorktreeEntry[] {
+  let output = ""
+  try {
+    output = git(repoRoot, ["worktree", "list", "--porcelain"])
+  } catch {
+    return []
+  }
+  return parseWorktreeListOutput(output)
 }

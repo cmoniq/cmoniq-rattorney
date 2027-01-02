@@ -41,6 +41,7 @@ export interface ExpireNoReplyOptions {
   readonly isSessionBusy?: (sessionId: string) => Promise<boolean> | boolean
   readonly liveSnapshot?: LocalLiveSessionsSnapshot
   readonly liveDeps?: LocalLiveSessionsDeps
+  readonly prefetchedRecords?: readonly MessageRecord[]
 }
 
 function concludePassiveRequest(
@@ -137,9 +138,10 @@ export async function expireIdleNoReplyDefaults(params: {
 }): Promise<ExpiredNoReplyItem[]> {
   const opts = params.options ?? {}
   const records =
-    opts.session !== undefined
+    opts.prefetchedRecords ??
+    (opts.session !== undefined
       ? await params.store.listMessagesBySession(opts.session)
-      : await params.store.listAllMessages({ openOnly: true })
+      : await params.store.listAllMessages({ openOnly: true }))
 
   const candidateRecords = records.filter((rec) =>
     rec.requests.some((req) => isRequestInProgress(req) && req.noReplyDefault?.afterHours !== undefined),

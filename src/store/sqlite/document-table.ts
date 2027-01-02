@@ -17,6 +17,7 @@ export interface DocumentRow {
   repo: string | null
   repo_common: string | null
   request_ids: string | null
+  has_open_requests: string | null
   project: string | null
   chain: string | null
   status: string | null

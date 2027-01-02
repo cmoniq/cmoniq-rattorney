@@ -151,7 +151,6 @@ export function mountCockpitSwitcher(elements: {
       elements.menuBtn.removeAttribute("aria-label")
     }
     elements.countEl.textContent = String(available.length)
-    elements.countEl.hidden = !hasSiblings
     if (!hasSiblings) {
       closePopover()
       return

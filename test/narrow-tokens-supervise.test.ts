@@ -649,3 +649,101 @@ test("startup refuses duplicate tokens across full, read, supervise-read, superv
     /must be distinct/,
   )
 })
+
+test("supervise claim evaluates caller-supplied abilityCatalog when server has no local catalog (SRQ-RAT-182, SRQ-RAT-201)", async () => {
+  const store = new MemoryStore()
+  const clock = { now: new Date("2027-01-02T12:00:00.000Z") }
+  const published: Array<{ sessionId: string; abilities: readonly string[]; unloaded?: boolean }> = []
+  const work = new WorkEngine(store, undefined, {
+    readCatalog: () => undefined,
+    publishFocus: async (sessionId, state) => {
+      published.push({ sessionId, abilities: state.abilities, unloaded: state.unloaded })
+    },
+  })
+  const created = await work.createTask({
+    project: "cmoniq-site",
+    title: "Redesign site copy with IA and web craft",
+    taskFocus: [
+      {
+        label: "Design and implement",
+        required: { profile: "web-craft", abilities: ["skill:information-architecture"] },
+        recommended: { abilities: ["skill:optional-extra"] },
+      },
+    ],
+    now: clock.now,
+  })
+  assert.equal(created.ok, true)
+  const shortId = deriveShortTaskId(created.value!.id)
+
+  const server = await startRattorneyHttpServer({
+    store,
+    token: FULL_KEY,
+    superviseToken: SUP_KEY,
+    host: "127.0.0.1",
+    port: 0,
+    now: () => clock.now,
+    focusOptions: {
+      readCatalog: () => undefined,
+      publishFocus: async (sessionId, state) => {
+        published.push({ sessionId, abilities: state.abilities, unloaded: state.unloaded })
+      },
+    },
+  })
+  try {
+    // 1. Without caller abilityCatalog and no local server abilities.json -> fail closed with 409 missing-capabilities.
+    const noCatalog = await call(server, `/supervise/tasks/${shortId}/claim`, {
+      key: SUP_KEY,
+      body: { sessionId: "remote-sup-1" },
+    })
+    assert.equal(noCatalog.status, 409)
+    const noCatalogErr = (await noCatalog.json()) as { error: { kind: string; message: string } }
+    assert.equal(noCatalogErr.error.kind, "missing-capabilities")
+    assert.equal((await work.getTask(created.value!.id))?.status, "open")
+
+    // 2. Malformed abilityCatalog -> 400 invalid_request.
+    for (const badCatalog of [null, "not-an-object", { abilities: "not-an-array" }, { abilities: [""] }, { abilities: ["a"], focusProfiles: "bad" }]) {
+      const badRes = await call(server, `/supervise/tasks/${shortId}/claim`, {
+        key: SUP_KEY,
+        body: { sessionId: "remote-sup-1", abilityCatalog: badCatalog },
+      })
+      assert.equal(badRes.status, 400, `expected 400 for ${JSON.stringify(badCatalog)}`)
+    }
+
+    // 3. Incomplete caller abilityCatalog (missing required skill:information-architecture) -> 409 naming the missing skill.
+    const incomplete = await call(server, `/supervise/tasks/${shortId}/claim`, {
+      key: SUP_KEY,
+      body: {
+        sessionId: "remote-sup-1",
+        abilityCatalog: {
+          abilities: ["skill:web-design-craft"],
+          focusProfiles: { "web-craft": ["skill:web-design-craft"] },
+        },
+      },
+    })
+    assert.equal(incomplete.status, 409)
+    const incompleteErr = (await incomplete.json()) as { error: { kind: string; message: string } }
+    assert.equal(incompleteErr.error.kind, "missing-capabilities")
+    assert.match(incompleteErr.error.message, /skill:information-architecture/)
+    assert.equal((await work.getTask(created.value!.id))?.status, "open")
+
+    // 4. Complete caller abilityCatalog -> 200, task claimed and step #1 activated (missing recommended skill stays non-blocking).
+    const capable = await call(server, `/supervise/tasks/${shortId}/claim`, {
+      key: SUP_KEY,
+      body: {
+        sessionId: "remote-sup-1",
+        abilityCatalog: {
+          abilities: ["skill:information-architecture", "skill:web-design-craft"],
+          focusProfiles: { "web-craft": ["skill:web-design-craft"] },
+        },
+      },
+    })
+    assert.equal(capable.status, 200)
+    const claimed = ((await capable.json()) as { task: SuperviseTaskView }).task
+    assert.equal(claimed.status, "ongoing")
+    assert.equal(claimed.claim?.sessionId, "remote-sup-1")
+    const stored = await work.getTask(created.value!.id)
+    assert.equal(stored?.taskFocus?.[0]?.status, "active")
+  } finally {
+    await server.close()
+  }
+})

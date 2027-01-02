@@ -7,6 +7,7 @@ import { renderClosedView } from "./render-closed.js"
 import { renderPlannedView } from "./render-planned.js"
 import { renderGroupedTaskTable, renderTaskTable } from "./render-table.js"
 import { renderPaginationBar, renderTicketsGrid } from "./render-tickets-view.js"
+import type { OngoingExecutionLookup } from "./task-state-presentation.js"
 import type { TaskOverviewResponse, ViewMode } from "./types.js"
 
 function formatTaskScopeNote(
@@ -34,6 +35,7 @@ export function renderTaskWorkspaceView(
     readonly onChange: () => void
     readonly onRerender: () => void
     readonly onSetView: (mode: ViewMode) => void
+    readonly executionContext?: OngoingExecutionLookup
   },
 ): void {
   if (state.view === "chains") {
@@ -126,6 +128,7 @@ export function renderTaskWorkspaceView(
       state,
       callbacks.onSelectTask,
       launcher,
+      callbacks.executionContext,
     )
   } else {
     dom.ticketsView.hidden = false
@@ -140,6 +143,7 @@ export function renderTaskWorkspaceView(
         onSelectTask: callbacks.onSelectTask,
         onChange: callbacks.onRerender,
         launcher,
+        ...(callbacks.executionContext ? { executionContext: callbacks.executionContext } : {}),
       },
     )
     if (result.groupCount !== undefined) {

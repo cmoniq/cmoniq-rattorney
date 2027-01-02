@@ -116,6 +116,11 @@
   --accent-on: #10161C;
   --accent-wash: rgba(106, 169, 220, 0.16);
   --accent-border: #4A85B5;
+  --accent-secondary: #DF956A;
+  --accent-secondary-on: #140D09;
+  --accent-secondary-wash: rgba(223, 149, 106, 0.14);
+  --accent-secondary-border: #9E623F;
+  --accent-secondary-surface: #211B16;
   --selection-bg: #6AA9DC;
   --selection-text: #10161C;
 
@@ -218,6 +223,11 @@
   --accent-on: #FFFDF6;
   --accent-wash: rgba(31, 91, 148, 0.11);
   --accent-border: #2E6DA8;
+  --accent-secondary: #8E431B;
+  --accent-secondary-on: #FFFDF6;
+  --accent-secondary-wash: rgba(142, 67, 27, 0.10);
+  --accent-secondary-border: #A8592E;
+  --accent-secondary-surface: #EFE2D1;
   --selection-bg: #6AA9DC;
   --selection-text: #10161C;
 

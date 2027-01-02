@@ -41,7 +41,8 @@ export function syncLiveNavBadge(
   const badgeCount = counts.needsAttention > 0 ? counts.needsAttention : counts.total
   badgeEl.textContent = String(badgeCount)
   badgeEl.hidden = badgeCount === 0
-  badgeEl.dataset.tone = counts.needsAttention > 0 ? "bad" : "accent"
+  if (counts.needsAttention > 0) badgeEl.dataset.tone = "bad"
+  else delete badgeEl.dataset.tone
   badgeEl.title =
     counts.needsAttention > 0
       ? `${counts.needsAttention} live request${counts.needsAttention === 1 ? "" : "s"} needing attention (${counts.total} total)`

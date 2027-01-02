@@ -26,23 +26,11 @@ export interface RepoRefSnapshot {
   readonly landedByBranch: ReadonlyMap<string, readonly LandedMarkRef[]>
 }
 
-/** Read base branch tips and `refs/landed/*` marks once so worktree sweeps avoid repeated `show-ref` calls. */
-export function readRepoRefSnapshot(repoRoot: string): RepoRefSnapshot {
+/** Parse `git for-each-ref --format="%(refname) %(objectname)"` output for base tips and landed marks. */
+export function parseRepoRefSnapshot(raw: string): RepoRefSnapshot {
   let mainSha: string | undefined
   let originMainSha: string | undefined
   const landedByBranch = new Map<string, LandedMarkRef[]>()
-  let raw = ""
-  try {
-    raw = git(repoRoot, [
-      "for-each-ref",
-      "--format=%(refname) %(objectname)",
-      "refs/heads/main",
-      "refs/remotes/origin/main",
-      LANDED_REF,
-    ])
-  } catch {
-    return { mainSha, originMainSha, landedByBranch }
-  }
   const landedPrefix = `${LANDED_REF}/`
   for (const line of raw.split("\n")) {
     const trimmed = line.trim()
@@ -66,6 +54,23 @@ export function readRepoRefSnapshot(repoRoot: string): RepoRefSnapshot {
     }
   }
   return { mainSha, originMainSha, landedByBranch }
+}
+
+/** Read base branch tips and `refs/landed/*` marks once so worktree sweeps avoid repeated `show-ref` calls. */
+export function readRepoRefSnapshot(repoRoot: string): RepoRefSnapshot {
+  try {
+    return parseRepoRefSnapshot(
+      git(repoRoot, [
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        "refs/heads/main",
+        "refs/remotes/origin/main",
+        LANDED_REF,
+      ]),
+    )
+  } catch {
+    return { mainSha: undefined, originMainSha: undefined, landedByBranch: new Map() }
+  }
 }
 
 /** Resolve a checkout's per-worktree gitdir from `.git` directly, avoiding `git rev-parse` spawns. */

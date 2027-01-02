@@ -1577,6 +1577,23 @@
           "commandMatches": "\\brattorney\\s+request\\s+reading\\b"
         }
       ],
+      "situationCheck": {
+        "tools": [
+          "edit",
+          "write",
+          "bash",
+          "Edit",
+          "Write",
+          "Bash",
+          "NotebookEdit",
+          "edit_file",
+          "write_file",
+          "run_command",
+          "write_to_file",
+          "replace_file_content",
+          "multi_replace_file_content"
+        ]
+      },
       "forms": {
         "fullFile": "files/contribution-request-reading.md",
         "brief": "Record a four-ears reading (`read_request`{{sessionHint}} / `rattorney request reading`) before the first change with ZERO cross-field copying: `facts` = objective state/constraints only (NEVER \"user asks to...\" or expanded option checklists on bare picks like \"1A\" — omit `facts` and set `continues` instead); `self-disclosure` = speaker values/priorities only (never filler or \"User wants X\"/\"Wants to ...\", refused); `mood` = real attitude label (never \"neutral\"/\"wants X\"); `requests[]` = one request per task (concrete `requested-action` + distinct verifiable `expected-result` + optional broader `higher-goal` / `ambiguity`); or `chat` for read-only turns. Pass `focus` atomically on `read_request`{{focusMenu}} (or call `focus_work`) before editing. Finish independent work before a blocking question, then wait for the answer, and validate every request with observed evidence before the reply.",

@@ -14,6 +14,7 @@ import {
   syncExpandCollapseButton,
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import { renderPaginationBar } from "./render-tickets-view.js"
 import type { TaskOverviewItem, TaskStatus } from "./types.js"
@@ -71,36 +72,29 @@ export function renderClosedView(
 
   const medianHours = medianCycleHours(filtered)
 
-  const summary = el("div", "analytics-kpis")
-  const totalCell = el("div", "lc-cell")
-  totalCell.appendChild(el("span", "lc-group-label", "Closed tasks"))
-  totalCell.appendChild(el("strong", "lc-cell-value", String(allClosed.length)))
-  totalCell.appendChild(el("span", "lc-small-print", "Sorted newest closed first"))
-  summary.appendChild(totalCell)
-
-  const resolvedCell = el("div", "lc-cell")
-  resolvedCell.dataset.tone = "good"
-  resolvedCell.appendChild(el("span", "lc-group-label", "Completed"))
-  resolvedCell.appendChild(el("strong", "lc-cell-value", String(byStatus.resolved)))
   const pct = allClosed.length > 0 ? Math.round((byStatus.resolved / allClosed.length) * 100) : 0
-  resolvedCell.appendChild(el("span", "lc-small-print", `${pct}% of closed tasks`))
-  summary.appendChild(resolvedCell)
-
   const otherCount = byStatus.declined + byStatus.dropped + byStatus.superseded
-  const otherCell = el("div", "lc-cell")
-  otherCell.appendChild(el("span", "lc-group-label", "Declined / Dropped / Superseded"))
-  otherCell.appendChild(el("strong", "lc-cell-value", String(otherCount)))
-  otherCell.appendChild(
-    el("span", "lc-small-print", `${byStatus.declined} dec · ${byStatus.dropped} drop · ${byStatus.superseded} sup`),
-  )
-  summary.appendChild(otherCell)
-
-  const cycleCell = el("div", "lc-cell")
-  cycleCell.dataset.tone = "open"
-  cycleCell.appendChild(el("span", "lc-group-label", "Median cycle time"))
-  cycleCell.appendChild(el("strong", "lc-cell-value", formatDurationHours(medianHours)))
-  cycleCell.appendChild(el("span", "lc-small-print", "Created to closed"))
-  summary.appendChild(cycleCell)
+  const summary = el("section", "lc-cue-strip is-quiet")
+  summary.setAttribute("aria-label", "Closed tasks summary")
+  const cueRow = el("div", "chip-row")
+  const mkCue = (text: string, tone?: string): HTMLElement => {
+    const span = el("span", "lc-cue-item")
+    if (tone) {
+      const dot = el("span", "lc-dot")
+      dot.setAttribute("aria-hidden", "true")
+      dot.dataset.tone = tone
+      span.appendChild(dot)
+    }
+    span.appendChild(el("span", "", text))
+    return span
+  }
+  cueRow.appendChild(mkCue(`${allClosed.length} closed`))
+  cueRow.appendChild(mkCue(`${byStatus.resolved} completed (${pct}%)`, "good"))
+  if (otherCount > 0) {
+    cueRow.appendChild(mkCue(`${otherCount} declined / dropped / superseded`))
+  }
+  cueRow.appendChild(mkCue(`Median cycle: ${formatDurationHours(medianHours)}`, "open"))
+  summary.appendChild(cueRow)
   container.appendChild(summary)
 
   const pills = el("div", "chip-row")
@@ -135,8 +129,8 @@ export function renderClosedView(
     const visibleGroups = sliced.groups.map((entry) => entry.group.project)
 
     const toolbar = el("div", "project-groups-bar closed-groups-bar")
-    const left = el("div", "lc-section-head")
-    left.appendChild(el("h2", "", "Closed last"))
+    const left = el("div", "lc-section-head is-copper")
+    left.appendChild(document.createTextNode("Recently closed"))
     left.appendChild(el("span", "lc-count", String(filtered.length)))
     if (allGroups.length > 0) {
       left.appendChild(
@@ -232,20 +226,13 @@ export function renderClosedView(
     return
   }
 
-  const panel = el("section", "lc-panel")
-  panel.setAttribute("aria-label", "Recently closed tasks")
+  const section = el("section", "overview-column-group")
+  section.setAttribute("aria-label", "Recently closed tasks")
+  section.appendChild(makeOverviewSectionHead({ title: "Recently closed", count: filtered.length }))
+  section.appendChild(pills)
 
-  const head = el("div", "lc-panel-head")
-  const left = el("div", "chip-row")
-  left.appendChild(el("h2", "", "Closed last"))
-  left.appendChild(el("span", "lc-count", String(filtered.length)))
-  head.appendChild(left)
-  head.appendChild(pills)
-  panel.appendChild(head)
-
-  const body = el("div", "lc-panel-body")
   if (filtered.length === 0) {
-    body.appendChild(el("p", "lc-small-print", "No closed tasks match the current scope filters."))
+    section.appendChild(el("p", "lc-small-print", "No closed tasks match the current scope filters."))
   } else {
     const visible = filtered.slice(0, state.visibleLimit)
     const grid = el("div", "ticket-grid")
@@ -259,13 +246,12 @@ export function renderClosedView(
         }),
       )
     }
-    body.appendChild(grid)
+    section.appendChild(grid)
 
     const pager = el("div", "pagination-bar")
     renderPaginationBar(pager, visible.length, filtered.length, "closed tasks", state, callbacks.onChange)
-    if (!pager.hidden) body.appendChild(pager)
+    if (!pager.hidden) section.appendChild(pager)
   }
 
-  panel.appendChild(body)
-  container.appendChild(panel)
+  container.appendChild(section)
 }

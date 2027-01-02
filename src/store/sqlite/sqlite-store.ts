@@ -133,6 +133,9 @@ export class SqliteStore implements Store {
       where.push("repo_common = ?")
       params.push(filter.repoCommon)
     }
+    if (filter?.openOnly) {
+      where.push("kind = 'message' AND (has_open_requests = '1' OR has_open_requests IS NULL)")
+    }
     const rows = listRecords<MessageRecord>(
       this.table,
       KIND_MESSAGE,

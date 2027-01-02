@@ -48,10 +48,12 @@ export function renderLiveHeaderRow(
   const streamMeta = streamStatusLabel(streamStatus)
   const headerRow = el("div", "live-header-row")
   const headLeft = el("div", "chip-row")
-  const statusChip = el("span", "lc-meta-chip live-stream-chip")
-  statusChip.dataset.tone = streamMeta.tone
+  const isError = streamStatus === "error"
+  const statusChip = el("span", isError ? "lc-meta-chip live-stream-chip" : "lc-small-print live-stream-chip")
+  if (isError) statusChip.dataset.tone = "bad"
   const dot = el("span", "lc-dot")
   dot.setAttribute("aria-hidden", "true")
+  if (streamStatus === "live" || streamStatus === "error") dot.dataset.tone = streamMeta.tone
   statusChip.appendChild(dot)
   statusChip.appendChild(document.createTextNode(streamMeta.text))
   headLeft.appendChild(statusChip)
@@ -61,7 +63,7 @@ export function renderLiveHeaderRow(
     `${data.counts.needsAttention} needing you`,
     `${freshSessionsTotal} active (<2h)`,
     ...(staleSessionsTotal > 0 ? [`${staleSessionsTotal} stale`] : []),
-    ...(externalCount > 0 ? [`${externalCount} outside Live`] : []),
+    ...(externalCount > 0 ? [`${externalCount} external`] : []),
     new Date(data.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }),
   ]
   headerRow.appendChild(el("span", "lc-small-print", statsParts.join(" · ")))
@@ -84,7 +86,6 @@ export function renderLivePhaseStrip(
         mode: stage.phase,
         label: stage.label,
         count,
-        ...(count > 0 && stage.tone === "bad" ? { tone: "bad" } : {}),
       })
     }
   }

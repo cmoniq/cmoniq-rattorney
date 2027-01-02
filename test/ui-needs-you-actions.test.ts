@@ -480,7 +480,7 @@ describe("rattorney UI Option 1A resolution routes and Needs you now pathways (S
         updatedAt: "2026-12-30T09:55:00Z",
       }
 
-      let acceptedId = ""
+      let selectedLiveId = ""
       let resolvedConflictKeep = ""
       const panel = needsMod.renderOverviewNeedsSection({
         tasks: [manualBlocked],
@@ -493,8 +493,7 @@ describe("rattorney UI Option 1A resolution routes and Needs you now pathways (S
           onSelectTask: () => {},
           onLaunchTask: () => {},
           onHandBackTask: () => {},
-          onSelectLiveRequest: () => {},
-          onAcceptLiveRequest: (r: typeof liveJudge) => { acceptedId = r.id },
+          onSelectLiveRequest: (r: typeof liveJudge) => { selectedLiveId = r.id },
           onResumeSession: () => {},
           onSelectIncident: () => {},
           onResolveConflict: (_c: typeof conflict, keep: "remote" | "local" | "board" | "client") => { resolvedConflictKeep = keep },
@@ -507,9 +506,9 @@ describe("rattorney UI Option 1A resolution routes and Needs you now pathways (S
       const nodes = flat(panel)
       assert.match(txt(panel), /Waiting on npm publish/)
       assert.ok(nodes.find((n) => n.dataset.action === "blocked-unblock"), "manual block must expose Unblock button")
-      nodes.find((n) => n.dataset.action === "live-quick-accept")!.click()
+      nodes.find((n) => n.dataset.action === "live-respond")!.click()
       nodes.find((n) => n.dataset.action === "overview-conflict-remote")!.click()
-      assert.equal(acceptedId, liveJudge.id)
+      assert.equal(selectedLiveId, liveJudge.id)
       assert.equal(resolvedConflictKeep, "remote")
 
       // Live Request Drawer renders Respond & Resolve card with Reply + Accept + Dismiss

@@ -96,14 +96,21 @@ export class TaskFocusController {
     return validateTaskFocusSteps(steps, this.readCatalog())
   }
 
-  /** Assess whether all required capabilities of unfinished steps exist in this machine's catalog. */
-  assessTaskCapabilities(task: Pick<Task, "id" | "taskFocus">): TaskCapabilityAssessment {
-    return assessTaskCapabilities(task, this.readCatalog())
+  /** Assess whether all required capabilities of unfinished steps exist in this machine's (or caller's) catalog. */
+  assessTaskCapabilities(
+    task: Pick<Task, "id" | "taskFocus">,
+    catalogOverride?: AbilityCatalogData,
+  ): TaskCapabilityAssessment {
+    const catalog = catalogOverride !== undefined ? catalogOverride : this.readCatalog()
+    return assessTaskCapabilities(task, catalog)
   }
 
   /** Refuse claiming when any unfinished focus step declares an unavailable required capability. */
-  checkClaimCapabilities(task: Task): WorkOutcome<Task> | undefined {
-    const assessment = this.assessTaskCapabilities(task)
+  checkClaimCapabilities(
+    task: Task,
+    catalogOverride?: AbilityCatalogData,
+  ): WorkOutcome<Task> | undefined {
+    const assessment = this.assessTaskCapabilities(task, catalogOverride)
     if (assessment.available) return undefined
     return {
       ok: false,
@@ -145,9 +152,10 @@ export class TaskFocusController {
     stepIndex1Based: number,
     sessionId: string,
     nowMs: number,
+    catalogOverride?: AbilityCatalogData,
   ): Promise<{ missing?: MissingStepCapabilities; reassignmentHint?: string; warning?: string }> {
     const env = this.env()
-    const catalog = this.readCatalog()
+    const catalog = catalogOverride !== undefined ? catalogOverride : this.readCatalog()
     const reqRes = resolveCapabilityRef(effectiveRequiredCapabilities(step), catalog)
     const recRes = resolveCapabilityRef(effectiveRecommendedCapabilities(step), catalog)
 
@@ -190,14 +198,19 @@ export class TaskFocusController {
   }
 
   /** Apply the claimed task's active focus step, or carry safe project context on non-taskFocus claims. */
-  async onClaim(task: Task, sessionId: string, nowMs: number): Promise<void> {
+  async onClaim(
+    task: Task,
+    sessionId: string,
+    nowMs: number,
+    catalogOverride?: AbilityCatalogData,
+  ): Promise<void> {
     const env = this.env()
     const stamp = new Date(nowMs).toISOString()
     if (!task.taskFocus || task.taskFocus.length === 0) {
       const priorFocus = readFocus(sessionId, env)
       if (priorFocus === undefined && readTaskFocusLock(sessionId, env) === undefined) return
       clearTaskFocusLock(sessionId, env)
-      const catalog = this.readCatalog()
+      const catalog = catalogOverride !== undefined ? catalogOverride : this.readCatalog()
       const candidateAbilities = [...(priorFocus?.abilities ?? []), ...readActiveSessionTargets(sessionId, env)]
       const carriedTargets = extractCarriedProjectTargets(candidateAbilities, catalog?.abilities, task.project)
       if (carriedTargets.length > 0) {
@@ -223,7 +236,14 @@ export class TaskFocusController {
       await this.publish(sessionId, { abilities: [], unloaded: true })
       return
     }
-    await this.activateStepForSession(task, task.taskFocus[activeIndex], activeIndex + 1, sessionId, nowMs)
+    await this.activateStepForSession(
+      task,
+      task.taskFocus[activeIndex],
+      activeIndex + 1,
+      sessionId,
+      nowMs,
+      catalogOverride,
+    )
   }
 
   /** Unload task focus and remove lower-bound lock when a task is released or closed. */

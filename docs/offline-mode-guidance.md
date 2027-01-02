@@ -21,8 +21,8 @@ When `rattorney`'s shared remote server becomes unreachable and `offline_cache` 
 
 ## Traced Offline State Consumers
 
-- **`rizzstructions`:** `conditional-instructions/offline-mode.ts` (wired through `companion-catalogue.ts` when `config.store.offline_cache === true`) is the sole runtime consumer of `contract.offline` / `contract.offlineSince`. It stays intact until Part 4 cutover (`t-0a28fa`) while `supersedesLegacyRuleId: "offline-mode"` prevents double emission whenever `rattorney/offline-mode` is active.
-- **`rattorney`:** `adapters/contract-publisher.ts` (`offlineFields(store)`) and `ui/backend-status.ts` read `store.degraded` and `store.offlineSince` from `SplitStore` / `CachedRemoteStore`.
+- **`rizzstructions`:** the legacy built-in `conditional-instructions/offline-mode.ts` is **deleted** by the Part 4 cutover (`t-0a28fa`, landed in `46678b919`); `src/conditional-instructions/` holds only the generic runtime rules and `companion-catalogue.ts` wires no offline-mode policy any more. `rizzstructions` therefore owns no offline-mode policy and consumes nothing of `contract.offline` / `contract.offlineSince` — it only carries the compiled `rattorney/offline-mode` contribution, whose `supersedesLegacyRuleId: "offline-mode"` still marks the legacy rule id as superseded so an older `rizzstructions` service that carries the legacy built-in never emits both.
+- **`rattorney` (sole owner):** `src/guidance/offline-mode-policy.ts` (`evaluateOfflineModeGuidance`, `buildOfflineFacts`, `buildRecoveryFacts`, `needsOfflineModeStatusCheck`, `readOfflineModeState` / `writeOfflineModeState`) decides the guidance from the outage facts, and `adapters/contract-publisher.ts` (`offlineFields(store)`) and `ui/backend-status.ts` read `store.degraded` and `store.offlineSince` from `SplitStore` / `CachedRemoteStore`.
 
 ## Feature Toggle Independence
 

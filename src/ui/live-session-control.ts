@@ -11,7 +11,7 @@ import {
 } from "@cmoniq/cmoniq-ide-adapter"
 import type { MessageRecord } from "../core/model.js"
 import { evaluateOpenRequestTriageMap, type RequestStaleSignal } from "../core/request-triage.js"
-import { deriveShortTaskId } from "../core/task-short-id.js"
+import type { RequestTriageWorktreeInfo } from "../core/request-triage-probes.js"
 import type { Task } from "../core/work-model.js"
 import { UI_REFUSED, UI_SESSION_FOCUSED, UI_SESSION_MESSAGED } from "../logging/events.js"
 import { getLogger } from "../logging/logger.js"
@@ -29,6 +29,8 @@ import {
   toControlSummary,
   type LocalSessionControlSummary,
 } from "./live-session-helpers.js"
+import { createScopedTriageTaskLoader } from "./live-session-triage-tasks.js"
+import { createAsyncWorktreeInspector } from "./live-session-worktree.js"
 import { hasDeadSessionStaleSignal, toLiveRequestTriageSummary, type LiveRequestsResponse } from "./requests-types.js"
 import type { SessionTimelineResponse } from "./session-model.js"
 
@@ -47,6 +49,10 @@ export interface LiveSessionControlDeps {
   readonly getTasksSnapshot?: () => Promise<readonly Task[]>
   readonly now: () => number
   readonly liveDeps?: LocalLiveSessionsDeps
+  readonly inspectWorktree?: (
+    record: MessageRecord,
+    nowMs: number,
+  ) => RequestTriageWorktreeInfo | Promise<RequestTriageWorktreeInfo>
 }
 
 export interface LiveSessionControlController {
@@ -69,6 +75,8 @@ function logControlRefusal(method: string, pathname: string, status: number, cod
 /** Create the `SRQ-RAT-216` local live session controller backed by `@cmoniq/cmoniq-ide-adapter`. */
 export function createLiveSessionControl(deps: LiveSessionControlDeps): LiveSessionControlController {
   let cached: { snapshot: LocalLiveSessionsSnapshot; atMs: number; hintKey: string } | undefined
+  const nextTriageTaskLoader = createScopedTriageTaskLoader(deps.getTasksSnapshot)
+  const inspectWorktree = deps.inspectWorktree ?? createAsyncWorktreeInspector({ now: deps.now })
 
   const resolveDeps = (): LocalLiveSessionsDeps => ({
     ...(deps.launcherOptions.env ? { env: deps.launcherOptions.env } : {}),
@@ -108,6 +116,7 @@ export function createLiveSessionControl(deps: LiveSessionControlDeps): LiveSess
         sessionHistories.set(ses.session, messages.filter((m) => m.session === ses.session))
       }
     }
+    const taskLoader = nextTriageTaskLoader()
     const triageMap = await evaluateOpenRequestTriageMap({
       openRecords: messages,
       sessionHistories,
@@ -115,20 +124,9 @@ export function createLiveSessionControl(deps: LiveSessionControlDeps): LiveSess
         now: deps.now,
         env: deps.launcherOptions.env,
         inspectLiveSessions: async () => snapshot,
-        loadTasksById: async (taskIds) => {
-          if (taskIds.length === 0 || !deps.getTasksSnapshot) return new Map()
-          try {
-            const allTasks = await deps.getTasksSnapshot()
-            const map = new Map<string, Task>()
-            for (const task of allTasks) {
-              map.set(task.id, task)
-              map.set(deriveShortTaskId(task.id), task)
-            }
-            return map
-          } catch {
-            return undefined
-          }
-        },
+        inspectWorktree,
+        loadTasksById: (taskIds) => taskLoader.loadTasksById(taskIds),
+        loadTaskClosure: (targetTasks) => taskLoader.loadTaskClosure(targetTasks),
       },
     })
     const controlParts: string[] = []

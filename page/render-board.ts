@@ -14,8 +14,12 @@ import {
   syncExpandCollapseButton,
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
+import { isPassiveOngoingBlockedTask } from "./render-overview-card-parts.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import { shouldAutoExpandStatusFold } from "./render-tickets-view.js"
+import { makeStructureIcon } from "./structure-icons.js"
+import type { OngoingExecutionLookup } from "./task-state-presentation.js"
 import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
 const ACTIVE_LANES: readonly (readonly [Exclude<EffectiveTaskStatus, "closed">, string])[] = [
@@ -33,8 +37,8 @@ const PRIMARY_BOARD_LANES: readonly (readonly ["blocked" | "ongoing" | "open", s
 ]
 
 const FOLDED_BOARD_LANES: readonly (readonly ["waiting" | "backlog", string, string])[] = [
-  ["waiting", "Waiting", "Predecessors, quota windows, or future handoffs"],
-  ["backlog", "Backlog", "Parked backlog and wake-up triggers"],
+  ["waiting", "Scheduled & waiting", "Waiting on running tasks, quota windows, or scheduled handoffs — no action needed"],
+  ["backlog", "Backlog", "Unscheduled ideas and wake-up triggers"],
 ]
 
 function renderTerminalSection(
@@ -120,6 +124,7 @@ function renderGroupedBoard(
   nowMs: number,
   onSelectTask: (taskId: string) => void,
   launcher?: TaskLaunchController,
+  executionContext?: OngoingExecutionLookup,
 ): void {
   lanesContainer.className = "project-groups-stack"
   const byTag = state.groupBy === "tag"
@@ -202,6 +207,7 @@ function renderGroupedBoard(
             selectedTaskId: state.selectedTaskId,
             nowMs,
             launcher,
+            ...(executionContext ? { executionContext } : {}),
             onSelectTask,
           }),
         )
@@ -253,6 +259,7 @@ export function renderTaskBoard(
   state: FilterState,
   onSelectTask: (taskId: string) => void,
   launcher?: TaskLaunchController,
+  executionContext?: OngoingExecutionLookup,
 ): void {
   groupBar.replaceChildren()
   lanesContainer.replaceChildren()
@@ -263,16 +270,7 @@ export function renderTaskBoard(
   if (state.groupBy === "project" || state.groupBy === "tag") {
     boardFolds.hidden = true
     const activeTasks = tasks.filter((item) => effectiveStatusOf(item) !== "closed")
-    renderGroupedBoard(
-      groupBar,
-      lanesContainer,
-      activeTasks,
-      terminalTasks.length > 0,
-      state,
-      nowMs,
-      onSelectTask,
-      launcher,
-    )
+    renderGroupedBoard(groupBar, lanesContainer, activeTasks, terminalTasks.length > 0, state, nowMs, onSelectTask, launcher, executionContext)
     renderTerminalSection(
       terminalFold,
       terminalSummary,
@@ -290,7 +288,11 @@ export function renderTaskBoard(
   lanesContainer.className = "board-grid"
 
   for (const [status, title] of PRIMARY_BOARD_LANES) {
-    const laneTasks = tasks.filter((item) => effectiveStatusOf(item) === status)
+    const laneTasks = tasks.filter((item) => {
+      const eff = effectiveStatusOf(item)
+      if (status === "blocked") return eff === "blocked" && !isPassiveOngoingBlockedTask(item)
+      return eff === status
+    })
     if (status === "blocked") {
       laneTasks.sort((left, right) => {
         const leftHuman = left.holdReasons.includes("human-handoff") ? 0 : 1
@@ -298,22 +300,17 @@ export function renderTaskBoard(
         return leftHuman - rightHuman
       })
     }
-    const panel = el("section", "lc-panel")
-    panel.setAttribute("aria-label", `${title} tasks`)
+    const lane = el("section", "overview-column-group")
+    lane.setAttribute("aria-label", `${title} tasks`)
+    lane.appendChild(
+      makeOverviewSectionHead({
+        title,
+        count: laneTasks.length,
+        ...(laneTasks.length > 0 && status === "blocked" ? { countTone: "bad" } : {}),
+      }),
+    )
 
-    const head = el("div", "lc-panel-head")
-    const titleWrap = el("div", "chip-row")
-    const dot = el("span", "lc-dot")
-    dot.dataset.tone = toneForEffectiveStatus(status)
-    titleWrap.appendChild(dot)
-    titleWrap.appendChild(el("h2", "", title))
-    head.appendChild(titleWrap)
-    const count = el("span", "lc-count", String(laneTasks.length))
-    if (laneTasks.length > 0) count.dataset.tone = toneForEffectiveStatus(status)
-    head.appendChild(count)
-    panel.appendChild(head)
-
-    const body = el("div", "lc-panel-body board-lane-body")
+    const body = el("div", "board-lane-body")
     if (laneTasks.length === 0) {
       body.appendChild(el("p", "lc-small-print", `No ${title.toLowerCase()} tasks.`))
     } else {
@@ -324,6 +321,7 @@ export function renderTaskBoard(
             selectedTaskId: state.selectedTaskId,
             nowMs,
             launcher,
+            ...(executionContext ? { executionContext } : {}),
             onSelectTask,
           }),
         )
@@ -334,32 +332,32 @@ export function renderTaskBoard(
         )
       }
     }
-    panel.appendChild(body)
-    lanesContainer.appendChild(panel)
+    lane.appendChild(body)
+    lanesContainer.appendChild(lane)
   }
 
   for (const [status, title, subtitle] of FOLDED_BOARD_LANES) {
-    const laneTasks = tasks.filter((item) => effectiveStatusOf(item) === status)
+    const laneTasks = tasks.filter((item) => {
+      const eff = effectiveStatusOf(item)
+      if (status === "waiting") return eff === "waiting" || (eff === "blocked" && isPassiveOngoingBlockedTask(item))
+      return eff === status
+    })
     if (laneTasks.length === 0) continue
-    const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+    const isWaiting = status === "waiting"
+    const fold = el("details", `${isWaiting ? "lc-rat-passive" : "lc-rat-stale"} task-status-fold`)
     fold.dataset.statusFold = status
     fold.open = shouldAutoExpandStatusFold(status, state)
 
-    const summary = el("summary", "task-status-fold-summary")
-    const left = el("span", "chip-row")
-    const dot = el("span", "lc-dot")
-    dot.setAttribute("aria-hidden", "true")
-    dot.dataset.tone = toneForEffectiveStatus(status)
-    left.appendChild(dot)
+    const summary = el("summary", isWaiting ? "lc-rat-passive-summary" : "lc-rat-stale-summary")
+    const left = el("span", isWaiting ? "chip-row" : "lc-rat-stale-lead")
+    left.appendChild(makeStructureIcon(isWaiting ? "chevron" : "queue"))
     left.appendChild(el("strong", "", title))
-    const count = el("span", "lc-count", String(laneTasks.length))
-    count.dataset.tone = toneForEffectiveStatus(status)
-    left.appendChild(count)
+    left.appendChild(el("span", "lc-count", String(laneTasks.length)))
+    left.appendChild(el("span", "lc-small-print", subtitle))
     summary.appendChild(left)
-    summary.appendChild(el("span", "lc-small-print", subtitle))
     fold.appendChild(summary)
 
-    const body = el("div", "lc-fold-card-body")
+    const body = el("div", isWaiting ? "lc-rat-passive-body" : "lc-rat-stale-body")
     const grid = el("div", "ticket-grid")
     const visible = laneTasks.slice(0, state.visibleLimit)
     for (const item of visible) {

@@ -41,7 +41,7 @@ function boot(): void {
   let lastOverview: TaskOverviewResponse | null = null
   let autoRefreshEnabled = true
   let lastLiveCounts = { total: 0, needsAttention: 0, staleNeedsAttention: 0 }
-  let lastActiveIncidents = 0
+  let lastActiveIncidents = 0, lastDegradedWorkers = 0
 
   let lastTasksSubView: "tickets" | "board" | "table" =
     state.view === "board" || state.view === "table" ? state.view : "tickets"
@@ -75,10 +75,8 @@ function boot(): void {
 
   const updateOverviewBadge = (): void => {
     const attn = computeOverviewAttentionCounts({
-      overview: lastOverview,
-      liveNeedsAttention: lastLiveCounts.needsAttention,
-      liveStaleNeedsAttention: lastLiveCounts.staleNeedsAttention,
-      activeIncidents: lastActiveIncidents,
+      overview: lastOverview, liveNeedsAttention: lastLiveCounts.needsAttention,
+      liveStaleNeedsAttention: lastLiveCounts.staleNeedsAttention, activeIncidents: lastActiveIncidents, degradedWorkers: lastDegradedWorkers,
     })
     syncOverviewNavBadge(dom.overviewNavCount, attn.active, attn.stale)
   }
@@ -279,10 +277,12 @@ function boot(): void {
       onChange: () => { writeFilterStateToUrl(state); renderOverview() },
       onRerender: () => renderOverview(),
       onSetView: (mode) => setView(mode),
+      executionContext: { ...(lastOverview.localHost ? { localHost: lastOverview.localHost } : {}), workers: workersPoller.getWorkers(), liveSessions: liveRequests.getData()?.sessions ?? [], onOpenSession: (sid) => actions.openLiveSession(sid) },
     })
   }
 
   const workersPoller = createWorkersPoller(() => {
+    lastDegradedWorkers = workersPoller.getWorkers().filter((w) => w.stale || w.state === "degraded").length; updateOverviewBadge()
     if (state.view === "overview" || state.view === "requests") renderOverview()
   })
   const fetchWorkers = (forceRefresh = false): Promise<void> => workersPoller.refresh(forceRefresh)

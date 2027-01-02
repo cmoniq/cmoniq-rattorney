@@ -299,14 +299,14 @@ describe("rattorney UI richer decision context across Needs you now and drawers 
           })
 
           const panelText = textOf(panel)
-          assert.match(panelText, /Board closed \(superseded\)/)
           assert.match(panelText, /roomPlan only/)
-          assert.match(panelText, /Board: superseded · 9d ago vs Local: open · roomPlan only/)
+          assert.match(panelText, /Board\s+superseded · 9d ago/)
+          assert.match(panelText, /Local\s+open · roomPlan only/)
           const remoteBtn = flatten(panel).find((n) => n.dataset.action === "overview-conflict-remote")
-          assert.ok(remoteBtn && remoteBtn.className.includes("lc-button-primary"))
-          const diffBtn = flatten(panel).find((n) => n.dataset.action === "overview-conflict-diff")
-          assert.ok(diffBtn)
-          diffBtn.click()
+          assert.ok(remoteBtn && remoteBtn.className.includes("lc-button-accent"))
+          const titleBtn = flatten(panel).find((n) => n.className.includes("overview-item-title"))
+          assert.ok(titleBtn)
+          titleBtn.click()
           assert.equal(inspectedId, conflict.conflictId)
 
           // Sync Conflict Drawer renders safe-keep-remote callout and field diff rows
@@ -603,17 +603,55 @@ describe("rattorney UI richer decision context across Needs you now and drawers 
         const pText = textOf(panel)
         const predShort = deriveShortTaskId(predOngoing.value!.id)
         const blkShort = deriveShortTaskId(predBlocked.value!.id)
-        assert.match(pText, new RegExp(`blocked by\\s+${predShort} \\(ongoing 3/4\\)`))
-        assert.match(pText, new RegExp(`blocked by\\s+${blkShort} \\(blocked\\)`))
-        assert.match(pText, /Failed \(1\): Verify dark theme contrast/)
-        assert.match(pText, /Pending \(1\): Verify 375px touch targets/)
-        assert.match(pText, /Pending \(2\): Desktop 1280px check/)
+        assert.match(pText, /Needs human/)
+        assert.match(pText, /1\/3 checks/)
+        assert.match(pText, new RegExp(`Blocked by ${blkShort} \\(blocked\\)`))
         assert.match(pText, /10m ago/)
 
-        const predBtn = flatten(panel).find((n) => n.dataset.predecessorId === predOngoing.value!.id)
-        assert.ok(predBtn)
-        predBtn.click()
-        assert.equal(selectedTaskId, predOngoing.value!.id)
+        const blockedTitleBtn = flatten(panel).find(
+          (n) => n.className.includes("overview-item-title") && n.textContent === "Deploy cockpit update",
+        )
+        assert.ok(blockedTitleBtn)
+        blockedTitleBtn.click()
+        assert.equal(selectedTaskId, blockedDownstream.value!.id)
+
+        // Purely passive ongoing-waiting task (effectiveStatus "waiting" as classified by WorkEngine) moves into quiet "No action needed" fold with zero action buttons
+        const passiveOnly = {
+          ...blockedItem,
+          effectiveStatus: "waiting" as const,
+          holdReasons: ["predecessors" as const],
+          blockedBy: [predOngoing.value!.id],
+          unresolvedBlockersCount: 1,
+          predecessors: [ongoingRef!],
+        }
+        const passivePanel = needsMod.renderOverviewNeedsSection({
+          tasks: [passiveOnly],
+          liveRequests: [],
+          incidents: [],
+          parkedConflictsCount: 0,
+          conflicts: [],
+          nowMs: NOW_MS,
+          callbacks: {
+            onSelectTask: () => {},
+            onLaunchTask: () => {},
+            onHandBackTask: () => {},
+            onSelectLiveRequest: () => {},
+            onResumeSession: () => {},
+            onSelectIncident: () => {},
+            onOpenLiveAttention: () => {},
+            onOpenTasksFilter: () => {},
+            onOpenBackend: () => {},
+          },
+        })
+        const passiveFlat = flatten(passivePanel)
+        assert.ok(passiveFlat.some((n) => n.className.includes("overview-calm-note")), "passive-only must show all-clear")
+        const passiveFold = passiveFlat.find((n) => n.dataset.overviewPassiveFold === "1")
+        assert.ok(passiveFold && passiveFold.open === false && passiveFold.className.includes("lc-rat-passive"))
+        const passiveSummary = passiveFold.children.find((c) => c.tagName === "SUMMARY")!
+        assert.equal(flatten(passiveSummary).filter((n) => n.tagName === "BUTTON").length, 0, "no action button on passive summary")
+        assert.match(textOf(passivePanel), /Auto-unblocks when "Build upstream API" finishes/)
+        assert.match(textOf(passivePanel), /Waiting for "Build upstream API" \(running · 3\/4 checks\)/)
+        assert.equal(textOf(passiveSummary).includes(predShort), false, "passive summary should prefer predecessor title over raw ID")
 
         // Task Detail Drawer promotes Blocking Predecessors with 3/4 check progress
         const badges = makeEl("div")

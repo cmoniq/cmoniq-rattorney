@@ -3,7 +3,7 @@
   "tool": "rattorney",
   "version": "0.1.0",
   "sourceRizzdeck": "rizzdeck/rizzdeck.json",
-  "inputHash": "48e34075bf237c92f067ca5359fd98ce40e9dc26c16a7a536863a4dec0dc72b2",
+  "inputHash": "a41f895f01c7324d0f28779afa4a9473f5c50dc82ced4d196050693c48ac0ba1",
   "readOnly": true,
   "skills": [
     {
@@ -406,12 +406,29 @@
           "commandMatches": "\\brattorney\\s+request\\s+reading\\b"
         }
       ],
+      "situationCheck": {
+        "tools": [
+          "edit",
+          "write",
+          "bash",
+          "Edit",
+          "Write",
+          "Bash",
+          "NotebookEdit",
+          "edit_file",
+          "write_file",
+          "run_command",
+          "write_to_file",
+          "replace_file_content",
+          "multi_replace_file_content"
+        ]
+      },
       "forms": {
         "full": "Four-ears request reading (before changing anything) — strict ear separation, NEVER copy the same info into multiple fields:\n{{recordLine}}\n- `facts` (optional): ONLY objective situation, repo/system state, or constraints — NEVER summarize what the user asks for (\"User asks to...\" belongs in `requested-action`); on bare commands or option picks (e.g. `\"1A\"`, `\"yes\"`), omit `facts` or state only prior objective state instead of expanding the chosen option checklist into `facts`.\n- `self-disclosure` (optional, human only): ONLY what the wording reveals about the speaker (values, standards, priorities, mental model) — NEVER filler or task-desire leads like `\"User wants X\"` / `\"Wants to ...\"` (refused).\n- `mood` (optional, human only): `[{\"target\",\"sentiment\"}]` with a short attitude/feeling label (`\"frustrated\"`, `\"emphatic\"`, `\"appreciative\"`, `\"skeptical\"`) — NEVER `\"neutral\"` filler and NEVER action desires like `\"wants X\"` (refused).\n- `requests[]`: one entry per deliverable (never merge tasks) with `title` (<= 65 chars), concrete `requested-action` (what to do), distinct verifiable `expected-result` (proof when done), optional `higher-goal` (broader WHY beyond `expected-result`), and optional `ambiguity` (`{\"text\",\"verdict\":\"blocking\"|\"unimportant\"}`, including factual misconceptions).\n{{focusLine}}\n- Omit optional fields when not genuinely observed (never write filler like `\"None.\"` or `\"neutral\"`). For pure read-only turns with no task, use `chat` (e.g. `\"no task - read-only\"`).\n- On follow-up replies or option picks (e.g. `\"1A\"`, `\"yes\"`, `\"continue\"`), set `continues` to the earlier request id instead of recapping the prior turn in `facts`.\n- Finish independent work before you record a blocking question or a `blocking` ambiguity: either one stops all changes of the message. After it, wait for the answer. Before the reply, validate every request against its expected result with observed evidence.",
         "brief": "Record a four-ears reading (`read_request`{{sessionHint}} / `rattorney request reading`) before the first change with ZERO cross-field copying: `facts` = objective state/constraints only (NEVER \"user asks to...\" or expanded option checklists on bare picks like \"1A\" — omit `facts` and set `continues` instead); `self-disclosure` = speaker values/priorities only (never filler or \"User wants X\"/\"Wants to ...\", refused); `mood` = real attitude label (never \"neutral\"/\"wants X\"); `requests[]` = one request per task (concrete `requested-action` + distinct verifiable `expected-result` + optional broader `higher-goal` / `ambiguity`); or `chat` for read-only turns. Pass `focus` atomically on `read_request`{{focusMenu}} (or call `focus_work`) before editing. Finish independent work before a blocking question, then wait for the answer, and validate every request with observed evidence before the reply.",
         "nudge": "Record a non-overlapping four-ears reading (`read_request`{{sessionHint}} / `rattorney request reading`) before the first change, with one request per task (pass `focus` or call `focus_work` before editing); finish independent work before a blocking question, then wait for the answer, and validate every request with observed evidence before the reply."
       },
-      "digest": "sha256:546f652af52aef46ff21a58e5d73304dfab068fe3d66801ca81c1b75b5632140"
+      "digest": "sha256:a4a5a10d8df11d2757784b830ec21c1ad66a0676bc7835bd50f3fc4edd901aae"
     },
     {
       "id": "accountability-card",

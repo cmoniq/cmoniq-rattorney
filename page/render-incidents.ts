@@ -14,6 +14,7 @@ import {
   type IncidentSeverity,
   type IncidentStatus,
 } from "./render-incident-ticket.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import {
   makeExpandCollapseButton,
   makeIncidentGroupTally,
@@ -21,6 +22,7 @@ import {
   syncExpandCollapseButton,
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
+import { makeStructureIcon } from "./structure-icons.js"
 import type { GroupByMode, SiblingCockpits } from "./types.js"
 
 export type {
@@ -42,13 +44,16 @@ const FILTER_CHOICES: readonly (readonly [IncidentFilterMode, string])[] = [
   ["all", "All"],
 ]
 
-function makeCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
-  const cell = el("div", "lc-cell")
-  if (tone) cell.dataset.tone = tone
-  cell.appendChild(el("span", "lc-group-label", label))
-  cell.appendChild(el("strong", "lc-cell-value", String(value)))
-  cell.appendChild(el("span", "lc-small-print", detail))
-  return cell
+function makeCue(label: string, tone?: string): HTMLElement {
+  const item = el("span", "lc-cue-item")
+  if (tone) {
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    dot.dataset.tone = tone
+    item.appendChild(dot)
+  }
+  item.appendChild(el("span", "", label))
+  return item
 }
 
 function matchesScope(inc: IncidentOverviewItem, project: string, tag: string, query: string): boolean {
@@ -113,12 +118,16 @@ export function renderIncidentsView(
   }
   const highCrit = scoped.filter((i) => i.status !== "resolved" && (i.severity === "critical" || i.severity === "high")).length
 
-  const kpis = el("div", "analytics-kpis")
-  kpis.appendChild(makeCell("Active incidents", countByMode.active, "Open, investigating, or mitigated", countByMode.active > 0 ? "warn" : "good"))
-  kpis.appendChild(makeCell("Critical / High", highCrit, "Active high-severity incidents", highCrit > 0 ? "bad" : undefined))
-  kpis.appendChild(makeCell("Investigating", countByMode.investigating, `${countByMode.mitigated} mitigated`, countByMode.investigating > 0 ? "open" : undefined))
-  kpis.appendChild(makeCell("Resolved", countByMode.resolved, `${scoped.length} matching scope`, "good"))
-  container.appendChild(kpis)
+  const summary = el("section", "lc-cue-strip is-quiet")
+  summary.setAttribute("aria-label", "Incidents summary")
+  const cueRow = el("div", "chip-row")
+  cueRow.appendChild(makeCue(`${countByMode.active} active`, countByMode.active > 0 ? "warn" : "good"))
+  if (highCrit > 0) cueRow.appendChild(makeCue(`${highCrit} critical / high`, "bad"))
+  if (countByMode.investigating > 0) cueRow.appendChild(makeCue(`${countByMode.investigating} investigating`, "open"))
+  if (countByMode.mitigated > 0) cueRow.appendChild(makeCue(`${countByMode.mitigated} mitigated`, "open"))
+  cueRow.appendChild(makeCue(`${countByMode.resolved} resolved`, "good"))
+  summary.appendChild(cueRow)
+  container.appendChild(summary)
 
   const toolbar = el("div", "analytics-toolbar")
   const pills = el("div", "chip-row")
@@ -135,15 +144,10 @@ export function renderIncidentsView(
 
   const visible = scoped.filter((i) => (filterMode === "all" ? true : filterMode === "active" ? i.status !== "resolved" : i.status === filterMode))
   const toolbarRight = el("div", "chip-row")
-  if (groupBy !== "project" && groupBy !== "tag") {
-    toolbarRight.appendChild(
-      el("span", "lc-small-print", "Select any incident ticket to inspect evidence, root cause, and remediation tasks."),
-    )
-  }
   toolbar.appendChild(toolbarRight)
   container.appendChild(toolbar)
 
-  if (data.tags.length > 0 || tag) {
+  if (data.tags.length > 1 || tag) {
     const tagBar = el("div", "analytics-toolbar")
     const tagPills = el("div", "chip-row")
     const allTagBtn = el("button", "lc-choice-pill", "All tags")
@@ -272,28 +276,75 @@ export function renderIncidentsView(
     return
   }
 
-  const panel = el("section", "lc-panel")
-  const head = el("div", "lc-panel-head")
-  const titleRow = el("div", "chip-row")
-  titleRow.appendChild(el("h2", "", "Incidents"))
-  titleRow.appendChild(el("span", "lc-count", String(visible.length)))
-  head.appendChild(titleRow)
-  head.appendChild(el("span", "lc-small-print", filterMode === "active" ? "Active incidents" : `Status: ${filterMode}`))
-  panel.appendChild(head)
-
-  const panelBody = el("div", "lc-panel-body")
-  const grid = el("div", "ticket-grid")
-  for (const inc of visible.slice(0, INCIDENTS_VISIBLE_LIMIT)) {
-    grid.appendChild(
-      renderIncidentTicket(inc, nowMs, cockpits, {
-        onSelectIncident: callbacks.onSelectIncident,
-        onSelectTask: callbacks.onSelectTask,
-      }),
-    )
+  const renderGrid = (items: readonly IncidentOverviewItem[]): HTMLDivElement => {
+    const grid = el("div", "ticket-grid")
+    for (const inc of items) {
+      grid.appendChild(
+        renderIncidentTicket(inc, nowMs, cockpits, {
+          onSelectIncident: callbacks.onSelectIncident,
+          onSelectTask: callbacks.onSelectTask,
+        }),
+      )
+    }
+    return grid
   }
-  panelBody.appendChild(grid)
+
+  if (filterMode === "all") {
+    const activeItems = visible.filter((i) => i.status !== "resolved")
+    const resolvedItems = visible.filter((i) => i.status === "resolved")
+    if (activeItems.length > 0) {
+      const activeSec = el("section", "overview-column-group")
+      activeSec.appendChild(
+        makeOverviewSectionHead({
+          title: "Active incidents",
+          count: activeItems.length,
+          countTone: activeItems.some((i) => i.severity === "critical" || i.severity === "high") ? "bad" : undefined,
+        }),
+      )
+      activeSec.appendChild(renderGrid(activeItems.slice(0, INCIDENTS_VISIBLE_LIMIT)))
+      container.appendChild(activeSec)
+    }
+    if (resolvedItems.length > 0) {
+      const fold = el("details", "lc-rat-stale task-status-fold")
+      fold.open = activeItems.length === 0
+      const foldSum = el("summary", "lc-rat-stale-summary")
+      const lead = el("span", "lc-rat-stale-lead")
+      lead.appendChild(makeStructureIcon("incident"))
+      lead.appendChild(el("strong", "", "Resolved incidents"))
+      lead.appendChild(el("span", "lc-count", String(resolvedItems.length)))
+      lead.appendChild(el("span", "lc-small-print", "Historical record — folded below active incidents"))
+      foldSum.appendChild(lead)
+      fold.appendChild(foldSum)
+      const foldBody = el("div", "lc-rat-stale-body")
+      foldBody.appendChild(renderGrid(resolvedItems.slice(0, INCIDENTS_VISIBLE_LIMIT)))
+      fold.appendChild(foldBody)
+      container.appendChild(fold)
+    }
+    return
+  }
+
+  const labelByMode: Record<IncidentFilterMode, string> = {
+    active: "Active incidents",
+    open: "Open incidents",
+    investigating: "Investigating",
+    mitigated: "Mitigated",
+    resolved: "Resolved incidents",
+    all: "Incidents",
+  }
+  const section = el("section", "overview-column-group")
+  section.appendChild(
+    makeOverviewSectionHead({
+      title: labelByMode[filterMode],
+      count: visible.length,
+      countTone:
+        filterMode !== "resolved" && visible.some((i) => i.severity === "critical" || i.severity === "high")
+          ? "bad"
+          : undefined,
+    }),
+  )
+  section.appendChild(renderGrid(visible.slice(0, INCIDENTS_VISIBLE_LIMIT)))
   if (visible.length > INCIDENTS_VISIBLE_LIMIT) {
-    panelBody.appendChild(
+    section.appendChild(
       el(
         "p",
         "lc-small-print",
@@ -301,6 +352,5 @@ export function renderIncidentsView(
       ),
     )
   }
-  panel.appendChild(panelBody)
-  container.appendChild(panel)
+  container.appendChild(section)
 }

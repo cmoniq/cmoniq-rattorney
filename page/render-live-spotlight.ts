@@ -1,25 +1,23 @@
-import { makeRequirementBadge } from "./cockpit-urls.js"
-import { el, formatRelativeTime, formatTimestamp, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
-import {
-  appendLiveRequestContextChips,
-  buildLiveContextSummaryLine,
-  openHoldsOf,
-} from "./render-decision-context.js"
+import { el, formatRelativeTime, formatTimestamp, truncateText } from "./element.js"
+import { appendLiveRequestContextChips, openHoldsOf } from "./render-decision-context.js"
+import { liveKindLabel } from "./render-overview-card-parts.js"
 import {
   formatCompactRequestId,
-  formatConciseBranch,
-  phaseLabel,
   primarySessionAction,
-  telemetryClassForPhase,
   type LiveRequestItem,
 } from "./render-request-ticket.js"
+import { makeSpeechTailSvg, makeStructureIcon } from "./structure-icons.js"
 import type { SiblingCockpits, TaskOverviewItem } from "./types.js"
 
-/** Render a spotlight card for a live request needing the developer (leads with question/ambiguity/evidence + direct Respond pathway). */
+/**
+ * Render one active live request on the `Live` workspace as the same Ligne Claire comic speech
+ * balloon (`lc-rat-speech`) used on `Overview` — single disclosure path via `Reply…` / title click
+ * opening the Request Detail Drawer (zero nested `.lc-explain-box` boxes or competing accordions).
+ */
 export function renderLiveAttentionCard(
   req: LiveRequestItem,
   nowMs: number,
-  cockpits: SiblingCockpits,
+  _cockpits: SiblingCockpits,
   callbacks: {
     readonly onSelectRequest: (req: LiveRequestItem) => void
     readonly onLoadSession: (sessionId: string, highlightRequestId?: string) => void
@@ -28,103 +26,47 @@ export function renderLiveAttentionCard(
     readonly onSelectTask: (taskId: string) => void
   },
   claimedTasks: readonly TaskOverviewItem[] = [],
+  isPrimary = true,
 ): HTMLElement {
-  const card = el("article", "lc-card is-compact live-spotlight-card lc-attn-primary")
-  card.dataset.requestId = req.id
-  card.dataset.tone = req.phase === "judgement-needed" ? "warn" : "bad"
+  const openHolds = openHoldsOf(req)
+  const isWarn = req.phase === "judgement-needed" && openHolds.length === 0
+  const tone = isWarn ? "warn" : "bad"
 
-  const top = el("div", "drawer-section-head")
-  const meta = el("div", "chip-row")
-  meta.appendChild(makeTelemetryTag(phaseLabel(req.phase), telemetryClassForPhase(req.phase)))
-  appendLiveRequestContextChips(meta, req, 4)
-  if (req.ide) meta.appendChild(makeMetaChip(req.ide, "accent"))
-  if (req.repoName) meta.appendChild(makeMetaChip(req.repoName))
-  const idChip = el("span", "lc-mono lc-small-print", formatCompactRequestId(req.id))
-  idChip.title = req.id
-  meta.appendChild(idChip)
-  top.appendChild(meta)
+  const wrap = el("div", "lc-rat-speech")
+  wrap.dataset.requestId = req.id
+  wrap.dataset.tone = tone
 
-  const activityIso = req.triage?.lastActivityAt ?? req.updatedAt
-  const age = el("time", "lc-small-print", formatRelativeTime(activityIso, nowMs))
-  age.dateTime = activityIso
-  age.title = `Started ${formatTimestamp(req.receivedAt)} · Last activity ${formatTimestamp(activityIso)}`
-  top.appendChild(age)
-  card.appendChild(top)
+  const bubble = el("article", "lc-rat-speech-bubble")
+  if (isWarn) bubble.dataset.tone = "warn"
 
-  const titleBtn = el("button", "lc-text-button live-spotlight-title", req.title)
+  const body = el("div", "lc-rat-speech-body")
+  const titleBtn = el("button", "lc-rat-speech-title live-spotlight-title", req.title)
   titleBtn.type = "button"
   titleBtn.addEventListener("click", () => callbacks.onSelectRequest(req))
-  card.appendChild(titleBtn)
+  body.appendChild(titleBtn)
 
-  const openHolds = openHoldsOf(req)
-  if (openHolds.length > 0) {
-    const hBox = el("div", "lc-explain-box")
-    hBox.dataset.tone = "bad"
-    hBox.dataset.spotlightHold = req.id
-    const extra = openHolds.length > 1 ? ` (+${openHolds.length - 1} more)` : ""
-    hBox.appendChild(el("p", "note-body", `Hold: ${truncateText(openHolds[0]!.operation, 200)}${extra}`))
-    card.appendChild(hBox)
-  }
+  const holdLine = el("div", "lc-rat-speech-hold")
+  if (openHolds.length > 0) holdLine.dataset.spotlightHold = req.id
+  holdLine.appendChild(makeStructureIcon(openHolds.length > 0 ? "hold" : "speech"))
+  holdLine.appendChild(el("span", "", liveKindLabel(req)))
+  body.appendChild(holdLine)
 
-  if (req.awaitingQuestions.length > 0) {
-    const qBox = el("div", "lc-explain-box")
-    qBox.dataset.tone = "bad"
-    const extra = req.awaitingQuestions.length > 1 ? ` (+${req.awaitingQuestions.length - 1} more)` : ""
-    qBox.appendChild(el("p", "note-body", `${truncateText(req.awaitingQuestions[0]!, 220)}${extra}`))
-    card.appendChild(qBox)
-  } else if (req.ambiguity) {
-    const aBox = el("div", "lc-explain-box")
-    aBox.dataset.tone = req.ambiguity.verdict === "blocking" ? "bad" : "warn"
-    aBox.appendChild(el("p", "note-body", truncateText(req.ambiguity.text, 220)))
-    card.appendChild(aBox)
-  } else if (req.validation?.evidence) {
-    card.appendChild(el("p", "lc-small-print ticket-note", truncateText(req.validation.evidence, 220)))
-  } else if (openHolds.length === 0 && req.requestedAction && req.requestedAction !== req.title) {
-    card.appendChild(el("p", "lc-small-print ticket-note", truncateText(req.requestedAction, 180)))
+  const detailText =
+    openHolds.length > 0 && req.awaitingQuestions.length > 0
+      ? truncateText(req.awaitingQuestions[0]!, 180)
+      : req.awaitingQuestions.length > 1
+        ? `+${req.awaitingQuestions.length - 1} more question${req.awaitingQuestions.length > 2 ? "s" : ""}`
+        : req.validation?.evidence
+          ? truncateText(req.validation.evidence, 180)
+          : openHolds.length === 0 && req.awaitingQuestions.length === 0 && !req.ambiguity && req.requestedAction && req.requestedAction !== req.title
+            ? truncateText(req.requestedAction, 160)
+            : undefined
+  if (detailText) {
+    body.appendChild(el("p", "lc-rat-speech-note", detailText))
   }
+  bubble.appendChild(body)
 
-  const contextLine = buildLiveContextSummaryLine(req, nowMs)
-  if (contextLine) {
-    const ctxEl = el("p", "lc-small-print decision-context-line", contextLine)
-    ctxEl.dataset.liveContextSummary = req.id
-    card.appendChild(ctxEl)
-  }
-
-  const contextChips = el("div", "chip-row")
-  const branchLabel = formatConciseBranch(req.branch, req.session)
-  if (branchLabel) contextChips.appendChild(makeMetaChip(branchLabel, undefined, "Branch"))
-  if (req.pathsCount > 0) {
-    contextChips.appendChild(makeMetaChip(`${req.pathsCount} file${req.pathsCount === 1 ? "" : "s"}`, undefined, "Touched"))
-  }
-  const shownTaskIds = new Set<string>()
-  for (const task of claimedTasks.slice(0, 3)) {
-    shownTaskIds.add(task.id)
-    const taskBtn = el("button", "lc-text-button lc-mono", task.shortId)
-    taskBtn.type = "button"
-    taskBtn.title = `Claimed ongoing task: ${task.shortId} · ${task.title}`
-    taskBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-    contextChips.appendChild(taskBtn)
-  }
-  if (req.taskId && req.taskShortId && !shownTaskIds.has(req.taskId)) {
-    const taskBtn = el("button", "lc-text-button lc-mono", `Task ${req.taskShortId}`)
-    taskBtn.type = "button"
-    taskBtn.addEventListener("click", () => callbacks.onSelectTask(req.taskId!))
-    contextChips.appendChild(taskBtn)
-  }
-  for (const ref of req.requirements.slice(0, 1)) {
-    for (const id of (ref.srqs ?? []).slice(0, 2)) {
-      contextChips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
-    }
-  }
-  if (contextChips.childElementCount > 0) card.appendChild(contextChips)
-
-  const actions = el("div", "chip-row live-spotlight-actions")
-  const respondBtn = el("button", "lc-button lc-button-small", "Respond…")
-  respondBtn.type = "button"
-  respondBtn.dataset.action = "live-respond"
-  respondBtn.addEventListener("click", () => callbacks.onSelectRequest(req))
-  actions.appendChild(respondBtn)
-
+  const actions = el("div", "lc-rat-activity-actions live-spotlight-actions")
   const primaryAction = primarySessionAction(req.ide, req.localControl)
   if (primaryAction?.kind === "focus" && callbacks.onFocusSession) {
     const focusBtn = el("button", "lc-button lc-button-small", primaryAction.label)
@@ -138,11 +80,61 @@ export function renderLiveAttentionCard(
     resumeBtn.addEventListener("click", () => callbacks.onResumeSession?.(req.session, req.ide))
     actions.appendChild(resumeBtn)
   }
-  const timelineBtn = el("button", "lc-button lc-button-small", "Timeline")
+
+  const replyBtn = el("button", `lc-button lc-button-small${isPrimary ? " lc-button-accent" : ""}`, "Reply…")
+  replyBtn.type = "button"
+  replyBtn.dataset.action = "live-respond"
+  replyBtn.addEventListener("click", () => callbacks.onSelectRequest(req))
+  actions.appendChild(replyBtn)
+  bubble.appendChild(actions)
+  bubble.appendChild(makeSpeechTailSvg())
+  wrap.appendChild(bubble)
+
+  const activityIso = req.triage?.lastActivityAt ?? req.updatedAt
+  const speaker = el("div", "lc-rat-speech-speaker")
+  const dot = el("span", "lc-dot")
+  dot.setAttribute("aria-hidden", "true")
+  dot.dataset.tone = tone
+  speaker.appendChild(dot)
+
+  const metaParts = [
+    req.ide ?? "session",
+    req.repoName,
+    formatCompactRequestId(req.id),
+    req.pathsCount > 0 ? `${req.pathsCount} file${req.pathsCount === 1 ? "" : "s"}` : undefined,
+  ].filter((p): p is string => Boolean(p))
+  speaker.appendChild(el("span", "", metaParts.join(" · ")))
+
+  const age = el("time", "", formatRelativeTime(activityIso, nowMs))
+  age.dateTime = activityIso
+  age.title = `Started ${formatTimestamp(req.receivedAt)} · Last activity ${formatTimestamp(activityIso)}`
+  speaker.appendChild(el("span", "", "·"))
+  speaker.appendChild(age)
+
+  const firstTask = claimedTasks[0]
+  if (firstTask) {
+    const taskBtn = el("button", "lc-text-button lc-mono", firstTask.shortId)
+    taskBtn.type = "button"
+    taskBtn.title = `Claimed ongoing task: ${firstTask.shortId} · ${firstTask.title}`
+    taskBtn.addEventListener("click", () => callbacks.onSelectTask(firstTask.id))
+    speaker.appendChild(el("span", "", "·"))
+    speaker.appendChild(taskBtn)
+  } else if (req.taskId && req.taskShortId) {
+    const taskBtn = el("button", "lc-text-button lc-mono", req.taskShortId)
+    taskBtn.type = "button"
+    taskBtn.addEventListener("click", () => callbacks.onSelectTask(req.taskId!))
+    speaker.appendChild(el("span", "", "·"))
+    speaker.appendChild(taskBtn)
+  }
+
+  const timelineBtn = el("button", "lc-text-button", "Timeline")
   timelineBtn.type = "button"
   timelineBtn.addEventListener("click", () => callbacks.onLoadSession(req.session, req.id))
-  actions.appendChild(timelineBtn)
-  card.appendChild(actions)
+  speaker.appendChild(el("span", "", "·"))
+  speaker.appendChild(timelineBtn)
 
-  return card
+  appendLiveRequestContextChips(speaker, req, 4)
+  wrap.appendChild(speaker)
+
+  return wrap
 }

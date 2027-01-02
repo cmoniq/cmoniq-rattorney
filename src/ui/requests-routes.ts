@@ -25,6 +25,8 @@ export interface RequestsRouteOptions {
     payload: SessionTimelineResponse,
     messages: readonly MessageRecord[],
   ) => Promise<SessionTimelineResponse>
+  readonly pollIntervalMs?: number
+  readonly heartbeatIntervalMs?: number
 }
 
 /** Build fail-open cached tag map readers from UI task/incident snapshot sources. */
@@ -39,9 +41,22 @@ export function makeTagMapReaders(
     }
     return map
   }
+  const memoize = (
+    reader: () => Promise<readonly { readonly id: string; readonly tags?: readonly string[] }[]>,
+  ) => {
+    let lastItems: readonly { readonly id: string; readonly tags?: readonly string[] }[] | undefined
+    let lastMap: Map<string, readonly string[]> | undefined
+    return async (): Promise<ReadonlyMap<string, readonly string[]>> => {
+      const items = await reader()
+      if (lastMap && lastItems === items) return lastMap
+      lastItems = items
+      lastMap = toTagMap(items)
+      return lastMap
+    }
+  }
   return {
-    readTaskTags: async () => toTagMap(await readTasks()),
-    readIncidentTags: async () => toTagMap(await readIncidents()),
+    readTaskTags: memoize(readTasks),
+    readIncidentTags: memoize(readIncidents),
   }
 }
 
@@ -122,22 +137,104 @@ export function createRequestsRouteController(
   now: () => number,
   options?: RequestsRouteOptions,
 ): RequestsRouteController {
-  const sseClients = new Set<{ stop: () => void }>()
+  interface SseClient {
+    readonly res: ServerResponse
+    lastDigest: string | undefined
+    closed: boolean
+    readonly stop: () => void
+  }
 
-  const readLiveRequests = async (): Promise<LiveRequestsResponse> => {
+  const sseClients = new Set<SseClient>()
+  const pollIntervalMs = options?.pollIntervalMs ?? REQUEST_STREAM_POLL_MS
+  const heartbeatIntervalMs = options?.heartbeatIntervalMs ?? REQUEST_STREAM_HEARTBEAT_MS
+  let pollTimer: ReturnType<typeof setInterval> | undefined
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined
+  let snapshotInFlight: Promise<LiveRequestsResponse> | undefined
+
+  const stopSharedTimers = (): void => {
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = undefined
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = undefined
+    }
+  }
+
+  const readLiveRequestsFresh = async (): Promise<LiveRequestsResponse> => {
+    let messages = await store.listAllMessages({ openOnly: true })
     try {
-      await expireIdleNoReplyDefaults({
+      const expired = await expireIdleNoReplyDefaults({
         store,
         changeRecord: (id, mutate) => mutateMessageRecord(store, id, mutate),
-        options: { nowMs: now() },
+        options: { nowMs: now(), prefetchedRecords: messages },
       })
+      if (expired.length > 0) {
+        messages = await store.listAllMessages({ openOnly: true })
+      }
     } catch {
       // Fail open on lazy expiry so Live Requests always renders.
     }
-    const messages = await store.listAllMessages({ openOnly: true })
     const tagLookup = await resolveTagLookup(store, messages, options)
     const base = buildLiveRequestsOverview(messages, now(), tagLookup)
     return options?.enrichLiveRequests ? await options.enrichLiveRequests(base, messages) : base
+  }
+
+  const readLiveRequests = (): Promise<LiveRequestsResponse> => {
+    if (snapshotInFlight) return snapshotInFlight
+    const run = readLiveRequestsFresh().finally(() => {
+      if (snapshotInFlight === run) snapshotInFlight = undefined
+    })
+    snapshotInFlight = run
+    return run
+  }
+
+  let broadcastInFlight = false
+  const broadcastSnapshot = async (): Promise<void> => {
+    if (sseClients.size === 0 || broadcastInFlight) return
+    broadcastInFlight = true
+    try {
+      const payload = await readLiveRequests()
+      if (sseClients.size === 0) return
+      let serializedFrame: string | undefined
+      for (const client of [...sseClients]) {
+        if (client.closed || client.res.writableEnded) continue
+        if (client.lastDigest === payload.digest) continue
+        client.lastDigest = payload.digest
+        if (serializedFrame === undefined) {
+          serializedFrame = `event: requests\ndata: ${JSON.stringify(payload)}\n\n`
+        }
+        client.res.write(serializedFrame)
+      }
+    } catch (err) {
+      if (sseClients.size === 0) return
+      const detail = err instanceof Error ? err.message : String(err)
+      const errorFrame = `event: error\ndata: ${JSON.stringify({ error: "store_unavailable", detail })}\n\n`
+      for (const client of [...sseClients]) {
+        if (client.closed || client.res.writableEnded) continue
+        client.res.write(errorFrame)
+      }
+    } finally {
+      broadcastInFlight = false
+    }
+  }
+
+  const ensureSharedTimers = (): void => {
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        void broadcastSnapshot()
+      }, pollIntervalMs)
+      pollTimer.unref?.()
+    }
+    if (!heartbeatTimer) {
+      heartbeatTimer = setInterval(() => {
+        for (const client of [...sseClients]) {
+          if (!client.closed && !client.res.writableEnded) client.res.write(": keep-alive\n\n")
+        }
+      }, heartbeatIntervalMs)
+      heartbeatTimer.unref?.()
+    }
   }
 
   return {
@@ -209,54 +306,43 @@ export function createRequestsRouteController(
       })
       res.write("retry: 3000\n\n")
 
-      let lastDigest: string | undefined
-      let closedClient = false
-      let inFlight = false
-
-      const pushSnapshot = async (): Promise<void> => {
-        if (closedClient || inFlight) return
-        inFlight = true
-        try {
-          const payload = await readLiveRequests()
-          if (closedClient) return
-          if (payload.digest !== lastDigest) {
-            lastDigest = payload.digest
-            res.write(`event: requests\ndata: ${JSON.stringify(payload)}\n\n`)
-          }
-        } catch (err) {
-          if (closedClient) return
-          const detail = err instanceof Error ? err.message : String(err)
-          res.write(`event: error\ndata: ${JSON.stringify({ error: "store_unavailable", detail })}\n\n`)
-        } finally {
-          inFlight = false
-        }
-      }
-
-      const pollTimer = setInterval(() => {
-        void pushSnapshot()
-      }, REQUEST_STREAM_POLL_MS)
-      const heartbeatTimer = setInterval(() => {
-        if (!closedClient) res.write(": keep-alive\n\n")
-      }, REQUEST_STREAM_HEARTBEAT_MS)
-
-      const client = {
+      const client: SseClient = {
+        res,
+        lastDigest: undefined,
+        closed: false,
         stop: () => {
-          if (closedClient) return
-          closedClient = true
-          clearInterval(pollTimer)
-          clearInterval(heartbeatTimer)
+          if (client.closed) return
+          client.closed = true
           sseClients.delete(client)
+          if (sseClients.size === 0) stopSharedTimers()
           if (!res.writableEnded) res.end()
         },
       }
       sseClients.add(client)
+      ensureSharedTimers()
       req.on("close", client.stop)
       res.on("close", client.stop)
-      await pushSnapshot()
+      await broadcastSnapshot()
+      if (!client.closed && client.lastDigest === undefined) {
+        // Another broadcast was already in flight when this client joined; push the current snapshot once it finishes.
+        try {
+          const payload = await readLiveRequests()
+          if (!client.closed && !res.writableEnded && client.lastDigest !== payload.digest) {
+            client.lastDigest = payload.digest
+            res.write(`event: requests\ndata: ${JSON.stringify(payload)}\n\n`)
+          }
+        } catch (err) {
+          if (!client.closed && !res.writableEnded) {
+            const detail = err instanceof Error ? err.message : String(err)
+            res.write(`event: error\ndata: ${JSON.stringify({ error: "store_unavailable", detail })}\n\n`)
+          }
+        }
+      }
       return true
     },
 
     closeAll(): void {
+      stopSharedTimers()
       for (const client of [...sseClients]) client.stop()
     },
   }

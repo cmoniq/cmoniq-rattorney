@@ -9,6 +9,7 @@ import {
   makeStatusTag,
   toneForStatus,
 } from "./element.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import type { AnalyticsWindow, SiblingCockpits, TaskAnalyticsResponse } from "./types.js"
 
 const WINDOW_CHOICES: readonly (readonly [AnalyticsWindow, string])[] = [
@@ -349,11 +350,13 @@ export function renderAnalyticsView(
   )
   container.appendChild(kpis)
 
+  container.appendChild(makeOverviewSectionHead({ title: "Status flows & churn" }))
   const grid = el("div", "analytics-grid")
   grid.appendChild(renderFlowsPanel(data))
   grid.appendChild(renderChurnPanel(data, query, callbacks.onSelectTask))
   container.appendChild(grid)
 
+  container.appendChild(makeOverviewSectionHead({ title: "Daily velocity & recent transitions" }))
   container.appendChild(renderDailyTablePanel(data))
   container.appendChild(renderRecentFeedPanel(data, query, nowMs, cockpits, callbacks.onSelectTask))
 }

@@ -23,6 +23,7 @@ export const INDEX_COLUMNS = [
   "repo",
   "repo_common",
   "request_ids",
+  "has_open_requests",
   "project",
   "chain",
   "status",
@@ -36,6 +37,11 @@ export const INDEX_COLUMNS = [
 ] as const
 
 export type IndexColumn = (typeof INDEX_COLUMNS)[number]
+
+const OPEN_MESSAGE_SQL_EXPR =
+  "json_type(payload, '$.requests') = 'array' AND EXISTS (SELECT 1 FROM json_each(payload, '$.requests') WHERE json_extract(value, '$.state') IN ('open', 'unconfirmed'))"
+const NEW_OPEN_MESSAGE_SQL_EXPR =
+  "json_type(NEW.payload, '$.requests') = 'array' AND EXISTS (SELECT 1 FROM json_each(NEW.payload, '$.requests') WHERE json_extract(value, '$.state') IN ('open', 'unconfirmed'))"
 
 /**
  * Create the one table that holds every document (idempotent).
@@ -60,5 +66,46 @@ ${columns},
 CREATE INDEX IF NOT EXISTS documents_session ON documents(kind, session);
 CREATE INDEX IF NOT EXISTS documents_project ON documents(kind, project);
 CREATE INDEX IF NOT EXISTS documents_tree ON documents(kind, tree);
+`)
+  const tableColumns = db.prepare("PRAGMA table_info(documents)").all() as Array<{ name?: string }>
+  const hasOpenRequestsColumn = tableColumns.some((col) => col.name === "has_open_requests")
+  if (!hasOpenRequestsColumn) {
+    db.exec("ALTER TABLE documents ADD COLUMN has_open_requests TEXT")
+  }
+  const needsBackfill =
+    !hasOpenRequestsColumn ||
+    db
+      .prepare(
+        "SELECT 1 FROM documents WHERE kind = 'message' AND (has_open_requests = '1' OR has_open_requests IS NULL) AND has_open_requests IS NULL LIMIT 1",
+      )
+      .get() !== undefined
+  if (needsBackfill) {
+    db.exec(`
+UPDATE documents
+SET has_open_requests = CASE WHEN (${OPEN_MESSAGE_SQL_EXPR}) THEN '1' ELSE '0' END
+WHERE kind = 'message' AND has_open_requests IS NULL;
+`)
+  }
+  db.exec(`
+CREATE INDEX IF NOT EXISTS documents_open_messages
+  ON documents(kind, stamp)
+  WHERE kind = 'message' AND (has_open_requests = '1' OR has_open_requests IS NULL);
+CREATE TRIGGER IF NOT EXISTS documents_sync_open_ins
+AFTER INSERT ON documents
+WHEN NEW.kind = 'message' AND NEW.has_open_requests IS NULL
+BEGIN
+  UPDATE documents
+  SET has_open_requests = CASE WHEN (${NEW_OPEN_MESSAGE_SQL_EXPR}) THEN '1' ELSE '0' END
+  WHERE kind = NEW.kind AND id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS documents_sync_open_upd
+AFTER UPDATE OF payload ON documents
+WHEN NEW.kind = 'message'
+  AND COALESCE(NEW.has_open_requests, '') != CASE WHEN (${NEW_OPEN_MESSAGE_SQL_EXPR}) THEN '1' ELSE '0' END
+BEGIN
+  UPDATE documents
+  SET has_open_requests = CASE WHEN (${NEW_OPEN_MESSAGE_SQL_EXPR}) THEN '1' ELSE '0' END
+  WHERE kind = NEW.kind AND id = NEW.id;
+END;
 `)
 }

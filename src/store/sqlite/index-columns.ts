@@ -2,6 +2,7 @@ import type { MessageRecord } from "../../core/model.js"
 import type { CommitLedgerEntry } from "../types.js"
 import type { Incident, Task } from "../../core/work-model.js"
 import type { Memory } from "../../core/memory-model.js"
+import { hasOpenRequest } from "../offline/filters.js"
 import type { ColumnValues } from "./document-table.js"
 
 /**
@@ -24,6 +25,7 @@ export function messageColumns(record: MessageRecord): ColumnValues {
     repo: record.repo ?? null,
     repo_common: record.repoCommon ?? null,
     request_ids: JSON.stringify(record.requests.map((request) => request.id)),
+    has_open_requests: hasOpenRequest(record) ? "1" : "0",
   }
 }
 

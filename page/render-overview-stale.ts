@@ -3,6 +3,7 @@ import { appendLiveRequestContextChips, buildLiveContextSummaryLine } from "./re
 import type { OverviewNeedsCallbacks, OverviewStaleActionResult } from "./render-overview-needs.js"
 import { phaseBadgeForLive, snippetForLiveAttention } from "./render-overview-needs-rows.js"
 import type { LiveRequestItem } from "./render-requests.js"
+import { makeStructureIcon } from "./structure-icons.js"
 
 const ACTIVE_LIVE_WINDOW_MS = 2 * 60 * 60_000
 
@@ -69,8 +70,8 @@ function showFoldError(box: HTMLElement, fold: HTMLDetailsElement, detail: strin
 }
 
 /**
- * Render the collapsed sibling `Stale / not running` `lc-fold-card` for dead/obsolete live requests
- * in `Overview` `Needs you now` (`SRQ-RAT-212`, `SRQ-RAT-214`, `SRQ-RAT-218`).
+ * Render the recessed `Optional cleanup` archival tray (`lc-rat-stale`) for dead/obsolete live
+ * requests on `Overview` (`SRQ-RAT-212`, `SRQ-RAT-214`, `SRQ-RAT-218`).
  */
 export function renderStaleRequestsFold(input: {
   readonly staleRequests: readonly LiveRequestItem[]
@@ -78,13 +79,13 @@ export function renderStaleRequestsFold(input: {
   readonly callbacks: OverviewNeedsCallbacks
 }): HTMLDetailsElement {
   const { staleRequests, nowMs, callbacks } = input
-  const fold = el("details", "lc-fold-card overview-stale-fold lc-attn-quiet")
+  const fold = el("details", "lc-rat-stale overview-stale-fold")
   fold.dataset.overviewStaleFold = "1"
   fold.dataset.staleCount = String(staleRequests.length)
   fold.setAttribute("aria-label", "Stale or not-running live requests")
   fold.open = false
 
-  const body = el("div", "lc-fold-card-body overview-panel-body")
+  const body = el("div", "lc-rat-stale-body")
   const errorBox = el("div", "lc-explain-box")
   errorBox.dataset.tone = "bad"
   errorBox.dataset.staleDismissError = "1"
@@ -92,12 +93,9 @@ export function renderStaleRequestsFold(input: {
   errorBox.hidden = true
   body.appendChild(errorBox)
 
-  const summary = el("summary", "overview-stale-summary")
-  const summaryMain = el("span", "chip-row overview-stale-summary-main")
-  const dot = el("span", "lc-dot")
-  dot.setAttribute("aria-hidden", "true")
-  dot.dataset.tone = "warn"
-  summaryMain.appendChild(dot)
+  const summary = el("summary", "lc-rat-stale-summary")
+  const summaryMain = el("span", "lc-rat-stale-lead")
+  summaryMain.appendChild(makeStructureIcon("speech"))
   summaryMain.appendChild(el("strong", "", "Stale / not running"))
   const countEl = el("span", "lc-count", String(staleRequests.length))
   countEl.dataset.tone = "warn"
@@ -158,7 +156,7 @@ export function renderStaleRequestsFold(input: {
     meta.appendChild(el("span", "lc-small-print", formatRelativeTime(activityIso, nowMs)))
     main.appendChild(meta)
 
-    const titleBtn = el("button", "lc-text-button overview-item-title", req.title)
+    const titleBtn = el("button", "lc-row-name overview-item-title", req.title)
     titleBtn.type = "button"
     titleBtn.addEventListener("click", () => callbacks.onSelectLiveRequest(req))
     main.appendChild(titleBtn)

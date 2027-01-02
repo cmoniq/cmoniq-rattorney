@@ -4,7 +4,9 @@
  * Every test file runs with `--import ./dist/test/suite-setup.js`. These tests prove that
  * ambient host service variables — notably `RIZZSTRUCTIONS_STATE_DIR` (which otherwise takes
  * precedence over `XDG_STATE_HOME`), `RIZZSTRUCTIONS_SERVICE_URL`, `QUOTAPUS_REMOTE_URL`, and
- * `RATTORNEY_*` remote store variables — are cleared before any test runs.
+ * `RATTORNEY_*` remote store variables — are cleared before any test runs, and that the
+ * ambient `RATTORNEY_WORK_TOKEN` of a workstation does not narrow the command line of the
+ * test run into the single-task work mode.
  */
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -16,6 +18,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { isRizzstructionsActive } from "../src/adapters/contract-publisher.js"
+import { maybeRunWorkTokenCli } from "../src/cli/task-work-mode.js"
+import { DEFAULT_FEATURES } from "../src/charter/features.js"
 import { MACHINE_SERVICE_ENV } from "./suite-setup.js"
 
 const execFileAsync = promisify(execFile)
@@ -25,6 +29,22 @@ test("the running test process starts without ambient host service variables", (
     assert.equal(process.env[name], undefined, `${name} must be cleared before tests run`)
   }
   assert.equal(isRizzstructionsActive(process.env), false)
+})
+
+test("the running test process is not in the single-task work mode of an ambient work token", async () => {
+  // A workstation that runs an isolated coding session carries RATTORNEY_WORK_TOKEN in its
+  // environment. The CLI then answers only "task show|verify|focus-step|note" and refuses
+  // every other command ("REFUSED: RATTORNEY_WORK_TOKEN is set without a remote rattorney
+  // URL."), so a test run that inherits the token loses its own command line.
+  const answer = await maybeRunWorkTokenCli({
+    group: "commit",
+    sub: undefined,
+    rest: [],
+    argv: [],
+    features: DEFAULT_FEATURES,
+    defaultMcpSession: "ses_suite_setup",
+  })
+  assert.equal(answer, undefined, "the ambient work token must not narrow the command line of the test run")
 })
 
 test("suite-setup strips poisoned RIZZSTRUCTIONS_STATE_DIR and service vars before publishing", async () => {

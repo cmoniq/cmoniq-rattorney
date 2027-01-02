@@ -1,13 +1,5 @@
 import { makeRequirementBadge } from "./cockpit-urls.js"
-import {
-  el,
-  formatRelativeTime,
-  formatTimestamp,
-  makeMetaChip,
-  makeReviewPill,
-  makeTelemetryTag,
-  truncateText,
-} from "./element.js"
+import { el, formatRelativeTime, formatTimestamp, makeMetaChip, truncateText } from "./element.js"
 import { appendIncidentTriageSignalChips } from "./triage-badges.js"
 import type { RequirementRefs, SiblingCockpits, TaskFacetCount } from "./types.js"
 
@@ -57,34 +49,18 @@ export interface IncidentOverviewResponse {
   readonly incidents: readonly IncidentOverviewItem[]
 }
 
-function kindForIncident(inc: IncidentOverviewItem): string {
-  if (inc.status === "resolved") return "impl"
-  if (inc.severity === "critical" || inc.severity === "high") return "vis"
-  if (inc.status === "investigating" || inc.severity === "medium") return "srq"
-  return "uc"
+function statusDotTone(inc: IncidentOverviewItem): string {
+  if (inc.status === "resolved") return "good"
+  if (inc.severity === "critical" || inc.severity === "high" || inc.status === "open") return "bad"
+  if (inc.status === "investigating") return "warn"
+  return "open"
 }
 
-function telemetryClassForIncident(status: IncidentStatus): string {
-  switch (status) {
-    case "resolved":
-      return "st-aligned"
-    case "investigating":
-      return "st-stale"
-    case "mitigated":
-      return "st-unimplemented"
-    case "open":
-      return "st-drifted"
-  }
-}
-
-function severityPillTone(severity: IncidentSeverity, resolved: boolean): "good" | "bad" | "quiet" | undefined {
-  if (resolved) return "quiet"
-  if (severity === "critical" || severity === "high") return "bad"
-  if (severity === "low") return "quiet"
-  return undefined
-}
-
-/** Render one operational incident using the canonical multi-ply cardstock ticket (`lc-card-ticket`). */
+/**
+ * Render one operational incident as the same crisp perforated cardstock ticket (`lc-rat-ticket`)
+ * used on Overview — wide 152px stub eliminates narrow-stub mid-word wrapping while preserving
+ * remediation links and advisory `triageSignals` (`SRQ-RAT-219`).
+ */
 export function renderIncidentTicket(
   inc: IncidentOverviewItem,
   nowMs: number,
@@ -95,44 +71,45 @@ export function renderIncidentTicket(
   },
 ): HTMLElement {
   const isResolved = inc.status === "resolved"
-  const isAttention = !isResolved && (inc.severity === "critical" || inc.severity === "high")
-  const isActive = inc.status === "investigating"
+  const isUrgent = !isResolved && (inc.severity === "critical" || inc.severity === "high")
+  const dotTone = statusDotTone(inc)
 
-  const classes = [
-    "lc-card-ticket",
-    "ticket-item",
-    isAttention ? "is-attention" : "",
-    isActive ? "is-active" : "",
-  ]
-    .filter(Boolean)
-    .join(" ")
-
-  const ticket = el("article", classes)
-  ticket.dataset.kind = kindForIncident(inc)
+  const ticket = el("article", `lc-rat-ticket${isUrgent ? " is-incident" : isResolved ? " is-ready" : ""}`)
   ticket.dataset.incidentId = inc.id
   ticket.tabIndex = 0
   ticket.setAttribute("role", "button")
   ticket.setAttribute("aria-label", `${inc.title} (${inc.severity} ${inc.status})`)
 
-  ticket.appendChild(el("div", "lc-card-stripe"))
+  const body = el("div", "lc-rat-ticket-body")
+  const titleBtn = el("button", "lc-rat-ticket-title overview-item-title", inc.title)
+  titleBtn.type = "button"
+  titleBtn.addEventListener("click", (event) => {
+    event.stopPropagation()
+    callbacks.onSelectIncident(inc)
+  })
+  body.appendChild(titleBtn)
 
-  const body = el("div", "lc-card-body")
-  const meta = el("div", "lc-card-meta")
-  meta.appendChild(el("span", "", inc.id))
-
-  const projBadge = el("span", "lc-kind-badge is-quiet", inc.project)
-  projBadge.dataset.kind = "system"
-  meta.appendChild(projBadge)
-
+  const meta = el("div", "lc-rat-ticket-meta")
+  const dot = el("span", "lc-dot")
+  dot.setAttribute("aria-hidden", "true")
+  dot.dataset.tone = dotTone
+  meta.appendChild(dot)
   const stampIso = inc.resolvedAt ?? inc.updatedAt
   const stampLabel = inc.resolvedAt ? "Resolved" : "Updated"
-  const stamp = el("time", "ticket-time", `${stampLabel} ${formatRelativeTime(stampIso, nowMs)}`)
-  stamp.dateTime = stampIso
-  stamp.title = `${stampLabel} ${formatTimestamp(stampIso)} · Created ${formatTimestamp(inc.createdAt)}`
-  meta.appendChild(stamp)
+  const timeText = `${stampLabel} ${formatRelativeTime(stampIso, nowMs)}`
+  const metaSpan = el("span", "", [inc.status, inc.project, timeText].filter(Boolean).join(" · "))
+  metaSpan.title = `${stampLabel} ${formatTimestamp(stampIso)} · Created ${formatTimestamp(inc.createdAt)}`
+  meta.appendChild(metaSpan)
   body.appendChild(meta)
 
-  body.appendChild(el("div", "lc-card-prose ticket-title", inc.title))
+  const summaryNote = inc.rootCause
+    ? `Root cause: ${truncateText(inc.rootCause, 130)}`
+    : inc.evidence
+      ? `Evidence: ${truncateText(inc.evidence, 130)}`
+      : undefined
+  if (summaryNote) {
+    body.appendChild(el("p", "lc-small-print ticket-note", summaryNote))
+  }
 
   const chips = el("div", "chip-row")
   appendIncidentTriageSignalChips(chips, inc.triageSignals)
@@ -146,60 +123,35 @@ export function renderIncidentTicket(
     })
     chips.appendChild(btn)
   }
-  if (inc.commits.length > 0) {
-    chips.appendChild(makeMetaChip(String(inc.commits.length), undefined, "Commits"))
+  for (const ref of (inc.requirements ?? []).slice(0, 1)) {
+    for (const id of (ref.srqs ?? []).slice(0, 2)) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
   }
-  if (inc.requestIds.length > 0) {
-    chips.appendChild(makeMetaChip(String(inc.requestIds.length), undefined, "Requests"))
+  for (const tag of inc.tags.slice(0, 2)) {
+    chips.appendChild(makeMetaChip(tag))
   }
-  for (const ref of inc.requirements ?? []) {
-    for (const id of ref.srqs ?? []) chips.appendChild(makeRequirementBadge(cockpits, ref.project, "srq", id))
-  }
-  for (const tag of inc.tags.slice(0, 5)) {
-    chips.appendChild(makeMetaChip(tag, undefined, "Tag"))
-  }
-  if (inc.tags.length > 5) {
-    chips.appendChild(makeMetaChip(`+${inc.tags.length - 5}`, "other"))
+  if (inc.tags.length > 2) {
+    chips.appendChild(makeMetaChip(`+${inc.tags.length - 2}`, "other"))
   }
   if (chips.childElementCount > 0) body.appendChild(chips)
-
-  const summaryNote = inc.rootCause
-    ? `Root cause: ${truncateText(inc.rootCause, 130)}`
-    : inc.evidence
-      ? `Evidence: ${truncateText(inc.evidence, 130)}`
-      : undefined
-  if (summaryNote) {
-    body.appendChild(el("p", "lc-small-print ticket-note", summaryNote))
-  }
   ticket.appendChild(body)
 
-  const stub = el("div", "lc-card-stub")
-  const topNotch = el("span", "lc-stub-notch top")
-  topNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(topNotch)
+  const stub = el("div", "lc-rat-ticket-stub")
+  const serial = el("div", "lc-rat-ticket-serial")
+  serial.appendChild(el("span", "", `${inc.severity} · ${inc.remediationTasks.length > 0 ? `${inc.remediationTasks.length} fix` : "no fix"}`))
+  const stubDot = el("span", "lc-dot")
+  stubDot.setAttribute("aria-hidden", "true")
+  stubDot.dataset.tone = dotTone
+  serial.appendChild(stubDot)
+  stub.appendChild(serial)
 
-  const openBtn = el("button", "lc-button lc-button-small ticket-open-btn", "Details")
+  const openBtn = el("button", "lc-button lc-button-small", "Inspect")
   openBtn.type = "button"
-  openBtn.setAttribute("aria-label", `Open details for incident ${inc.title}`)
+  openBtn.setAttribute("aria-label", `Inspect incident ${inc.title}`)
   openBtn.addEventListener("click", (event) => {
     event.stopPropagation()
     callbacks.onSelectIncident(inc)
   })
   stub.appendChild(openBtn)
-
-  stub.appendChild(makeTelemetryTag(inc.status, telemetryClassForIncident(inc.status)))
-  stub.appendChild(makeReviewPill("Sev", inc.severity, severityPillTone(inc.severity, isResolved)))
-  stub.appendChild(
-    makeReviewPill(
-      "Fix",
-      inc.remediationTasks.length > 0 ? `${inc.remediationTasks.length} task${inc.remediationTasks.length === 1 ? "" : "s"}` : "None",
-      inc.remediationTasks.length > 0 ? "good" : isResolved ? "quiet" : "bad",
-    ),
-  )
-
-  const botNotch = el("span", "lc-stub-notch bot")
-  botNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(botNotch)
   ticket.appendChild(stub)
 
   ticket.addEventListener("click", () => callbacks.onSelectIncident(inc))

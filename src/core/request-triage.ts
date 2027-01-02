@@ -99,9 +99,12 @@ export interface RequestTriageDeps {
   readonly inspectWorktree?: (
     record: MessageRecord,
     nowMs: number,
-  ) => RequestTriageWorktreeInfo
+  ) => RequestTriageWorktreeInfo | Promise<RequestTriageWorktreeInfo>
   readonly loadTasksById?: (
     taskIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, Task> | undefined>
+  readonly loadTaskClosure?: (
+    tasks: readonly Task[],
   ) => Promise<ReadonlyMap<string, Task> | undefined>
   readonly liveDeps?: LocalLiveSessionsDeps
 }
@@ -199,11 +202,22 @@ export async function evaluateOpenRequestTriageMap(input: {
     tasksById = undefined
   }
 
-  const uniqueTasks = tasksById ? [...new Map([...tasksById.values()].map((t) => [t.id, t])).values()] : []
+  const requestedTasks = new Map<string, Task>()
+  if (tasksById) {
+    for (const rawId of openTaskIds) {
+      const task = tasksById.get(rawId)
+      if (task) requestedTasks.set(task.id, task)
+    }
+  }
+  const uniqueTasks = [...requestedTasks.values()]
   let classifiedTasks = new Map<string, EffectiveTaskStatus>()
   if (uniqueTasks.length > 0) {
     try {
-      const closure = store ? await loadPredecessorClosure(store, uniqueTasks) : new Map(uniqueTasks.map((t) => [t.id, t]))
+      const closure = deps?.loadTaskClosure
+        ? ((await deps.loadTaskClosure(uniqueTasks)) ?? new Map(uniqueTasks.map((t) => [t.id, t])))
+        : store
+          ? await loadPredecessorClosure(store, uniqueTasks)
+          : new Map(uniqueTasks.map((t) => [t.id, t]))
       const classified = classifyTasks(uniqueTasks, closure, nowMs)
       classifiedTasks = new Map([...classified.entries()].map(([id, val]) => [id, val.effectiveStatus]))
     } catch {
@@ -211,21 +225,25 @@ export async function evaluateOpenRequestTriageMap(input: {
     }
   }
 
-  const worktreeBySession = new Map<string, RequestTriageWorktreeInfo>()
+  const uniqueSessionRecords = new Map<string, MessageRecord>()
+  for (const record of openRecords) {
+    if (!uniqueSessionRecords.has(record.session)) uniqueSessionRecords.set(record.session, record)
+  }
+  const worktreeEntries = await Promise.all(
+    [...uniqueSessionRecords.entries()].map(async ([session, record]) => {
+      try {
+        return [session, await inspectWorktree(record, nowMs)] as const
+      } catch {
+        return [session, { state: "unknown" as const }] as const
+      }
+    }),
+  )
+  const worktreeBySession = new Map<string, RequestTriageWorktreeInfo>(worktreeEntries)
   const continuationsBySession = new Map<string, ReadonlyMap<string, RequestTriageContinuation[]>>()
   const result = new Map<string, RequestTriageInfo>()
 
   for (const record of openRecords) {
     const session = record.session
-    if (!worktreeBySession.has(session)) {
-      let wt: RequestTriageWorktreeInfo
-      try {
-        wt = inspectWorktree(record, nowMs)
-      } catch {
-        wt = { state: "unknown" }
-      }
-      worktreeBySession.set(session, wt)
-    }
     if (!continuationsBySession.has(session)) {
       const history = sessionHistories.get(session) ?? [record]
       continuationsBySession.set(session, collectSameSessionContinuations(history))

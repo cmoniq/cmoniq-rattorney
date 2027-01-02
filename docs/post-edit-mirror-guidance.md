@@ -47,4 +47,4 @@ After a write tool finishes, the agent needs a single, concise check naming each
 - **Separate additive generic changes flagged for review:**
   1. `rizzler`: added `"step"` to `RIZZDECK_CONTRIBUTION_CADENCES` and wired `deck.contributions[].adherenceChecks` into `run-checks.ts` (previously validated in `validate-contributions.ts` but omitted from `collectMatchingChecks`).
   2. `rizzstructions`: added `"step"` cadence (`until: "step-end"`) in `contribution-catalogue.ts` and generic `ref -> wireId` alias resolution in `adherence/catalog.ts` + `adherence/evaluate.ts`.
-  3. Legacy `post-edit-mirror` and built-in `rattorney` adherence entries remain in `rizzstructions` until the Part 4 cutover (`t-0a28fa`).
+  3. Legacy `post-edit-mirror` is **deleted** from `rizzstructions` by the Part 4 cutover (`t-0a28fa`, landed in `46678b919`); `rattorney` is the sole owner of the post-edit-mirror policy, the wording, and the follow-up checks.

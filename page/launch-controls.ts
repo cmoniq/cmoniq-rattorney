@@ -3,13 +3,15 @@ import { isTerminalTaskStatus } from "./filters.js"
 import { toQueuedTask, type TaskLaunchController } from "./ide-launch.js"
 import { collectQueuedLaunchWarnings } from "./launch-prompt.js"
 import { getActiveDispatcher } from "./launch-types.js"
+import { cardLaunchActionModeForTask } from "./task-state-presentation.js"
 import type { TaskDetail, TaskOverviewItem } from "./types.js"
 
 /**
- * Render card/table launch controls (`SRQ-RAT-213`):
- * - Vetoed cards keep inline launch controls suppressed so vetoes remain protected.
- * - Human-handoff cards expose a single `Hand back…` button opening the streamlined Composer.
- * - Ready/other active cards expose direct `Launch` + `+ Queue` multi-task toggle.
+ * Render card/table launch controls strictly matching task state (`SRQ-RAT-213`):
+ * - `needs-human`: single `Hand back…` button opening the Composer in handover resolution mode.
+ * - `stale-lease`: `Reclaim…` + `+ Queue` so expired leases can be reclaimed.
+ * - `open`: direct `Launch` + `+ Queue` multi-task toggle.
+ * - `blocked`, `vetoed`, `ongoing` (live claim), `waiting`, `backlog`, and `closed`: suppressed.
  */
 export function renderTaskSelectToggle(
   task: TaskOverviewItem,
@@ -19,11 +21,10 @@ export function renderTaskSelectToggle(
   const info = controller?.getLauncher()
   if (!controller || !info || !info.enabled) return undefined
 
-  if (variant === "card" && Boolean(task.veto)) {
-    return undefined
-  }
+  const actionMode = cardLaunchActionModeForTask(task)
+  if (actionMode === "none") return undefined
 
-  if (variant === "card" && task.holdReasons.includes("human-handoff")) {
+  if (variant === "card" && actionMode === "hand-back") {
     const row = el("div", "ticket-launch-row")
     const handBackBtn = el("button", "lc-button lc-button-small launch-select-btn", "Hand back…")
     handBackBtn.type = "button"
@@ -60,10 +61,11 @@ export function renderTaskSelectToggle(
   }
 
   const row = el("div", "ticket-launch-row")
-  const launchBtn = el("button", "lc-button lc-button-small launch-select-btn", "Launch")
+  const primaryLabel = actionMode === "reclaim" ? "Reclaim…" : "Launch"
+  const launchBtn = el("button", "lc-button lc-button-small launch-select-btn", primaryLabel)
   launchBtn.type = "button"
-  launchBtn.dataset.action = "card-launch"
-  launchBtn.setAttribute("aria-label", `Launch ${task.shortId}`)
+  launchBtn.dataset.action = actionMode === "reclaim" ? "card-reclaim" : "card-launch"
+  launchBtn.setAttribute("aria-label", `${primaryLabel} ${task.shortId}`)
   launchBtn.addEventListener("click", (event) => {
     event.stopPropagation()
     const replace = !selected && controller.getState().selectedTasks.length === 0

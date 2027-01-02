@@ -5,9 +5,12 @@
 contribution contract (`POST /state` `contribute`, `contributionContract: 1`, compiled in
 `rizzplay/rattorney.json`).
 
-Part 1 of `t-b0353c` (`t-cb3a7c`). Legacy built-in rules in `rizzstructions` remain intact until
-Part 4 cutover (`t-0a28fa`); `supersedesLegacyRuleId` ensures zero double emission on
-`contributionContract: 1` services while preserving full fallback on older services.
+Part 1 of `t-b0353c` (`t-cb3a7c`). The legacy built-in rules in `rizzstructions` are **deleted** by the
+Part 4 cutover (`t-0a28fa`, landed in `46678b919`): `src/conditional-instructions/` holds only the
+generic runtime rules and `companion-catalogue.ts` wires no request-reading or accountability policy
+any more, so `rattorney` is the sole owner of both. `supersedesLegacyRuleId` still marks the two
+rule ids as superseded, so an older `rizzstructions` service that still carries the legacy built-in
+never emits both.
 
 ## The need
 
@@ -30,7 +33,7 @@ runtime.
 | Request phase (`reading`, `working`, `validated`, ...), `isChatOnly`, active requests (`meaning`, `expectedResult`, `higherGoal`, `ambiguity`, `phase`, `current`), non-neutral `mood` / `selfDisclosure` | `rattorney` (`RequestContractEngine` / `buildContractState`) | Owner-only contract ledger facts driving `request-reading` and `accountability-card` guidance |
 | Available focus abilities and profiles (`<= 240` chars inline menu vs. `focus_work` pointer) | `@cmoniq/cmoniq-ide-adapter` (`readAbilityCatalogWithProfiles`, `formatFocusMenu`) | Hydrates `focusLine` and `focusMenu` for `request-reading` |
 | Charter feature toggle `features.requests` (independent of `features.tasks`) | `rattorney` config (`loadFeatures`) | Gates both compiled rizzplay inclusion (`when: { condition: { name: "requests" } }`) and runtime contribution publication |
-| Shared session facts on `namespace: "contract"` (`focus`, `activeRequests`, `paths`, `requirements`, `offline`) | Published by `rattorney`, read by `rizzstructions` | Retained for generic `requestMatches`, focus projection, compaction, and remaining unmigrated rules (`post-edit-mirror`, `offline-mode`, `requirement-identification`) |
+| Shared session facts on `namespace: "contract"` (`focus`, `activeRequests`, `paths`, `requirements`, `offline`) | Published by `rattorney`, read by `rizzstructions` | Retained for generic `requestMatches`, focus projection, and compaction |
 | Write-gate denials (`tool.before`: unread prompt, unfocused write, main/checkout/scope/requirement/blockedPaths guards) | `rattorney` (`evaluateWriteGates`) | Enforced denials — independent of `rizzstructions` availability and completely separate from guidance |
 
 ## The intervention
@@ -75,11 +78,13 @@ runtime.
 - **Service unavailable / pre-contract service:** fails open without disrupting hooks, MCP tools,
   CLI commands, or write-gate enforcement.
 
-## Findings for review (not changed here)
+## Findings for review
 
-- Legacy built-in rules (`request-reading.ts`, `accountability.ts`) and built-in adherence specs in
-  `rizzstructions` remain intentionally in place until Part 4 cutover (`t-0a28fa`) after
-  `post-edit-mirror` (`t-18fbe3`) and `offline-mode` (`t-459afd`) migrate.
+- **Cutover completed:** the legacy built-in rules (`request-reading.ts`, `accountability.ts`) and the
+  built-in adherence specs in `rizzstructions` are **deleted** by the Part 4 cutover (`t-0a28fa`,
+  landed in `46678b919`), after `post-edit-mirror` (`t-18fbe3`) and `offline-mode` (`t-459afd`)
+  migrated. `rattorney` is the sole owner of the policy, the wording, and the follow-up checks of all
+  four rules.
 - Generic `cadence: "per-turn"` and `factJoin` were added additively to `@cmoniq/cmoniq-rizzler`
   and `@cmoniq/cmoniq-rizzstructions`, and `SessionMemory` now persists active per-session
   `storedContributions` across service restarts so every owner's session contributions survive

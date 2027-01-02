@@ -143,13 +143,14 @@ describe("rattorney ui external task links & conditional Workers strip (SRQ-RAT-
     assert.match(linksJs, /_blank/)
     assert.match(linksJs, /stopPropagation/)
     assert.match(workersJs, /overviewSection\s*=\s*"workers"/)
-    assert.match(workersJs, /if \(!workers \|\| workers\.length === 0\)\s*return undefined/)
-    assert.match(overviewJs, /renderWorkersStripSection/)
+    assert.match(workersJs, /partitionWorkers/)
+    assert.match(overviewJs, /renderIdleWorkersDisclosure/)
+    assert.match(overviewJs, /renderRunningWorkerRow/)
     assert.match(relationJs, /matchWorkerForTask/)
 
     const combined = [linksJs, workersJs, overviewJs, relationJs].join("\n")
     assert.doesNotMatch(combined, /forgejo/i, "public rattorney UI must not couple to a specific git forge")
-    assert.match(workersJs, /Workers/, "strip heading must use generic Workers wording")
+    assert.match(workersJs, /worker/i, "worker cards must use generic worker wording")
 
     // Verify helper exports work cleanly
     const built = buildWorkersOverview([], [], Date.now())
@@ -175,5 +176,120 @@ describe("rattorney ui external task links & conditional Workers strip (SRQ-RAT-
     }
     const detail = buildTaskDetail(fakeTask, [fakeTask], Date.now())
     assert.equal(detail.task.links, undefined)
+  })
+
+  it("unifies external workers into Overview Needs you now (degraded/stale), Running now (running), and quiet idle disclosure (SRQ-RAT-231)", async () => {
+    const makeNode = (tagName: string) => {
+      const node: Record<string, unknown> = {
+        tagName: tagName.toUpperCase(),
+        className: "",
+        textContent: "",
+        open: false,
+        hidden: false,
+        dataset: {} as Record<string, string>,
+        attributes: {} as Record<string, string>,
+        children: [] as unknown[],
+        get childElementCount() { return (this.children as Array<Record<string, unknown>>).filter((c) => c.tagName !== "#TEXT").length },
+        appendChild(c: unknown) { (this.children as unknown[]).push(c); return c },
+        replaceChildren(...c: unknown[]) { this.children = [...c] },
+        setAttribute(k: string, v: string) { (this.attributes as Record<string, string>)[k] = v },
+        addEventListener() {},
+      }
+      return node
+    }
+    const flat = (n: Record<string, unknown>): Array<Record<string, unknown>> => [
+      n,
+      ...((n.children as Array<Record<string, unknown>>) ?? []).flatMap(flat),
+    ]
+    const flatTxt = (n: Record<string, unknown>): string => flat(n).map((x) => String(x.textContent ?? "")).join(" ")
+    const prevDoc = (globalThis as { document?: unknown }).document
+    ;(globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => makeNode(tag),
+      createTextNode: (text: string) => Object.assign(makeNode("#TEXT"), { textContent: text }),
+    }
+    try {
+      const nowMs = Date.parse("2026-12-30T10:00:00.000Z")
+      const workersMod = await import(new URL("../page/render-workers-strip.js", import.meta.url).href)
+      const overviewMod = await import(new URL("../page/render-overview.js", import.meta.url).href)
+
+      assert.deepEqual(workersMod.partitionWorkers([]), { alerting: [], running: [], idle: [] })
+      assert.equal(workersMod.renderIdleWorkersDisclosure([], nowMs, { onSelectTask: () => {} }), undefined)
+
+      const idleWorker = {
+        id: "w-idle",
+        label: "Runner Idle",
+        state: "idle" as const,
+        stale: false,
+        heartbeatAt: "2026-12-30T09:59:30.000Z",
+        effectiveStaleAfterSeconds: 300,
+      }
+      const runningWorker = {
+        id: "w-run",
+        label: "Runner Active",
+        host: "build-node",
+        state: "running" as const,
+        stale: false,
+        summary: "Building release bundle",
+        heartbeatAt: "2026-12-30T09:59:50.000Z",
+        effectiveStaleAfterSeconds: 300,
+      }
+      const staleWorker = {
+        id: "w-stale",
+        label: "Runner Stale",
+        host: "edge-node",
+        state: "running" as const,
+        stale: true,
+        summary: "Heartbeat lost",
+        heartbeatAt: "2026-12-30T09:30:00.000Z",
+        effectiveStaleAfterSeconds: 300,
+      }
+
+      const container = makeNode("section")
+      overviewMod.renderOverviewView(
+        container,
+        {
+          overview: null,
+          live: null,
+          incidents: null,
+          quotapus: null,
+          workers: [idleWorker, runningWorker, staleWorker],
+          nowMs,
+        },
+        {
+          onSelectTask: () => {}, onLaunchTask: () => {}, onHandBackTask: () => {}, onSelectLiveRequest: () => {},
+          onLoadSession: () => {}, onResumeSession: () => {}, onSelectIncident: () => {},
+          onOpenLiveAttention: () => {}, onOpenLiveWorkspace: () => {}, onOpenTasksFilter: () => {},
+          onSwitchView: () => {}, onOpenBackend: () => {}, onOpenQuotapus: () => {},
+        },
+      )
+
+      const all = flat(container)
+      const copperHeads = all.filter((n) => String(n.className).includes("lc-section-head is-copper"))
+      assert.deepEqual(copperHeads.map((n) => n.textContent), ["Needs your action", "Running now", "Last closed", "Ready to start"], "no separate standalone Workers copper section")
+
+      const alertRow = all.find((n) => (n.dataset as Record<string, string>).attentionKind === "worker")
+      assert.ok(
+        alertRow &&
+          String(alertRow.className).includes("lc-rat-activity") &&
+          (alertRow.dataset as Record<string, string>).kind === "worker" &&
+          (alertRow.dataset as Record<string, string>).tone === "bad" &&
+          flatTxt(alertRow).includes("Runner Stale"),
+      )
+
+      const runningSection = all.find((n) => (n.dataset as Record<string, string>).overviewSection === "running")!
+      const runWorkerRow = flat(runningSection).find((n) => (n.dataset as Record<string, string>).runningKind === "worker")
+      assert.ok(runWorkerRow && flatTxt(runWorkerRow).includes("Runner Active"))
+
+      const idleFold = flat(runningSection).find((n) => (n.dataset as Record<string, string>).workersFolded === "1")
+      assert.ok(idleFold && idleFold.tagName === "DETAILS" && idleFold.open === false)
+      assert.match(flatTxt(idleFold), /Idle external worker \(1\) · Runner Idle · heartbeat/)
+
+      assert.equal(
+        overviewMod.computeOverviewAttentionCounts({ overview: null, liveNeedsAttention: 1, activeIncidents: 0, degradedWorkers: 1 }).active,
+        2,
+      )
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDoc
+    }
   })
 })

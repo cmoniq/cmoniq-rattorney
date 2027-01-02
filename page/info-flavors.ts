@@ -101,7 +101,7 @@ export const RATTORNEY_FLAVORS: ReadonlyMap<string, RattorneyFlavor> = new Map<s
         name: "Workspace Tabs",
         summary: "Six top-level tabs separating Overview, Tasks, Live requests, Delivery timelines, Incidents, and Memories.",
         explanation:
-          "Overview is the lean default landing briefing showing everything needing attention right now alongside ready-to-launch and running work. Tasks organizes work by canonical effectiveStatus with Waiting and Backlog folded by default. Live triages real-time requests into Needs you, active sessions (<2h) with live local focus/attach/messaging, and folded stale sessions. Delivery groups dependency chains, chronological planned schedules, closed work, and analytics. Incidents and Memories remain read-only operational logs.",
+          "Every rattorney workspace rests directly on the drafting grid under external Drafting Copper section headers (zero nested double borders) and distinguishes record kinds by physical Ligne Claire form rather than text tags: comic speech balloons are live agent requests awaiting your reply (on Overview and Live), perforated cardstock tickets are tasks and incidents, split Board-vs-Local slips are offline sync conflicts, dashed blueprint notes fold passive tasks waiting on running work (showing actual task and predecessor titles), recessed archival trays fold stale cleanup, backlog, and resolved history, rounded session cards contrast with squared external worker plates, and copper-ruled index cards hold durable Memories. Click any card for its full Detail Drawer.",
         anchor: "#workspace-switcher",
         buildSpecimen: () =>
           mk("div", { class: "chip-row" }, [

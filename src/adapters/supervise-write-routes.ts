@@ -27,6 +27,7 @@ import {
 import {
   ALLOWED_PATCH_KEYS,
   FORBIDDEN_CREATE_KEYS,
+  parseAbilityCatalog,
   parseIsolatedBatchMarking,
   parseLeaseMs,
   parseVerificationList,
@@ -249,6 +250,8 @@ export async function handleSuperviseWriteRoute(
     if (!sessionId) return invalidRequest(respond, "Claiming a task requires a non-empty sessionId.")
     const lease = parseLeaseMs(body.leaseMinutes)
     if (!lease.ok) return invalidRequest(respond, lease.message)
+    const catalog = parseAbilityCatalog(body.abilityCatalog)
+    if (!catalog.ok) return invalidRequest(respond, catalog.message)
     const res = await work.claimTask({
       taskId,
       sessionId,
@@ -257,6 +260,7 @@ export async function handleSuperviseWriteRoute(
       ...(lease.leaseMs !== undefined ? { leaseMs: lease.leaseMs } : {}),
       ...(body.ignoreDependencies === true ? { ignoreDependencies: true } : {}),
       ...(body.ignoreHandoff === true ? { ignoreHandoff: true } : {}),
+      ...(catalog.catalog !== undefined ? { abilityCatalog: catalog.catalog } : {}),
       origin: "http",
       now: now(),
     })

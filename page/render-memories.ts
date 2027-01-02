@@ -6,6 +6,7 @@ import {
   type MemoryOverviewItem,
   type MemoryOverviewResponse,
 } from "./render-memory-ticket.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import {
   makeExpandCollapseButton,
   makeMemoryTagTally,
@@ -20,13 +21,16 @@ export type { MemoriesViewState, MemoryOverviewItem, MemoryOverviewResponse }
 
 const MEMORIES_PAGE_SIZE = 24
 
-function makeCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
-  const cell = el("div", "lc-cell")
-  if (tone) cell.dataset.tone = tone
-  cell.appendChild(el("span", "lc-group-label", label))
-  cell.appendChild(el("strong", "lc-cell-value", String(value)))
-  cell.appendChild(el("span", "lc-small-print", detail))
-  return cell
+function makeCue(label: string, tone?: string): HTMLElement {
+  const item = el("span", "lc-cue-item")
+  if (tone) {
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    dot.dataset.tone = tone
+    item.appendChild(dot)
+  }
+  item.appendChild(el("span", "", label))
+  return item
 }
 
 function matchesMemoryScope(mem: MemoryOverviewItem, tag: string, query: string, hideSuperseded: boolean): boolean {
@@ -72,12 +76,15 @@ export function renderMemoriesView(
     return
   }
 
-  const kpis = el("div", "analytics-kpis")
-  kpis.appendChild(makeCell("Active memories", data.counts.active, "Current non-superseded rules & lessons", "accent"))
-  kpis.appendChild(makeCell("Total stored", data.counts.total, "Immutable dated knowledge records", "open"))
-  kpis.appendChild(makeCell("Superseded", data.counts.superseded, "Replaced by newer memory entries", "other"))
-  kpis.appendChild(makeCell("Distinct tags", data.counts.tagsCount, "Filter knowledge by tag below"))
-  container.appendChild(kpis)
+  const summary = el("section", "lc-cue-strip is-quiet")
+  summary.setAttribute("aria-label", "Memories summary")
+  const cueRow = el("div", "chip-row")
+  cueRow.appendChild(makeCue(`${data.counts.active} active`, "good"))
+  if (data.counts.superseded > 0) cueRow.appendChild(makeCue(`${data.counts.superseded} superseded`, "other"))
+  cueRow.appendChild(makeCue(`${data.counts.total} total`))
+  cueRow.appendChild(makeCue(`${data.counts.tagsCount} tag${data.counts.tagsCount === 1 ? "" : "s"}`))
+  summary.appendChild(cueRow)
+  container.appendChild(summary)
 
   const toolbar = el("div", "analytics-toolbar")
   const pills = el("div", "chip-row")
@@ -242,22 +249,14 @@ export function renderMemoriesView(
   }
 
   const visible = matching.slice(0, memState.limit)
-  const panel = el("section", "lc-panel")
-  const head = el("div", "lc-panel-head")
-  const titleRow = el("div", "chip-row")
-  titleRow.appendChild(el("h2", "", "Memories"))
-  titleRow.appendChild(el("span", "lc-count", String(matching.length)))
-  head.appendChild(titleRow)
-  head.appendChild(
-    el(
-      "span",
-      "lc-small-print",
-      [memState.hideSuperseded ? "Active only" : "All entries", memState.tag ? `Tag: ${memState.tag}` : ""].filter(Boolean).join(" · "),
-    ),
-  )
-  panel.appendChild(head)
+  const section = el("section", "overview-column-group")
+  const headingTitle = memState.tag
+    ? `Memories tagged "${memState.tag}"`
+    : memState.hideSuperseded
+      ? "Active memories"
+      : "All memories"
+  section.appendChild(makeOverviewSectionHead({ title: headingTitle, count: matching.length }))
 
-  const panelBody = el("div", "lc-panel-body")
   const grid = el("div", "ticket-grid")
   for (const mem of visible) {
     grid.appendChild(
@@ -268,7 +267,7 @@ export function renderMemoriesView(
       }),
     )
   }
-  panelBody.appendChild(grid)
+  section.appendChild(grid)
 
   if (matching.length > visible.length) {
     const pager = el("div", "pagination-bar")
@@ -280,8 +279,7 @@ export function renderMemoriesView(
       callbacks.onChange()
     })
     pager.appendChild(more)
-    panelBody.appendChild(pager)
+    section.appendChild(pager)
   }
-  panel.appendChild(panelBody)
-  container.appendChild(panel)
+  container.appendChild(section)
 }

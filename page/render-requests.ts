@@ -3,6 +3,8 @@ import { correlateRunningWithLive } from "./live-task-relation.js"
 import { renderLiveHeaderRow, renderLivePhaseStrip, renderLiveSessionFilterBar } from "./render-live-filters.js"
 import { renderExternalOngoingList, renderSessionRowList } from "./render-live-sessions.js"
 import { renderLiveAttentionCard } from "./render-live-spotlight.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
+import { makeStructureIcon } from "./structure-icons.js"
 import type {
   LiveRequestFilterMode,
   LiveRequestItem,
@@ -195,29 +197,22 @@ export function renderLiveRequestsView(
     }
   }
 
-  // Tier 1 — Needs you spotlight (Focal #1)
+  // Tier 1 — Needs your action (comic speech balloons directly on drafting grid, zero double border)
   if (spotlightRequests.length > 0) {
-    const spotlightSec = el("section", "task-status-section live-spotlight-section")
+    const spotlightSec = el("section", "overview-column-group")
     spotlightSec.dataset.liveSection = "needs-you"
-    spotlightSec.setAttribute("aria-label", "Live requests needing you")
-
-    const head = el("div", "task-status-head")
-    const left = el("div", "chip-row")
-    const sDot = el("span", "lc-dot")
-    sDot.setAttribute("aria-hidden", "true")
-    sDot.dataset.tone = "bad"
-    left.appendChild(sDot)
-    left.appendChild(el("h3", "lc-group-label", "Needs you"))
-    const cnt = el("span", "lc-count", String(spotlightRequests.length))
-    cnt.dataset.tone = "bad"
-    left.appendChild(cnt)
-    head.appendChild(left)
-    head.appendChild(el("span", "lc-small-print", "Waiting on clarification, judgement, or unblock"))
-    spotlightSec.appendChild(head)
+    spotlightSec.setAttribute("aria-label", "Live requests needing your action")
+    spotlightSec.appendChild(
+      makeOverviewSectionHead({
+        title: "Needs your action",
+        count: spotlightRequests.length,
+        countTone: "bad",
+      }),
+    )
 
     const grid = el("div", "live-spotlight-grid")
     grid.dataset.count = String(spotlightRequests.length)
-    for (const req of spotlightRequests) {
+    for (const [idx, req] of spotlightRequests.entries()) {
       grid.appendChild(
         renderLiveAttentionCard(
           req,
@@ -231,6 +226,7 @@ export function renderLiveRequestsView(
             onSelectTask: callbacks.onSelectTask,
           },
           correlation.tasksBySession.get(req.session) ?? [],
+          idx === 0,
         ),
       )
     }
@@ -238,81 +234,57 @@ export function renderLiveRequestsView(
     container.appendChild(spotlightSec)
   }
 
-  // Tier 2 — Active sessions (< 2h, flat row list — zero nested bordered cards)
+  // Tier 2 — Active sessions (< 2h, rounded session cards framed by external copper header)
   if (activeSessions.length > 0) {
-    const panel = el("section", "lc-panel lc-attn-option")
-    panel.dataset.liveSection = "active-sessions"
-    panel.setAttribute("aria-label", "Active sessions")
-
-    const head = el("div", "lc-panel-head")
-    const left = el("div", "chip-row")
-    const aDot = el("span", "lc-dot")
-    aDot.setAttribute("aria-hidden", "true")
-    aDot.dataset.tone = "warn"
-    left.appendChild(aDot)
-    left.appendChild(el("h3", "lc-group-label", "Active sessions"))
-    left.appendChild(el("span", "lc-count", String(activeSessions.length)))
-    head.appendChild(left)
-    head.appendChild(el("span", "lc-small-print", "Updated in the last 2 hours"))
-    panel.appendChild(head)
-
-    const body = el("div", "lc-panel-body overview-panel-body")
-    body.appendChild(renderSessionRowList(activeSessions, nowMs, correlation.tasksBySession, callbacks))
-    panel.appendChild(body)
-    container.appendChild(panel)
-  }
-
-  // Tier 2b — Ongoing tasks running outside local IDE Live (e.g. autonomous supervisor or expired lease)
-  if (showExternal) {
-    const extFold = el("details", "lc-fold-card task-status-fold lc-attn-option")
-    extFold.dataset.liveSection = "external-running"
-    extFold.open = Boolean(query.trim() || externalMatches.length <= 5)
-
-    const summary = el("summary", "task-status-fold-summary")
-    const left = el("span", "chip-row")
-    const extDot = el("span", "lc-dot")
-    extDot.setAttribute("aria-hidden", "true")
-    extDot.dataset.tone = "open"
-    left.appendChild(extDot)
-    left.appendChild(el("strong", "", "Running outside local Live"))
-    left.appendChild(el("span", "lc-count", String(externalMatches.length)))
-    summary.appendChild(left)
-    summary.appendChild(
-      el(
-        "span",
-        "lc-small-print",
-        dispatcher?.enabled ? `${dispatcher.label} or non-local claims` : "Autonomous or non-local claims",
-      ),
+    const activeSec = el("section", "overview-column-group")
+    activeSec.dataset.liveSection = "active-sessions"
+    activeSec.setAttribute("aria-label", "Active sessions")
+    activeSec.appendChild(
+      makeOverviewSectionHead({
+        title: "Active sessions",
+        count: activeSessions.length,
+      }),
     )
-    extFold.appendChild(summary)
-
-    const extBody = el("div", "lc-fold-card-body overview-panel-body")
-    extBody.appendChild(renderExternalOngoingList(externalMatches, nowMs, callbacks.onSelectTask))
-    extFold.appendChild(extBody)
-    container.appendChild(extFold)
+    activeSec.appendChild(renderSessionRowList(activeSessions, nowMs, correlation.tasksBySession, callbacks))
+    container.appendChild(activeSec)
   }
 
-  // Tier 3 — Stale sessions (>= 2h, collapsed fold-card auto-expanding on search/filter)
+  // Tier 2b — External workers & non-local claims (squared hardware plates directly on grid)
+  if (showExternal) {
+    const extSec = el("section", "overview-column-group")
+    extSec.dataset.liveSection = "external-running"
+    extSec.setAttribute("aria-label", "External and background work")
+    extSec.appendChild(
+      makeOverviewSectionHead({
+        title: "External & background work",
+        count: externalMatches.length,
+      }),
+    )
+    extSec.appendChild(renderExternalOngoingList(externalMatches, nowMs, callbacks.onSelectTask))
+    container.appendChild(extSec)
+  }
+
+  // Tier 3 — Stale / idle sessions (>= 2h, flat recessed archival tray auto-expanding on search/filter)
   if (staleSessions.length > 0) {
-    const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+    const staleGroup = el("section", "overview-column-group")
+    staleGroup.appendChild(makeOverviewSectionHead({ title: "Older sessions", count: staleSessions.length }))
+    const fold = el("details", "lc-rat-stale overview-stale-fold")
     fold.dataset.liveSection = "stale-sessions"
     fold.open = Boolean(query.trim() || selectedSession || filterMode !== "all" || (spotlightRequests.length === 0 && activeSessions.length === 0))
 
-    const summary = el("summary", "task-status-fold-summary")
-    const left = el("span", "chip-row")
-    const stDot = el("span", "lc-dot")
-    stDot.setAttribute("aria-hidden", "true")
-    stDot.dataset.tone = "other"
-    left.appendChild(stDot)
-    left.appendChild(el("strong", "", "Stale / idle sessions"))
-    left.appendChild(el("span", "lc-count", String(staleSessions.length)))
-    summary.appendChild(left)
-    summary.appendChild(el("span", "lc-small-print", "No update for 2+ hours"))
+    const summary = el("summary", "lc-rat-stale-summary")
+    const lead = el("span", "lc-rat-stale-lead")
+    lead.appendChild(makeStructureIcon("speech"))
+    lead.appendChild(el("strong", "", "Stale / idle sessions"))
+    lead.appendChild(el("span", "lc-count", String(staleSessions.length)))
+    lead.appendChild(el("span", "lc-small-print", "No update for 2+ hours"))
+    summary.appendChild(lead)
     fold.appendChild(summary)
 
-    const foldBody = el("div", "lc-fold-card-body overview-panel-body")
+    const foldBody = el("div", "lc-rat-stale-body")
     foldBody.appendChild(renderSessionRowList(staleSessions, nowMs, correlation.tasksBySession, callbacks))
     fold.appendChild(foldBody)
-    container.appendChild(fold)
+    staleGroup.appendChild(fold)
+    container.appendChild(staleGroup)
   }
 }

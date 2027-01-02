@@ -248,13 +248,14 @@ describe("rattorney UI triage views, canonical folding, handoff parity, and atte
         onChange: () => {},
       })
 
-      // Expanded sections: needs-human, blocked, ongoing, open
+      // Expanded sections: needs-human, blocked, ongoing, open (framed by external copper headers, zero nested lc-zone boxes)
       const expandedSections = grid.children.filter((c) => c.tagName === "SECTION")
       assert.deepEqual(
         expandedSections.map((s) => s.dataset.statusSection),
         ["needs-human", "blocked", "ongoing", "open"],
       )
-      // Folded sections: waiting & backlog collapsed by default
+      assert.equal(flatten(grid).filter((n) => /\blc-zone\b/.test(n.className)).length, 0, "Tasks Cards uses external copper headers without nested lc-zone double borders")
+      // Folded sections: waiting (lc-rat-passive) & backlog (lc-rat-stale) collapsed by default
       const folds = grid.children.filter((c) => c.tagName === "DETAILS")
       assert.deepEqual(
         folds.map((f) => [f.dataset.statusFold, f.open]),
@@ -263,6 +264,8 @@ describe("rattorney UI triage views, canonical folding, handoff parity, and atte
           ["backlog", false],
         ],
       )
+      assert.match(folds[0]!.className, /\blc-rat-passive\b/)
+      assert.match(folds[1]!.className, /\blc-rat-stale\b/)
 
       // Searching auto-expands folded sections
       const searchState = filters.readFilterStateFromUrl("?q=window", { viewportWidth: 1280 })

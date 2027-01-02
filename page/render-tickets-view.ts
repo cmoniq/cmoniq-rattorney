@@ -15,7 +15,11 @@ import {
   syncExpandCollapseButton,
   syncFoldCardsOpenState,
 } from "./render-project-group.js"
+import { isPassiveOngoingBlockedTask } from "./render-overview-card-parts.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import { renderTaskTicket } from "./render-ticket.js"
+import { makeStructureIcon } from "./structure-icons.js"
+import type { OngoingExecutionLookup } from "./task-state-presentation.js"
 import type { EffectiveTaskStatus, TaskOverviewItem } from "./types.js"
 
 /** Determine whether a folded canonical status section (`Waiting` or `Backlog`) should auto-expand (`SRQ-RAT-212`). */
@@ -30,7 +34,6 @@ export function shouldAutoExpandStatusFold(status: "waiting" | "backlog", state:
 interface CanonicalSectionSpec {
   readonly key: "needs-human" | "blocked" | "ongoing" | "open"
   readonly title: string
-  readonly hint: string
   readonly tone: string
   readonly items: readonly TaskOverviewItem[]
 }
@@ -46,27 +49,25 @@ function makeFoldedStatusCard(
     readonly onSelectTask: (taskId: string) => void
     readonly onChange: () => void
     readonly launcher?: TaskLaunchController
+    readonly executionContext?: OngoingExecutionLookup
   },
 ): HTMLDetailsElement {
-  const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+  const isWaiting = status === "waiting"
+  const fold = el("details", `${isWaiting ? "lc-rat-passive" : "lc-rat-stale"} task-status-fold`)
   fold.dataset.statusFold = status
   fold.open = shouldAutoExpandStatusFold(status, state)
 
-  const summary = el("summary", "task-status-fold-summary")
-  const left = el("span", "chip-row")
-  const dot = el("span", "lc-dot")
-  dot.setAttribute("aria-hidden", "true")
-  dot.dataset.tone = toneForEffectiveStatus(status)
-  left.appendChild(dot)
+  const summary = el("summary", isWaiting ? "lc-rat-passive-summary" : "lc-rat-stale-summary")
+  const left = el("span", isWaiting ? "chip-row" : "lc-rat-stale-lead")
+  left.appendChild(makeStructureIcon(isWaiting ? "chevron" : "queue"))
   left.appendChild(el("strong", "", title))
   const count = el("span", "lc-count", String(items.length))
-  count.dataset.tone = toneForEffectiveStatus(status)
   left.appendChild(count)
+  left.appendChild(el("span", "lc-small-print", subtitle))
   summary.appendChild(left)
-  summary.appendChild(el("span", "lc-small-print", subtitle))
   fold.appendChild(summary)
 
-  const body = el("div", "lc-fold-card-body")
+  const body = el("div", isWaiting ? "lc-rat-passive-body" : "lc-rat-stale-body")
   const grid = el("div", "ticket-grid")
   const visible = items.slice(0, state.visibleLimit)
   for (const item of visible) {
@@ -75,6 +76,7 @@ function makeFoldedStatusCard(
         selectedTaskId: state.selectedTaskId,
         nowMs,
         launcher: callbacks.launcher,
+        ...(callbacks.executionContext ? { executionContext: callbacks.executionContext } : {}),
         onSelectTask: callbacks.onSelectTask,
       }),
     )
@@ -159,6 +161,7 @@ export function renderTicketsGrid(
     readonly onSelectTask: (taskId: string) => void
     readonly onChange: () => void
     readonly launcher?: TaskLaunchController
+    readonly executionContext?: OngoingExecutionLookup
   },
 ): { readonly groupCount?: number; readonly projectCount?: number } {
   gridContainer.replaceChildren()
@@ -199,6 +202,7 @@ export function renderTicketsGrid(
       const eff: EffectiveTaskStatus = effectiveStatusOf(item)
       if (eff === "blocked") {
         if (item.holdReasons.includes("human-handoff")) needsHuman.push(item)
+        else if (isPassiveOngoingBlockedTask(item)) waiting.push(item)
         else blocked.push(item)
       } else if (eff === "ongoing") {
         ongoing.push(item)
@@ -212,10 +216,10 @@ export function renderTicketsGrid(
     }
 
     const expandedSpecs: readonly CanonicalSectionSpec[] = [
-      { key: "needs-human", title: "Needs human", hint: "Handed off to human developer", tone: "bad", items: needsHuman },
-      { key: "blocked", title: "Blocked", hint: "Blocked, vetoed, or deadlocked", tone: "bad", items: blocked },
-      { key: "ongoing", title: "Ongoing", hint: "In progress or reclaimable lease", tone: "warn", items: ongoing },
-      { key: "open", title: "Open", hint: "Ready to launch or claim", tone: "open", items: open },
+      { key: "needs-human", title: "Needs human", tone: "bad", items: needsHuman },
+      { key: "blocked", title: "Blocked", tone: "bad", items: blocked },
+      { key: "ongoing", title: "Ongoing", tone: "warn", items: ongoing },
+      { key: "open", title: "Ready to start", tone: "open", items: open },
     ]
 
     const expandedTotal = needsHuman.length + blocked.length + ongoing.length + open.length
@@ -228,23 +232,18 @@ export function renderTicketsGrid(
       remainingBudget -= slice.length
       expandedShown += slice.length
 
-      const section = el("section", "task-status-section")
+      const isUrgent = spec.tone === "bad"
+      const section = el("section", "overview-column-group task-status-section")
       section.dataset.statusSection = spec.key
       section.setAttribute("aria-label", `${spec.title} tasks`)
 
-      const head = el("div", "task-status-head")
-      const left = el("div", "chip-row")
-      const dot = el("span", "lc-dot")
-      dot.setAttribute("aria-hidden", "true")
-      dot.dataset.tone = spec.tone
-      left.appendChild(dot)
-      left.appendChild(el("h3", "lc-group-label", spec.title))
-      const count = el("span", "lc-count", String(spec.items.length))
-      count.dataset.tone = spec.tone
-      left.appendChild(count)
-      head.appendChild(left)
-      head.appendChild(el("span", "lc-small-print", spec.hint))
-      section.appendChild(head)
+      section.appendChild(
+        makeOverviewSectionHead({
+          title: spec.title,
+          count: spec.items.length,
+          ...(isUrgent ? { countTone: "bad" } : {}),
+        }),
+      )
 
       const grid = el("div", "ticket-grid")
       for (const item of slice) {
@@ -266,23 +265,33 @@ export function renderTicketsGrid(
       state.effectiveStatuses.has("backlog") ||
       state.statuses.has("backlog")
     if (expandedTotal === 0 && (waiting.length > 0 || backlog.length > 0) && !explicitlyFilteringQueued) {
-      const calm = el("div", "lc-card is-compact lc-attn-quiet")
+      const calm = el("div", "lc-rat-calm")
+      const lead = el("span", "chip-row")
+      const dot = el("span", "lc-dot")
+      dot.setAttribute("aria-hidden", "true")
+      dot.dataset.tone = "good"
+      lead.appendChild(dot)
+      lead.appendChild(el("strong", "", "All clear right now"))
+      calm.appendChild(lead)
       calm.appendChild(
         el(
-          "p",
+          "span",
           "lc-small-print",
-          "All clear right now — no tasks need human action, are blocked, ongoing, or open. Queued work is folded below.",
+          "No tasks need human action, are blocked, ongoing, or open — scheduled and parked work is folded below.",
         ),
       )
       gridContainer.appendChild(calm)
     }
 
+    if (expandedShown > 0 && (waiting.length > 0 || backlog.length > 0)) {
+      gridContainer.appendChild(el("div", "lc-section-head is-copper", "No action needed & backlog"))
+    }
     if (waiting.length > 0) {
       gridContainer.appendChild(
         makeFoldedStatusCard(
           "waiting",
-          "Waiting",
-          "Predecessors, quota windows, or future handoffs",
+          "Scheduled & waiting",
+          "Waiting on running tasks, quota windows, or scheduled handoffs — no action needed",
           waiting,
           state,
           nowMs,
@@ -295,7 +304,7 @@ export function renderTicketsGrid(
         makeFoldedStatusCard(
           "backlog",
           "Backlog",
-          "Parked backlog and wake-up triggers",
+          "Unscheduled ideas and wake-up triggers",
           backlog,
           state,
           nowMs,

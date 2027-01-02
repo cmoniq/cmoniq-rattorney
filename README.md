@@ -34,7 +34,7 @@
 
 <!-- generated: public-kit.readme-glance -->
 - **Why** — Intent and ambiguity before the first edit · Cross-session continuity · Evidence before closing · Isolated worktrees and verified commits → [more](#why-rattorney)
-- **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" /> reqcoon → [gains](#better-with-cmoniq)
+- **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/reqcoon.svg" alt="" width="20" height="20" align="absmiddle" /> reqcoon · <img src="./assets/companions/quotapus.svg" alt="" width="20" height="20" align="absmiddle" /> quotapus → [gains](#better-with-cmoniq)
 - **Start** — `npm install -g @cmoniq/cmoniq-rattorney` then `rattorney init --yes` → [Get Started](#get-started)
 - **Surface** — `rattorney mcp` · `rattorney <command>` · `rattorney hook install` → [Interface Surface](#interface-surface)
 <!-- /generated -->
@@ -93,6 +93,20 @@ npm install -g @cmoniq/cmoniq-reqcoon
 ```
 
 → [github.com/cmoniq/cmoniq-reqcoon](https://github.com/cmoniq/cmoniq-reqcoon)
+
+</details>
+
+<details>
+<summary><img src="./assets/companions/quotapus.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ quotapus</strong> — Before launching a session for a task, rattorney shows whether each subscription has enough room left to finish.</summary>
+
+When opening launch options for a task, rattorney asks quotapus for a pre-start fit check and shows warnings and fitting alternatives while degrading cleanly when quotapus is offline.
+
+```bash
+npm install -g @cmoniq/cmoniq-quotapus
+quotapus init --yes
+```
+
+→ [github.com/cmoniq/cmoniq-quotapus](https://github.com/cmoniq/cmoniq-quotapus)
 
 </details>
 

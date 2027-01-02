@@ -1,18 +1,84 @@
-import { el, formatRelativeTime, labelForHoldReason, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
-import { appendIncidentTriageSignalChips } from "./triage-badges.js"
-import {
-  appendConflictDecisionContext,
-  makeVerificationProgressChip,
-  openHoldsOf,
-  renderPredecessorPillsRow,
-  renderTaskChecksPreview,
-} from "./render-decision-context.js"
-import { renderTaskLinkChipsRow } from "./render-links.js"
-import type { ParkedConflictSummary } from "./render-backend.js"
+import { el, formatRelativeTime, makeTelemetryTag, truncateText } from "./element.js"
+import { openHoldsOf } from "./render-decision-context.js"
+import { formatConflictComparisonLine, type ParkedConflictSummary } from "./render-conflict-drawer.js"
 import type { IncidentOverviewItem } from "./render-incidents.js"
 import type { OverviewNeedsCallbacks } from "./render-overview-needs.js"
 import type { LiveRequestItem } from "./render-requests.js"
-import type { TaskOverviewItem } from "./types.js"
+import { makeStructureIcon } from "./structure-icons.js"
+import { appendIncidentTriageSignalChips } from "./triage-badges.js"
+
+export {
+  isPassiveOngoingBlockedTask,
+  liveKindLabel,
+  renderBlockedTaskNeedRow,
+  renderHumanTaskNeedCard,
+  renderLiveSpeechNeedCard,
+  renderPassiveWaitingFold,
+} from "./render-overview-card-parts.js"
+
+export interface RowRecordKind {
+  readonly label: "Request" | "Session" | "Task" | "Incident" | "Conflict" | "Worker"
+  readonly kind: "system" | "uc" | "vis" | "doc" | "epi"
+}
+
+/** Build an external Drafting Copper section header (`lc-section-head is-copper`) with optional count and right action. */
+export function makeOverviewSectionHead(spec: {
+  readonly title: string
+  readonly count?: number
+  readonly countTone?: string
+  readonly action?: HTMLElement
+}): HTMLDivElement {
+  const row = el("div", "overview-section-head")
+  const head = el("div", "lc-section-head is-copper", spec.title)
+  if (spec.count !== undefined) {
+    const badge = el("span", "lc-count", String(spec.count))
+    if (spec.countTone) badge.dataset.tone = spec.countTone
+    head.appendChild(badge)
+  }
+  row.appendChild(head)
+  if (spec.action) row.appendChild(spec.action)
+  return row
+}
+
+/** Build a collapsed compact inline row disclosure (`<details class="lc-disclosure is-compact">`) used in Live views. */
+export function makeInlineRowDisclosure(
+  summaryText: string,
+  bodyNodes: readonly (HTMLElement | undefined)[],
+): HTMLDetailsElement | undefined {
+  const present = bodyNodes.filter((n): n is HTMLElement => Boolean(n))
+  if (present.length === 0) return undefined
+  const details = el("details", "lc-disclosure is-compact overview-row-disclosure")
+  details.open = false
+  details.appendChild(el("summary", "", summaryText))
+  const body = el("div", "lc-disclosure-body")
+  for (const node of present) body.appendChild(node)
+  details.appendChild(body)
+  return details
+}
+
+/** Build a calm Tier-1 row meta line used in Live workspace rows (`render-live-sessions.ts`, `render-live-spotlight.ts`). */
+export function makeRowKicker(
+  dotTone: string | undefined,
+  kindLabel: string,
+  metaParts: readonly (string | undefined)[],
+  recordKind?: RowRecordKind,
+): HTMLDivElement {
+  const kicker = el("div", "overview-item-kicker")
+  if (recordKind) {
+    const badge = el("span", "lc-kind-badge is-quiet", recordKind.label)
+    badge.dataset.kind = recordKind.kind
+    kicker.appendChild(badge)
+  }
+  if (dotTone !== undefined) {
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    if (dotTone) dot.dataset.tone = dotTone
+    kicker.appendChild(dot)
+  }
+  const parts = [kindLabel, ...metaParts.filter((p): p is string => Boolean(p))].filter((p) => p.length > 0)
+  kicker.appendChild(el("span", "lc-row-detail", parts.join(" · ")))
+  return kicker
+}
 
 export function phaseBadgeForLive(req: LiveRequestItem): HTMLSpanElement {
   switch (req.phase) {
@@ -53,183 +119,124 @@ export function snippetForLiveAttention(req: LiveRequestItem): string {
   return parts.join(" · ")
 }
 
-function snippetForBlockedTask(task: TaskOverviewItem): string {
-  if (task.veto?.reason) return `Veto: ${truncateText(task.veto.reason, 180)}`
-  if (task.veto) return "Developer veto active — inspect details for CLI unveto command."
-  if (task.unresolvedBlockersCount > 0) {
-    const unresolved = (task.predecessors ?? []).filter((p) => p.status !== "resolved")
-    if (unresolved.length > 0) {
-      const ongoingCount = unresolved.filter((p) => p.effectiveStatus === "ongoing").length
-      const blockedCount = unresolved.filter((p) => p.effectiveStatus === "blocked").length
-      if (blockedCount > 0) {
-        return `Upstream blocker needs attention (${blockedCount} blocked, ${unresolved.length} unresolved).`
-      }
-      if (ongoingCount === unresolved.length) {
-        return `Waiting on ${ongoingCount} ongoing predecessor session${ongoingCount === 1 ? "" : "s"} — no immediate action needed.`
-      }
-    }
-    if (task.latestNote?.text) return truncateText(task.latestNote.text, 160)
-    return `Waiting on ${task.unresolvedBlockersCount} unresolved blocking task${task.unresolvedBlockersCount === 1 ? "" : "s"}.`
-  }
-  if (task.latestNote?.text) return truncateText(task.latestNote.text, 180)
-  return "Manually blocked — open to unblock or hand to an agent."
-}
-
+/** Render one active incident as a fault-bordered perforated ticket (`lc-rat-ticket is-incident`). */
 export function renderIncidentNeedRow(
   inc: IncidentOverviewItem,
   nowMs: number,
   callbacks: OverviewNeedsCallbacks,
-): HTMLLIElement {
-  const li = el("li", "overview-action-item is-compact")
-  li.dataset.attentionKind = "incident"
+  isPrimaryRow = false,
+): HTMLElement {
+  const card = el("article", "lc-rat-ticket is-incident")
+  card.dataset.attentionKind = "incident"
 
-  const main = el("div", "overview-item-main")
-  const meta = el("div", "chip-row")
-  meta.appendChild(makeTelemetryTag(`Incident · ${inc.severity}`, "st-drifted"))
-  const proj = el("span", "lc-kind-badge is-quiet", inc.project)
-  proj.dataset.kind = "system"
-  meta.appendChild(proj)
-  appendIncidentTriageSignalChips(meta, inc.triageSignals)
-  meta.appendChild(el("span", "lc-small-print", formatRelativeTime(inc.updatedAt, nowMs)))
-  main.appendChild(meta)
-
-  const titleBtn = el("button", "lc-text-button overview-item-title", inc.title)
+  const body = el("div", "lc-rat-ticket-body")
+  const titleBtn = el("button", "lc-rat-ticket-title overview-item-title", inc.title)
   titleBtn.type = "button"
   titleBtn.addEventListener("click", () => callbacks.onSelectIncident(inc))
-  main.appendChild(titleBtn)
-  if (inc.rootCause) main.appendChild(el("p", "lc-small-print overview-snippet", truncateText(inc.rootCause, 150)))
-  li.appendChild(main)
+  body.appendChild(titleBtn)
 
-  const actions = el("div", "overview-row-actions")
-  const firstTask = inc.remediationTasks[0]
-  if (firstTask) {
-    const taskBtn = el("button", "lc-button lc-button-small", `Task ${firstTask.shortId}`)
-    taskBtn.type = "button"
-    taskBtn.addEventListener("click", () => callbacks.onSelectTask(firstTask.id))
-    actions.appendChild(taskBtn)
-  }
-  const openBtn = el("button", "lc-button lc-button-small", "Inspect")
+  const meta = el("div", "lc-rat-ticket-meta")
+  const dot = el("span", "lc-dot")
+  dot.setAttribute("aria-hidden", "true")
+  dot.dataset.tone = "bad"
+  meta.appendChild(dot)
+  const parts = [
+    inc.rootCause ? `${inc.severity} · ${truncateText(inc.rootCause, 64)}` : inc.severity,
+    inc.project,
+    formatRelativeTime(inc.updatedAt, nowMs),
+  ].filter((p): p is string => Boolean(p))
+  meta.appendChild(el("span", "", parts.join(" · ")))
+  appendIncidentTriageSignalChips(meta, inc.triageSignals, 2)
+  body.appendChild(meta)
+  card.appendChild(body)
+
+  const stub = el("div", "lc-rat-ticket-stub")
+  const serial = el("div", "lc-rat-ticket-serial")
+  serial.appendChild(el("span", "", inc.severity))
+  const stubDot = el("span", "lc-dot")
+  stubDot.setAttribute("aria-hidden", "true")
+  stubDot.dataset.tone = "bad"
+  serial.appendChild(stubDot)
+  stub.appendChild(serial)
+
+  const openBtn = el("button", `lc-button lc-button-small${isPrimaryRow ? " lc-button-accent" : ""}`, "Inspect")
   openBtn.type = "button"
   openBtn.addEventListener("click", () => callbacks.onSelectIncident(inc))
-  actions.appendChild(openBtn)
-  li.appendChild(actions)
-  return li
+  stub.appendChild(openBtn)
+  card.appendChild(stub)
+  return card
 }
 
+/** Render one parked sync conflict as a split Board vs Local reconciliation slip (`lc-rat-conflict`, zero text tag). */
 export function renderConflictNeedRow(
   conflict: ParkedConflictSummary,
   nowMs: number,
   callbacks: OverviewNeedsCallbacks,
-): HTMLLIElement {
-  const li = el("li", "overview-action-item is-compact")
-  li.dataset.attentionKind = "conflict"
-  li.dataset.conflictId = conflict.conflictId
+  isPrimaryRow = false,
+): HTMLElement {
+  const card = el("article", "lc-rat-conflict")
+  card.dataset.attentionKind = "conflict"
+  card.dataset.conflictId = conflict.conflictId
 
-  const main = el("div", "overview-item-main")
-  const meta = el("div", "chip-row")
-  meta.appendChild(makeTelemetryTag("Sync conflict", "st-stale"))
-  meta.appendChild(makeMetaChip(conflict.db, "warn"))
-  if (conflict.shortId) meta.appendChild(el("span", "lc-mono lc-small-print", conflict.shortId))
-  main.appendChild(meta)
-
+  const top = el("div", "lc-rat-conflict-top")
   const label = conflict.title ?? conflict.shortId ?? conflict.recordId
   if (callbacks.onInspectConflict) {
-    const titleBtn = el("button", "lc-text-button overview-item-title", label)
+    const titleBtn = el("button", "lc-rat-ticket-title overview-item-title", label)
     titleBtn.type = "button"
     titleBtn.addEventListener("click", () => callbacks.onInspectConflict?.(conflict))
-    main.appendChild(titleBtn)
+    top.appendChild(titleBtn)
   } else if (conflict.db === "tasks") {
-    const titleBtn = el("button", "lc-text-button overview-item-title", label)
+    const titleBtn = el("button", "lc-rat-ticket-title overview-item-title", label)
     titleBtn.type = "button"
     titleBtn.addEventListener("click", () => callbacks.onSelectTask(conflict.recordId))
-    main.appendChild(titleBtn)
+    top.appendChild(titleBtn)
   } else {
-    main.appendChild(el("div", "overview-item-title", label))
+    top.appendChild(el("div", "lc-rat-ticket-title overview-item-title", label))
   }
-  appendConflictDecisionContext(meta, main, conflict, nowMs)
-  meta.appendChild(el("span", "lc-small-print", formatRelativeTime(conflict.at, nowMs)))
-  li.appendChild(main)
 
-  const actions = el("div", "overview-row-actions")
-  if (callbacks.onInspectConflict) {
-    const diffBtn = el("button", "lc-button lc-button-small", "Inspect diff")
+  const preferRemote = Boolean(conflict.diff?.remoteClosed && conflict.diff?.metadataOnlyLocal)
+  const primaryCls = `lc-button lc-button-small${isPrimaryRow ? " lc-button-accent" : ""}`
+  if (preferRemote || !callbacks.onInspectConflict) {
+    const keepRemoteBtn = el("button", primaryCls, "Keep remote")
+    keepRemoteBtn.type = "button"
+    keepRemoteBtn.dataset.action = "overview-conflict-remote"
+    keepRemoteBtn.addEventListener("click", () => callbacks.onResolveConflict?.(conflict, "remote"))
+    top.appendChild(keepRemoteBtn)
+  } else {
+    const diffBtn = el("button", primaryCls, "Inspect diff")
     diffBtn.type = "button"
     diffBtn.dataset.action = "overview-conflict-diff"
     diffBtn.addEventListener("click", () => callbacks.onInspectConflict?.(conflict))
-    actions.appendChild(diffBtn)
+    top.appendChild(diffBtn)
   }
-  const preferRemote = Boolean(conflict.diff?.remoteClosed && conflict.diff?.metadataOnlyLocal)
-  const keepRemoteBtn = el(
-    "button",
-    `lc-button lc-button-small${preferRemote ? " lc-button-primary" : ""}`,
-    "Keep remote",
-  )
-  keepRemoteBtn.type = "button"
-  keepRemoteBtn.dataset.action = "overview-conflict-remote"
-  keepRemoteBtn.addEventListener("click", () => callbacks.onResolveConflict?.(conflict, "remote"))
-  actions.appendChild(keepRemoteBtn)
+  card.appendChild(top)
 
-  const keepLocalBtn = el("button", "lc-button lc-button-small", "Keep local")
-  keepLocalBtn.type = "button"
-  keepLocalBtn.dataset.action = "overview-conflict-local"
-  keepLocalBtn.addEventListener("click", () => callbacks.onResolveConflict?.(conflict, "local"))
-  actions.appendChild(keepLocalBtn)
-  li.appendChild(actions)
-  return li
-}
-
-export function renderBlockedTaskNeedRow(
-  task: TaskOverviewItem,
-  nowMs: number,
-  callbacks: OverviewNeedsCallbacks,
-): HTMLLIElement {
-  const li = el("li", "overview-action-item is-compact")
-  li.dataset.attentionKind = "blocked"
-
-  const main = el("div", "overview-item-main")
-  const meta = el("div", "chip-row")
-  meta.appendChild(makeTelemetryTag(task.veto ? "Vetoed" : "Blocked", "st-drifted"))
-  meta.appendChild(el("span", "lc-mono lc-small-print", task.shortId))
-  const proj = el("span", "lc-kind-badge is-quiet", task.project)
-  proj.dataset.kind = "system"
-  meta.appendChild(proj)
-  for (const reason of task.holdReasons.slice(0, 1)) {
-    meta.appendChild(makeMetaChip(labelForHoldReason(reason), "bad"))
+  const split = el("div", "lc-rat-conflict-split")
+  split.dataset.conflictSummary = conflict.conflictId
+  const comparison = formatConflictComparisonLine(conflict, nowMs)
+  const vsParts = comparison ? comparison.split(" vs ") : []
+  if (vsParts.length === 2) {
+    const left = el("span", "lc-rat-conflict-side")
+    left.appendChild(el("strong", "", "Board"))
+    left.appendChild(el("span", "", vsParts[0]!.replace(/^Board:\s*/i, "")))
+    split.appendChild(left)
+    const vs = el("span", "lc-rat-conflict-vs")
+    vs.setAttribute("aria-hidden", "true")
+    vs.appendChild(makeStructureIcon("conflict"))
+    split.appendChild(vs)
+    const right = el("span", "lc-rat-conflict-side")
+    right.appendChild(el("strong", "", "Local"))
+    const rightTail = [vsParts[1]!.replace(/^Local:\s*/i, ""), conflict.shortId].filter(Boolean).join(" · ")
+    right.appendChild(el("span", "", rightTail))
+    split.appendChild(right)
+  } else {
+    const single = el("span", "lc-rat-conflict-side")
+    single.appendChild(el("strong", "", "Conflict"))
+    single.appendChild(
+      el("span", "", [truncateText(conflict.reason, 72), conflict.shortId, formatRelativeTime(conflict.at, nowMs)].filter(Boolean).join(" · ")),
+    )
+    split.appendChild(single)
   }
-  const checksChip = makeVerificationProgressChip(task.verificationSummary)
-  if (checksChip) meta.appendChild(checksChip)
-  meta.appendChild(el("span", "lc-small-print", formatRelativeTime(task.updatedAt, nowMs)))
-  main.appendChild(meta)
-
-  const titleBtn = el("button", "lc-text-button overview-item-title", task.title)
-  titleBtn.type = "button"
-  titleBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-  main.appendChild(titleBtn)
-  main.appendChild(el("p", "lc-small-print overview-snippet", snippetForBlockedTask(task)))
-  const checksPreview = renderTaskChecksPreview(task, callbacks.onSelectTask)
-  if (checksPreview) main.appendChild(checksPreview)
-  const predsRow = renderPredecessorPillsRow(task.predecessors, callbacks.onSelectTask, () => callbacks.onSelectTask(task.id))
-  if (predsRow) main.appendChild(predsRow)
-  const linksRow = renderTaskLinkChipsRow(task.links, {
-    maxInline: 3,
-    onShowMore: () => callbacks.onSelectTask(task.id),
-  })
-  if (linksRow) main.appendChild(linksRow)
-  li.appendChild(main)
-
-  const actions = el("div", "overview-row-actions")
-  const isDirectManualUnblock =
-    !task.veto && task.holdReasons.includes("manual-block") && task.unresolvedBlockersCount === 0
-  const actionLabel = isDirectManualUnblock
-    ? "Unblock…"
-    : task.unresolvedBlockersCount > 0
-      ? "View blockers"
-      : "Details"
-  const detailsBtn = el("button", "lc-button lc-button-small", actionLabel)
-  detailsBtn.type = "button"
-  detailsBtn.dataset.action = isDirectManualUnblock ? "blocked-unblock" : "blocked-details"
-  detailsBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-  actions.appendChild(detailsBtn)
-  li.appendChild(actions)
-  return li
+  card.appendChild(split)
+  return card
 }

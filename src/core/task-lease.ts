@@ -19,7 +19,7 @@ import {
   type TaskStatus,
 } from "./work-model.js"
 import { evaluateTaskEligibility } from "./task-eligibility.js"
-import { firstUnfinishedFocusStepIndex } from "./task-focus.js"
+import { firstUnfinishedFocusStepIndex, type AbilityCatalogData } from "./task-focus.js"
 import {
   buildTaskHandoff,
   validateReleaseHandoffArgs,
@@ -52,6 +52,8 @@ export interface ClaimParams {
   parallel?: boolean
   /** Caller surface for structured reservation telemetry (`cli`, `mcp`, `http`). */
   origin?: ReservationTelemetryOrigin
+  /** Optional ability catalog supplied by a remote worker claiming over `/supervise/*` (`SRQ-RAT-182`, `SRQ-RAT-201`). */
+  abilityCatalog?: AbilityCatalogData
 }
 
 /** The parameters of a lease renewal: the task, the session that holds the claim, the new lease. */
@@ -94,7 +96,10 @@ export class TaskLease {
   constructor(
     private readonly store: Store,
     private readonly shareLeftReader: ShareLeftReader,
-    private readonly checkCapabilities?: (task: Task) => WorkOutcome<Task> | undefined,
+    private readonly checkCapabilities?: (
+      task: Task,
+      catalogOverride?: AbilityCatalogData,
+    ) => WorkOutcome<Task> | undefined,
   ) {}
 
   /**
@@ -153,7 +158,7 @@ export class TaskLease {
       return { ok: false, reason: eligibility.claimRefusal.reason, detail: eligibility.claimRefusal.detail }
     }
 
-    const capabilityRefusal = this.checkCapabilities?.(task)
+    const capabilityRefusal = this.checkCapabilities?.(task, params.abilityCatalog)
     if (capabilityRefusal) return capabilityRefusal
 
     // A live claim of the same session is a renewal: the lease moves, the attempt stays.

@@ -1,27 +1,25 @@
 import type { ConflictKeepChoice } from "./action-client.js"
-import { el, formatHandoffAfter, formatRelativeTime, makeMetaChip, makeTelemetryTag, truncateText } from "./element.js"
+import { el } from "./element.js"
 import { effectiveStatusOf } from "./filters.js"
 import type { ParkedConflictSummary } from "./render-backend.js"
-import {
-  appendLiveRequestContextChips,
-  buildLiveContextSummaryLine,
-  makeVerificationProgressChip,
-  renderPredecessorPillsRow,
-  renderTaskChecksPreview,
-} from "./render-decision-context.js"
 import type { IncidentOverviewItem } from "./render-incidents.js"
+import { attachNeedsCategoryFilter } from "./render-overview-needs-cues.js"
 import {
+  isPassiveOngoingBlockedTask,
+  makeOverviewSectionHead,
   phaseBadgeForLive,
   renderBlockedTaskNeedRow,
   renderConflictNeedRow,
+  renderHumanTaskNeedCard,
   renderIncidentNeedRow,
-  snippetForLiveAttention,
+  renderLiveSpeechNeedCard,
+  renderPassiveWaitingFold,
 } from "./render-overview-needs-rows.js"
+import { compareReadyForHost } from "./render-overview-ready.js"
 import { partitionOverviewLiveRequests, renderStaleRequestsFold } from "./render-overview-stale.js"
-import { renderTaskLinkChipsRow } from "./render-links.js"
-import { primarySessionAction } from "./render-request-ticket.js"
 import type { LiveRequestItem } from "./render-requests.js"
-import type { TaskOverviewItem } from "./types.js"
+import { partitionWorkers, renderWorkerAlertNeedRow } from "./render-workers-strip.js"
+import type { TaskOverviewItem, WorkerStatusView } from "./types.js"
 
 export { phaseBadgeForLive }
 
@@ -54,21 +52,14 @@ export interface OverviewNeedsCallbacks {
   readonly onOpenBackend: () => void
 }
 
-function compareReadyForHost(localHost: string | undefined): (a: TaskOverviewItem, b: TaskOverviewItem) => number {
-  const normalized = localHost?.trim()
-  const score = (task: TaskOverviewItem): number => {
-    const targetHost = task.handoff?.host ?? task.delivery?.host
-    const hostScore = !targetHost ? 1 : normalized && targetHost === normalized ? 0 : 2
-    const agentHandoffBoost = task.handoff?.to === "agent" ? 0 : 1
-    return hostScore * 10 + agentHandoffBoost
-  }
-  return (a, b) => score(a) - score(b) || b.updatedAt.localeCompare(a.updatedAt)
-}
-
 /**
- * Render Focal #1 (`Needs you now`) on the `Overview` workspace (`SRQ-RAT-212`, `SRQ-RAT-214`, `SRQ-RAT-218`),
- * keeping live waiting items expanded at the top while folding dead/stale live requests into a sibling
- * collapsed `Stale / not running` `lc-fold-card` with 1-click bulk dismiss.
+ * Render the left-column Actionability Ladder on `Overview` (`SRQ-RAT-212`, `SRQ-RAT-214`,
+ * `SRQ-RAT-218`, `SRQ-RAT-231`):
+ * 1. `Needs your action` — strictly user-actionable artifacts resting directly on the drafting
+ *    mat (comic speech bubbles for live requests, perforated cardstock tickets for tasks/incidents,
+ *    split reconciliation slips for sync conflicts, squared hardware alert cards for workers).
+ * 2. `No action needed` (conditional) — flat penciled dashed blueprint note for passive ongoing waits.
+ * 3. `Optional cleanup` (conditional) — recessed archival slip for dead/stale live requests.
  */
 export function renderOverviewNeedsSection(input: {
   readonly tasks: readonly TaskOverviewItem[]
@@ -76,11 +67,12 @@ export function renderOverviewNeedsSection(input: {
   readonly incidents: readonly IncidentOverviewItem[]
   readonly parkedConflictsCount: number
   readonly conflicts: readonly ParkedConflictSummary[]
+  readonly workers?: readonly WorkerStatusView[]
   readonly localHost?: string
   readonly nowMs: number
   readonly callbacks: OverviewNeedsCallbacks
 }): HTMLElement {
-  const { tasks, liveRequests, incidents, parkedConflictsCount, conflicts, localHost, nowMs, callbacks } = input
+  const { tasks, liveRequests, incidents, parkedConflictsCount, conflicts, workers, localHost, nowMs, callbacks } = input
 
   const { active: liveAttention, stale: staleLiveAttention } = partitionOverviewLiveRequests(liveRequests, nowMs)
   const humanHandoffs = tasks
@@ -89,257 +81,158 @@ export function renderOverviewNeedsSection(input: {
   const otherBlocked = tasks.filter(
     (item) => effectiveStatusOf(item) === "blocked" && !item.holdReasons.includes("human-handoff"),
   )
+  const passiveBlocked = tasks.filter(isPassiveOngoingBlockedTask)
+  const actionableBlocked = otherBlocked.filter((item) => !isPassiveOngoingBlockedTask(item))
   const activeIncidents = incidents.filter((inc) => inc.status !== "resolved")
+  const alertingWorkers = partitionWorkers(workers).alerting
 
   const needsYouTotal =
-    liveAttention.length + humanHandoffs.length + activeIncidents.length + parkedConflictsCount + otherBlocked.length
+    liveAttention.length +
+    humanHandoffs.length +
+    activeIncidents.length +
+    parkedConflictsCount +
+    actionableBlocked.length +
+    alertingWorkers.length
 
-  const wrapWithStaleFold = (primary: HTMLElement): HTMLElement => {
-    if (staleLiveAttention.length === 0) {
-      primary.dataset.overviewSection = "needs-you"
-      return primary
-    }
-    const stack = el("div", "overview-needs-stack")
-    stack.dataset.overviewSection = "needs-you"
-    stack.appendChild(primary)
-    stack.appendChild(renderStaleRequestsFold({ staleRequests: staleLiveAttention, nowMs, callbacks }))
-    return stack
-  }
+  const stack = el("div", "overview-needs-stack")
+  stack.dataset.overviewSection = "needs-you"
+
+  const needsGroup = el("section", "overview-column-group")
+  needsGroup.setAttribute("aria-label", "Items needing your action")
+  needsGroup.appendChild(
+    makeOverviewSectionHead({
+      title: "Needs your action",
+      ...(needsYouTotal > 0 ? { count: needsYouTotal, countTone: "bad" } : {}),
+    }),
+  )
 
   if (needsYouTotal === 0) {
-    const calm = el("section", "lc-card is-compact overview-calm-note")
-    const row = el("div", "overview-calm-row")
-    const left = el("div", "chip-row")
+    const calm = el("div", "lc-rat-calm overview-calm-note")
+    const lead = el("span", "chip-row")
     const dot = el("span", "lc-dot")
     dot.setAttribute("aria-hidden", "true")
     dot.dataset.tone = "good"
-    left.appendChild(dot)
-    left.appendChild(el("strong", "", "All clear right now"))
-    row.appendChild(left)
-    const calmText =
-      staleLiveAttention.length > 0
-        ? `No active live agent questions, human handovers, incidents, or sync conflicts are waiting on you. ${staleLiveAttention.length} stale/not-running request${staleLiveAttention.length === 1 ? "" : "s"} folded below.`
-        : "No live agent questions, human handovers, active incidents, or sync conflicts are waiting on you."
-    row.appendChild(el("span", "lc-small-print", calmText))
-    calm.appendChild(row)
-    return wrapWithStaleFold(calm)
-  }
+    lead.appendChild(dot)
+    lead.appendChild(el("strong", "", "All clear right now"))
+    calm.appendChild(lead)
+    const calmDetail =
+      passiveBlocked.length > 0 && staleLiveAttention.length > 0
+        ? "Nothing for you to do · passive waiting & stale folded below"
+        : passiveBlocked.length > 0
+          ? `Nothing for you to do · ${passiveBlocked.length} waiting on ongoing work below`
+          : staleLiveAttention.length > 0
+            ? `${staleLiveAttention.length} stale folded below`
+            : "Nothing waiting on you"
+    calm.appendChild(el("span", "lc-small-print", calmDetail))
+    needsGroup.appendChild(calm)
+  } else {
+    const body = el("div", "overview-card-stack")
+    const list = el("div", "overview-card-stack")
+    const rows: HTMLElement[] = []
 
-  const panel = el("section", "lc-panel lc-attn-primary")
-  panel.setAttribute("aria-label", "Items needing your attention")
-
-  const head = el("div", "lc-panel-head")
-  const headLeft = el("div", "chip-row")
-  const dot = el("span", "lc-dot")
-  dot.setAttribute("aria-hidden", "true")
-  dot.dataset.tone = "bad"
-  headLeft.appendChild(dot)
-  headLeft.appendChild(el("h2", "", "Needs you now"))
-  const badge = el("span", "lc-count", String(needsYouTotal))
-  badge.dataset.tone = "bad"
-  headLeft.appendChild(badge)
-  head.appendChild(headLeft)
-
-  const summaryParts: string[] = []
-  if (liveAttention.length > 0) summaryParts.push(`${liveAttention.length} live`)
-  if (humanHandoffs.length > 0) {
-    summaryParts.push(`${humanHandoffs.length} human handover${humanHandoffs.length === 1 ? "" : "s"}`)
-  }
-  if (activeIncidents.length > 0) {
-    summaryParts.push(`${activeIncidents.length} incident${activeIncidents.length === 1 ? "" : "s"}`)
-  }
-  if (parkedConflictsCount > 0) {
-    summaryParts.push(`${parkedConflictsCount} sync conflict${parkedConflictsCount === 1 ? "" : "s"}`)
-  }
-  if (otherBlocked.length > 0) summaryParts.push(`${otherBlocked.length} blocked`)
-  if (staleLiveAttention.length > 0) summaryParts.push(`${staleLiveAttention.length} stale folded`)
-  head.appendChild(el("span", "lc-small-print", summaryParts.join(" · ")))
-  panel.appendChild(head)
-
-  const body = el("div", "lc-panel-body overview-panel-body")
-  const list = el("ul", "lc-row-list overview-action-list")
-
-  for (const req of liveAttention.slice(0, MAX_OVERVIEW_LIVE_ATTENTION)) {
-    const li = el("li", "overview-action-item is-compact")
-    li.dataset.attentionKind = "live"
-
-    const main = el("div", "overview-item-main")
-    const meta = el("div", "chip-row")
-    meta.appendChild(phaseBadgeForLive(req))
-    appendLiveRequestContextChips(meta, req, 4)
-    if (req.ide) meta.appendChild(makeMetaChip(req.ide, "accent"))
-    if (req.repoName) meta.appendChild(makeMetaChip(req.repoName))
-    const activityIso = req.triage?.lastActivityAt ?? req.updatedAt
-    meta.appendChild(el("span", "lc-small-print", formatRelativeTime(activityIso, nowMs)))
-    main.appendChild(meta)
-
-    const titleBtn = el("button", "lc-text-button overview-item-title", req.title)
-    titleBtn.type = "button"
-    titleBtn.addEventListener("click", () => callbacks.onSelectLiveRequest(req))
-    main.appendChild(titleBtn)
-
-    const snippet = snippetForLiveAttention(req)
-    if (snippet) main.appendChild(el("p", "lc-small-print overview-snippet", snippet))
-    const contextLine = buildLiveContextSummaryLine(req, nowMs)
-    if (contextLine) {
-      const ctxEl = el("p", "lc-small-print decision-context-line", contextLine)
-      ctxEl.dataset.liveContextSummary = req.id
-      main.appendChild(ctxEl)
+    for (const req of liveAttention.slice(0, MAX_OVERVIEW_LIVE_ATTENTION)) {
+      rows.push(renderLiveSpeechNeedCard(req, nowMs, callbacks, rows.length === 0))
     }
-    li.appendChild(main)
 
-    const actions = el("div", "overview-row-actions")
-    const respondBtn = el("button", "lc-button lc-button-small", "Respond…")
-    respondBtn.type = "button"
-    respondBtn.dataset.action = "live-respond"
-    respondBtn.addEventListener("click", () => callbacks.onSelectLiveRequest(req))
-    actions.appendChild(respondBtn)
+    for (const task of humanHandoffs.slice(0, MAX_OVERVIEW_HUMAN_HANDOFFS)) {
+      rows.push(renderHumanTaskNeedCard(task, nowMs, callbacks, rows.length === 0))
+    }
 
-    if (req.phase === "judgement-needed" && callbacks.onAcceptLiveRequest) {
-      const acceptBtn = el("button", "lc-button lc-button-small", "Accept")
-      acceptBtn.type = "button"
-      acceptBtn.dataset.action = "live-quick-accept"
-      acceptBtn.addEventListener("click", () => callbacks.onAcceptLiveRequest?.(req))
-      actions.appendChild(acceptBtn)
-    } else {
-      const primaryAction = primarySessionAction(req.ide, req.localControl)
-      if (primaryAction?.kind === "focus" && callbacks.onFocusSession) {
-        const focusBtn = el("button", "lc-button lc-button-small", primaryAction.label)
-        focusBtn.type = "button"
-        focusBtn.dataset.action = "live-focus-session"
-        focusBtn.addEventListener("click", () => callbacks.onFocusSession?.(req.session, req.ide))
-        actions.appendChild(focusBtn)
-      } else if (primaryAction?.kind === "resume" && req.ide) {
-        const resumeBtn = el("button", "lc-button lc-button-small", primaryAction.label)
-        resumeBtn.type = "button"
-        resumeBtn.addEventListener("click", () => callbacks.onResumeSession(req.session, req.ide))
-        actions.appendChild(resumeBtn)
+    for (const worker of alertingWorkers) {
+      rows.push(renderWorkerAlertNeedRow(worker, nowMs, { onSelectTask: callbacks.onSelectTask }, rows.length === 0))
+    }
+
+    for (const inc of activeIncidents.slice(0, MAX_OVERVIEW_INCIDENTS)) {
+      rows.push(renderIncidentNeedRow(inc, nowMs, callbacks, rows.length === 0))
+    }
+
+    if (conflicts.length > 0 && callbacks.onResolveConflict) {
+      for (const conflict of conflicts.slice(0, MAX_OVERVIEW_CONFLICTS)) {
+        rows.push(renderConflictNeedRow(conflict, nowMs, callbacks, rows.length === 0))
       }
+    } else if (parkedConflictsCount > 0) {
+      const isPrimaryRow = rows.length === 0
+      const card = el("article", "lc-rat-conflict")
+      card.dataset.attentionKind = "conflict"
+      const top = el("div", "lc-rat-conflict-top")
+      top.appendChild(
+        el(
+          "div",
+          "lc-rat-ticket-title overview-item-title",
+          `${parkedConflictsCount} parked offline sync conflict${parkedConflictsCount === 1 ? "" : "s"}`,
+        ),
+      )
+      const backendBtn = el(
+        "button",
+        `lc-button lc-button-small${isPrimaryRow ? " lc-button-accent" : ""}`,
+        "Resolve in Backend",
+      )
+      backendBtn.type = "button"
+      backendBtn.addEventListener("click", callbacks.onOpenBackend)
+      top.appendChild(backendBtn)
+      card.appendChild(top)
+      rows.push(card)
     }
-    li.appendChild(actions)
-    list.appendChild(li)
-  }
 
-  for (const task of humanHandoffs.slice(0, MAX_OVERVIEW_HUMAN_HANDOFFS)) {
-    const li = el("li", "overview-action-item is-compact")
-    li.dataset.attentionKind = "human-handoff"
-
-    const main = el("div", "overview-item-main")
-    const meta = el("div", "chip-row")
-    meta.appendChild(makeTelemetryTag("Needs human", "st-drifted"))
-    meta.appendChild(el("span", "lc-mono lc-small-print", task.shortId))
-    const proj = el("span", "lc-kind-badge is-quiet", task.project)
-    proj.dataset.kind = "system"
-    meta.appendChild(proj)
-    if (task.handoff?.host) {
-      const isLocal = Boolean(localHost && task.handoff.host === localHost)
-      meta.appendChild(makeMetaChip(isLocal ? "This host" : `@ ${task.handoff.host}`, isLocal ? "good" : "warn", "Host"))
+    for (const task of actionableBlocked.slice(0, MAX_OVERVIEW_BLOCKED)) {
+      rows.push(renderBlockedTaskNeedRow(task, nowMs, callbacks, rows.length === 0))
     }
-    if (task.handoff?.after) {
-      const formatted = formatHandoffAfter(task.handoff.after, nowMs)
-      if (formatted) {
-        const chip = makeMetaChip(formatted.short, formatted.due ? "bad" : "open", "Due")
-        chip.title = formatted.full
-        meta.appendChild(chip)
-      }
-    }
-    const checksChip = makeVerificationProgressChip(task.verificationSummary)
-    if (checksChip) meta.appendChild(checksChip)
-    meta.appendChild(el("span", "lc-small-print", formatRelativeTime(task.updatedAt, nowMs)))
-    main.appendChild(meta)
 
-    const titleBtn = el("button", "lc-text-button overview-item-title", task.title)
-    titleBtn.type = "button"
-    titleBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-    main.appendChild(titleBtn)
-
-    if (task.handoff?.summary) {
-      main.appendChild(el("p", "lc-small-print overview-snippet", truncateText(task.handoff.summary, 200)))
-    }
-    const checksPreview = renderTaskChecksPreview(task, callbacks.onSelectTask)
-    if (checksPreview) main.appendChild(checksPreview)
-    const predsRow = renderPredecessorPillsRow(task.predecessors, callbacks.onSelectTask, () => callbacks.onSelectTask(task.id))
-    if (predsRow) main.appendChild(predsRow)
-    const linksRow = renderTaskLinkChipsRow(task.links, {
-      maxInline: 3,
-      onShowMore: () => callbacks.onSelectTask(task.id),
+    attachNeedsCategoryFilter({
+      body,
+      list,
+      rows,
+      totalNeeds: needsYouTotal,
+      categories: [
+        { key: "live", label: "Requests", icon: "live", count: liveAttention.length, tone: "bad" },
+        { key: "human-handoff", label: "Human tasks", icon: "human", count: humanHandoffs.length, tone: "bad" },
+        { key: "worker", label: "Workers", icon: "workers", count: alertingWorkers.length, tone: "bad" },
+        { key: "incident", label: "Incidents", icon: "incident", count: activeIncidents.length, tone: "bad" },
+        { key: "conflict", label: "Conflicts", icon: "conflict", count: parkedConflictsCount, tone: "warn" },
+        { key: "blocked", label: "Blocked tasks", icon: "blocked", count: actionableBlocked.length, tone: "warn" },
+      ],
     })
-    if (linksRow) main.appendChild(linksRow)
-    li.appendChild(main)
 
-    const actions = el("div", "overview-row-actions")
-    const respondBtn = el("button", "lc-button lc-button-small", "Respond…")
-    respondBtn.type = "button"
-    respondBtn.dataset.action = "human-respond"
-    respondBtn.addEventListener("click", () => callbacks.onSelectTask(task.id))
-    actions.appendChild(respondBtn)
-
-    const handBackBtn = el("button", "lc-button lc-button-small", "Hand back…")
-    handBackBtn.type = "button"
-    handBackBtn.dataset.action = "hand-back"
-    handBackBtn.addEventListener("click", () => callbacks.onHandBackTask(task))
-    actions.appendChild(handBackBtn)
-    li.appendChild(actions)
-    list.appendChild(li)
-  }
-
-  for (const inc of activeIncidents.slice(0, MAX_OVERVIEW_INCIDENTS)) {
-    list.appendChild(renderIncidentNeedRow(inc, nowMs, callbacks))
-  }
-
-  if (conflicts.length > 0 && callbacks.onResolveConflict) {
-    for (const conflict of conflicts.slice(0, MAX_OVERVIEW_CONFLICTS)) {
-      list.appendChild(renderConflictNeedRow(conflict, nowMs, callbacks))
+    const overflowLinks = el("div", "chip-row overview-overflow-row")
+    if (liveAttention.length > MAX_OVERVIEW_LIVE_ATTENTION) {
+      const btn = el("button", "lc-text-button", `View all ${liveAttention.length} waiting requests →`)
+      btn.type = "button"
+      btn.addEventListener("click", callbacks.onOpenLiveAttention)
+      overflowLinks.appendChild(btn)
     }
-  } else if (parkedConflictsCount > 0) {
-    const li = el("li", "overview-action-item is-compact")
-    li.dataset.attentionKind = "conflict"
-    const main = el("div", "overview-item-main")
-    const meta = el("div", "chip-row")
-    meta.appendChild(makeTelemetryTag("Sync conflict", "st-stale"))
-    main.appendChild(meta)
-    main.appendChild(
-      el("div", "overview-item-title", `${parkedConflictsCount} parked offline sync conflict${parkedConflictsCount === 1 ? "" : "s"}`),
-    )
-    main.appendChild(el("p", "lc-small-print overview-snippet", "Resolve parked conflicts in Storage Backends."))
-    li.appendChild(main)
+    if (humanHandoffs.length > MAX_OVERVIEW_HUMAN_HANDOFFS) {
+      const btn = el("button", "lc-text-button", `View all ${humanHandoffs.length} human tasks →`)
+      btn.type = "button"
+      btn.addEventListener("click", () => callbacks.onOpenTasksFilter("human"))
+      overflowLinks.appendChild(btn)
+    }
+    if (parkedConflictsCount > MAX_OVERVIEW_CONFLICTS) {
+      const btn = el("button", "lc-text-button", `All ${parkedConflictsCount} conflicts in Backend →`)
+      btn.type = "button"
+      btn.addEventListener("click", callbacks.onOpenBackend)
+      overflowLinks.appendChild(btn)
+    }
+    if (overflowLinks.childElementCount > 0) body.appendChild(overflowLinks)
 
-    const actions = el("div", "overview-row-actions")
-    const backendBtn = el("button", "lc-button lc-button-small", "Resolve in Backend")
-    backendBtn.type = "button"
-    backendBtn.addEventListener("click", callbacks.onOpenBackend)
-    actions.appendChild(backendBtn)
-    li.appendChild(actions)
-    list.appendChild(li)
+    needsGroup.appendChild(body)
+  }
+  stack.appendChild(needsGroup)
+
+  if (passiveBlocked.length > 0) {
+    const passiveGroup = el("section", "overview-column-group")
+    passiveGroup.setAttribute("aria-label", "No action needed")
+    passiveGroup.appendChild(makeOverviewSectionHead({ title: "No action needed" }))
+    passiveGroup.appendChild(renderPassiveWaitingFold(passiveBlocked, nowMs, callbacks))
+    stack.appendChild(passiveGroup)
   }
 
-  for (const task of otherBlocked.slice(0, MAX_OVERVIEW_BLOCKED)) {
-    list.appendChild(renderBlockedTaskNeedRow(task, nowMs, callbacks))
+  if (staleLiveAttention.length > 0) {
+    const staleGroup = el("section", "overview-column-group")
+    staleGroup.setAttribute("aria-label", "Optional cleanup")
+    staleGroup.appendChild(makeOverviewSectionHead({ title: "Optional cleanup" }))
+    staleGroup.appendChild(renderStaleRequestsFold({ staleRequests: staleLiveAttention, nowMs, callbacks }))
+    stack.appendChild(staleGroup)
   }
 
-  body.appendChild(list)
-
-  const overflowLinks = el("div", "chip-row overview-overflow-row")
-  if (liveAttention.length > MAX_OVERVIEW_LIVE_ATTENTION) {
-    const btn = el("button", "lc-text-button", `View all ${liveAttention.length} waiting live requests →`)
-    btn.type = "button"
-    btn.addEventListener("click", callbacks.onOpenLiveAttention)
-    overflowLinks.appendChild(btn)
-  }
-  if (humanHandoffs.length > MAX_OVERVIEW_HUMAN_HANDOFFS) {
-    const btn = el("button", "lc-text-button", `View all ${humanHandoffs.length} human handovers →`)
-    btn.type = "button"
-    btn.addEventListener("click", () => callbacks.onOpenTasksFilter("human"))
-    overflowLinks.appendChild(btn)
-  }
-  if (parkedConflictsCount > MAX_OVERVIEW_CONFLICTS) {
-    const btn = el("button", "lc-text-button", `All ${parkedConflictsCount} conflicts in Backend →`)
-    btn.type = "button"
-    btn.addEventListener("click", callbacks.onOpenBackend)
-    overflowLinks.appendChild(btn)
-  }
-  if (overflowLinks.childElementCount > 0) body.appendChild(overflowLinks)
-
-  panel.appendChild(body)
-  return wrapWithStaleFold(panel)
+  return stack
 }

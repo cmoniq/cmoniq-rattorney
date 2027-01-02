@@ -159,7 +159,6 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
       })
 
       const overviewEl = makeStubEl("section")
-      let handBackOpened = ""
       let launchOpened = ""
       let respondOpened = ""
       overviewMod.renderOverviewView(
@@ -212,7 +211,7 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
         {
           onSelectTask: (id: string) => { respondOpened = id },
           onLaunchTask: (t: TaskOverviewItem) => { launchOpened = t.id },
-          onHandBackTask: (t: TaskOverviewItem) => { handBackOpened = t.id },
+          onHandBackTask: () => {},
           onSelectLiveRequest: () => {},
           onLoadSession: () => {},
           onResumeSession: () => {},
@@ -227,15 +226,36 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
       )
 
       const allOv = flatten(overviewEl)
+      assert.equal(allOv.find((n) => n.className.includes("lc-glance-bar")), undefined, "Overview must omit redundant lc-glance-bar")
+      assert.equal(allOv.filter((n) => n.className.includes("lc-zone-head")).length, 0, "Overview uses external copper heads without duplicate inner zone heads")
+      assert.equal(allOv.filter((n) => n.className.includes("overview-row-disclosure")).length, 0, "Overview cards click directly to drawer without competing inline accordions")
+      assert.equal(allOv.some((n) => n.attributes["aria-label"] === "Filter attention items by category"), false, "Filter strip stays hidden below 6 actionable items")
+      assert.equal(allOv.filter((n) => n.className.includes("lc-kind-badge")).length, 0, "Overview distinguishes tasks and requests by physical card form, not text tags")
+      const readySection = allOv.find((n) => n.dataset.overviewSection === "ready")!
+      const runningSection = allOv.find((n) => n.dataset.overviewSection === "running")!
+      const closedSection = allOv.find((n) => n.dataset.overviewSection === "last-closed")!
+      assert.ok(flatten(readySection).some((n) => n.className.includes("lc-rat-ticket is-ready")), "Ready to start renders compact perforated mini-tickets")
+      assert.ok(runningSection && !flatten(runningSection).some((n) => n.className.includes("lc-zone")), "Running now drops nested double-bordered lc-zone wrapper")
+      assert.ok(closedSection && textOf(closedSection).includes("No closed tasks yet."), "Last closed renders calm empty note when no closed tasks exist")
+      const copperHeads = allOv.filter((n) => n.className.includes("lc-section-head is-copper"))
+      assert.deepEqual(
+        copperHeads.map((n) => n.textContent),
+        ["Needs your action", "Running now", "Last closed", "Ready to start"],
+        "Overview frames sections with unnumbered external copper section heads",
+      )
+      assert.ok(allOv.some((n) => n.className.includes("lc-rat-ticket") && n.dataset.attentionKind === "human-handoff"), "Tasks render as perforated cardstock tickets")
+      const footerSection = allOv.find((n) => n.dataset.overviewSection === "footer")!
+      const footerText = flatten(footerSection).map((n) => n.textContent).filter(Boolean).join(" ")
+      assert.match(footerText, /Other views:/)
+      assert.match(footerText, /Scheduled \/ Waiting/)
+      assert.equal(footerText.includes("Quotapus:"), false, "Overview footer must not duplicate the right-edge Quotapus pull-tab")
       const respondBtn = allOv.find((n) => n.dataset.action === "human-respond")
-      const handBackBtn = allOv.find((n) => n.dataset.action === "hand-back")
       const launchBtn = allOv.find((n) => n.dataset.action === "overview-launch")
-      assert.ok(respondBtn && handBackBtn && launchBtn)
+      assert.ok(respondBtn && launchBtn)
+      assert.ok(respondBtn.className.includes("lc-button-accent"), "First waiting card primary CTA carries accent emphasis")
       respondBtn.click()
-      handBackBtn.click()
       launchBtn.click()
       assert.equal(respondOpened, humanTask.id)
-      assert.equal(handBackOpened, humanTask.id)
       assert.equal(launchOpened, readyTask.id)
 
       const recs = [
@@ -514,8 +534,8 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
       assert.match(textOf(runPanel), /t-sup001/)
       flatten(runPanel).find((n) => n.dataset.action === "open-in-live")!.click()
       assert.equal(jumpedLiveSession, "ses-live-shared")
-      flatten(runPanel).find((n) => n.dataset.linkedTaskId === liveClaimedA.id)!.click()
-      assert.equal(selectedTaskId, liveClaimedA.id)
+      flatten(runPanel).find((n) => n.dataset.taskId === supervisorTask.id)!.children[0]!.children[0]!.click()
+      assert.equal(selectedTaskId, supervisorTask.id)
 
       const liveEl = makeStubEl("section")
       requestsMod.renderLiveRequestsView(
@@ -637,30 +657,49 @@ describe("rattorney UI Overview, Launch Composer targets, and Running now <-> Li
         onOpenTasksFilter: () => {}, onOpenBackend: () => {},
       }
 
-      // 1 active + 2 stale: red Needs you now badge counts ONLY active (1), stale fold is a collapsed sibling (not nested)
+      // 1 active + 2 stale: red Needs your action badge counts ONLY active (1), stale fold sits under Optional cleanup
       const mixed = needsMod.renderOverviewNeedsSection({
         tasks: [], liveRequests: [activeRunning, deadProcess, closedTask], incidents: [],
         parkedConflictsCount: 0, conflicts: [], nowMs: BASE_NOW_MS, callbacks: baseCallbacks,
       })
       assert.equal(mixed.className, "overview-needs-stack")
-      assert.equal(mixed.children.length, 2, "primary panel and stale fold-card must be direct siblings (no nested cards)")
-      const primaryPanel = mixed.children[0]!
-      const staleFold = mixed.children[1]!
-      assert.ok(primaryPanel.className.includes("lc-panel") && staleFold.className.includes("lc-fold-card"))
+      assert.equal(mixed.children.length, 2, "primary group and optional cleanup group must be direct siblings")
+      const primaryGroup = mixed.children[0]!
+      const staleGroup = mixed.children[1]!
+      assert.equal(flatten(primaryGroup).find((n) => n.className.includes("lc-section-head"))?.textContent, "Needs your action")
+      assert.equal(flatten(staleGroup).find((n) => n.className.includes("lc-section-head"))?.textContent, "Optional cleanup")
+      const staleFold = staleGroup.children[1]!
+      assert.ok(flatten(primaryGroup).some((n) => n.className.includes("lc-rat-speech")) && staleFold.className.includes("lc-rat-stale"))
       assert.equal(staleFold.open, false)
-      assert.equal(flatten(primaryPanel).find((n) => n.className === "lc-count")?.textContent, "1")
-      assert.match(textOf(primaryPanel), /2 stale folded/)
-      assert.equal(flatten(primaryPanel).filter((n) => n.dataset.attentionKind === "live").length, 1)
+      assert.equal(flatten(primaryGroup).find((n) => n.className === "lc-count")?.textContent, "1")
+      assert.equal(flatten(primaryGroup).filter((n) => n.dataset.attentionKind === "live").length, 1)
       assert.equal(flatten(staleFold).filter((n) => n.dataset.attentionKind === "live-stale").length, 2)
 
-      // 0 active + 2 stale: calm all-clear card above collapsed stale fold-card (zero red Needs you now panel)
+      // 0 active + 2 stale: calm all-clear card above collapsed stale fold-card (zero red Needs your action zone)
       const staleOnly = needsMod.renderOverviewNeedsSection({
         tasks: [], liveRequests: [deadProcess, closedTask], incidents: [],
         parkedConflictsCount: 0, conflicts: [], nowMs: BASE_NOW_MS, callbacks: baseCallbacks,
       })
       assert.equal(staleOnly.className, "overview-needs-stack")
-      assert.ok(staleOnly.children[0]!.className.includes("overview-calm-note"))
-      assert.ok(staleOnly.children[1]!.className.includes("overview-stale-fold") && staleOnly.children[1]!.open === false)
+      assert.ok(flatten(staleOnly.children[0]!).some((n) => n.className.includes("overview-calm-note")))
+      const staleOnlyFold = staleOnly.children[1]!.children[1]!
+      assert.ok(staleOnlyFold.className.includes("overview-stale-fold") && staleOnlyFold.open === false)
+
+      // Overview tab badge math excludes passive ongoing-blocked tasks from active count
+      const passiveBlockedTask = makeItem({
+        id: "task:passive-blk", title: "Deploy after upstream", status: "open", effectiveStatus: "blocked",
+        holdReasons: ["blocked-predecessor"], isReady: false,
+        predecessors: [{ id: "task:up-1", shortId: "t-up0001", title: "Upstream", status: "ongoing", effectiveStatus: "ongoing" }],
+      })
+      const passiveExcluded = overviewMod.computeOverviewAttentionCounts({
+        overview: {
+          generatedAt: "2026-12-30T10:00:00.000Z", readOnly: true, includeAuditPlans: false,
+          counts: { total: 1, active: 1, terminal: 0, byStatus: { backlog: 0, open: 1, ongoing: 0, blocked: 0, resolved: 0, dropped: 0, declined: 0, superseded: 0 }, byEffectiveStatus: { blocked: 1, ongoing: 0, open: 0, waiting: 0, backlog: 0, closed: 0 }, ready: 0, claimed: 0, blocked: 1, humanHandoff: 0, waiting: 0, staleLease: 0, vetoed: 0, batch: 0, auditPlansHidden: 0, auditPlansTotal: 0 },
+          projects: [], chains: [], tags: [], models: [], tasks: [passiveBlockedTask], totalMatching: 1,
+        },
+        liveNeedsAttention: 0, activeIncidents: 0,
+      })
+      assert.deepEqual(passiveExcluded, { active: 0, stale: 0 })
 
       // Overview tab badge math & tone alignment
       const badgeEl = makeStubEl("span")

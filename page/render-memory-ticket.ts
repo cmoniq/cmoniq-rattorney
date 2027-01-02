@@ -1,4 +1,4 @@
-import { el, makeMetaChip, makeReviewPill, makeTelemetryTag, truncateText } from "./element.js"
+import { el, makeMetaChip, truncateText } from "./element.js"
 import type { TaskFacetCount } from "./types.js"
 
 export interface MemoryOverviewItem {
@@ -33,22 +33,10 @@ export interface MemoriesViewState {
   focusedId: string
 }
 
-function kindForMemory(mem: MemoryOverviewItem, isSuperseded: boolean): string {
-  if (isSuperseded) return "doc"
-  switch (mem.kind) {
-    case "decision":
-      return "srq"
-    case "mechanism":
-      return "uc"
-    case "lesson":
-    case "convention":
-      return "impl"
-    default:
-      return "uc"
-  }
-}
-
-/** Render one memory entry using the canonical multi-ply cardstock ticket (`lc-card-ticket`). */
+/**
+ * Render one memory entry as a flat copper-ruled knowledge index card (`lc-rat-memory`),
+ * visually distinct from actionable perforated work tickets and comic speech balloons.
+ */
 export function renderMemoryTicket(
   mem: MemoryOverviewItem,
   memState: MemoriesViewState,
@@ -63,50 +51,50 @@ export function renderMemoryTicket(
   const isFocused = memState.focusedId === mem.id
 
   const classes = [
-    "lc-card-ticket",
-    "ticket-item",
+    "lc-rat-memory",
     isFocused ? "is-selected" : "",
-    isSuperseded ? "is-orphan" : "",
+    isSuperseded ? "is-superseded" : "",
   ]
     .filter(Boolean)
     .join(" ")
 
-  const ticket = el("article", classes)
-  ticket.dataset.kind = kindForMemory(mem, isSuperseded)
-  ticket.dataset.memoryId = mem.id
-  ticket.tabIndex = 0
-  ticket.setAttribute("role", "button")
-  ticket.setAttribute("aria-label", `${mem.title} (${isSuperseded ? "superseded" : "active"} memory)`)
-  if (isFocused) ticket.setAttribute("aria-current", "true")
+  const card = el("article", classes)
+  card.dataset.memoryId = mem.id
+  card.tabIndex = 0
+  card.setAttribute("role", "button")
+  card.setAttribute("aria-label", `${mem.title} (${isSuperseded ? "superseded" : "active"} memory)`)
+  card.title = mem.id
+  if (isFocused) card.setAttribute("aria-current", "true")
 
-  ticket.appendChild(el("div", "lc-card-stripe"))
+  const head = el("div", "lc-rat-memory-head")
+  const datePart = mem.date || mem.createdAt.slice(0, 10)
+  head.appendChild(el("span", "", [datePart, mem.kind].filter(Boolean).join(" · ")))
 
-  const body = el("div", "lc-card-body")
-  const meta = el("div", "lc-card-meta")
-  meta.appendChild(el("span", "", mem.date || mem.createdAt.slice(0, 10)))
+  const statusWrap = el("span", "chip-row")
+  const dot = el("span", "lc-dot")
+  dot.setAttribute("aria-hidden", "true")
+  dot.dataset.tone = isSuperseded ? "other" : "good"
+  statusWrap.appendChild(dot)
+  statusWrap.appendChild(el("span", "", isSuperseded ? "Superseded" : "Active"))
+  head.appendChild(statusWrap)
+  card.appendChild(head)
 
-  if (mem.kind) {
-    const kindBadge = el("span", "lc-kind-badge is-quiet", mem.kind)
-    kindBadge.dataset.kind = kindForMemory(mem, isSuperseded)
-    meta.appendChild(kindBadge)
+  card.appendChild(el("div", "lc-rat-memory-title", mem.title))
+
+  const preview = truncateText(mem.body, 160)
+  if (preview) {
+    card.appendChild(el("p", "lc-rat-memory-excerpt", preview))
   }
 
-  const idLabel = el("span", "ticket-time lc-mono", mem.id.length > 26 ? `${mem.id.slice(0, 25)}…` : mem.id)
-  idLabel.title = mem.id
-  meta.appendChild(idLabel)
-  body.appendChild(meta)
-
-  body.appendChild(el("div", "lc-card-prose ticket-title", mem.title))
-
-  const chips = el("div", "chip-row")
-  for (const tag of mem.tags.slice(0, 5)) {
-    chips.appendChild(makeMetaChip(tag, undefined, "Tag"))
+  const foot = el("div", "lc-rat-memory-foot")
+  for (const tag of mem.tags.slice(0, 3)) {
+    foot.appendChild(makeMetaChip(tag))
   }
-  if (mem.tags.length > 5) {
-    chips.appendChild(makeMetaChip(`+${mem.tags.length - 5}`, "other"))
+  if (mem.tags.length > 3) {
+    foot.appendChild(makeMetaChip(`+${mem.tags.length - 3}`, "other"))
   }
-  for (const oldId of mem.supersedes) {
-    const jump = el("button", "lc-text-button", `Supersedes ${oldId.slice(0, 24)}`)
+  for (const oldId of mem.supersedes.slice(0, 1)) {
+    const jump = el("button", "lc-text-button", `Supersedes ${oldId.slice(0, 22)}`)
     jump.type = "button"
     jump.addEventListener("click", (event) => {
       event.stopPropagation()
@@ -117,67 +105,27 @@ export function renderMemoryTicket(
       memState.limit = Math.max(memState.limit, matchingCount)
       callbacks.onChange()
     })
-    chips.appendChild(jump)
+    foot.appendChild(jump)
   }
-  for (const newerId of mem.supersededBy) {
-    const jump = el("button", "lc-text-button", `Replaced by ${newerId.slice(0, 24)}`)
+  for (const newerId of mem.supersededBy.slice(0, 1)) {
+    const jump = el("button", "lc-text-button", `Replaced by ${newerId.slice(0, 22)}`)
     jump.type = "button"
     jump.addEventListener("click", (event) => {
       event.stopPropagation()
       memState.focusedId = newerId
       callbacks.onChange()
     })
-    chips.appendChild(jump)
+    foot.appendChild(jump)
   }
-  if (chips.childElementCount > 0) body.appendChild(chips)
+  if (foot.childElementCount > 0) card.appendChild(foot)
 
-  const preview = truncateText(mem.body, 140)
-  if (preview) {
-    body.appendChild(el("p", "lc-small-print ticket-note", preview))
-  }
-  ticket.appendChild(body)
-
-  const stub = el("div", "lc-card-stub")
-  const topNotch = el("span", "lc-stub-notch top")
-  topNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(topNotch)
-
-  const openBtn = el("button", "lc-button lc-button-small ticket-open-btn", "Details")
-  openBtn.type = "button"
-  openBtn.setAttribute("aria-label", `Open memory ${mem.title}`)
-  openBtn.addEventListener("click", (event) => {
-    event.stopPropagation()
-    callbacks.onSelectMemory(mem)
-  })
-  stub.appendChild(openBtn)
-
-  stub.appendChild(makeTelemetryTag(isSuperseded ? "superseded" : "active", isSuperseded ? "st-quiet" : "st-aligned"))
-  if (mem.kind) {
-    stub.appendChild(makeReviewPill("Kind", mem.kind, isSuperseded ? "quiet" : undefined))
-  }
-  stub.appendChild(
-    makeReviewPill(
-      "Tags",
-      String(mem.tags.length),
-      mem.tags.length > 0 ? undefined : "quiet",
-    ),
-  )
-  if (mem.supersedes.length > 0) {
-    stub.appendChild(makeReviewPill("Updates", String(mem.supersedes.length), "good"))
-  }
-
-  const botNotch = el("span", "lc-stub-notch bot")
-  botNotch.setAttribute("aria-hidden", "true")
-  stub.appendChild(botNotch)
-  ticket.appendChild(stub)
-
-  ticket.addEventListener("click", () => callbacks.onSelectMemory(mem))
-  ticket.addEventListener("keydown", (event) => {
+  card.addEventListener("click", () => callbacks.onSelectMemory(mem))
+  card.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
       callbacks.onSelectMemory(mem)
     }
   })
 
-  return ticket
+  return card
 }

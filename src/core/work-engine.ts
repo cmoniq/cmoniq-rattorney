@@ -115,7 +115,9 @@ export class WorkEngine {
     focusOptions: WorkEngineOptions = {},
   ) {
     this.focus = new TaskFocusController(store, focusOptions)
-    this.leases = new TaskLease(store, shareLeftReader, (task) => this.focus.checkClaimCapabilities(task))
+    this.leases = new TaskLease(store, shareLeftReader, (task, catalog) =>
+      this.focus.checkClaimCapabilities(task, catalog),
+    )
     this.checklist = new TaskChecklist(store, shareLeftReader)
     this.publishEnv = focusOptions.env
     this.staleTaskRequestDeps = focusOptions.staleTaskRequestDeps
@@ -239,7 +241,9 @@ export class WorkEngine {
   /** Claim a task for a session: the lease is 30 minutes, the attempt is the fence. */
   async claimTask(params: ClaimParams): Promise<WorkOutcome<Task>> {
     const res = await this.leases.claim(params)
-    if (res.ok && res.value) await this.focus.onClaim(res.value, params.sessionId, clockMs(params.now))
+    if (res.ok && res.value) {
+      await this.focus.onClaim(res.value, params.sessionId, clockMs(params.now), params.abilityCatalog)
+    }
     return res
   }
 

@@ -29,6 +29,7 @@ Request contracts, tasks, memories, and worktree landing.
 ## Works with
 - [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Every step of a task comes with matching rules. When a step is done, the rules for the next step take over.
 - [reqcoon](https://github.com/cmoniq/cmoniq-reqcoon): Your agent has to know the current requirements of a project before changing the project's code.
+- [quotapus](https://github.com/cmoniq/cmoniq-quotapus): Before launching a session for a task, rattorney shows whether each subscription has enough room left to finish.
 - A guide for your agent (rizzstructions): Your agent gets the guide to the tool when the work calls for the tool. You install no extra skill.
 - Details of a run (tracehound): Hunt down the details of a run of the tool: logged steps, warnings and refusals, in order.
 - Tools that mark their text in the chat (squirrelevant): squirrelevant can cut what the work no longer needs: older copies of a task or an instruction, instructions that no longer apply, and the steps of a finished request.

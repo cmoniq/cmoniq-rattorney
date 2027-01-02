@@ -4,6 +4,27 @@ The changelog of `rattorney`. Every release adds a section at the top, and the s
 the newest release is the text of the release of the Forgejo — unchanged, so the release
 and the changelog cannot drift apart.
 
+## 0.21.0 - 2027-01-02
+
+### Added
+
+- Accept an optional caller-supplied `abilityCatalog` on `POST /supervise/tasks/:id/claim`, allowing remote supervisors to provide their runner's capability catalog for required task-focus checks when the server has no local `abilities.json`.
+- Add a "Last closed" Overview section, 12-state task visuals, icons, and actions, ongoing-task provenance, and updated 5-step UI layout rules in the web UI.
+
+### Changed
+
+- Refresh the web UI across all tabs with Cardstock & Speech Overview components, unified copper section headers, an updated memory view, inline row disclosure, passive wait folding, and quieter secondary zones.
+
+### Fixed
+
+- Fix a web UI event-loop freeze and a 90-second `SIGTERM` shutdown hang.
+- Align CSS border-radius rules across `rattorney.css` and `components.css` with canonical radius tokens.
+- Clear ambient single-task work tokens during test runs so test invocations preserve their full command line.
+
+### Documentation
+
+- Document caller-supplied `abilityCatalog` on `/supervise/tasks/:id/claim` and note the completed migration of legacy built-in instructions.
+
 ## 0.20.0 - 2026-12-31
 
 ### Added

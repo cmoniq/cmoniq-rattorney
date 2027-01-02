@@ -2,6 +2,7 @@ import { buildChainGroups, computeDependencyStages, matchesChainFilter, type Cha
 import { el, makeEmptyIcon, makeMetaChip } from "./element.js"
 import { effectiveStatusOf, type FilterState } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import { renderSpecialChainCard } from "./render-special-chains.js"
 import { renderTaskTicket } from "./render-ticket.js"
 import { getSpecialChainSpec } from "./special-chains.js"
@@ -18,13 +19,16 @@ const CHAIN_FILTER_CHOICES: readonly (readonly [ChainFilterMode, string])[] = [
   ["all", "All"],
 ]
 
-function makeSummaryCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
-  const cell = el("div", "lc-cell")
-  if (tone) cell.dataset.tone = tone
-  cell.appendChild(el("span", "lc-group-label", label))
-  cell.appendChild(el("strong", "lc-cell-value", String(value)))
-  cell.appendChild(el("span", "lc-small-print", detail))
-  return cell
+function makeSummaryCue(label: string, tone?: string): HTMLElement {
+  const item = el("span", "lc-cue-item")
+  if (tone) {
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    dot.dataset.tone = tone
+    item.appendChild(dot)
+  }
+  item.appendChild(el("span", "", label))
+  return item
 }
 
 function predecessorChip(
@@ -87,7 +91,7 @@ function renderChainCard(
     tally.appendChild(s)
   }
   if (group.blockedCount > 0) {
-    const s = el("span", "", `${group.blockedCount} waiting`)
+    const s = el("span", "", `${group.blockedCount} blocked`)
     s.dataset.tone = "bad"
     tally.appendChild(s)
   }
@@ -101,7 +105,7 @@ function renderChainCard(
   right.appendChild(tally)
 
   if (group.isNamed) {
-    const openTicketsBtn = el("button", "lc-text-button", "Filter in Tickets")
+    const openTicketsBtn = el("button", "lc-text-button", "Filter in Tasks")
     openTicketsBtn.type = "button"
     openTicketsBtn.addEventListener("click", () => callbacks.onFilterChainInTickets(group.name))
     right.appendChild(openTicketsBtn)
@@ -152,6 +156,7 @@ function renderChainCard(
           selectedTaskId: state.selectedTaskId,
           nowMs,
           extraChip: predecessorChip(item, allById),
+          hideChainChip: group.isNamed,
           onSelectTask: callbacks.onSelectTask,
           launcher: callbacks.launcher,
         }),
@@ -198,35 +203,19 @@ export function renderChainsView(
   const completedGroups = allGroups.filter((g) => g.activeCount === 0)
   const readyAcrossActive = activeGroups.reduce((acc, g) => acc + g.readyCount, 0)
 
-  const kpis = el("div", "analytics-kpis")
-  kpis.appendChild(
-    makeSummaryCell("Feature chains", featureActive.length, `${featureGroups.length} total feature chains`, "open"),
-  )
-  kpis.appendChild(
-    makeSummaryCell(
-      "Special queues",
-      specialGroups.length,
-      "Batch, maintenance, deferred & audit buckets",
-      specialGroups.length > 0 ? "accent" : undefined,
-    ),
-  )
-  kpis.appendChild(
-    makeSummaryCell(
-      "Ready next",
-      readyAcrossActive,
-      "Unblocked chain tasks ready to start",
-      readyAcrossActive > 0 ? "good" : undefined,
-    ),
-  )
-  kpis.appendChild(
-    makeSummaryCell(
-      "With blockers",
-      blockedGroups.length,
-      "Blocked or waiting chains (excludes deferred)",
-      blockedGroups.length > 0 ? "bad" : undefined,
-    ),
-  )
-  container.appendChild(kpis)
+  const summary = el("section", "lc-cue-strip is-quiet")
+  summary.setAttribute("aria-label", "Task chains summary")
+  const cueRow = el("div", "chip-row")
+  cueRow.appendChild(makeSummaryCue(`${featureActive.length} active feature chain${featureActive.length === 1 ? "" : "s"} (${featureGroups.length} total)`, "open"))
+  if (specialGroups.length > 0) {
+    cueRow.appendChild(makeSummaryCue(`${specialGroups.length} special queue${specialGroups.length === 1 ? "" : "s"}`, "accent"))
+  }
+  cueRow.appendChild(makeSummaryCue(`${readyAcrossActive} ready next`, readyAcrossActive > 0 ? "good" : undefined))
+  if (blockedGroups.length > 0) {
+    cueRow.appendChild(makeSummaryCue(`${blockedGroups.length} with blockers`, "bad"))
+  }
+  summary.appendChild(cueRow)
+  container.appendChild(summary)
 
   const toolbar = el("div", "analytics-toolbar")
   const pills = el("div", "chip-row")
@@ -252,9 +241,6 @@ export function renderChainsView(
     pills.appendChild(btn)
   }
   toolbar.appendChild(pills)
-  toolbar.appendChild(
-    el("span", "lc-small-print", "Feature chains show dependency stages; special queues use queue-specific layouts."),
-  )
   container.appendChild(toolbar)
 
   const matching = allGroups.filter((g) => matchesChainFilter(g, state.chainFilter))
@@ -290,22 +276,14 @@ export function renderChainsView(
   const showSectionHeads = visibleFeature.length > 0 && visibleSpecial.length > 0
 
   if (showSectionHeads) {
-    const head = el("div", "lc-section-head")
-    head.appendChild(el("h2", "", "Feature Chains"))
-    head.appendChild(el("span", "lc-count", String(visibleFeature.length)))
-    container.appendChild(head)
+    container.appendChild(makeOverviewSectionHead({ title: "Feature chains", count: visibleFeature.length }))
   }
   for (const group of visibleFeature) {
     container.appendChild(renderChainCard(group, allById, state, nowMs, callbacks))
   }
 
   if (showSectionHeads) {
-    const head = el("div", "lc-section-head")
-    head.appendChild(el("h2", "", "Special Queues & Buckets"))
-    const cnt = el("span", "lc-count", String(visibleSpecial.length))
-    cnt.dataset.tone = "accent"
-    head.appendChild(cnt)
-    container.appendChild(head)
+    container.appendChild(makeOverviewSectionHead({ title: "Special queues", count: visibleSpecial.length }))
   }
   for (const group of visibleSpecial) {
     const spec = getSpecialChainSpec(group.specialKind)

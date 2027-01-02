@@ -21,7 +21,7 @@ const DESIGN = join(PACKAGE, "..", "..", "05_documentation", "00_site", "static"
 const STYLESHEETS = join(PACKAGE, "design-system")
 const FONT_SOURCE = join(PACKAGE, "..", "converseal", "page")
 
-const DESIGN_STYLESHEETS = ["tokens.css", "core.css", "components.css", "quotapus.css"]
+const DESIGN_STYLESHEETS = ["tokens.css", "core.css", "components.css", "rattorney.css", "quotapus.css"]
 const SIBLING_BRAND_SLUGS = [
   "benchhound",
   "converseal",

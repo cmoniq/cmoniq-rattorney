@@ -1,7 +1,9 @@
 import { el, formatHandoffAfter, formatWindowRange, makeEmptyIcon, parseHandoffAfterEpochMs } from "./element.js"
 import { effectiveStatusOf } from "./filters.js"
 import type { TaskLaunchController } from "./ide-launch.js"
+import { makeOverviewSectionHead } from "./render-overview-needs-rows.js"
 import { renderTaskTicket, type TicketExtraPill } from "./render-ticket.js"
+import { makeStructureIcon } from "./structure-icons.js"
 import type { TaskOverviewItem } from "./types.js"
 
 function earliestWindowStart(item: TaskOverviewItem): string {
@@ -27,16 +29,19 @@ function wakeUpEpochMs(item: TaskOverviewItem): number {
   return parseHandoffAfterEpochMs(item.wakeUp?.snoozedUntil ?? item.wakeUp?.after) ?? Number.POSITIVE_INFINITY
 }
 
-function makePlannedCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
-  const cell = el("div", "lc-cell")
-  if (tone) cell.dataset.tone = tone
-  cell.appendChild(el("span", "lc-group-label", label))
-  cell.appendChild(el("strong", "lc-cell-value", String(value)))
-  cell.appendChild(el("span", "lc-small-print", detail))
-  return cell
+function makeCueItem(label: string, tone?: string): HTMLElement {
+  const item = el("span", "lc-cue-item")
+  if (tone) {
+    const dot = el("span", "lc-dot")
+    dot.setAttribute("aria-hidden", "true")
+    dot.dataset.tone = tone
+    item.appendChild(dot)
+  }
+  item.appendChild(el("span", "", label))
+  return item
 }
 
-function makeSectionPanel(
+function makeSectionGroup(
   title: string,
   subtitle: string,
   items: readonly TaskOverviewItem[],
@@ -44,33 +49,25 @@ function makeSectionPanel(
   renderItem: (item: TaskOverviewItem) => HTMLElement,
   sectionKey?: string,
 ): HTMLElement {
-  const panel = el("section", "lc-panel")
-  panel.setAttribute("aria-label", title)
-  if (sectionKey) panel.dataset.plannedSection = sectionKey
+  const section = el("section", "overview-column-group")
+  section.setAttribute("aria-label", title)
+  if (sectionKey) section.dataset.plannedSection = sectionKey
 
-  const head = el("div", "lc-panel-head")
-  const left = el("div", "chip-row")
-  if (tone) {
-    const dot = el("span", "lc-dot")
-    dot.dataset.tone = tone
-    left.appendChild(dot)
-  }
-  left.appendChild(el("h2", "", title))
-  const count = el("span", "lc-count", String(items.length))
-  if (tone && items.length > 0) count.dataset.tone = tone
-  left.appendChild(count)
-  head.appendChild(left)
-  head.appendChild(el("span", "lc-small-print", subtitle))
-  panel.appendChild(head)
+  section.appendChild(
+    makeOverviewSectionHead({
+      title,
+      count: items.length,
+      ...(tone === "bad" ? { countTone: "bad" } : {}),
+    }),
+  )
+  section.appendChild(el("p", "lc-small-print overview-passive-note", subtitle))
 
-  const body = el("div", "lc-panel-body")
   const grid = el("div", "ticket-grid")
   for (const item of items) {
     grid.appendChild(renderItem(item))
   }
-  body.appendChild(grid)
-  panel.appendChild(body)
-  return panel
+  section.appendChild(grid)
+  return section
 }
 
 /**
@@ -140,43 +137,35 @@ export function renderPlannedView(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   const nextHandoffFmt = timedHandoffs.length > 0 ? formatHandoffAfter(timedHandoffs[0]?.handoff?.after, nowMs) : undefined
-  const summary = el("div", "analytics-kpis")
-  summary.appendChild(
-    makePlannedCell(
-      "Timed handoffs",
-      timedHandoffs.length,
-      dueHandoffCount > 0
-        ? `${dueHandoffCount} due now`
-        : nextHandoffFmt
-          ? `Next ${nextHandoffFmt.short}`
-          : "Scheduled handoff.after",
+  const summary = el("section", "lc-cue-strip is-quiet")
+  summary.setAttribute("aria-label", "Planned schedule summary")
+  const cueRow = el("div", "chip-row")
+  cueRow.appendChild(
+    makeCueItem(
+      `${timedHandoffs.length} timed handoff${timedHandoffs.length === 1 ? "" : "s"}${dueHandoffCount > 0 ? ` (${dueHandoffCount} due)` : nextHandoffFmt ? ` (next ${nextHandoffFmt.short})` : ""}`,
       dueHandoffCount > 0 ? "good" : timedHandoffs.length > 0 ? "open" : undefined,
     ),
   )
-  summary.appendChild(
-    makePlannedCell(
-      "Wake-up triggers",
-      wakeUpTasks.length,
-      "Snoozed, dated, or cue-triggered",
+  cueRow.appendChild(
+    makeCueItem(
+      `${wakeUpTasks.length} wake-up`,
       wakeUpTasks.length > 0 ? "other" : undefined,
     ),
   )
-  summary.appendChild(
-    makePlannedCell(
-      "5h Windows",
-      scheduledWindows.length,
-      readyWindowCount > 0 ? `${readyWindowCount} runnable now` : "Scheduled batch windows",
+  cueRow.appendChild(
+    makeCueItem(
+      `${scheduledWindows.length} in 5h windows${readyWindowCount > 0 ? ` (${readyWindowCount} runnable)` : ""}`,
       readyWindowCount > 0 ? "good" : scheduledWindows.length > 0 ? "open" : undefined,
     ),
   )
-  summary.appendChild(
-    makePlannedCell(
-      "Next week & waiting",
-      nextWeek.length + unplannedBatch.length + waitingOnPredecessors.length,
-      parkedBacklog.length > 0 ? `${parkedBacklog.length} parked in backlog` : "Deferred or waiting on predecessors",
-      nextWeek.length > 0 ? "warn" : waitingOnPredecessors.length > 0 ? "open" : undefined,
+  const deferredCount = nextWeek.length + unplannedBatch.length + waitingOnPredecessors.length
+  cueRow.appendChild(
+    makeCueItem(
+      `${deferredCount} waiting / next week${parkedBacklog.length > 0 ? ` · ${parkedBacklog.length} parked` : ""}`,
+      nextWeek.length > 0 ? "warn" : undefined,
     ),
   )
+  summary.appendChild(cueRow)
   container.appendChild(summary)
 
   const totalPlanned =
@@ -205,9 +194,9 @@ export function renderPlannedView(
 
   if (timedHandoffs.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Timed handoffs",
-        "Sorted soonest handoff.after first",
+        "Sorted soonest scheduled resume first",
         timedHandoffs,
         dueHandoffCount > 0 ? "good" : "open",
         (item) => {
@@ -229,7 +218,7 @@ export function renderPlannedView(
 
   if (wakeUpTasks.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Wake-up triggers",
         "Sorted soonest snooze or wake-up date first",
         wakeUpTasks,
@@ -268,7 +257,7 @@ export function renderPlannedView(
 
   if (scheduledWindows.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Scheduled in 5h windows",
         `${readyWindowCount} ready now · sorted by earliest run window`,
         scheduledWindows,
@@ -300,7 +289,7 @@ export function renderPlannedView(
 
   if (nextWeek.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Planned for next week",
         "Queued for the next weekly subscription reset",
         nextWeek,
@@ -323,7 +312,7 @@ export function renderPlannedView(
 
   if (unplannedBatch.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Unscheduled batch tasks",
         "Batch tasks without a confirmed room plan window",
         unplannedBatch,
@@ -348,7 +337,7 @@ export function renderPlannedView(
 
   if (waitingOnPredecessors.length > 0) {
     container.appendChild(
-      makeSectionPanel(
+      makeSectionGroup(
         "Waiting on predecessors",
         "Waiting for upstream tasks to resolve",
         waitingOnPredecessors,
@@ -366,16 +355,17 @@ export function renderPlannedView(
   }
 
   if (parkedBacklog.length > 0) {
-    const fold = el("details", "lc-fold-card task-status-fold lc-attn-quiet")
+    const fold = el("details", "lc-rat-stale task-status-fold")
     fold.dataset.plannedFold = "backlog"
-    const foldSummary = el("summary", "task-status-fold-summary")
-    const left = el("span", "chip-row")
+    const foldSummary = el("summary", "lc-rat-stale-summary")
+    const left = el("span", "lc-rat-stale-lead")
+    left.appendChild(makeStructureIcon("queue"))
     left.appendChild(el("strong", "", "Parked backlog"))
     left.appendChild(el("span", "lc-count", String(parkedBacklog.length)))
+    left.appendChild(el("span", "lc-small-print", "Unscheduled backlog without wake-up triggers"))
     foldSummary.appendChild(left)
-    foldSummary.appendChild(el("span", "lc-small-print", "Unscheduled backlog without wake-up triggers"))
     fold.appendChild(foldSummary)
-    const body = el("div", "lc-fold-card-body")
+    const body = el("div", "lc-rat-stale-body")
     const grid = el("div", "ticket-grid")
     for (const item of parkedBacklog) {
       grid.appendChild(
